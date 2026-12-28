@@ -1813,9 +1813,15 @@ def repeatProblems (what : String) (e : Json) : List (String × String) :=
     (if ((configOf e).get? "enable_change_history").bind Json.bool? == some true then
       [("config.enable_change_history on the latest version of a model: dbt gives the setting to the view under the name without the version as well, and stops (latest_version_pointer.enabled: false writes no such view)" ++ what, "true")] else []))
 
+/-- The text goes on behind the query, so that an open comment or quotation mark would take in what follows. BigQuery and the analyzer refuse such a statement.
+
+意味: コンパイルされたクエリの、`/*` か引用符が閉じないもの。`what` は、どのコンパイル結果のものか。 -/
+def openQuery (what : String) (e : Json) : List (String × String) :=
+  ((e.getStr? "compiled_code").toList.filter (!wholeText ·)).map fun q => ("the query of the model with an unterminated comment or quotation" ++ what, Json.quote q)
+
 /-- 意味: `sql_header` のうち、後ろに続く文と分けられないものと、もう一度送られるもののための理由（`repeatProblems`）。`what` は、どのコンパイル結果のものか。 -/
 def headerProblems (what : String) (e : Json) : List (String × String) :=
-  repeatProblems what e ++
+  repeatProblems what e ++ openQuery what e ++
   match (configOf e).get? "sql_header" with
   | none | some .null => []
   | some (.str s) =>
@@ -1831,6 +1837,11 @@ def columnEntries (e : Json) : List (String × Json) := ((e.get? "columns").getD
 def hasConstraint (kind : String) (c : Json) : Bool :=
   (((c.get? "constraints").bind Json.items?).getD []).any fun x => x.getStr? "type" == some kind
 
+/-- 意味: 列に書かれた制約を、dbt と同じ順で、列の横に書く形にしたもの。外部キーは含まない（`foreignProblems` が調べる）。 -/
+def besideOf (c : Json) : List String :=
+  (((c.get? "constraints").bind Json.items?).getD []).flatMap fun x =>
+    if x.getStr? "type" == some "not_null" then ["not null"] else if x.getStr? "type" == some "primary_key" then [besideKey] else []
+
 /-- 意味: 強制される契約の列の一覧（書かれた順）。契約を強制しなければ空。 -/
 def contractOf (e : Json) : List ContractColumn :=
   if enforced e then
@@ -1838,7 +1849,8 @@ def contractOf (e : Json) : List ContractColumn :=
       let name := (kv.2.getStr? "name").getD kv.1
       { name := if (kv.2.get? "quote").bind Json.bool? == some true then backquoted name else name
         dataType := (kv.2.getStr? "data_type").getD ""
-        notNull := hasConstraint "not_null" kv.2 }
+        notNull := hasConstraint "not_null" kv.2
+        beside := besideOf kv.2 }
   else []
 
 /-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The primary key is analysed with the creating
@@ -1865,12 +1877,11 @@ def constraintsOf (kind : String) (c : Json) : List Json :=
 
 /-- dbt writes the key of a column beside the column and gives it no name there; the key of a model may have one, and BigQuery refuses the statement then, as the analyzer does.
 
-意味: 強制される契約の主キーを、テーブルを作る文に書く形にしたもの。列に書かれたものも、列の一覧の後に置く形で書く。強制しなければ空。
+意味: 強制される契約の、モデルに書かれた主キーを、テーブルを作る文の、列の一覧の後に置く形にしたもの。列に書かれたものは、列の横に書く（`besideOf`）。強制しなければ空。
 
 例: `primary key (id) not enforced`。 -/
 def keysOf (e : Json) : List String :=
   if !enforced e then [] else
-  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "primary_key" x.2.2).map fun _ => "primary key (" ++ x.1.name ++ ") not enforced") ++
   (constraintsOf "primary_key" e).map fun x =>
     (match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++
       "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"
@@ -2464,7 +2475,7 @@ def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
   ((foreignKeys e).filter fun x =>
     let target := bareName (foreignTarget x.2).1.trimAscii.toString
     ctx.views.any (fun v => (ctx.names.lookup v.1).any fun n => bareName n == target) || ctx.tables.any fun t =>
-      (kindOf t.2 == .table || kindOf t.2 == .incremental) && bareName (relationOf t.2) == target && (keysOf t.2).isEmpty &&
+      (kindOf t.2 == .table || kindOf t.2 == .incremental) && bareName (relationOf t.2) == target && (keysOf t.2).isEmpty && (contractOf t.2).all (·.keyApart.isEmpty) &&
         !(hookSql ctx "pre-hook" t.2 ++ hookSql ctx "post-hook" t.2).any fun s => (statementWords s).contains "KEY").map fun x =>
     ("a foreign key that refers to a view, or to a model without a primary key, which BigQuery refuses; declare a primary key in the enforced contract of that model, which has to make a table", x.2.render)
 
@@ -2491,9 +2502,24 @@ def overwriteProblems (e : Json) : List (String × String) :=
         p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
   else []
 
+/-- **The texts that the settings give, joined as they stand in the statement**, up to the place where the query begins. Each setting is refused for a form of its own; here the result is asked, whatever the settings are.
+
+意味: モデルのテーブルを作るジョブの、設定から組み立てる部分。前から、作る文の始めと列、`partition by`、`cluster by`、`OPTIONS` の括弧の中、クエリを包む `select`、`_dbt_max_partition` の宣言。 -/
+def joinedTexts (e : Json) : List String :=
+  let compared := if (plainContract e).isEmpty then [] else [("dbt_contract", contractTypes (plainContract e)), ("dbt_query", "(select as struct * from")]
+  ["create or replace table " ++ relationOf e ++ contractColumns (contractOf e) (keysOf e), "cluster by " ++ ", ".intercalate (clusterOf e),
+    "options (" ++ ", ".intercalate ((optionsOf e ++ compared).map fun o => o.1 ++ " = " ++ o.2), "select " ++ ", ".intercalate ((contractOf e).map (·.name))] ++
+  (partitionOf e).toList.flatMap fun p => [p.clause, p.maxDeclaration (relationOf e)]
+
+/-- 意味: モデルのテーブルを作るジョブの、設定から組み立てる部分（`joinedTexts`）のうち、引用符か注釈が閉じないもの。閉じなければ、後に続くクエリの意味が変わる。 -/
+def joinedProblems (e : Json) : List (String × String) :=
+  if kindOf e != .table && kindOf e != .incremental then [] else
+  ((joinedTexts e).filter fun s => !GoogleSql.Lex.isSealed (GoogleSql.Lex.lex s.toList)).map fun s =>
+    ("the settings, joined as dbt writes them into the statement that creates the table, leave a comment or a quotation mark open", Json.quote s)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
+  joinedProblems e ++ (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
     partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++ twiceNamed e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
@@ -5665,7 +5691,7 @@ theorem repeated_query_unsupported (ctx : Context) (inc fr : Option Json) (e o :
     (hq : o.getStr? "compiled_code" = some q) (hv : v ∈ toolVariables) (hw : v ∈ statementWords q) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   have key : ∀ what, headerProblems what o ≠ [] := by
     intro what hnil
-    have h1 := (List.append_eq_nil_iff.1 hnil).1
+    have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 hnil).1).1
     unfold repeatProblems at h1
     have h2 := (List.append_eq_nil_iff.1 h1).1
     simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hq, Option.getD_some] at h2

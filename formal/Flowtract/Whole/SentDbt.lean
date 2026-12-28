@@ -93,10 +93,11 @@ structure Hook where
   inside : Bool := true
   deriving DecidableEq, Repr
 
-/-- 意味: 強制される契約。`columns` は、列の名前と型の組。`declared` は、テーブルを作る文の括弧の中に、制約も含めて書かれるもの。`selected` は、クエリから選ぶ列の書き方。 -/
+/-- 意味: 強制される契約。`columns` は、列の名前と型の組。`declared` は、テーブルを作る文の括弧の中に、制約も含めて書かれるもの。`bare` は、そのうち、ほかのテーブルを参照する制約（外部キー）を除いたもの。`selected` は、クエリから選ぶ列の書き方。 -/
 structure Contract where
   columns : List (String × String)
   declared : List String
+  bare : List String
   selected : List String
   deriving DecidableEq, Repr
 
@@ -296,6 +297,9 @@ def grants (s : Settings) (w : World) (object : String) (there : Bool) : Plan :=
 def docs (s : Settings) : Plan := when_ s.docs [.describe s.this]
 
 /-! ## The creating statement -/
+
+/-- 意味: 契約の外部キーのほかは、同じ設定。外部キーが無ければ、変わらない。 -/
+def Settings.withoutReferences (s : Settings) : Settings := { s with contract := s.contract.map fun c => { c with declared := c.bare } }
 
 /-- 意味: `sql_header`。無ければ、何も置かない。 -/
 def headed (s : Settings) : List Part := s.header.toList.map .raw

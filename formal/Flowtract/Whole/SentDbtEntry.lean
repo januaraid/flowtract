@@ -177,14 +177,14 @@ def besideColumn (x : Json) : Read (List String) :=
   | some "unique" | some "check" => .ok []
   | _ => .error "a constraint of the project"
 
-/-- 意味: 契約の列一つ。名前と型と、列の宣言。列の中に列のあるものは、書いていない場合。 -/
-def columnOf (kv : String × Json) : Read ((String × String) × String) := do
+/-- 意味: 契約の列一つ。名前と型と、列の宣言。列の中に列のあるものは、書いていない場合。制約は、`keep` が真のものだけを書く。 -/
+def columnOf (keep : Json → Bool) (kv : String × Json) : Read ((String × String) × String) := do
   let name := (kv.2.getStr? "name").getD kv.1
   let type ← need "a column of a contract without data_type" (kv.2.getStr? "data_type")
   if name.contains '.' || type.toLower.startsWith "struct<" then .error "a nested column in a contract"
   else do
     let name := if (kv.2.get? "quote").bind Json.bool? == some true then "`" ++ name ++ "`" else name
-    let parts ← (constraints kv.2).mapM besideColumn
+    let parts ← ((constraints kv.2).filter keep).mapM besideColumn
     return ((name, type), " ".intercalate ((name ++ " " ++ type) :: parts.flatten))
 
 /-- 意味: モデルに書かれた制約の、列の後に置く文字列。 -/
@@ -199,13 +199,22 @@ def afterColumns (x : Json) : Read (List String) :=
   | some "unique" | some "check" => .ok []
   | _ => .error "a constraint of the project"
 
+/-- 意味: テーブルを作る文の括弧の中に書かれるもの。左は列、右は全体。制約は、`keep` が真のものだけを書く。 -/
+def declaredWith (keep : Json → Bool) (e : Json) : Read (List ((String × String) × String) × List String) := do
+  let columns ← (((e.get? "columns").map Json.fields).getD []).mapM (columnOf keep)
+  let model ← ((constraints e).filter keep).mapM afterColumns
+  return (columns, columns.map (·.2) ++ model.flatten)
+
+/-- 意味: ほかのテーブルを参照しない制約であること。 -/
+def unreferring (x : Json) : Bool := x.getStr? "type" != some "foreign_key"
+
 /-- 意味: 強制される契約（IMPL:1502-1544、dbt-adapters の base/impl.py:1891-2024）。 -/
 def contractOf (e : Json) : Read (Option Contract) :=
   if ((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true then .ok none
   else do
-    let columns ← (((e.get? "columns").map Json.fields).getD []).mapM columnOf
-    let model ← (constraints e).mapM afterColumns
-    return some { columns := columns.map (·.1), declared := columns.map (·.2) ++ model.flatten, selected := columns.map (·.1.1) }
+    let all ← declaredWith (fun _ => true) e
+    let bare ← declaredWith unreferring e
+    return some { columns := all.1.map (·.1), declared := all.2, bare := bare.2, selected := all.1.map (·.1.1) }
 
 /-- 意味: 引用符なしで書いた、英字と数字と `_` だけの列の名前であること。`check_cols` の名前を、dbt は、それを選ぶ問い合わせの結果の列の名前から取る（strategies.sql:111-120）。この形なら、同じ名前になる。 -/
 def plainColumn (s : String) : Bool := match s.toList with

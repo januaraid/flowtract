@@ -331,7 +331,18 @@ structure ContractColumn where
   dataType : String
   /-- 意味: NULL を許さない列（制約 `not_null`）かどうか。 -/
   notNull : Bool
+  /-- 意味: 列に書かれた制約を、列の横に書く形にしたもの。書かれた順。外部キーは含まない。例: `["not null", "primary key not enforced"]`。 -/
+  beside : List String := if notNull then ["not null"] else []
   deriving DecidableEq, Repr
+
+/-- 意味: 主キーを列の横に書く形。 -/
+def besideKey : String := "primary key not enforced"
+
+/-- 意味: 列を、テーブルを作る文に書く形にしたもの。名前、型、制約の順。例: `id int64 not null`。 -/
+def ContractColumn.text (c : ContractColumn) : String := " ".intercalate ((c.name ++ " " ++ c.dataType) :: c.beside)
+
+/-- 意味: 列に書かれた主キーを、列の一覧の後に置く形にしたもの。無ければ空。キーの宣言を読むために使い、文には書かない。 -/
+def ContractColumn.keyApart (c : ContractColumn) : List String := (c.beside.filter (· == besideKey)).map fun _ => "primary key (" ++ c.name ++ ") not enforced"
 
 /-- 意味: 強制される契約の外部キー。`name` は制約の名前（無ければ空）、`columns` はキーの列、`to` は参照先のテーブル（`p.mart.t` の形。文にプロジェクトが無ければ、ノードのプロジェクト）、`refers` は、参照先の列。 -/
 structure ForeignKey where
@@ -392,13 +403,14 @@ def contractOptions (columns : List ContractColumn) (query : String) : List (Str
 
 /-- A foreign key is not written: the analyzer would need the other table. What it says is checked in the settings (`Dbt.constraintOk`).
 
-意味: 契約を強制するとき、テーブルを作る文に書く、列と主キーの一覧。`keys` は、主キーの指定の文字列。外部キーは書かない。
+意味: 契約を強制するとき、テーブルを作る文に書く、列と主キーの一覧。`keys` は、モデルに書かれた主キーの指定の文字列。列に書かれたものは、dbt と同じく、列の横に書く。外部キーは書かない。
 
 例: ` (id int64 not null, primary key (id) not enforced)`。 -/
 def contractColumns (columns : List ContractColumn) (keys : List String) : String :=
   if columns.isEmpty then ""
-  else " (" ++ ", ".intercalate ((columns.map fun c =>
-    c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else "") ++ keys) ++ ")"
+  else " (" ++ ", ".intercalate (columns.map (·.text) ++ keys) ++ ")"
+
+#guard contractColumns [⟨"id", "int64", true, ["primary key not enforced", "not null"]⟩, { name := "v", dataType := "string", notNull := true }] [] == " (id int64 primary key not enforced not null, v string not null)"
 
 /-- The unique key of a dbt model, as the MERGE uses it.
 
@@ -616,15 +628,18 @@ def DataformUpdate.statements (d : DataformUpdate) (t : Destination) (query : St
         "\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ cols ++ ") VALUES (" ++
         cols ++ ");\nEND"]
 
+/-- 意味: 変数 `_dbt_max_partition` の宣言。分割の宣言が `p` のテーブル `table` の、分割の列の最大の値を持つ。 -/
+def PartitionSpec.maxDeclaration (p : PartitionSpec) (table : String) : String :=
+  "declare _dbt_max_partition " ++ p.dataType ++ " default (\n  select max(" ++ p.field ++ ") from " ++ table ++
+    "\n  where " ++ p.field ++ " is not null\n)"
+
 /-- 意味: dbt が、クエリの中で `_dbt_max_partition` を使うモデルに加える変数の宣言。使っていない
 クエリと、分割の宣言が無いモデルでは「なし」。
 
 例: `declare _dbt_max_partition date default (select max(d) from … where d is not null)`。 -/
 def maxPartition (partition : Option PartitionSpec) (table query : String) : Option String :=
   if (query.splitOn "_dbt_max_partition").length ≤ 1 then none
-  else partition.map fun p =>
-    "declare _dbt_max_partition " ++ p.dataType ++ " default (\n  select max(" ++ p.field ++ ") from " ++ table ++
-      "\n  where " ++ p.field ++ " is not null\n)"
+  else partition.map (·.maxDeclaration table)
 
 /-- 意味: 送る SQL から、Flowtract が加えた宣言を除いたもの。宣言はいつも SQL の始めにある。 -/
 def withoutAdded (sql : String) : String :=

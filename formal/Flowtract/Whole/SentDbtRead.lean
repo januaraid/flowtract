@@ -376,30 +376,30 @@ theorem mapM_eq {α β : Type} {f : α → Read β} {g : α → β} : ∀ {l : L
     cases h
     rw [hg x (.head _) y hy, mapM_eq hys fun z hz => hg z (.tail _ hz)]; rfl
 
-/-- 意味: 列にも、モデルにも、文に別の形で書かれる制約が無いこと。列に書かれた主キーは、dbt は列の横に、Flowtract は列の後に書く。外部キーは、Flowtract は別に持つ。 -/
-def KeysApart (e : Json) : Prop :=
-  (∀ kv ∈ Adapter.Dbt.columnEntries e, ∀ x ∈ constraints kv.2, x.getStr? "type" ≠ some "primary_key" ∧ x.getStr? "type" ≠ some "foreign_key") ∧ ∀ x ∈ constraints e, x.getStr? "type" ≠ some "foreign_key"
-
-theorem beside_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h1 : x.getStr? "type" ≠ some "primary_key") (h2 : x.getStr? "type" ≠ some "foreign_key") {y : List String}
-    (h : besideColumn x = .ok y) : y = if x.getStr? "type" == some "not_null" then ["not null"] else [] := by
+theorem beside_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h2 : unreferring x = true) {y : List String} (h : besideColumn x = .ok y) :
+    y = if x.getStr? "type" == some "not_null" then ["not null"] else if x.getStr? "type" == some "primary_key" then [Adapter.besideKey] else [] := by
   unfold besideColumn at h
   unfold Adapter.Dbt.constraintOk at ho
+  unfold unreferring at h2
   replace ho := (Bool.and_eq_true_iff.1 ho).2
   cases ht : x.getStr? "type" with
   | none => rw [ht] at ho; simp at ho
   | some t =>
     simp only [ht] at ho h
+    rw [ht] at h2
     split at h
     · rename_i g; cases g
       have : (x.getStr? "expression").getD "" = "" := by simpa using ho
       rw [this] at h; cases h; decide
-    · rename_i g; exact absurd (ht.trans g) h1
-    · rename_i g; exact absurd (ht.trans g) h2
+    · rename_i g; cases g
+      have : (x.getStr? "expression").getD "" = "" := by simp only [Bool.and_eq_true] at ho; simpa using ho.2
+      rw [this] at h; cases h; decide
+    · rename_i g; cases g; simp at h2
     · rename_i g; cases g; cases h; decide
     · rename_i g; cases g; cases h; decide
     · cases h
 
-theorem after_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h2 : x.getStr? "type" ≠ some "foreign_key") {y : List String} (h : afterColumns x = .ok y) :
+theorem after_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h2 : unreferring x = true) {y : List String} (h : afterColumns x = .ok y) :
     y = if x.getStr? "type" == some "primary_key" then
       [(match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++ "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"] else [] := by
   unfold afterColumns at h
@@ -436,7 +436,7 @@ theorem after_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h2 : x.g
       refine congrArg (· :: []) ?_
       apply String.ext
       simp
-    · rename_i g; exact absurd (ht.trans g) h2
+    · rename_i g; cases g; unfold unreferring at h2; rw [ht] at h2; simp at h2
     · rename_i g; cases g; cases h; rfl
     · rename_i g; cases g; cases h; rfl
     · cases h
@@ -449,18 +449,22 @@ theorem filter_ok {k : String} {l : List Json} (ho : ∀ x ∈ l, Adapter.Dbt.co
     l.filter (fun x => x.getStr? "type" == some k && Adapter.Dbt.constraintOk x) = l.filter fun x => x.getStr? "type" == some k :=
   List.filter_congr fun x hx => by rw [ho x hx, Bool.and_true]
 
+theorem flatMap_kept {α β : Type} (p : α → Bool) (f : α → List β) : ∀ {l : List α}, (∀ x ∈ l, p x = false → f x = []) → (l.filter p).flatMap f = l.flatMap f
+  | [], _ => rfl
+  | x :: l, h => by
+    have ih := flatMap_kept p f fun y hy => h y (.tail _ hy)
+    cases hp : p x
+    · rw [List.filter_cons_of_neg (by simp [hp]), ih, List.flatMap_cons, h x (.head _) hp]; rfl
+    · rw [List.filter_cons_of_pos hp, List.flatMap_cons, List.flatMap_cons, ih]
+
 /-- 意味: 契約の列一つを、Flowtract が読んだもの（`Adapter.Dbt.contractOf` のもの）。 -/
 def columnWritten (kv : String × Json) : Adapter.ContractColumn :=
   let name := (kv.2.getStr? "name").getD kv.1
   { name := if (kv.2.get? "quote").bind Json.bool? == some true then Adapter.backquoted name else name
-    dataType := (kv.2.getStr? "data_type").getD "", notNull := Adapter.Dbt.hasConstraint "not_null" kv.2 }
+    dataType := (kv.2.getStr? "data_type").getD "", notNull := Adapter.Dbt.hasConstraint "not_null" kv.2, beside := Adapter.Dbt.besideOf kv.2 }
 
-/-- 意味: 契約の列の宣言の文字列。 -/
-def columnText (c : Adapter.ContractColumn) : String := c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else ""
-
-theorem column_read {kv : String × Json} (ho : ∀ x ∈ constraints kv.2, Adapter.Dbt.constraintOk x = true)
-    (hs : ∀ x ∈ constraints kv.2, x.getStr? "type" ≠ some "primary_key" ∧ x.getStr? "type" ≠ some "foreign_key") (h1 : (Adapter.Dbt.constraintsOf "not_null" kv.2).length ≤ 1)
-    {y : (String × String) × String} (h : columnOf kv = .ok y) : y = (((columnWritten kv).name, (columnWritten kv).dataType), columnText (columnWritten kv)) := by
+/-- 題名: 契約の列の名前と型は、どの制約を書くかによらない -/
+theorem column_named {keep : Json → Bool} {kv : String × Json} {y : (String × String) × String} (h : columnOf keep kv = .ok y) : y.1 = ((columnWritten kv).name, (columnWritten kv).dataType) := by
   unfold columnOf at h
   obtain ⟨t, ht, h⟩ := bind_ok h
   have ht : kv.2.getStr? "data_type" = some t := by
@@ -469,41 +473,40 @@ theorem column_read {kv : String × Json} (ho : ∀ x ∈ constraints kv.2, Adap
     | some g => rw [hg] at ht; cases ht; rfl
   split at h
   · cases h
+  obtain ⟨ps, _, h⟩ := bind_ok h
+  cases h
+  unfold columnWritten; simp only [ht, Option.getD_some]; rfl
+
+theorem column_read {kv : String × Json} (ho : ∀ x ∈ constraints kv.2, Adapter.Dbt.constraintOk x = true)
+    {y : (String × String) × String} (h : columnOf unreferring kv = .ok y) : y = (((columnWritten kv).name, (columnWritten kv).dataType), (columnWritten kv).text) := by
+  have hn := column_named h
+  unfold columnOf at h
+  obtain ⟨t, ht, h⟩ := bind_ok h
+  split at h
+  · cases h
   obtain ⟨ps, hp, h⟩ := bind_ok h
   cases h
-  have hp := mapM_eq hp fun x hx y hy => beside_read (ho x hx) (hs x hx).1 (hs x hx).2 hy
-  have hf := flatten_if (fun x : Json => x.getStr? "type" == some "not_null") (fun _ => "not null") (constraints kv.2)
-  rw [← hp] at hf
-  have hn : Adapter.Dbt.constraintsOf "not_null" kv.2 = (constraints kv.2).filter fun x => x.getStr? "type" == some "not_null" := filter_ok ho
-  rw [hn] at h1
-  have hc : Adapter.Dbt.hasConstraint "not_null" kv.2 = !((constraints kv.2).filter fun x => x.getStr? "type" == some "not_null").isEmpty := by
-    unfold Adapter.Dbt.hasConstraint
-    rw [Bool.eq_iff_iff]
-    simp [constraints, List.any_eq_true]
-  have hw : (columnWritten kv).dataType = t := by unfold columnWritten; simp [ht]
-  have hv : (columnWritten kv).notNull = !((constraints kv.2).filter fun x => x.getStr? "type" == some "not_null").isEmpty := hc
-  have hm : (if (kv.2.get? "quote").bind Json.bool? == some true then "`" ++ (kv.2.getStr? "name").getD kv.1 ++ "`" else (kv.2.getStr? "name").getD kv.1) = (columnWritten kv).name := rfl
-  rw [hf, hm]
-  unfold columnText
-  rw [hw, hv]
-  generalize (constraints kv.2).filter (fun x => x.getStr? "type" == some "not_null") = l at h1
-  refine congrArg (Prod.mk _) ?_
-  match l, h1 with
-  | [], _ => rw [show ∀ a : String, " ".intercalate (a :: [].map fun _ : Json => "not null") = a from fun _ => rfl]; simp
-  | [_], _ => rw [show ∀ (a : String) (x : Json), " ".intercalate (a :: [x].map fun _ => "not null") = a ++ " " ++ "not null" from fun _ _ => rfl]; apply String.ext; simp
-  | _ :: _ :: _, h => exact absurd h (by simp)
+  have hp := mapM_eq hp fun x hx y hy => beside_read (ho x (List.mem_filter.1 hx).1) (List.mem_filter.1 hx).2 hy
+  have hb : ps.flatten = (columnWritten kv).beside := by
+    rw [hp, ← List.flatMap_def]
+    refine flatMap_kept _ _ fun x _ hx => ?_
+    have : x.getStr? "type" = some "foreign_key" := by unfold unreferring at hx; simpa using hx
+    rw [this]; rfl
+  refine Prod.ext hn ?_
+  unfold Adapter.ContractColumn.text
+  rw [← hb]
+  have h1 := congrArg Prod.fst hn
+  have h2 := congrArg Prod.snd hn
+  simp only at h1 h2
+  rw [← h1, ← h2]
 
-/-- 題名: 強制した契約の列と主キーは、dbt の規則で読んでも、Flowtract の規則で読んでも、同じ文字列になる
-
-述べていないこと: 列に書かれた主キーと、外部キー（`KeysApart`）。
+/-- 題名: 強制した契約の列と主キーは、dbt の規則で読んでも、Flowtract の規則で読んでも、外部キーのほかは、同じ文字列になる
 
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約 -/
-theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Stores e) (ha : Adapter.Dbt.contractProblems e = [])
-    (hf : Adapter.Dbt.foreignProblems e = []) (hs : KeysApart e) :
-    Adapter.Dbt.contractOf e ≠ [] ∧ c.selected = (Adapter.Dbt.contractOf e).map (·.name) ∧
-      c.declared = ((Adapter.Dbt.contractOf e).map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ Adapter.Dbt.keysOf e := by
+theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Stores e) (ha : Adapter.Dbt.contractProblems e = []) :
+    Adapter.Dbt.contractOf e ≠ [] ∧ c.selected = (Adapter.Dbt.contractOf e).map (·.name) ∧ c.bare = (Adapter.Dbt.contractOf e).map (·.text) ++ Adapter.Dbt.keysOf e := by
   have hen : Adapter.Dbt.enforced e = true := by
     rw [← flag_contract]
     unfold contractOf at h
@@ -514,63 +517,112 @@ theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)
   unfold contractOf at h
   have hb : (((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true) = false := by unfold bne; rw [flag_contract, hen]; rfl
   simp only [hb, Bool.false_eq_true, ite_false] at h
-  obtain ⟨cols, h1, h⟩ := bind_ok h
-  obtain ⟨model, h2, h⟩ := bind_ok h
+  obtain ⟨all, h1, h⟩ := bind_ok h
+  obtain ⟨bare, h2, h⟩ := bind_ok h
   cases h
+  obtain ⟨cols, h1a, h1'⟩ := bind_ok h1
+  clear h1
+  obtain ⟨_, _, h1'⟩ := bind_ok h1'
+  cases h1'
+  obtain ⟨cols', h2a, h3⟩ := bind_ok h2
+  clear h2
+  obtain ⟨model, h3a, h4⟩ := bind_ok h3
+  cases h4
   have he : ((e.get? "columns").map Json.fields).getD [] = Adapter.Dbt.columnEntries e := by
     unfold Adapter.Dbt.columnEntries; cases e.get? "columns" <;> rfl
-  rw [he] at h1
+  rw [he] at h1a h2a
   unfold Adapter.Dbt.contractProblems at ha
   simp only [hen, hview, Bool.not_true, Bool.false_eq_true, ite_false, List.append_eq_nil_iff, List.flatMap_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at ha
   obtain ⟨⟨ha1, ha2⟩, ha3⟩ := ha
-  unfold Adapter.Dbt.foreignProblems at hf
-  simp only [hen, hview, Bool.not_true, Bool.or_self, Bool.false_eq_true, ite_false, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hf
-  obtain ⟨⟨hf1, _⟩, _⟩ := hf
   have hco : Adapter.Dbt.contractOf e = (Adapter.Dbt.columnEntries e).map columnWritten := by unfold Adapter.Dbt.contractOf; rw [hen]; rfl
   have hok : ∀ kv ∈ Adapter.Dbt.columnEntries e, ∀ x ∈ constraints kv.2, Adapter.Dbt.constraintOk x = true := fun kv hkv x hx => by
     have := (ha2 kv hkv).2.2 x hx; simpa using this
   have hmo : ∀ x ∈ constraints e, Adapter.Dbt.constraintOk x = true := fun x hx => by have := ha3 x hx; simpa using this
-  have hcols := mapM_eq h1 fun kv hkv y hy => column_read (hok kv hkv) (hs.1 kv hkv) (by have := hf1 kv hkv; simpa using this) hy
-  have hmodel := mapM_eq h2 fun x hx y hy => after_read (hmo x hx) (hs.2 x hx) hy
+  have hcols := mapM_eq h2a fun kv hkv y hy => column_read (hok kv hkv) hy
+  have hmodel := mapM_eq h3a fun x hx y hy => after_read (hmo x (List.mem_filter.1 hx).1) (List.mem_filter.1 hx).2 hy
   refine ⟨?_, ?_, ?_⟩
   · rw [hco]
     intro hn
     rw [List.map_eq_nil_iff] at hn
     rw [hn] at ha1; simp at ha1
-  · rw [hcols, hco]; simp [Function.comp_def]
-  · have hk1 : ((Adapter.Dbt.contractOf e).zip (Adapter.Dbt.columnEntries e)).flatMap (fun x => (Adapter.Dbt.constraintsOf "primary_key" x.2.2).map fun _ => "primary key (" ++ x.1.name ++ ") not enforced") = [] := by
-      rw [List.flatMap_eq_nil_iff]
-      intro x hx
-      rw [List.map_eq_nil_iff]
-      unfold Adapter.Dbt.constraintsOf
-      rw [List.filter_eq_nil_iff]
-      intro z hz hb
-      simp only [Bool.and_eq_true, beq_iff_eq] at hb
-      exact (hs.1 x.2 (List.of_mem_zip hx).2 z hz).1 hb.1
-    unfold Adapter.Dbt.keysOf
-    rw [hk1, hcols, hmodel, flatten_if (fun x : Json => x.getStr? "type" == some "primary_key")]
-    simp only [hen, Bool.not_true, Bool.false_eq_true, ite_false, List.nil_append, List.map_map]
+  · have names : ∀ {l : List (String × Json)} {r : List ((String × String) × String)}, l.mapM (columnOf fun _ => true) = .ok r → r.map (·.1.1) = l.map fun kv => (columnWritten kv).name := by
+      intro l; induction l with
+      | nil => intro r h; simp only [List.mapM_nil] at h; cases h; rfl
+      | cons x l ih =>
+        intro r h
+        rw [List.mapM_cons] at h
+        obtain ⟨y, hy, h⟩ := bind_ok h
+        obtain ⟨ys, hys, h⟩ := bind_ok h
+        cases h
+        rw [List.map_cons, List.map_cons, ih hys, column_named hy]
+    show cols.map (·.1.1) = _
+    rw [names h1a, hco, List.map_map]; rfl
+  · unfold Adapter.Dbt.keysOf
+    show cols'.map (·.2) ++ model.flatten = _
+    rw [hcols, hmodel, flatten_if (fun x : Json => x.getStr? "type" == some "primary_key")]
+    simp only [hen, Bool.not_true, Bool.false_eq_true, ite_false]
     refine congr (congrArg _ ?_) ?_
-    · rw [hco, List.map_map]; rfl
+    · rw [hco, List.map_map, List.map_map]; rfl
     · unfold Adapter.Dbt.constraintsOf
-      rw [show ((e.get? "constraints").bind Json.items?).getD [] = constraints e from rfl, filter_ok hmo]
+      rw [show ((e.get? "constraints").bind Json.items?).getD [] = constraints e from rfl, filter_ok hmo, List.filter_filter]
+      have hf : (constraints e).filter (fun x => x.getStr? "type" == some "primary_key" && unreferring x) = (constraints e).filter fun x => x.getStr? "type" == some "primary_key" := by
+        refine List.filter_congr fun x _ => ?_
+        unfold unreferring
+        by_cases hx : x.getStr? "type" = some "primary_key"
+        · rw [hx]; rfl
+        · simp [hx]
+      rw [hf]
       refine List.map_congr_left fun x _ => ?_
       cases x.getStr? "name" <;> rfl
+
+/-- 題名: 外部キーの無いモデルでは、外部キーを除いた設定は、もとの設定である
+
+変数:
+* `e` — マニフェストの、モデルの記録
+* `s` — dbt の規則で読んだ設定 -/
+theorem references_free {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s)
+    (h1 : ∀ kv ∈ Adapter.Dbt.columnEntries e, ∀ x ∈ constraints kv.2, unreferring x = true) (h2 : ∀ x ∈ constraints e, unreferring x = true) : s.withoutReferences = s := by
+  have he : ((e.get? "columns").map Json.fields).getD [] = Adapter.Dbt.columnEntries e := by
+    unfold Adapter.Dbt.columnEntries; cases e.get? "columns" <;> rfl
+  have same : declaredWith unreferring e = declaredWith (fun _ => true) e := by
+    have hc : ∀ l : List (String × Json), (∀ kv ∈ l, ∀ x ∈ constraints kv.2, unreferring x = true) → l.mapM (columnOf unreferring) = l.mapM (columnOf fun _ => true) := by
+      intro l; induction l with
+      | nil => intro _; rfl
+      | cons kv l ih =>
+        intro hl
+        have hx : columnOf unreferring kv = columnOf (fun _ => true) kv := by
+          unfold columnOf; rw [List.filter_eq_self.2 (hl kv (.head _)), List.filter_eq_self.2 fun _ _ => rfl]
+        rw [List.mapM_cons, List.mapM_cons, hx, ih fun y hy => hl y (.tail _ hy)]
+    unfold declaredWith
+    rw [he, hc _ h1, List.filter_eq_self.2 h2, List.filter_eq_self.2 fun _ _ => rfl]
+  have hs := (Settings.parts h).contract
+  unfold Settings.withoutReferences
+  have : (s.contract.map fun c => { c with declared := c.bare }) = s.contract := by
+    unfold contractOf at hs
+    split at hs
+    · cases hc : s.contract with
+      | none => rfl
+      | some c => rw [hc] at hs; cases hs
+    · rw [same] at hs
+      obtain ⟨all, h3, hs⟩ := bind_ok hs
+      obtain ⟨bare, h4, hs⟩ := bind_ok hs
+      rw [h3] at h4; cases h4
+      rw [← Except.ok.inj hs]; rfl
+  rw [this]
 
 /-- 意味: dbt の規則で読んだ契約 `c` が、列 `cs` とキーの指定 `keys` と同じことを述べること。契約が無ければ、列も無い。 -/
 def SameContract (c : Option Contract) (cs : List Adapter.ContractColumn) (keys : List String) : Prop :=
   match c with
   | none => cs = []
-  | some c => cs ≠ [] ∧ c.selected = cs.map (·.name) ∧ c.declared = (cs.map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ keys
+  | some c => cs ≠ [] ∧ c.selected = cs.map (·.name) ∧ c.declared = cs.map (·.text) ++ keys
 
-/-- 題名: 契約の列とキーは、dbt の規則で読んでも、Flowtract の規則で読んでも、同じである。強制されない契約は、どちらも読まない
+/-- 題名: 契約の列とキーは、dbt の規則で読んでも、Flowtract の規則で読んでも、外部キーのほかは、同じである。強制されない契約は、どちらも読まない
 
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約。強制されなければ「なし」 -/
-theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Stores e) (hc1 : Adapter.Dbt.contractProblems e = [])
-    (hc2 : Adapter.Dbt.foreignProblems e = []) (hc : Adapter.Dbt.enforced e = true → KeysApart e) :
-    SameContract c (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e) := by
+theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Stores e) (hc1 : Adapter.Dbt.contractProblems e = []) :
+    SameContract (c.map fun c => { c with declared := c.bare }) (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e) := by
   cases c with
   | none =>
     have he : Adapter.Dbt.enforced e = false := by
@@ -583,21 +635,16 @@ theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok
     show Adapter.Dbt.contractOf e = []
     unfold Adapter.Dbt.contractOf; simp [he]
   | some c =>
-    have he : Adapter.Dbt.enforced e = true := by
-      rw [← flag_contract]
-      unfold contractOf at hct
-      split at hct
-      · cases hct
-      · rename_i hb; simpa [bne] using hb
-    exact contract_read hct hk hc1 hc2 (hc he)
+    have := contract_read hct hk hc1
+    exact this
 
 /-! ## The whole declaration -/
 
-/-- **One entry, read twice, says the same.** `hc` leaves the keys out that the two write in other places (`KeysApart`), `hh` a header of white space, which dbt sends and Flowtract does not write.
+/-- **One entry, read twice, says the same.** The foreign keys are left out (`Settings.withoutReferences`), and `hh` leaves out a header of white space, which dbt sends and Flowtract does not write.
 
-題名: 受け付けた増分更新のモデルの宣言は、dbt の規則で読んでも、Flowtract の規則で読んでも、同じである
+題名: 受け付けた増分更新のモデルの宣言は、dbt の規則で読んでも、Flowtract の規則で読んでも、契約の外部キーのほかは、同じである
 
-述べていないこと: `microbatch` と `copy_partitions`、列に書かれた主キー、外部キー、空白だけの `sql_header`。
+述べていないこと: `microbatch` と `copy_partitions`、外部キー、空白だけの `sql_header`。
 
 変数:
 * `e` — マニフェストの、モデルの記録
@@ -607,13 +654,13 @@ theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok
 theorem statement_read {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) {inc : Option Json} {d : DbtUpdate}
     (hd : Adapter.Dbt.statementOf inc e = .dbt d) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.partitionProblems e = [])
     (hm : s.strategy ≠ .microbatch) (hp : d.copied = false)
-    (hc1 : Adapter.Dbt.contractProblems e = []) (hc2 : Adapter.Dbt.foreignProblems e = []) (hc : Adapter.Dbt.enforced e = true → KeysApart e)
-    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) : Agrees d s := by
+    (hc1 : Adapter.Dbt.contractProblems e = [])
+    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) : Agrees d s.withoutReferences := by
   have P := Settings.parts h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
   obtain ⟨p1, p2⟩ := partition_read P.partition (Stores.not_view (.inl hk))
   have hst := strategy_read (hkind ▸ P.strategy) hm
-  have hcon := contract_both P.contract (.inl hk) hc1 hc2 hc
+  have hcon := contract_both P.contract (.inl hk) hc1
   have hmb : Adapter.Dbt.microbatch e = false := by
     unfold Adapter.Dbt.microbatch
     rcases hst with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
@@ -627,13 +674,13 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
   have rest : ∀ m, d = { method := m
                          predicates := s.predicates, partition := s.partition.map Partition.spec, requireFilter := s.requireFilter, updateColumns := s.updateColumns, excludeColumns := s.excludeColumns,
                          compared := s.onChange != .ignore, header := s.header, contract := Adapter.Dbt.contractOf e, keys := Adapter.Dbt.keysOf e, clusterBy := s.cluster, declarations := [], copied := (s.partition.map (·.copies)).getD false } →
-      Method s m → Agrees d s := by
+      Method s m → Agrees d s.withoutReferences := by
     intro m he hm
     subst he
     refine ⟨hm, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, hcon, rfl, rfl, hp⟩
     intro p h
     refine usual_read (e := e) ?_ ha
-    rw [p1, Option.mem_def.mp h]; rfl
+    rw [p1, show s.partition = some p from h]; rfl
   simp only [hq, p1, p2, hi, hr, ← P.requireFilter, ← hf, ← P.onChange, ← onChange_read, listSetting_read P.updateColumns, listSetting_read P.excludeColumns, cluster_read P.cluster,
     Adapter.Dbt.batchDeclarations, hmb, hpart, Bool.false_eq_true, ite_false] at hd
   unfold Adapter.dbtStatement at hd
@@ -664,7 +711,7 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
 
 /-- 題名: 受け付けた増分更新のモデルの記録から、Flowtract が書く更新のジョブは、dbt が送ると定めたものと同じ文字列である
 
-述べていないこと: `microbatch` と `copy_partitions`、列に書かれた主キー、外部キー、空白だけの `sql_header`。列を足す文と消す文（`hs`）。更新の状態のコンパイル結果の、`sql_header` のほかの設定（同じであることは `Adapter.Dbt.changedProblems` が調べる）。
+述べていないこと: `microbatch` と `copy_partitions`、外部キー、空白だけの `sql_header`。列を足す文と消す文（`hs`）。更新の状態のコンパイル結果の、`sql_header` のほかの設定（同じであることは `Adapter.Dbt.changedProblems` が調べる）。
 
 変数:
 * `ctx`、`e` — 読み取りの文脈と、マニフェストの、モデルの記録
@@ -672,12 +719,12 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
 * `t`、`w`、`q` — 名前と列、倉庫、更新のクエリ -/
 theorem entry_written {ctx : Adapter.Dbt.Context} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) {inc : Option Json} {d : DbtUpdate}
     (hd : Adapter.Dbt.statementOf inc e = .dbt d) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.settingProblems ctx e = []) (hm : s.strategy ≠ .microbatch) (hp : d.copied = false)
-    (hc : Adapter.Dbt.enforced e = true → KeysApart e) (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e)
+    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e)
     (hh : ∀ t, s.header = some t → Adapter.blankText t = false) {t : Adapter.Destination} {w : World} (h1 : t.table = s.this) (h2 : t.temp = s.temp) (hn : t.nullsMatch = some w.nulls)
     (hl : t.columns = if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) (hs : (reconciled s w).stops = none) (q : String) :
-    d.jobs t q = (update s w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs := by
+    d.jobs t q = (update s.withoutReferences w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs := by
   unfold Adapter.Dbt.settingProblems at ha
   simp only [List.append_eq_nil_iff] at ha
-  exact update_written (statement_read h hd hk (by simp_all) hm hp (by simp_all) (by simp_all) hc hi hh) h1 h2 hn hl hs q
+  exact update_written (statement_read h hd hk (by simp_all) hm hp (by simp_all) hi hh) h1 h2 hn hl hs q
 
 end Flowtract.Whole.Dbt

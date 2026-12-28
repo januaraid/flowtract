@@ -517,7 +517,7 @@ def handedOn (copies : List (String × String × String)) : (n : Nat) → List (
 def declaredKeys (names : List String) (writers : List Writer) (nodes : List RawNode) : List (String × String × GoogleSql.TableKey) :=
   let copies := (writers.flatMap fun w => (w.copies names).map (w.name, ·) ++ (w.copies names w.deferred).map (callerOf w.name, ·)).eraseDups
   handedOn copies copies.length ((writers.flatMap fun w => (w.keysFound names).map (w.name, ·) ++ (w.keysFound names w.deferred).map (callerOf w.name, ·)) ++ nodes.flatMap fun n =>
-    (n.keys.flatMap (keysOfText n.name) ++ n.foreign.map fun k => (n.name, (⟨some "", k.columns, some (k.to, k.refers)⟩ : GoogleSql.TableKey))).map (n.name, ·)).eraseDups
+    ((n.contract.flatMap (·.keyApart) ++ n.keys).flatMap (keysOfText n.name) ++ n.foreign.map fun k => (n.name, (⟨some "", k.columns, some (k.to, k.refers)⟩ : GoogleSql.TableKey))).map (n.name, ·)).eraseDups
 
 #guard ["CREATE TEMP TABLE u (a INT64); ALTER TABLE u ADD PRIMARY KEY (a) NOT ENFORCED; CREATE OR REPLACE TABLE p.m.t LIKE u", "CREATE SNAPSHOT TABLE IF NOT EXISTS p.m.t CLONE p.m.u; ALTER TABLE p.m.u ADD PRIMARY KEY (a) NOT ENFORCED"].map
     (fun s => let w := { name := "x", texts := [s] : Writer }; (declaredKeys ["p.m.t", "p.m.u"] [w] []).contains ("x", "p.m.t", ⟨none, ["a"], none⟩) && w.keysUnread ["p.m.t", "p.m.u"] ["p.m.t", "p.m.u"] == []) = [true, true]

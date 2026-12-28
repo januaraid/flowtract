@@ -137,10 +137,11 @@ reading_noun contractColumnWord : "契約の列" note "強制される dbt の�
 reading_phrase contractColumnName (c : Adapter.ContractColumn) : "{c}の契約上の名前" := c.name
 reading_phrase contractColumnType (c : Adapter.ContractColumn) : "{c}の契約上の型" := c.dataType
 reading_phrase contractColumnNotNull (c : Adapter.ContractColumn) : "{c}のNULL禁止の指定" := c.notNull
+reading_phrase contractColumnBeside (c : Adapter.ContractColumn) : "{c}の、型の後に書かれる制約" note "NULL を許さない指定と主キー。書かれた順に並ぶ。外部キーは含まない。" := c.beside
 reading_phrase contractQueryOf (cs : List Adapter.ContractColumn) (query : String) :
     "クエリ{query}を、契約の列{cs}を選ぶ形に包んだもの（契約の列が無ければそのまま）" := Adapter.contractQuery cs query
 reading_phrase contractColumnsOf (cs : List Adapter.ContractColumn) (ks : List String) : "契約の列{cs}と主キー{ks}を、テーブルを作る文に書く形にした文字列"
-  note "括弧の中に、名前、型、NULL を許さない指定を並べる。契約の列が無ければ空。外部キーは書かない。" := Adapter.contractColumns cs ks
+  note "括弧の中に、列ごとの名前、型、制約（NULL を許さない指定と主キー）と、モデルの主キーを並べる。契約の列が無ければ空。外部キーは書かない。" := Adapter.contractColumns cs ks
 
 reading_noun dbtKeyWord : "dbtのキーの使い方"
   note "キーなし、一覧で書かれたキー、文字列で書かれたキーのどれか。" := Adapter.DbtKey

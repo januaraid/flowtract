@@ -916,7 +916,7 @@ def Runs.toJson (r : Runs) : Json :=
 
 /-- 意味: 分割の宣言を、JSON の値にしたもの。 -/
 def ContractColumn.toJson (c : ContractColumn) : Json :=
-  .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull)]
+  .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull), ("constraints", .arr (c.beside.map .str))]
 
 def PartitionSpec.toJson (p : PartitionSpec) : Json :=
   .obj [("field", .str p.field), ("dataType", .str p.dataType), ("granularity", .str p.granularity),

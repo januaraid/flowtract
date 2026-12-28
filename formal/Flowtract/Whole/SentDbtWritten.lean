@@ -62,7 +62,7 @@ structure Agrees (d : DbtUpdate) (s : Settings) : Prop where
   header : d.header = s.header
   contract : match s.contract with
     | none => d.contract = []
-    | some c => d.contract ≠ [] ∧ c.selected = d.contract.map (·.name) ∧ c.declared = (d.contract.map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ d.keys
+    | some c => d.contract ≠ [] ∧ c.selected = d.contract.map (·.name) ∧ c.declared = d.contract.map (·.text) ++ d.keys
   cluster : d.clusterBy = s.cluster
   declarations : d.declarations = []
   copied : d.copied = false

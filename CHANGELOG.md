@@ -71,6 +71,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
+- **The primary key at a column of an enforced dbt contract is written beside the column** (`id int64 primary key not enforced`) in the statement that is analysed, as dbt sends it. It was
+  written after the columns before. What is accepted and which keys a proof has to show stay the same; the entry of a contract column in the JSON of `read` has a new member `constraints`.
+- **A dbt model whose compiled query leaves a comment or a quotation mark open is refused (4)**, and so is one whose settings do (a type of the contract, the name of a column, the partitioning,
+  an option). dbt puts such texts into the middle of a statement, and what follows would be read as a part of them. Close it with `*/` or the quotation mark.
 - **A hook or operation without a statement is refused (4)**: a `pre-hook` or `post-hook` of dbt, or a Dataform operation, that holds only comments or semicolons. The tools send it as a job of its own, and
   BigQuery refuses such a job, so that the run always fails. Until now it was accepted. The same holds for a semicolon without a statement in the SQL that Dataform sends around a query, and in `sql_header`. A comment beside a statement is fine.
   Remove the hook or the operation, or write a statement into it.

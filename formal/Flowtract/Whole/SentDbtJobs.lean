@@ -103,9 +103,27 @@ theorem update_ends {d : DbtUpdate} {s : Settings} (h : Agrees d s) {w : World} 
   unfold update
   cases s.onChange != .ignore <;> simp [Plan.stops_append, hs, hu, only]
 
+/-- 題名: 外部キーを除いても、更新が途中で止まるかどうかは変わらない -/
+theorem update_ends_too {s : Settings} {w : World} {o q : String} (h : (update s.withoutReferences w o q).stops = none) : (update s w o q).stops = none := by
+  have hu : ∀ m c, (updating s.withoutReferences w o q m c).stops = (updating s w o q m c).stops := by
+    intro m c; unfold updating Settings.withoutReferences only stopping
+    cases s.strategy
+    · rfl
+    · cases s.partition with
+      | none => rfl
+      | some p => cases hp : p.copies <;> cases s.partitions <;> simp [hp]
+    · rfl
+  unfold update at h ⊢
+  have hr : reconciled s.withoutReferences w = reconciled s w := rfl
+  have hc : s.withoutReferences.onChange = s.onChange := rfl
+  rw [hc, hr] at h
+  simp only [Plan.stops_append] at h ⊢
+  rw [hu] at h
+  cases hx : s.onChange != .ignore <;> simp_all [Plan.stops_append, only]
+
 /-- **A whole update run of a model.** The two right-hand sides differ in the clause `OPTIONS` of the intermediate table only (I2), and in the grants, which are not written (I7).
 
-題名: 受け付けた増分更新のモデルの、更新の実行で、Flowtract が書くジョブは、フックも含めて、dbt の送るジョブと、途中のテーブルの `OPTIONS` と権限のほかは同じ文字列からなる
+題名: 受け付けた増分更新のモデルの、更新の実行で、Flowtract が書くジョブは、フックも含めて、dbt の送るジョブと、途中のテーブルの `OPTIONS` と外部キー、権限のほかは同じ文字列からなる
 
 述べていないこと: `entry_written` の述べていないこと。フックの文字列が同じこと（`hpre`、`hpost`。受け付けたモデルでは `node_updated` が示す）。文を 1 つのジョブにつなぐときの、空白と `;`。
 
@@ -116,14 +134,14 @@ theorem update_ends {d : DbtUpdate} {s : Settings} (h : Agrees d s) {w : World} 
 * `q` — 更新のクエリ -/
 theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) {d : DbtUpdate}
     (hk : Adapter.Dbt.nodeKind inc fr e = .incremental) (hd : Adapter.Dbt.statementOf inc e = .dbt d) (ha : Adapter.Dbt.settingProblems ctx e = []) (hm : s.strategy ≠ .microbatch) (hp : d.copied = false)
-    (hc : Adapter.Dbt.enforced e = true → KeysApart e) (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e)
+    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e)
     (hh : ∀ t, s.header = some t → Adapter.blankText t = false)
     (hpre : Adapter.Dbt.hookSql ctx "pre-hook" e = hookTexts s.pre) (hpost : Adapter.Dbt.hookSql ctx "post-hook" e = hookTexts s.post)
     {t : Adapter.Destination} {w : World} (h1 : t.table = s.this) (h2 : t.temp = s.temp) (hn : t.nullsMatch = some w.nulls)
     (hl : t.columns = if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) (hw : w.stands = .table) (hf : refreshes s w = false)
     (hs : (reconciled s w).stops = none) {q : String} (hq : Adapter.Dbt.incrementalCode inc (Adapter.Dbt.idOf e) = some q) :
     (Adapter.Dbt.modelNode ctx inc fr e).jobs t .incremental =
-        some (scripts ((hookTexts s.pre).map ([·]) ++ (update s w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs ++ (hookTexts s.post).map ([·]))) ∧
+        some (scripts ((hookTexts s.pre).map ([·]) ++ (update s.withoutReferences w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs ++ (hookTexts s.post).map ([·]))) ∧
       (incremental s w q).jobs =
         (hookTexts s.pre).map ([·]) ++ (update s w (optionsClause s.tempOptions) q).jobs ++ (hookTexts s.post).map ([·]) ++ (grants s w "table" true).jobs := by
   have hkind : Adapter.Dbt.kindOf e = .incremental := by
@@ -139,7 +157,7 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
     unfold Adapter.Dbt.microbatch
     rcases strategy_read (hks ▸ P.strategy) hm with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
   constructor
-  · rw [← entry_written h hd hkind ha hm hp hc hi hh h1 h2 hn hl hs q, ← hpre, ← hpost]
+  · rw [← entry_written h hd hkind ha hm hp hi hh h1 h2 hn hl hs q, ← hpre, ← hpost]
     refine jobs_around ?_ ?_ (update_jobs_ne d t q)
     · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
       rw [hk]
@@ -154,7 +172,7 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
       simp [this]
   · unfold Adapter.Dbt.settingProblems at ha
     simp only [List.append_eq_nil_iff] at ha
-    have A := statement_read h hd hkind (by simp_all) hm hp (by simp_all) (by simp_all) hc hi hh
+    have A := statement_read h hd hkind (by simp_all) hm hp (by simp_all) hi hh
     have hcop : (s.partition.any (·.copies) && s.strategy == .merge) = false := by
       have h1 := (partition_read P.partition (Stores.not_view (.inl hkind))).2
       have h2 := copied_kept hd
@@ -164,6 +182,6 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
       cases hq : s.partition with
       | none => rfl
       | some p => rw [hq] at h3; have : p.copies = false := h3.symm; simp [this]
-    exact incremental_jobs q hw hf hcop (update_ends A hs _ q)
+    exact incremental_jobs q hw hf hcop (update_ends_too (update_ends A hs _ q))
 
 end Flowtract.Whole.Dbt
