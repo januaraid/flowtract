@@ -102,9 +102,9 @@ theorem readsSame_more {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h : M
     · cases he
 
 /-- 補助定理: 複製の元の列の確認は、答えが増えても変わらない。 -/
-theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he : w.copiesAlike t = true) :
-    w.copiesAlike { t with responses := rs' } = true := by
-  unfold Script.copiesAlike at he ⊢
+theorem copiesColumns_more {w : Script} {t : Desk} (h : More t.responses rs') (he : w.copiesColumns t = true) :
+    w.copiesColumns { t with responses := rs' } = true := by
+  unfold Script.copiesColumns at he ⊢
   cases hs : w.source with
   | none => rfl
   | some source =>
@@ -115,6 +115,30 @@ theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he 
       rw [jobs_more h hj]
       exact he
     · cases he
+
+/-- 補助定理: 複製の代わりの文の形の確認は、答えが増えても変わらない。 -/
+theorem copiesForm_more {w : Script} {t : Desk} (h : More t.responses rs') (he : w.copiesForm t = true) :
+    w.copiesForm { t with responses := rs' } = true := by
+  unfold Script.copiesForm at he ⊢
+  cases hs : w.source with
+  | none => rfl
+  | some source =>
+    rw [hs] at he
+    simp only [Option.all_some] at he ⊢
+    split at he
+    · rename_i hj
+      rw [jobs_more h hj]
+      split at he
+      · rename_i hj'
+        simp only [jobs_more h hj']
+        exact he
+      · cases he
+    · cases he
+
+theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he : w.copiesAlike t = true) :
+    w.copiesAlike { t with responses := rs' } = true :=
+  let ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 he
+  Bool.and_eq_true_iff.2 ⟨copiesColumns_more h h1, copiesForm_more h h2⟩
 
 theorem entries_more {t : Desk} (h : More t.responses rs') {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y},
     t.entries j k s its = some y → Desk.entries { t with responses := rs' } j k s its = some y

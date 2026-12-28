@@ -180,6 +180,7 @@ reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の�
 reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
 reading_names Flowtract.Translate.step_view_statements_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "論理ビューのノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
+reading_names Flowtract.Translate.step_own_read_refused : "sha" => "SHA-256の計算", "n" => "ノード", "names" => "名前の一覧"
 reading_names Flowtract.Translate.step_assertion_refused : "sha" => "SHA-256の計算", "n" => "ノード", "names" => "名前の一覧", "view" => "ビュー名"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"

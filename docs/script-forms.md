@@ -116,6 +116,7 @@
 | `INSERT`、`UPDATE`、`DELETE`、`MERGE`、`TRUNCATE` | `insert` など | 済 | 書かない列の既定の値は、読むときに入れる。`UPDATE … FROM` は、`MERGE` として読む。どちらも読んだ木の側にあり、対応は述べていない |
 | `CREATE TABLE … AS`、列だけの `CREATE TABLE`（`TEMP`、`OR REPLACE`、`IF NOT EXISTS`） | `create` | 済 | `IF NOT EXISTS` も `Step.Ev` にある |
 | `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済 | 問い合わせに直した後の `Command` について |
+| クエリの前の文が、ノード自身のテーブルを `CREATE TABLE IF NOT EXISTS` で作るスクリプト | `parted`、`freshScript`、`rebuildScript` | 済 | テーブルが実行の前に無い場合と在る場合を、別のスクリプトとして読む。`step_said_run`、`step_live_run`、`step_branches_run` は、どちらの場合のものも含む（`Chosen` の `first`、`again`、`fresh`、`rebuild`）。1 つのジョブで送られることは、ほかと同じく要る。dbt の `pre-hook` は別のジョブなので、書かれたスクリプトから始まる定理（`step_said_run`、`step_live_run`）は述べず、答えの警告（`several_jobs`）が名前を挙げる |
 | `DROP TABLE [IF EXISTS]` | `drop` | 済 | |
 | 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
 | 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |

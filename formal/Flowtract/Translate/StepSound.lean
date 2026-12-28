@@ -401,7 +401,7 @@ def Renews (desk : String → Desk) (n : RawNode) (start : Start) (own : GoogleS
   文が、テンポラリでないテーブルとして作るか、変えるか、消すテーブルは、宣言した自分のテーブルか、`ws` のものである。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作か、クエリの前の文が、自分のテーブルをまず `CREATE TABLE IF NOT EXISTS` で作る、毎回作り直すテーブル（`parted`）。テーブルが無いときの文の並びも、在るときの文の並びも、同じ SQL から来る。`own` は、
   テーブルが無いときの文が残すテーブルで、在るときの文は、そのテーブルが在るものとして読む。全件更新は無い。`fading` は、文が分割の期限を設定したテーブルを
-  すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。操作でなければ、空。 -/
+  すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。同じ SQL を、期限を知らずに一度読んで求める。操作でなければ、空。 -/
 inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : List String → GoogleSql.Tree.Stage → Prop
   | query {stmt q} : queryOnly n = true →
       Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt →
@@ -427,7 +427,7 @@ inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List 
       operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → (desk "create").follows (.start n.name none (aroundTables n tables)) texts = true →
       (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → OriginWith snap desk ages tables moved n sql s.fading (.script ns (t.kept (operationOuts n ws)))
-  | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind.computed = false → (n.kind = .operation ∨ fading = []) → n.incremental = none → jobsOf n [] .create = .ok texts →
+  | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind.computed = false → (n.kind = .operation ∧ (∃ cs s0, Jobs (desk "create") 0 (.start n.name none (startOf n moved tables).there) texts cs s0 ∧ fading = s0.fading) ∨ fading = []) → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → KeepsOwn desk tables n texts →
       OriginWith snap desk ages tables moved n sql fading (.update c u none none)
@@ -793,7 +793,8 @@ theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source 
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
   obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
-  simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
+  have h := (Bool.and_eq_true_iff.1 h).1
+  simp only [Script.copiesColumns, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
     obtain ⟨t, ht, h⟩ := (Option.any_eq_true _ _).1 h
@@ -801,6 +802,23 @@ theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source 
     obtain ⟨f, hf, h⟩ := (Option.any_eq_true _ _).1 h
     rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff] at h
     exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2, of_decide_eq_true h2⟩
+  · cases h
+
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブの次のジョブから読んだ文が、分割を置き換える文の決まった形であり、置き換える分割が、対象のテーブルの分割と同じこと。 -/
+theorem Script.Ends.copyForm {w : Script} {desk : String → Desk} {ns s k source} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) :
+    ∃ cs m cs' m' key, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ Jobs (desk w.path) (k + 1) m ((w.texts.drop (k + 1)).take 1) cs' m' ∧
+      GoogleSql.Tree.copyForm? (desk w.path).env w.before.target source cs' = some key ∧ ∃ x, m.table? w.before.target = some x ∧ key.divides x = true := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
+  have h := (Bool.and_eq_true_iff.1 h).2
+  simp only [Script.copiesForm, hk, hs, Option.all_some, Option.getD_some] at h
+  split at h
+  · rename_i hj
+    split at h
+    · rename_i hj'
+      obtain ⟨key, h, h'⟩ := (Option.any_eq_true _ _).1 h
+      obtain ⟨x, hx, h'⟩ := (Option.any_eq_true _ _).1 h'
+      exact ⟨_, _, _, _, key, Desk.jobs_ok hj, Desk.jobs_ok hj', h, x, hx, h'⟩
+    · cases h
   · cases h
 
 theorem convertedAll_columns {node : String} : ∀ {ns : List GoogleSql.Tree.Node} {D : GoogleSql.Tree.Decls} {rs}, convertedAll node D ns = .ok rs →
@@ -1084,7 +1102,7 @@ theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables :
       cases ns.find? (·.name == x.node.name) <;> rfl
 
 theorem keptStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {ages : List Schema.Table} {x : Mentioned} {tables : List Schema.Table}
-    {texts fading : List String} {d : Done} {cols ex} (hq : queryOnly x.node = false) (hv : x.node.kind.computed = false) (hv' : x.node.kind = .operation ∨ fading = []) (hi : x.node.incremental = none)
+    {texts fading : List String} {d : Done} {cols ex} (hq : queryOnly x.node = false) (hv : x.node.kind.computed = false) (hv' : x.node.kind = .operation ∧ (∃ cs s0, Jobs (desk "create") 0 (.start x.node.name none (startOf x.node moved tables).there) texts cs s0 ∧ fading = s0.fading) ∨ fading = []) (hi : x.node.incremental = none)
     (hc : jobsOf x.node [] .create = .ok texts) (hw : KeepsOwn desk tables x.node texts)
     (h : keptStep sha desk D moved tables x (startOf x.node moved tables) texts fading = .ok (.done d cols ex)) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ OriginWith false desk ages tables moved x.node x.sql d.fading d.source ∧ (∀ t ∈ d.reads, t ∈ tables.map (·.table)) ∧
@@ -1138,7 +1156,7 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
           split at h
           · split at h
             · cases h
-            · exact keptStep_done hq (by rw [hv]; rfl) (.inl hv) hi hc ⟨_, _, Desk.jobs_ok h1, by unfold parted; rw [ite_eq_left hv]; exact hw⟩ h
+            · exact keptStep_done hq (by rw [hv]; rfl) (.inl ⟨hv, _, _, Desk.jobs_ok h1, rfl⟩) hi hc ⟨_, _, Desk.jobs_ok h1, by unfold parted; rw [ite_eq_left hv]; exact hw⟩ h
           · cases h
         · split at h
           · exact absurd h stopReasons_ne
@@ -3196,7 +3214,7 @@ theorem step_view_rows : ∃ rep ds cs, i.reading.report = some rep ∧
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
 * `c`、`u`、`refresh`、`rebuild` — 作成、更新、全件更新、テーブルが在るときの別の全件更新の文の並び
-* `fading` — 操作の文が、分割の期限を設定するテーブル。操作のほかでは空
+* `fading` — 操作の文が、分割の期限を設定するテーブル。操作の SQL を、期限を知らずに一度読んで求める（`x0`、`s0`）。操作のほかでは空
 * `tables` — 解析のときに宣言した表
 * `start` — スクリプトの前に分かっている名前
 * `own` — 作成の後のテーブル
@@ -3211,7 +3229,8 @@ theorem step_view_rows : ∃ rep ds cs, i.reading.report = some rep ∧
 theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh rebuild, n.source = .update c u refresh rebuild →
-      ∃ fading tables start own creation texts s1 s2, (fading = [] ∨ raw.kind = .operation) ∧
+      ∃ fading tables start own creation texts s1 s2,
+        (fading = [] ∨ raw.kind = .operation ∧ ∃ x0 s0, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none start.there) creation x0 s0 ∧ fading = s0.fading) ∧
         jobsOf raw [] .create = .ok creation ∧ (jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∨ raw.incremental = none ∧ texts = creation) ∧
         (createScript (fadingNode fading raw) start creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
         (updateScript (fadingNode fading raw) start own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧

@@ -162,7 +162,7 @@ reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの�
   "r" => "読んだ結果", "st" => "読んだ文", "joined" => "変数の表", "cs" => "直した並び", "t" => "前提の文"
 reading_phrase psSent (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :
     "{n}は、実行の種類{p}で、{s}の見えるところから、ジョブの文字列{ts}を送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
-  note "実行の種類には、作成、更新、全件更新がある。更新は、作成が残すテーブルが在るところから始まる。" := Translate.Sent d o n p s ts
+  note "実行の種類には、作成、更新、全件更新と、テーブルが在るときの全件更新がある。更新と、最後のものは、作成が残すテーブルが在るところから始まる。" := Translate.Sent d o n p s ts
 reading_noun psReadItem : "スクリプトの中で読んだ文" note "文の前に見えるもの、文、解析器の答え、文がすることと文の後に見えるものの組。" := Translate.ReadItem
 reading_phrase psReadItemDoes (z : Translate.ReadItem) : "{z}がすることと、その文の後に見えるものの組" := z.does
 reading_phrase psJobIn (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (ts : List String) (z : Translate.ReadItem) :

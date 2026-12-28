@@ -964,14 +964,14 @@ def versionsOf (d : Delivered) (n : CoreNode) : List String := n.versions.filter
 
 /-- A node of the dependency graph: its declared dependencies that are tables or views, the tables its translated query reads as its
 references (`Translate.step` has already compared what each query reads with the dependency information of the
-artifact). A node that keeps its content (`CoreNode.graphKind`) also has the references of its update: the tables the node reads and, if a statement of the update reads
+artifact). A node that keeps its content (`CoreNode.graphKind`) also has the references of a run in which its table is there: the tables the node reads and, if a statement of such a run reads
 it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
 node depends on it or reads it (`maker`), also where the project declares the table; `leftDeps` keeps which of these tables the node itself
 declares, `standIns` which operations stand there only for such a table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused. A version of a table at an earlier point in time (`Tree.Past`) is an input
 of its own, both a dependency and a reference, so that an assumption may be about it.
 
 意味: 変換したノード `n` の、依存グラフでの記録。成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
-あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`CoreNode.graphKind`）は、更新の処理の参照も持ち、更新の処理が自分のテーブルの
+あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`CoreNode.graphKind`）は、テーブルが在る場合の処理の参照も持ち、その処理が自分のテーブルの
 実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに残すテーブルは、依存先と参照では、それを残す操作に置き換え
 （プロジェクトが宣言しているテーブルでも同じ）、どのテーブルを依存先に挙げたかは、別に残す（`leftDeps`）。操作そのものを挙げていないことも残す（`standIns`）。文が名前で挙げる過去の版は、入力テーブルとして、依存先にも参照にも入る（`versionsOf`）。 -/
 def graphNode (d : Delivered) (n : CoreNode) : Dependency.Node :=
@@ -987,7 +987,7 @@ def graphNode (d : Delivered) (n : CoreNode) : Dependency.Node :=
 def graph (d : Delivered) : Dependency.Graph := { nodes := d.nodes.map d.graphNode, sources := d.inputs.map (·.table) }
 
 /-- 意味: どのノードの処理も、依存グラフでのそのノードの記録と合っていること（`stageDeclared`）。宣言された依存先だけを、決まった時点の内容で読み、
-自分のテーブルの、実行の前の内容を読むのは、更新の処理だけである。 -/
+自分のテーブルの、実行の前の内容を読むのは、実行の前にテーブルが在る場合の処理だけである。 -/
 def readsAgree (d : Delivered) : Bool :=
   let g := d.graph
   d.nodes.all fun n => (g.find? n.name).any fun nd => stageDeclared g nd n.stage

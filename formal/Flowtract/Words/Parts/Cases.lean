@@ -52,9 +52,9 @@ reading_phrase pcScriptReadsSame (w : Translate.Script) (t : Translate.Desk) (s 
   note "名前だけを、大文字と小文字を区別して比べる。順序は比べない。途中で読まないスクリプトでは真。dbt は、pre-hook の後に列を読む。" := w.readsSame t s
 reading_phrase pcScriptReadText (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) : "ツールが途中で読む列が、文を書くのに使った列と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}、最後の文の後に見える範囲：{s}）" := w.readText t s
 reading_phrase pcScriptSource (w : Translate.Script) : "{w}で、分割を複製のジョブで置き換えるときの、複製の元になる途中のテーブル（置き換えなければ値なし）" := w.source
-reading_phrase pcScriptCopiesAlike (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持ち、対象の分割とクラスタ化が作成の後と同じかどうか（読み取りの材料は{t}）"
-  note "途中のテーブルを作るジョブの後で比べる。同じ列を、同じ型と制限（NOT NULL、長さ）で、同じ順に持つこと。どちらかが無ければ偽。複製のジョブを使わないスクリプトでは真。" := w.copiesAlike t
-reading_phrase pcScriptCopiesText (w : Translate.Script) (t : Translate.Desk) : "複製の元の列が対象の列と違うか、対象の分割が作成の後と違うことを述べる文（スクリプト：{w}、読み取りの材料：{t}）" := w.copiesText t
+reading_phrase pcScriptCopiesAlike (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持ち、対象の分割とクラスタ化が作成の後と同じで、複製の代わりの文が、決まった形に読めるかどうか（読み取りの材料は{t}）"
+  note "途中のテーブルを作るジョブの後で比べる。同じ列を、同じ型と制限（NOT NULL、長さ）で、同じ順に持つこと。どちらかが無ければ偽。決まった形とは、中間テーブルの分割だけを置き換える文の並びで、その分割は、対象のテーブルの分割と同じでなければならない。複製のジョブを使わないスクリプトでは真。" := w.copiesAlike t
+reading_phrase pcScriptCopiesText (w : Translate.Script) (t : Translate.Desk) : "複製の元の列が対象の列と違うか、対象の分割が作成の後と違うか、複製の代わりの文が決まった形に読めないことを述べる文（スクリプト：{w}、読み取りの材料：{t}）" := w.copiesText t
 reading_phrase pcScriptMovedForm (w : Translate.Script) (t : Translate.Desk) : "スクリプト{w}の、要求のある文を読むときの、対象の分割とクラスタ化が、作成の後と違うかどうか（問い合わせ：{t}）" := w.movedForm t
 reading_phrase pcScriptUnlaid (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}のうち、対象を作るもののどれかが作らない、句が挙げる最初の列（どの文も作るなら値なし）"
   note "句が受け付ける型の列だけを、作る列に数える。" := w.unlaid? cs
@@ -236,7 +236,7 @@ reading_phrase pcDependencyNames (g : Dependency.Graph) (nd : Dependency.Node) (
   note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。操作なら、自分のテーブルの名前は、このノードが操作をその名前で挙げるときだけ入る。また、それが自分の名前のほかに残すテーブルのうち、このノードも依存先に挙げるものの、実行の後の名前も入る。" := dependencyNames g nd d
 reading_phrase pcReadsDeclared (g : Dependency.Graph) (r : Digest → Option Core.Stage) (n : String) :
     "ノード{n}の読むテーブルと、実行の前の状態の扱いが、{g}の記録に合うかの判定値（識別値からノードの処理を引く対応：{r}）"
-  note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録している更新の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n
+  note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録しているノードの、実行の前にテーブルが在る場合の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n
 
 /-! ## Declared rows (`Flowtract.Verify`) -/
 
