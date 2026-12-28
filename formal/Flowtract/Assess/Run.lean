@@ -549,7 +549,7 @@ def closureBelow (shown : String → String) (reports : Std.HashMap String NodeR
   C.flatMap fun x =>
     match reports[x]? with
     | some r => r.obstacles.map (shown x, ·)
-    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed", []⟩)]
+    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed", [], none⟩)]
 
 /-- 意味: 対象 `x` の閉包のノード。対象かその依存先に欠陥があって閉包が定まらなければ、依存をたどって
 着けるノード。 -/
@@ -566,7 +566,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
     | .ok (_, _, T) =>
       if asAsked asked T.exchanges then (some (Rests.of (targetContracts b pool t C) T), [])
       else (none, [⟨.matter .toolFailure, none, .conversion,
-        "the conversion of this target asks the analyzer something else than the diagnosis asked", []⟩])
+        "the conversion of this target asks the analyzer something else than the diagnosis asked", [], none⟩])
     | .error s => (none, [ofStop none s])
 
 theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted sha b.shared)} {asked : Std.HashMap String String}
@@ -594,7 +594,7 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
     (⟨if u.2.1 = "node kind" then .matter .nodeKind else Feature.ofSetting u.2.1, none, .artifact,
-      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2, []⟩ : Obstacle)
+      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2, [], none⟩ : Obstacle)
   match targetClosure b.shared.nodes b.shared.order n.name with
   | none =>
     -- the target has a defect, or depends on a node with one: whatever can be reached is reported

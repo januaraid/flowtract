@@ -121,15 +121,16 @@ def plainText (s : String) : String :=
 /-- 意味: 宣言を加えた解析を解析器が断ったときの説明。断りが、宣言した関数の名前を挙げるなら、宣言のしかたによる断りかもしれないと添える。 -/
 def rejectedText (s : String) : String :=
   let t := plainText s
-  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, without OVER and without ORDER BY in its arguments; the rejection can come from that declaration and not from the SQL.)"
+  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, with arguments of any type, and only an aggregate function with OVER; the rejection can come from that declaration and not from the SQL.)"
 
 /-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
 
 意味: 断る理由が、宣言した関数 `ds` のどれかに契約が無いというだけのものであること。解析器の答えの中の名前は、宣言した名前の最後の部分である。表関数のほかは、その前に `group` が付くので、
-宣言した関数だと分かる。表関数には付かないので、表関数に契約が無いという形の理由だけを、名前で比べる。 -/
-def lacking (ds : List Declared) : GoogleSql.Tree.ReadRefusal → Bool
+宣言した関数だと分かる。表関数には付かないので、表関数に契約が無いという形の理由だけを、名前で比べる。`known` は、契約のある関数の名前。そのどれかが同じ部分で終わるか、宣言した表関数の 2 つが同じ部分で終われば、
+どの関数の理由か決まらないので、「真」としない（理由は挙がる）。 -/
+def lacking (known : List String) (ds : List Declared) : GoogleSql.Tree.ReadRefusal → Bool
   | .function n _ => n.startsWith (group ++ ":")
-  | .external form n => if form = "table function" then ds.any fun d => d.result.isTable && d.path.getLast? == some n else n.startsWith (group ++ ":")
+  | .external form n => if form = "table function" then (ds.filter fun d => d.result.isTable && d.path.getLast? == some n).length == 1 && !known.any fun f => Feature.upper ((pathOf f).flatMap (·.splitOn ".") |>.getLastD "") == Feature.upper n else n.startsWith (group ++ ":")
   | _ => false
 
 /-! ## What is given to the analyzer -/
@@ -138,16 +139,20 @@ private def argument (kind : String) (type : List (String × List Val)) (options
   .msg (.mk "googlesql.FunctionArgumentTypeProto"
     ([("kind", [.enum kind])] ++ type ++ options ++ [("num_occurrences", [.int n])]))
 
-/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、どの型でも、いくつでもよい。 -/
+/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、どの型でも、いくつでもよい。集計関数は、`OVER` と、引数の中の `ORDER BY` などを付けて呼んでもよい。
+それが対応範囲にあるかは、変換が決める。BigQuery がその呼び出しを受け付けるかは、分からない。 -/
 def functionProto (name : String) (aggregate : Bool) (type : Msg) : Msg :=
   .mk "googlesql.FunctionProto"
-    [("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum (if aggregate then "AGGREGATE" else "SCALAR")]),
+    ([("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum (if aggregate then "AGGREGATE" else "SCALAR")]),
      ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
        [("argument", [argument "ARG_KIND_EXPR_ARBITRARY" []
           [("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" [("cardinality", [.enum "REPEATED"])])])] (-1)]),
         ("return_type", [argument "ARG_KIND_EXPR_FIXED"
           [("type", [.msg type])] [] 1]),
-        ("context_id", [.int 1])])])]
+        ("context_id", [.int 1])])])] ++
+      if aggregate then [("options", [.msg (.mk "googlesql.FunctionOptionsProto"
+        ([("supports_over_clause", [.bool true]), ("window_ordering_support", [.enum "ORDER_OPTIONAL"])] ++
+          ["supports_window_framing", "supports_order_by", "supports_limit", "supports_null_handling_modifier", "supports_having_modifier"].map (·, [.bool true])))])] else [])
 
 /-- 意味: 表関数の宣言の、解析器への書き方。表の引数は、どの列の表でもよく、ほかの引数は、どの型でもよい。結果の列は `cols`。 -/
 def tableProto (name : String) (tables : List Bool) (cols : List (String × GoogleSql.Core.SqlType)) : Msg :=

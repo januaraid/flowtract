@@ -115,6 +115,7 @@ import Flowtract.Pipeline
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
+import Flowtract.Examples.EffectContracts
 import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Builtin.CastLaws
 import Flowtract.GoogleSql.Core.Order
