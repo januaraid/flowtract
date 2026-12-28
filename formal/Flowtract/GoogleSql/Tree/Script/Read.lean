@@ -3928,6 +3928,17 @@ def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (Li
       | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
   | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
 
+/-- 意味: 問い合わせ `q` の列が、変数 `names` と同じ数だけあり、順に、変数の型と同じ型であること。 -/
+def Scope.sameTypes (s : Scope) (names : List String) (q : Stmt) : Bool :=
+  q.output.length == names.length && (names.zip q.output).all fun x => (s.var? x.1).any (·.type == x.2.2.type)
+
+/-- The page asks that "the INTO clause must contain values of the same type" ([PL] EXECUTE IMMEDIATE). BigQuery was seen to convert INT64 into FLOAT64 and to fail for the other pairs that were tried
+(2026-12-28); which pairs it converts is not documented, so none is accepted.
+
+意味: `INTO` の問い合わせの列の型が、変数の型と違うという理由。 -/
+def castInText : ReadRefusal := .value "script" "EXECUTE IMMEDIATE" "INTO with a value of another type than the variable; the documentation asks for the same type"
+  "a CAST to the type of the variable in the text of the query"
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
 def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -3960,12 +3971,16 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))
   | .into name place => do
     let q ← (← read m).1.asQuery
-    if q.picks place then s.setOf false [name] q else
+    if !s.sameTypes [name] q then refuse castInText
+    else if q.picks place then s.setOf false [name] q else
       notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
   | .refill columns => do
     let (r, joined) ← read m
     let x ← s.refilled columns r (r.commands s it.place joined)
     .ok ((x.1 ++ s.keyChecks x.2 x.1).map .other, x.2)
+  | .fits names => do
+    let q ← (← read m).1.asQuery
+    if s.sameTypes names q then .ok ([], s) else refuse castInText
 
 /-- 意味: 代入 `a` の変数のどれにも NULL を入れる代入。 -/
 def Assign.blank (a : Assign) : Assign := ⟨a.tables, a.cols, a.cols.map (nullOf ·.type), .singleRow ⟨[], false, []⟩⟩

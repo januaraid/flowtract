@@ -38,7 +38,7 @@ the pages do not contradict.
 | CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
 | transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
-| SET @@time_zone | the default zone of the statements behind it; it has to be the name of a zone | [SV] |
+| SET @@time_zone | the default zone of the statements behind it, also behind an EXECUTE IMMEDIATE whose text sets it ("If @@time_zone has been set earlier in the multi-statement query, the chosen time zone will apply to all date/time expressions"); it has to be the name of a zone | [SV]; observed on 2026-12-28 |
 | ASSERT | FALSE and NULL fail | [DBG]; `Command.Ev` |
 
 **Where the pages are silent**, each of these is permitted by a definition:
@@ -679,11 +679,12 @@ def Closes (m t t' : Memory) : Prop := t' = t ∨ (Unclosed m t ∧ RolledBack t
 
 * 普通に終われば、値を返して続く。RETURN は、普通の終わりと同じでも、スクリプトの全体を終えてもよい
 * 失敗すれば、値を返さずに失敗する
-* 中で始まったトランザクションが開いていれば、CALL が失敗してもよい -/
-def World.Returns (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop := ∃ k z,
-  (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
+* 中で始まったトランザクションが開いていれば、CALL が失敗してもよい
+* 既定の時間帯は、`own` が真なら、呼び出したときのものに戻っても、本体の終わりのものでもよい。偽なら、本体の終わりのもの -/
+def World.Returns (own : Bool) (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop := ∃ k z, (own = true ∨ z = true) ∧
+  ((∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
     (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Unclosed m t ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, R (.returned t) ∧ o = .returned (m.back k z t)) ∨
-    (∃ t t', R (.failed t) ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open)
+    (∃ t t', R (.failed t) ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open))
 
 /-- 意味: 呼び出しの深さの上限。[PL] CALL: 50。 -/
 def depthLimit : Nat := 50
@@ -697,7 +698,7 @@ def World.Calls (below : Code → Memory → Outcome → Prop) (m : Memory) (nam
     | none => o = .unknown
     | some p => if p.params.length = args.length ∧ ((givesBack p.params args).map (·.2)).Nodup then
         (Unmatched m (p.params.zip args) ∧ o = .failed m) ∨ W.During m (fun m M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
-          | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params args) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
+          | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns true m (givesBack p.params args) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) o
       else o = .failed m)
 
@@ -736,7 +737,7 @@ def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (
             | .error _ => .failed m
           else if ns.length = q.output.length then answered (W.Into N m (m.enter vs) q ns) (Assigned m ns)
           else fun o => o = .failed m) o
-      | .other p => if ns.length = 0 then W.Returns m [] (below p (m.enter vs)) o else o = .failed m) o
+      | .other p => if ns.length = 0 then W.Returns false m [] (below p (m.enter vs)) o else o = .failed m) o
 
 /-! ## Statements with other statements inside -/
 

@@ -215,19 +215,19 @@ theorem assigned_some {m : Memory} {ns : List String} : ∀ r, ∃ o, Assigned m
   | .ok _ => ⟨_, rfl⟩
   | .error _ => ⟨_, m, touched_self ns m, rfl⟩
 
-theorem returns_some {m : Memory} {l : List (String × String)} (h : ∃ o, R o) : ∃ o, W.Returns m l R o := by
+theorem returns_some {own : Bool} {m : Memory} {l : List (String × String)} (h : ∃ o, R o) : ∃ o, W.Returns own m l R o := by
   obtain ⟨o, h⟩ := h
-  have go : ∀ t, R (.on t) ∨ R (.returned t) → ∃ o, W.Returns m l R o := fun t h =>
+  have go : ∀ t, R (.on t) ∨ R (.returned t) → ∃ o, W.Returns own m l R o := fun t h =>
     (during_some (W := W) (m := t) fun t M => answered_some (outs_some M (m.back true true t) t l) (assigned_some (m := m.back true true t) (ns := l.map (·.2)))).elim
-      fun o h2 => ⟨o, true, true, .inl ⟨t, t, h, .inl rfl, h2⟩⟩
+      fun o h2 => ⟨o, true, true, .inr rfl, .inl ⟨t, t, h, .inl rfl, h2⟩⟩
   cases o with
   | on t => exact go t (.inl h)
   | returned t => exact go t (.inr h)
-  | failed t => exact ⟨_, true, true, .inr (.inr (.inr (.inl ⟨t, t, h, .inl rfl, rfl⟩)))⟩
-  | broke t => exact ⟨_, true, true, .inr (.inr (.inr (.inr (.inl ⟨t, .inl h, rfl⟩))))⟩
-  | again t => exact ⟨_, true, true, .inr (.inr (.inr (.inr (.inl ⟨t, .inr h, rfl⟩))))⟩
-  | unknown => exact ⟨_, true, true, .inr (.inr (.inr (.inr (.inr ⟨h, trivial⟩))))⟩
-  | going => exact ⟨_, true, true, .inr (.inr (.inr (.inr (.inr ⟨h, trivial⟩))))⟩
+  | failed t => exact ⟨_, true, true, .inr rfl, .inr (.inr (.inr (.inl ⟨t, t, h, .inl rfl, rfl⟩)))⟩
+  | broke t => exact ⟨_, true, true, .inr rfl, .inr (.inr (.inr (.inr (.inl ⟨t, .inl h, rfl⟩))))⟩
+  | again t => exact ⟨_, true, true, .inr rfl, .inr (.inr (.inr (.inr (.inl ⟨t, .inr h, rfl⟩))))⟩
+  | unknown => exact ⟨_, true, true, .inr rfl, .inr (.inr (.inr (.inr (.inr ⟨h, trivial⟩))))⟩
+  | going => exact ⟨_, true, true, .inr rfl, .inr (.inr (.inr (.inr (.inr ⟨h, trivial⟩))))⟩
 
 theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, ∃ o, below p m o) (m : Memory) (n : String) (as : List Argument) :
     ∃ o, W.Calls below m n as o := by
@@ -239,7 +239,7 @@ theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
       by_cases hl : p.params.length = as.length ∧ ((givesBack p.params as).map (·.2)).Nodup
       · simp only [ite_eq_left hl]
         obtain ⟨o, ho⟩ := during_some (W := W) (m := m) fun m M => answered_some (all_some (passes_some (W := W) M m) (p.params.zip as)) (Q := fun r o => match r with
-          | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params as) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
+          | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns true m (givesBack p.params as) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) fun
             | .ok _ => (returns_some (hb _ _)).elim fun o h => ⟨o, m.zone, .inl rfl, h⟩
             | .error _ => ⟨_, rfl⟩
@@ -260,7 +260,7 @@ theorem executes_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p
             | .error _ => .failed m
           else if ns.length = q.output.length then answered (W.Into N m (m.enter vs) q ns) (Assigned m ns)
           else fun o => o = .failed m) o
-      | .other p => if ns.length = 0 then W.Returns m [] (below p (m.enter vs)) o else o = .failed m) fun r => by
+      | .other p => if ns.length = 0 then W.Returns false m [] (below p (m.enter vs)) o else o = .failed m) fun r => by
     match r with
     | .error _ => exact ⟨_, rfl⟩
     | .ok (none, _) => exact ⟨_, .inl rfl⟩
@@ -438,15 +438,15 @@ theorem Within.choice {m : Memory} {e : Expr} {Y Y' N N' : Memory → Outcome �
     | some false => h' m
     | none => .refl
 
-theorem Within.returns {m : Memory} {l : List (String × String)} (h : Within R R') : Within (W.Returns m l R) (W.Returns m l R') := by
+theorem Within.returns {own : Bool} {m : Memory} {l : List (String × String)} (h : Within R R') : Within (W.Returns own m l R) (W.Returns own m l R') := by
   have h1 : ∀ t, R (.on t) ∨ R (.returned t) → R' (.on t) ∨ R' (.returned t) := fun _ => Or.imp (h _ nofun) (h _ nofun)
-  rintro o ho ⟨k, z, ⟨t, t', h2, h3⟩ | ⟨t, t', h2, h3⟩ | ⟨t, h2, h3⟩ | ⟨t, t', h2, h3⟩ | ⟨t, h2, h3⟩ | ⟨h2, h3⟩⟩
-  · exact ⟨k, z, .inl ⟨t, t', h1 t h2, h3⟩⟩
-  · exact ⟨k, z, .inr (.inl ⟨t, t', h1 t h2, h3⟩)⟩
-  · exact ⟨k, z, .inr (.inr (.inl ⟨t, h _ nofun h2, h3⟩))⟩
-  · exact ⟨k, z, .inr (.inr (.inr (.inl ⟨t, t', h _ nofun h2, h3⟩)))⟩
-  · exact ⟨k, z, .inr (.inr (.inr (.inr (.inl ⟨t, h2.imp (h _ nofun) (h _ nofun), h3⟩))))⟩
-  · exact ⟨k, z, .inr (.inr (.inr (.inr (.inr ⟨h o ho h2, h3⟩))))⟩
+  rintro o ho ⟨k, z, hz, ⟨t, t', h2, h3⟩ | ⟨t, t', h2, h3⟩ | ⟨t, h2, h3⟩ | ⟨t, t', h2, h3⟩ | ⟨t, h2, h3⟩ | ⟨h2, h3⟩⟩
+  · exact ⟨k, z, hz, .inl ⟨t, t', h1 t h2, h3⟩⟩
+  · exact ⟨k, z, hz, .inr (.inl ⟨t, t', h1 t h2, h3⟩)⟩
+  · exact ⟨k, z, hz, .inr (.inr (.inl ⟨t, h _ nofun h2, h3⟩))⟩
+  · exact ⟨k, z, hz, .inr (.inr (.inr (.inl ⟨t, t', h _ nofun h2, h3⟩)))⟩
+  · exact ⟨k, z, hz, .inr (.inr (.inr (.inr (.inl ⟨t, h2.imp (h _ nofun) (h _ nofun), h3⟩))))⟩
+  · exact ⟨k, z, hz, .inr (.inr (.inr (.inr (.inr ⟨h o ho h2, h3⟩))))⟩
 
 theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m, Within (B p m) (B' p m)) : ∀ (p : Code) (m : Memory), Within (p.Step W B m) (p.Step W B' m)
   | .skip, _ | .function .., _ | .raise _, _ | .leave, _ | .next, _ | .return, _ | .procedure .., _ | .commit, _ | .tables _, _ | .declare .., _ | .set .., _

@@ -81,5 +81,6 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 | V9 | 同じく、FLOAT64 か NUMERIC を INT64 に、INT64 を STRING に、STRING を DATE に入れる | どれも失敗した（`Value returned by Dynamic SQL has type X which is not assignable to variable v of type Y`） |
 
 **Flowtract での扱い。** 公式文書が述べない所では、書かれたスクリプトの意味（`Script.Reference`）は、文書と矛盾しないどの読み方も許す。観測は、読んだ文が必ず許すべきものを示すだけで、意味を狭める根拠にはしない。V1〜V3 でも、名前ごとに値と時刻が違うことを許す。
+手続きの中の `RETURN`（V4）、`SET @@time_zone` の後の CALL（V5）、手続きの中の `SET @@time_zone`（V6）、変数と違う型の列の `INTO`（V8・V9）は、断る。V7 は、文書の「前に設定した時間帯は、すべての日付と時刻の式に及ぶ」に従い、後に残ると読む。
 
 有限回の観測で、証明ではない。

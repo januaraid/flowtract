@@ -18,8 +18,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceMade
 What `Matched` asks besides the shape: variables of a type whose values are stored as they are (`Ty.steady`); read assignments that compute the written values (`Computes` with `Takes`, or `Splits`); one read statement for each name of a DECLARE (`GivesOne`);
 handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
 a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Prologue`, and the premise on
-`World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
-default time zone; a transaction that begins and ends in the same list of statements (`alike` regroups the list by `seq_assoc`), without DDL on what is permanent, and with ROLLBACK without a change of a variable, a function or the default time
+`World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function, and bodies of procedures
+that set no default time zone; a transaction that begins and ends in the same list of statements (`alike` regroups the list by `seq_assoc`), without DDL on what is permanent, and with ROLLBACK without a change of a variable, a function or the default time
 zone that was there before (`Undoes`, with its premise that the rows of a table fit the columns by which it is read); statements that change neither rows nor columns, CREATE FUNCTION and CREATE OR REPLACE PROCEDURE, when nothing outside refuses them (`World.refuses`; for the first the premise is the delivered one, `World.Confirmed`); for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
 places: this is `Core.MomentsFit.ordered`, for the statements of the script. What is assumed of the world stands in `Script.ReferenceSim`.
 -/
@@ -130,8 +130,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | zone {Γ : Scene} {e : Expr} {z : Value} : e.Meets (.within rd) → (∀ N m r, (W.frozen S).Eval N m e r → r = .ok z) → W.isZone z → Matched W S P rd wr Can R Γ (.zone e) .done { Γ with zone := z }
   | execute {Γ Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
       Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p) →
-      (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → Γ'.zone = Γ.zone → (∀ x ∈ Γ.vars, Spares R x.1 f) →
-      Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) f)) { Γ with procs := Γ'.procs }
+      (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → (∀ x ∈ Γ.vars, Spares R x.1 f) →
+      Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) f)) { Γ with procs := Γ'.procs, zone := Γ'.zone }
   | lookup {Γ : Scene} {a b : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {q : Stmt} {x : Bool} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
       Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) →
       q.scan.Meets (.within rd) → R.stmt b = .other (.query x q) → (∀ C, VarTypes.Sees (R.vars b) (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) →
@@ -220,7 +220,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | each hu hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC (fun N m r hw h => hrow N m r (listed_same hS hw hu ▸ h)) hq hy hx hP' hl hf h1
   | hold hn _ h1 => exact .hold (fun _ _ h => h.1.unseen hn) h1
   | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, (Memory.later h.2 hk : (m.at k).Past s.2)⟩)
-  | execute he hu ht hd hr _ hf hg hz hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hg hz hk
+  | execute he hu ht hd hr _ hf hg hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hg hk
   | lookup he hu ht hd hr hq hs hv hW => exact sim_lookup hS hP ht he hu hd hr hq hs hv hW
   | into he hu ht hd hr hq hv hW hf hx => exact sim_into hS hP ht he hu hd hr hq hv hW hf hx
   | intos he hu ht hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf => exact sim_intos hS hP ht he hu hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf

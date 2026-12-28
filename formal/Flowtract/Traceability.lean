@@ -2045,7 +2045,7 @@ def requirements : List Entry := [
           technical := [.list [
             "SET (a, b) = 式：式に許される STRUCT のどのフィールドの並びも、式に許されるどのエラーも、直した問い合わせに許される（fields_permits）。フィールドごとの値は、1 つずつ順に計算するように分けるが、それで失われる値は無く、式がエラーになりうるなら、分けた後もエラーになりうる（layered_permits）。",
             "INTO：書いた文が、かっこの中の問い合わせの、ただ 1 つの行の値を返すだけの形に読めたことを計算で確かめる（item_into）。この形の文は、行が無ければ NULL を、1 行ならその値を、2 行以上ならエラーを許す（picks_permits）。",
-            "変数が 2 つ以上の INTO：問い合わせは 1 回だけ実行してテーブルに控え、変数ごとの文が、そのテーブルの、その変数の場所だけを読むことも確かめる（held_permits）。",
+            "変数が 2 つ以上の INTO：問い合わせは 1 回だけ実行してテーブルに控え、変数ごとの文が、そのテーブルの、その変数の場所だけを読むことも確かめる（held_permits）。問い合わせの列は、変数と同じ型でなければ断る（item_fits）。",
             "渡された変換のどのスクリプトの、どの INTO の文も、この形に読めたものである（step_into）。INTO の文とは、書き直しが、そう印を付けた文である。契約が答えるもののほかは、EXECUTE IMMEDIATE のどれもが、書き直しの規則で置き換えられることは、step_effects が述べる。契約が答えるものは、契約が宣言した効果に置き換える。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。",
@@ -2058,7 +2058,7 @@ def requirements : List Entry := [
             who := "計算した SQL の結果を、件数と合計の 2 つの変数に受け取るスクリプトを検証するデータ開発者"
             situation := "2 つの変数の値が入れ替わって扱われていないかが気になる"
             wants := "どの変数にも、その場所の列の値が入るものとして検証されていると分かる" } },
-        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits, ``Flowtract.Translate.step_into] },
+        statements := [``Flowtract.GoogleSql.Tree.fields_permits, ``Flowtract.GoogleSql.Tree.layered_permits, ``Flowtract.GoogleSql.Tree.item_into, ``Flowtract.GoogleSql.Tree.item_fits, ``Flowtract.GoogleSql.Tree.picks_permits, ``Flowtract.GoogleSql.Tree.held_permits, ``Flowtract.Translate.step_into] },
       { title := "定数の配列か、整数の GENERATE_ARRAY についての FOR は、問い合わせの行の数だけ書き並べてあり、どの回の変数の値も、問い合わせのその場所の行である",
         description := {
           summary := "FOR の問い合わせそのものも解析に渡し、回ごとに書いた定数と、列の名前、型、値を比べる。違っていれば断る。"

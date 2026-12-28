@@ -193,7 +193,7 @@ theorem step_refilled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
           z.before.table? u.name = some y ∧ u.limits = y.limits ∧ ∀ c ∈ u.cols, ∃ n ∈ columns, GoogleSql.Tree.sameColumn c.name n = true)) :=
   step_every_statement (fun _ _ hr _ _ hk => GoogleSql.Tree.item_refilled hr hk) h
 
-/-- 題名: 渡された変換のどのスクリプトでも、EXECUTE IMMEDIATE … INTO の文は、どれも、書いたとおりの形の問い合わせとして読まれている
+/-- 題名: 渡された変換のどのスクリプトでも、EXECUTE IMMEDIATE … INTO の文は、どれも、書いたとおりの形で、変数と同じ型の列を持つ問い合わせとして読まれている
 
 述べていないこと: どの文が INTO の文か。それは、書き直しが付けた印（`.into`）による。書いた形の問い合わせが、元の文のとおりの値を変数に入れること。`GoogleSql.Tree.picks_permits` と `held_permits` が、形についての仮定の下で述べる。
 
@@ -208,7 +208,7 @@ theorem step_refilled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 * `joined` — ソースの行に値を足す変数のテーブル -/
 theorem step_into {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d (OfScripts i d (OfStatements fun t z => ∀ n p, z.item.kind = .into n p →
-      ∃ q joined, z.item.raw t.env z.before z.answer = .ok (.query q, joined) ∧ q.picks p = true)) :=
+      ∃ q joined, z.item.raw t.env z.before z.answer = .ok (.query q, joined) ∧ q.picks p = true ∧ z.before.sameTypes [n] q = true)) :=
   step_every_statement (fun _ _ hr _ _ _ hk => GoogleSql.Tree.item_into hr hk) h
 
 end Flowtract.Translate

@@ -1012,7 +1012,8 @@ structure Held where
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
 `place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。`rounds` が 0 なら、行が無いことを確かめるだけで、文は続かない。
 何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。`refill` は、契約の述べる処理が行だけを変えるテーブルの、いまの行をすべて除き、書かれた INSERT の行を入れる文で、
-`columns` は、契約の関数の結果の列。テーブルのすべての列がそこに無ければ、断る。 -/
+`columns` は、契約の関数の結果の列。テーブルのすべての列がそこに無ければ、断る。
+`fits` は、2 つ以上の変数への INTO の問い合わせ。何もせず、列の型が、変数 `names` の型と同じことだけを確かめる。違えば、断る。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -1025,6 +1026,7 @@ inductive ItemKind where
   | listed (round rounds : Nat)
   | into (name : String) (place : Option Held)
   | refill (columns : List String)
+  | fits (names : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: Flowtract が、スクリプトの条件か RAISE のために書いた文の役目。変数は、名前か、変数のテーブルの名前で書く。文を実行するかどうかは、役目ではなく、`Script.Item.gate` が決める。
@@ -1078,7 +1080,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ | .fits _ => false
 
 /-- 意味: `SELECT 式, …` の値を、1 つずつ別の変数に入れる文であること。 -/
 def ItemKind.assigns : ItemKind → Bool
@@ -1546,7 +1548,7 @@ def textNote (t : String) : String :=
     " BigQuery looks at this text only when it runs it, so compiling the script does not show that it is valid. Confirm outside that it is."
 
 /-- 意味: 問い合わせ `q` のただ 1 つの行を、変数 `names` に入れる文。行が無ければ NULL、2 行以上ならエラー。変数が 2 つ以上なら、問い合わせを 1 回だけ実行するために、
-一時テーブルに入れてから読む。列の型は、変数の型。 -/
+一時テーブルに入れてから読む。テーブルの列の型は、変数の型。問い合わせの列の型も同じことを、先に確かめる（`ItemKind.fits`）。 -/
 def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (names : List String) : V (List Piece) := do
   let _ ← mapV (st.target "EXECUTE IMMEDIATE") names
   distinctTargets "EXECUTE IMMEDIATE" names
@@ -1559,7 +1561,7 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
     let name := "flowtract_into_" ++ toString start
     let table := "`" ++ name ++ "`"
     let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
-    .ok (⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
+    .ok (⟨.fits names, q, hides⟩ :: ⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
       names.zipIdx.map fun (n, i) => ⟨.into n (some ⟨name, i, names.length⟩), "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
 
 /-- 意味: 実行する文字列の式 `e` の値が、スクリプトだけからは分からないことの、理由になる変数を挙げる文。そのような変数が無ければ、空。 -/

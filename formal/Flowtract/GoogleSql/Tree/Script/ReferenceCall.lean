@@ -293,7 +293,8 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
     refine (lookup_zip_map (List.mem_map_of_mem hx)).trans ?_
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm.scope.symm ▸ hx : x ∈ m.vars.map _)
     simp [(hm.vars z hz).2]
-  have back := hm.back (k := k) (z := z) (h'.1.at j) hf hg (hz'.trans hz.symm) b1 b2
+  have back := hm.back (k := k) (z := z) (h'.1.at j) hf hg (.inr (hz'.trans hz.symm)) b1 b2
+  rw [hz', ← hz] at back
   -- the values that come back
   have t1 : Holds Γ'.vars (outs.map (·.1)) (outs.map fun o => (o.2.2, .keep)) := each_maps fun o ho => (hc.types o ho).1
   have t2 : Holds Γ.vars (outs.map (·.2.1)) (outs.map fun o => (o.2.2, .keep)) := each_maps fun o ho => (hc.types o ho).2.1
@@ -444,7 +445,7 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
     · simp only [Memory.enter, Memory.at, Scene.called, r1, r2, r3]
   refine Meets.append (L1 := fun t v => t = m ∧ v = u) (t := m) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hbl hy) (fun t w h => h.1.saved.trans (hg.trans hm.1.saved.symm)) (fun k1 z t1 w h13 h14 o h12 => ?_) h2
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hbl hy) (fun t w h => h.1.saved.trans (hg.trans hm.1.saved.symm)) (fun k1 z t1 w _ h13 h14 o h12 => ?_) h2
   exact backs_meets hb hm'.1 hf hg hz hz' h14 (fun x hx => (ends_keeps (hk x hx) h13).trans (h8 x hx)) h12
 
 end Flowtract.GoogleSql.Tree.Reference
