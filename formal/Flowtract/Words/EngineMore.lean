@@ -388,7 +388,7 @@ reading_noun exTreeE : "例の空のテーブル e の走査" := GoogleSql.Tree.
 
 reading_noun dataformMaterializedOptionFields : "additionalOptions に書けるマテリアライズドビューのオプションの表" := Adapter.Dataform.materializedOptionFields
 reading_phrase dataformOptionsOf (a : Adapter.Json) : "Dataform のアクション{a}の additionalOptions に使うオプションの表" := Adapter.Dataform.optionsOf a
-reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
+reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のビューかマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
 reading_phrase dataformMaterializedPremises (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}について、外で確認する事実の一覧" := Adapter.Dataform.materializedPremises t
 reading_phrase dbtMaterializedPremises (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}について、外で確認する事実の一覧" := Adapter.Dbt.materializedPremises e
 reading_phrase dbtOutsideHookProblems (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}の、transaction が false なので扱えないフックの一覧" := Adapter.Dbt.outsideHookProblems e
