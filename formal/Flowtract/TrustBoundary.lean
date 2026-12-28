@@ -1500,7 +1500,8 @@ formal model. What it rests on and does not establish:
   finds every further obstacle (it lists all that the conversion states,
   `Assess.analysed_reasons`), and what the words of a statement the analyzer rejects mean (the
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
-  function (basis `provisional`) are those of the statement with the real function. None of
+  function (basis `provisional`) are those of the statement with the real function; for a function whose result type a statement
+  of the project writes (basis `statedType`), that this type was read rightly (`Provisional.madeIn`). None of
   these can put a target within the range.
 * **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
   compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what

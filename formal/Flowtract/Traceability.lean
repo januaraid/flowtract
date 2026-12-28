@@ -6351,7 +6351,16 @@ def requirements : List Entry := [
             { what := "渡したメタデータが、今のプロジェクトが作るテーブルの列と同じであること"
               how := "上流の SQL が作る列と、メタデータの列を見比べる。違えば、仮の列で見つかった妨げは当てにならない" }]
           limits := "命題が述べるのは、渡される結果の、調べたノードのどれについても、依存先に宣言したか、クエリが読むと分かったテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、妨げが挙がることである。読んだときに診断が先に済んでいなかったテーブル（依存の順で後にあり、宣言せずに読んだものなど）を、メタデータの列で読んだときも、妨げが挙がる（early_reported）。成果物に欠陥のあるノードは調べないので、除く。妨げのあるテーブルが範囲内とされないことは、条件 1 の命題による。仮の列で見つかった妨げが、実際の列でもあることは述べていない。" },
-        statements := [``Flowtract.Assess.assumed_told, ``Flowtract.Assess.assumed_reported, ``Flowtract.Assess.early_reported, ``Flowtract.Assess.below_listed, ``Flowtract.Assess.inRange_iff] }],
+        statements := [``Flowtract.Assess.assumed_told, ``Flowtract.Assess.assumed_reported, ``Flowtract.Assess.early_reported, ``Flowtract.Assess.below_listed, ``Flowtract.Assess.inRange_iff] },
+      { title := "契約の無い関数の型に、それを作る文の書いた型を使って調べたとき、契約が無いという妨げは残る。その型に頼る列を持つテーブルを読むノードには、そうしたことが妨げとして必ず挙がり、それによって範囲内になるテーブルは無い",
+        description := {
+          summary := "プロジェクトの文が関数を作り、結果の型（表関数では列）を書いていれば、診断はその型を、最初で唯一の候補として使う。型を推測しないので、その関数を呼ぶ文のほかの妨げと、出力の列が分かり、下流のテーブルも調べられる。型が書かれていないときは、型を仮定した診断のままで、列は下流に渡さない。"
+          scene := some {
+            who := "利用者に頼まれて診断を進めている外部の AI"
+            situation := "上流のテーブルが、プロジェクトの定義した JavaScript の関数を呼んでいて、まだ契約が無い"
+            wants := "契約を書く前に、その関数を使うテーブルと、その先のテーブルに、ほかにどのような妨げがあるかを知る" }
+          limits := "型を読むのは、そのノードについて契約を宣言できる関数だけである。作る文が依存閉包の外にあるもの、作る文が複数あって書いた型が違うもの、一時的な関数、スクリプトの中の文の呼び出しでは使わない。関数の引数の型が、作る文の書いた型に合うことは、調べない。合わなければ、契約を宣言した後の解析で断られる。命題が述べるのは、読むほかのテーブルについてで、ノードが自分のテーブルを読むことと、ビューの前後の文を持つノードのテーブルは除く（自分のクエリの妨げは残る）。文の書いた型を正しく読んだこと（madeIn）と、解析器の答えは、証明していない。" },
+        statements := [``Flowtract.Assess.behind_told, ``Flowtract.Assess.stated_reported, ``Flowtract.Assess.Provisional.stated_once] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",

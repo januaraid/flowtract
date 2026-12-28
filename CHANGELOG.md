@@ -21,6 +21,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **`flowtract assess` uses the result types that the project writes.** Where a function without an external contract is made by a `CREATE FUNCTION`, `CREATE AGGREGATE FUNCTION` or
+  `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
+  output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
+  basis `statedType`, a new value `sqlAndStatedTypes` of `columnsFrom`, and the feature `examined with columns that rest on a function without an external contract` on every node that reads such a table.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
   there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
   statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
