@@ -86,8 +86,8 @@ theorem laid_taken {c : RawTable} {t : ScopeTable} (h : c.copies = true) : (c.la
 
 theorem inherited_left {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {r : ScopeTable × Scope} (h : s.inherited what name source cols os = .ok r) :
     (∀ n ∈ s.fading, n ∈ r.2.fading) ∧ (source ∈ s.fading → (s.table? source).isSome = true → name ∈ r.2.fading) ∧ (match s.table? source with
-      | some x => r.1 = { x with name := name, made := true }
-      | none => r.1 = ⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, none, false, (([], []), some source), true, none⟩) := by
+      | some x => r.1 = { x with name := name, made := true, handed := x.hands }
+      | none => r.1 = ⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, none, false, (([], []), some source), true, none, none⟩) := by
   unfold Scope.inherited Scope.relies at h
   dsimp only at h
   split at h

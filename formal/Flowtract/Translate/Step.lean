@@ -2238,7 +2238,7 @@ def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
   else (e.leaves.filter fun t => fold t.name == fold s).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
   -- the demand for a partition filter: `demandsFilter`
-  | ⟨_name, _cols, _limits, _made, defaults, even, _filtered, _expires, _laid, _steady, _drawn⟩ =>
+  | ⟨_name, _cols, _limits, _made, defaults, even, _filtered, _expires, _laid, _steady, _drawn, _handed⟩ =>
     if even.isSome && !own then some (over "which has a default rounding mode")
     else if !t.limited.isEmpty then some (over ("whose columns have limits: " ++ ", ".intercalate t.limitTexts))
     else if defaults.any fun d => match d with
