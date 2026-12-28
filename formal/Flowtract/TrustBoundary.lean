@@ -777,9 +777,9 @@ formal model. What it rests on and does not establish:
   in the model only.
   The expression `WITH(a AS …, …, result)` has the meaning of the expression written for it: the result with the variables put in their places, or a
   subquery that computes them in order (`GoogleSql.Tree.withBody`). Proved: the first form permits every result of computing the variables in order
-  (`GoogleSql.Tree.withExpr_direct`), and so does the second where the types have values, every variable has a column number of its own that no column
-  around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
-  columns so is trusted and not checked. A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
+  (`GoogleSql.Tree.withExpr_direct`), and so does the second wherever the conversion accepts it (`GoogleSql.Tree.withExpr_read`). How the analyzer numbers the
+  columns is not trusted here: the conversion refuses a `WITH`, written as a subquery, in which a variable has no number of its own or its expression or a later one reads another column with
+  that number (`GoogleSql.Tree.withCheck`). A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
   branch that is not taken, and every variable has one value for all its uses (`GoogleSql.Tree.withExpr_arguments`).
 * **Functions with a parameter of ANY TYPE, or with a query in the body.** The body of the first has no types before a call; for the second the replacement of a call is not proved. Flowtract gives the text of the body to the analyzer with every statement that can call it, and
   asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that

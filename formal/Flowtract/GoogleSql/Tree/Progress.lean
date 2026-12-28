@@ -576,7 +576,8 @@ theorem Expr.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxR
         obtain ⟨v, h3⟩ := Option.ne_none_iff_exists'.1 h3
         exact ⟨_, .getField h2 h3⟩
   | .withExpr t vs a b, _, _, h => fun r hr => by
-    simp only [Expr.conv] at h
+    simp only [Expr.conv, bind_ok] at h
+    obtain ⟨_, -, h⟩ := h
     obtain ⟨res, h1⟩ := Expr.run hw hx hO b h r hr
     exact ⟨res, .withExpr h1⟩
   | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
