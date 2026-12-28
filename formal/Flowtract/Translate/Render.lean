@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
@@ -289,14 +290,43 @@ def sizeName : SizeKind → String
   | .rowNumber => "rowNumber"
   | .length => "length"
 
-/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。 -/
-def sizeAsk : SizeKind → Ask
-  | .count => { en := "Every number of rows that a COUNT gives in this run is within INT64."
-                ja := "この実行で COUNT が返すどの行数も、INT64 に収まる。" }
-  | .rowNumber => { en := "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
-                    ja := "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。" }
-  | .length => { en := "Every length of a string or an array that this run measures or builds is within INT64."
-                 ja := "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。" }
+/-- 意味: 許された実行の違いうるところのそれぞれを、前提の文が述べる句（英語、日本語）。種類は、`GoogleSql.Core.Freedom` が挙げる。 -/
+def freedomText : GoogleSql.Core.Freedom → String × String
+  | .order => ("in whatever permitted order it evaluates the parts of a statement", "文の部分をどの許された順で計算しても")
+  | .dropped => ("also on rows that a condition or a join drops", "条件や結合が落とす行の上で計算しても")
+  | .result => ("whichever permitted result it chooses (RAND, ANY_VALUE, LIMIT without a total order)", "許されたどの結果を選んでも（RAND、ANY_VALUE、全順序の無い LIMIT など）")
+  | .external => ("whichever permitted answer an external call gives", "外部の処理が許されたどの答えを返しても")
+
+/-- 意味: 容量の前提が当てはまる所を述べる文を、つなぐ順に並べたもの（英語、日本語）。実行環境が計算しうるどの所でもよく、許された実行の違いうるところの、どれについてもである。
+証明目標の仮定（`GoogleSql.Core.Closure.SizeFits`）は、許されたどの実行についても、その中で計算しうるどの大きさについても述べるので、文もそう述べる。 -/
+def everywhere : List String × List String :=
+  (", wherever the engine may evaluate it in this run: " :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).1).intersperse ", " ++ ["."],
+    "この実行の中で、実行環境が計算しうるどの所でも成り立つものとする。" :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).2).intersperse "、" ++ ["、である。"])
+
+/-- 意味: 1 種類の大きさについての、容量の前提。`en` と `ja` は、何が INT64 に収まるかを、つなぐ順に並べたもの。大きさを測る関数の名前は、1 つの要素にする。 -/
+def capacityAsk (en ja : List String) : Ask :=
+  { en := String.join (en ++ everywhere.1)
+    ja := String.join (ja ++ everywhere.2)
+    more := "This is a premise about the capacity of the execution environment. It says nothing about the business data."
+    moreJa := "これは実行環境の容量についての前提であり、業務のデータについては何も述べない。" }
+
+/-- 意味: 種類ごとの、何が INT64 に収まるか（英語、日本語）。 -/
+def sizeParts : SizeKind → List String × List String
+  | .count => (["Every number of rows that a ", "COUNT", ", ", "COUNT(DISTINCT …)", " or ", "COUNTIF", " counts is within INT64"],
+      ["COUNT", "、", "COUNT(DISTINCT …)", "、", "COUNTIF", " が数えるどの行数も、INT64 に収まる。"])
+  | .rowNumber => (["Every number that ", "ROW_NUMBER", ", ", "RANK", " or ", "DENSE_RANK",
+        " gives is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE"],
+      ["ROW_NUMBER", "、", "RANK", "、", "DENSE_RANK",
+        " が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。"])
+  | .length => (["Every length, position, distance or number of bits of a string or a byte sequence that is measured (", "LENGTH", ", ", "CHAR_LENGTH", ", ", "BYTE_LENGTH", ", ",
+        "STRPOS", ", ", "EDIT_DISTANCE", ", ", "BIT_COUNT", ", and the length limit of a column), and the length of every array that is built (", "ARRAY_AGG", " without LIMIT, ",
+        "ARRAY_CONCAT_AGG", ", ", "ARRAY_CONCAT", ", ARRAY(subquery), ", "SPLIT", ", ", "TO_CODE_POINTS", "), is within INT64"],
+      ["測るどの文字列とバイト列の長さ、位置、距離、ビットの数（", "LENGTH", "、", "CHAR_LENGTH", "、", "BYTE_LENGTH", "、", "STRPOS", "、", "EDIT_DISTANCE", "、", "BIT_COUNT",
+        " と、列の長さの制限）も、作るどの配列の長さ（LIMIT の無い ", "ARRAY_AGG", "、", "ARRAY_CONCAT_AGG", "、", "ARRAY_CONCAT", "、ARRAY(副問い合わせ)、", "SPLIT", "、", "TO_CODE_POINTS",
+        "）も、INT64 に収まる。"])
+
+/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。大きさを測るどの処理も、その種類の文が名指しする（`Verify.size_named`）。 -/
+def sizeAsk (k : SizeKind) : Ask := capacityAsk (sizeParts k).1 (sizeParts k).2
 
 /-- 意味: 実行環境の容量についての前提の文。 -/
 def sizeStatement (k : SizeKind) : String := Ask.full [sizeAsk k]

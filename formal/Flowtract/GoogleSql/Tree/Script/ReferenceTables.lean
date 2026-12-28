@@ -71,11 +71,35 @@ instance : CoeFun AtPlace fun _ => String → Option (Option (List (List Value))
 /-- 意味: いつも成り立つ条件。 -/
 def AtPlace.any : AtPlace := ⟨fun _ _ => True, fun _ _ => trivial⟩
 
-/-- 意味: スクリプトが、まだ何も書いていないこと。 -/
-def AtPlace.nothing : AtPlace := ⟨fun _ x => x = none, fun _ h => nomatch h⟩
+/-- 意味: 内容が `y` だったテーブルの、行がいくつか消えた後の内容が `x` でありうること。 -/
+def Since : Option (Option (List (List Value))) → Option (Option (List (List Value))) → Prop
+  | some (some l), x => ∃ l', x = some (some l') ∧ l'.Sublist l
+  | y, x => x = y
+
+theorem Since.refl : ∀ x, Since x x
+  | some (some l) => ⟨l, rfl, .refl l⟩
+  | some none | none => rfl
+
+theorem Thinned.sublist {g : List Value → Prop} {l l' : List (List Value)} (h : Thinned g l l') : l'.Sublist l := by
+  induction h with
+  | nil => exact .slnil
+  | keep _ ih => exact ih.cons_cons _
+  | lose _ _ ih => exact ih.cons _
+
+/-- Where the script starts with nothing, this says that it has written nothing yet.
+
+意味: スクリプトが、まだ何も書いておらず、状態は始まりの `O` のままか、そこから行が消えたものであること。 -/
+def AtPlace.since (O : State) : AtPlace := ⟨fun n x => Since (O.lookup n) x, fun {n g l l'} hg h => by
+  cases hO : O.lookup n with
+  | none => rw [hO] at h; cases h
+  | some y => cases y with
+    | none => rw [hO] at h; cases h
+    | some k => rw [hO] at h; obtain ⟨_, e, h⟩ := h; cases e; exact ⟨l', rfl, hg.sublist.trans h⟩⟩
 
 /-- 意味: 状態 `st` で、どの名前についても、条件が成り立つこと。 -/
 def AtPlace.Met (J : AtPlace) (st : State) : Prop := ∀ n, J n (st.lookup n)
+
+theorem AtPlace.since_met (O : State) : (AtPlace.since O).Met O := fun n => Since.refl (O.lookup n)
 
 /-- 意味: 条件のうち、文が書いた直後の内容についての部分。 -/
 def AtPlace.written (J : AtPlace) : String → Option (List (List Value)) → Prop := fun n c => J n (some c)

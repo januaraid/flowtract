@@ -15,7 +15,7 @@ The statements themselves are abstract (`α`), and so is what they do (`World`):
   turn failures the model does not know (quota, access rights, a conflict) into successful runs.
 * Otherwise the condition is evaluated once and written to two flags, one per branch. A flag contains the flag around it, so that one flag per statement is enough.
 
-RETURN is not here: `Script.Items` accepts it only where nothing would follow.
+RETURN is not here: `Script.Items` accepts it where nothing follows, and where it ends the THEN part of an IF, whose ELSE part then takes what follows (`onward`). In both cases nothing is left to skip in the script that is read.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Control

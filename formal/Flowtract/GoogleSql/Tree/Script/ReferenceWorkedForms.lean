@@ -119,10 +119,10 @@ def Plain : List (String × Ty) → Prop
   | [] => True
   | (n, t) :: V => (t = int ∨ t = boolTy) ∧ held n = true ∧ n ∉ (keeping V).vars.map (·.1) ∧ (∀ x ∈ V, V.lookup x.1 = some x.2) ∧ Plain V
 
-theorem declares_fit : ∀ {V : List (String × Ty)}, Plain V → Fits w (.first []) (declares V) (opens w V) (scene V .nothing)
+theorem declares_fit : ∀ {V : List (String × Ty)}, Plain V → Fits w (.first []) (declares V) (opens w V) (scene V (.since []))
   | [], _ => .skip
   | (n, t) :: V, ⟨h1, h2, h3, h4, h5⟩ => by
-    obtain ⟨g1, g2, g3, g4⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ => True) (Γ := scene V .nothing) (at_ok (w := w) (o := put n t (.lit t .null false 0)) (e := .lit boolTy .null false 0) rfl rfl h4)
+    obtain ⟨g1, g2, g3, g4⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ => True) (Γ := scene V (.since [])) (at_ok (w := w) (o := put n t (.lit t .null false 0)) (e := .lit boolTy .null false 0) rfl rfl h4)
       (fun k M hM => by cases hM; exact limiting k) (u := t) (l := .keep) (n := n) ⟨_, lit_assigns h1, .same rfl (lit_assigns (l := .null) h1).type⟩ fun _ => ⟨trivial, nofun, fun b hb => by cases hb; exact ⟨⟨trivial, trivial⟩, trivial⟩⟩
     exact .seq (declares_fit h5) (.declare (as := [at_ w V (put n t (.lit t .null false 0))]) (fun e he => by cases he; exact g2) ⟨g1, trivial⟩ rfl (by simp) (fun m hm => by cases List.mem_singleton.1 hm; exact h3)
       (fun m hm => by cases List.mem_singleton.1 hm; exact h2) g3 g4)

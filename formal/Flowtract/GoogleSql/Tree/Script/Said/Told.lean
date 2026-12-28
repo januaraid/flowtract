@@ -10,7 +10,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Transaction
 `Says` says of statements, DECLARE, SET, IF and RAISE which written script the statements that were read stand for. `Told` has every script of `Says` as a part, and besides: blocks, handlers that always fail, CASE x WHEN, SET of several
 variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR and transactions. `told_matched`: such a script is matched with what was read, place by place.
 
-A part of a script is followed by the next one by `Flow.append`, as the reader puts them together. What a place of the script is for says `PlaceKind`; the places at which nothing is read (the end of a block, BREAK, a last RETURN) stand for nothing.
+A part of a script is followed by the next one by `Flow.append`, as the reader puts them together. What a place of the script is for says `PlaceKind`; the places at which nothing is read (the end of a block, BREAK, a RETURN, which is the last of its branch after what follows was moved) stand for nothing.
 
 Not here: EXECUTE IMMEDIATE, CALL, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
 
@@ -34,7 +34,7 @@ variable {α : Type}
 * `subject` — `CASE x` の `x`
 * `turn` — 繰り返しの条件
 * `row`、`unturned` — 変数が `x` の FOR の 1 回分の行と、行の無い FOR
-* `silent` — 何も読まない所（ブロックの終わり、BREAK、最後の RETURN）
+* `silent` — 何も読まない所（ブロックの終わり、BREAK、RETURN。後の文は続く分岐に移してあるので、RETURN はその分岐の最後にある）
 * `begins`、`commits`、`undoes` — BEGIN TRANSACTION、COMMIT、ROLLBACK
 * `other` — ほか -/
 inductive PlaceKind where

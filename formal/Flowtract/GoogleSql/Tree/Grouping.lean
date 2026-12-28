@@ -60,27 +60,40 @@ def GroupingSet.expandProduct : List GroupingSet → List (List Col)
   | g :: gs => g.expand.flatMap fun s => (GroupingSet.expandProduct gs).map (s ++ ·)
 end
 
-/-- 意味: キーの無い集約の 1 行。ただし、入力に行が無いときは、行があることも無いことも許す（公式文書と参照実装が一致しない）。 -/
-def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan :=
-  let int : Ty := .simple "INT64"
+/-- 意味: `MIN(1)`。行の無いグループでは NULL、行のあるグループでは 1 である（`totalMark_iff`）。作成者の書いていない行数を数えないので、行数が INT64 に
+収まるという前提を加えない。 -/
+def totalMark : Agg := .mk (builtin "min") (.simple "INT64") [.lit (.simple "INT64") (.int 1) false 0] false "" none [] none
+
+/-- 意味: `c > 0 OR RAND() < 0.5`。列 `c` が 1 なら TRUE、NULL なら TRUE か NULL（`openKeep_iff`）。 -/
+def openKeep (c : Col) : Expr :=
   let bool : Ty := .simple "BOOL"
   let double : Ty := .simple "DOUBLE"
-  let rows : Col := ⟨(aggs.map (·.1.id)).foldl max 0 + 1, "$grouping", "$rows", int⟩
-  .filter ⟨cols, false, []⟩
-    (.aggregate ⟨cols ++ [rows], false, []⟩ input [] (aggs ++ [(rows, .mk (builtin "$count_star") int [] false "" none [] none)]))
-    (.call (builtin "$or") bool
-      [.call (builtin "$greater") bool [.col rows false, .lit int (.int 0) false 0],
-        .call (builtin "$less") bool [.call (builtin "rand") double [], .lit double (.double 0x3FE0000000000000) false 0]])
+  .call (builtin "$or") bool
+    [.call (builtin "$greater") bool [.col c false, .lit (.simple "INT64") (.int 0) false 0],
+      .call (builtin "$less") bool [.call (builtin "rand") double [], .lit double (.double 0x3FE0000000000000) false 0]]
+
+/-- 意味: キーの無い集約の 1 行。ただし、入力に行が無いときは、行があることも無いことも許す（公式文書と参照実装が一致しない）。 -/
+def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan :=
+  let some_ : Col := ⟨(aggs.map (·.1.id)).foldl max 0 + 1, "$grouping", "$some", .simple "INT64"⟩
+  .filter ⟨cols, false, []⟩ (.aggregate ⟨cols ++ [some_], false, []⟩ input [] (aggs ++ [(some_, totalMark)])) (openKeep some_)
+
+/-- 意味: 集合 `set` による集約で、集約の入力から計算しない列と、その値。集合に無いキーは NULL、`GROUPING(k)` は `k` が集合にあれば 0、無ければ 1。 -/
+def outsideSet (h : Head) (keys : List (Col × Expr)) (calls : List (Col × Col)) (set : List Col) : List (Col × Option Int) :=
+  h.all.filterMap fun c => match calls.find? (·.2 = c) with
+    | some k => some (c, some (if set.contains k.1 then 0 else 1))
+    | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, none) else none
+
+/-- 意味: `outsideSet` の 1 つの列を、定数の式として書いたもの。 -/
+def outsideExpr : Col × Option Int → Expr
+  | (_, some n) => .lit (.simple "INT64") (.int n) false 0
+  | (c, none) => .lit c.type .null false 0
 
 /-- 意味: 1 つの集合 `set` による集約。集合に無いキーは NULL、`GROUPING(k)` は `k` が集合にあれば 0、無ければ 1。 -/
 def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (calls : List (Col × Col))
     (set : List Col) : Scan :=
   let here := keys.filter (set.contains ·.1)
   let cols := h.all.filter (here.map (·.1) ++ aggs.map (·.1)).contains
-  let added := h.all.filterMap fun c => match calls.find? (·.2 = c) with
-    | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
-    | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
-  .project ⟨h.all, false, []⟩ added
+  .project ⟨h.all, false, []⟩ ((outsideSet h keys calls set).map fun c => (c.1, outsideExpr c))
     (if here.isEmpty then openTotal cols input aggs else keyedAggregate ⟨cols, false, []⟩ input here aggs)
 
 /-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/

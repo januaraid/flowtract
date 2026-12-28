@@ -89,11 +89,11 @@ reading_noun ovTargetJson : "対象の診断の JSON を作る関数" := targetJ
 reading_phrase ovReadTables (r : _root_.Flowtract.Assess.Result) : "{r}で、クエリの入力テーブルの集まり" := readTables r
 reading_phrase ovContractedInputs {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) :
     "{b}と{r}で、契約が名前を挙げるモデルとルーチンの一覧" := contractedInputs b r
-reading_phrase ovSchemaState {sha : ByteArray → String} (b : Base sha) (cs : List String) (s : String) :
-    "{b}で、{s}のスキーマがどこから来たかを述べる語（契約の対象名は{cs}）" := schemaState b cs s
+reading_phrase ovSchemaState {sha : ByteArray → String} (b : Base sha) (cs ms : List String) (s : String) :
+    "{b}で、{s}のスキーマがどこから来たかを述べる語（契約の対象名は{cs}、SQL がモデルとして挙げる名前は{ms}）" := schemaState b cs ms s
 reading_phrase ovSchemaUse {sha : ByteArray → String} (b : Base sha) : "{b}で、渡されたスキーマの情報をどう使ったか" := b.schemaUse
 reading_phrase ovRefused (u : SchemaUse) : "{u}のうち、使えなかった項目とその理由" := u.refused
-reading_phrase ovUnrelated (u : SchemaUse) : "{u}のうち、このプロジェクトに関わらない項目の数" := u.unrelated
+reading_phrase ovUnrelated (u : SchemaUse) : "{u}のうち、ノードでも宣言された入力でもないテーブルの一覧" := u.unrelated
 reading_phrase ovCollationUnknown {sha : ByteArray → String} (b : Base sha) :
     "{b}で、文字の照合順序がメタデータからは分からないテーブルの一覧" := collationUnknown b
 reading_phrase ovDefectsNote {sha : ByteArray → String} (b : Base sha) : "{b}の、欠陥についての注記" := defectsNote b

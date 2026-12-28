@@ -421,6 +421,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known`、`anytime` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキーと、文のどの間にも現れうるキー（`Surroundings`）
+* `stands` — ほかのノードが先に作り終えていて、必ず在るテーブル（`Surroundings.stands`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
 * `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
 * `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
@@ -456,6 +457,7 @@ structure Scope where
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  stands : List String := []
   anytime : List (String × TableKey) := []
   visits : List (String × Command) := []
   sure : List String := []
@@ -574,18 +576,20 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
 * `writes` — 文が書いてよい、前からあるテーブル
 * `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
 * `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指すテーブル、その列の番号、キーの列の型、指すテーブルの列（`KeyFact.refers`）
-* `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの -/
+* `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの
+* `stands` — このノードより必ず先に終わるほかのノードが作り、残すテーブル -/
 structure Surroundings where
   writes : List ScopeTable := []
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  stands : List String := []
   anytime : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
 書いてよいものが宣言のとおりに在ることは、外で確かめる。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) (others : Surroundings := {}) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, anytime := others.anytime }
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, stands := others.stands, anytime := others.anytime }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -2523,7 +2527,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
-  if lasting && s.functions.any (sameName · name) then
+  if lasting && (s.functions ++ s.callable).any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   -- the statement is what a contract states; no body of an aggregate is read here
   if aggregate = some true || !parts.isEmpty then
@@ -2607,6 +2611,28 @@ def Scope.lacks (s : Scope) (name : String) : Bool := (s.table? name).isNone && 
 
 /-- 意味: GRANT と ALTER が書く対象の種類のうち、テーブルかビューであるもの。名前は、プロジェクトが作るものと比べられる。 -/
 def tableKinds : List String := ["TABLE", "VIEW", "MATERIALIZED VIEW", "EXTERNAL TABLE"]
+
+/-- The page of CREATE TABLE: "IF NOT EXISTS: If any table exists with the same name, the CREATE statement has no effect." So the columns, the partitioning and the query it writes are not compared
+with those of the table.
+
+意味: CREATE TABLE の文 `c` が、必ず何もしないこと。`IF NOT EXISTS` と書いてあり、作るのが一時テーブルでなく、その名前のテーブルを、ほかのノードが先に作り終えている（`Scope.stands`）。
+スクリプトが同じ名前のものを作ったか消した後では、偽とする。 -/
+def Scope.idle (s : Scope) (c : RawTable) : Bool :=
+  c.mode == "CREATE_IF_NOT_EXISTS" && c.1.1.2.2.1 == "CREATE_DEFAULT_SCOPE" && s.stands.contains c.name && (s.table? c.name).isNone && !s.dropped.contains c.name && !s.ended.contains c.name &&
+    (Analyzer.nameParts? c.name).isSome
+
+theorem Scope.idle_mode {s : Scope} {c : RawTable} (h : s.idle c = true) : c.mode = "CREATE_IF_NOT_EXISTS" := by
+  simp only [Scope.idle, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.1.1.1.1.1
+
+theorem Scope.idle_replace {s : Scope} {c : RawTable} (h : c.mode = "CREATE_OR_REPLACE") : s.idle c = false := by
+  cases e : s.idle c with
+  | false => rfl
+  | true => rw [Scope.idle_mode e] at h; exact absurd h (by decide)
+
+/-- 意味: 必ず何もしない CREATE TABLE IF NOT EXISTS についての、外で確認する前提の文。`name` は、そのテーブル。 -/
+def idleText (name : String) : String :=
+  "On the table " ++ name ++ ": CREATE TABLE IF NOT EXISTS does nothing here, because the node that makes this table, which this node waits for, has run before it; nothing takes the table away in between."
 
 /-- **A statement that changes neither rows nor columns** gives no command.
 
@@ -3108,7 +3134,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (quiet.getD false && !view && s.lacks (pathName path)) place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
-  | .create c => describedNotes place c
+  | .create c => if s.idle c then [idleText c.name] else describedNotes place c
   | _ => []
 
 /-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。`s` は、文の前に見えるもの。 -/
@@ -3314,7 +3340,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
+  | .create c => if s.idle c then { s with copied := s.copied ++ c.source?.toList }.passOver "CREATE TABLE" c.name [idleText c.name] "TABLE" true else (s.createOf c).map fun x => (x.1, { x.2 with
       notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
@@ -4237,7 +4263,7 @@ def withoutBeside (os : List Original) : List Original :=
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。定義の後ろには、見える関数の、書かれた定義（`ownedDefs`）が並ぶ。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
 は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。`how` は、結合の項目を計算し直す形で読むかどうかを決める
 （`Script.Item.readAs`）。 -/
 def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
@@ -4246,7 +4272,7 @@ def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : M
   let os := withoutBeside x.1
   if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
     notCovered "ROLLBACK" "a transaction with a statement that changes another table than the one its text names" "statements that change rows, and queries"
-  .ok (os, ds)
+  .ok (os, ds ++ ownedDefs env s.funs)
 
 /-- 意味: 見える変数の、テーブルの名前と型。 -/
 def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.table, v.type)
@@ -5258,24 +5284,27 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
     rw [h9] at h8
     exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
-/-- 意味: 残した呼び出し `sites` と、その定義 `ds` が、順に対応し、名前が互いに違い、どれも、見えていた関数 `fs` の呼び出しで、定義の意味が、その関数の意味（`CallSite.Means`）であること。 -/
+/-- 意味: 定義 `ds` が、残した呼び出し `sites` の定義と、その後ろに並ぶ、見えていた関数 `fs` の、書かれた定義（`ownedDefs`）からなること。呼び出しの定義は、`sites` に順に対応し、名前が互いに違い、
+どの関数の名前とも違う。どれも、`fs` のどれかの呼び出しで、名前からその関数が分かり、定義の意味が、その関数の意味（`CallSite.Means`）である。タイムゾーンが決まっていなければ、定義は、その関数の、
+書かれた定義の、列の番号を付け替えただけのものである。 -/
 def SitesMean (env : Env) (fs : List ScopeFun) (zone : Option ZoneSet) (sites : List CallSite) (ds : List (String × FunDef)) : Prop :=
-  (ds.map (·.1)).Nodup ∧ ds.map (·.1) = sites.map (·.name) ∧ ∀ s ∈ sites, s.From fs zone ∧ ∃ d, (s.name, d) ∈ ds ∧ s.Means env d
+  ∃ ks, ds = ks ++ ownedDefs env fs ∧ (ks.map (·.1)).Nodup ∧ ks.map (·.1) = sites.map (·.name) ∧
+    ∀ s ∈ sites, s.From fs zone ∧ s.namedB (sites.map (·.name)) = true ∧ ∃ d, (s.name, d) ∈ ks ∧ s.Means env d ∧ (s.zone = none → ∃ e π, s.fn.written env = .ok e ∧ d = e.renumber π)
 
 theorem sites_mean {env : Env} {n : Nat} {fs : List ScopeFun} {zone : Option ZoneSet} {sites : List CallSite} {ds : List (String × FunDef)} (h : sitesB env n sites = true)
-    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites ds := by
+    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites (ds ++ ownedDefs env fs) := by
   simp only [sitesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   have e : ds.map (·.1) = sites.map (·.name) := mapV_same (fun s x hx => by
     unfold CallSite.definition at hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     cases hx; rfl) hd
-  refine ⟨e ▸ h.1, e, fun s hs => ⟨hf s hs, ?_⟩⟩
-  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.2 s hs)
+  refine ⟨ds, rfl, e ▸ h.1.1, e, fun s hs => ⟨hf s hs, h.2 s hs, ?_⟩⟩
+  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.1.2 s hs)
   obtain ⟨b, h3, h4⟩ := mapV_to hd s hs
   rw [h1] at h4
   cases h4
-  exact ⟨d, h3, h2⟩
+  exact ⟨d, h3, h2, fun hz => CallSite.stated_same (h.1.2 s hs) hz h1⟩
 
 /-- **Every call of a function of the script that is replaced means what the function means.** `item_rewritten` says that the statement with the bodies put in permits what the statement with the
 calls permits, by the definitions `ds`; this says that each of these definitions is the body of the function, on parameters of the types that the arguments have, under the default time zone that

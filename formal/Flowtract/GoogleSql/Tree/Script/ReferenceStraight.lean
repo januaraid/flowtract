@@ -495,9 +495,12 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     cases x <;> cases e
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
+/-- The script may start with tables in its state: those of its own from before, whose rows can go (`Translate.Opened`). -/
+theorem Like.opened {F : List (String × FunDef)} {O : State} (hO : ∀ n, P n = true → O.lookup n = none) (hw : Wrote wr O) : Level W S P wr (.first F O) { funs := F, tables := O } (O, 0) :=
+  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, hO, rfl, .nil, nofun, rfl, rfl, rfl, rfl, ⟨hw, nofun⟩, AtPlace.since_met O⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
+
 /-- 題名: スクリプトの始まりでは、まだ何も書いていない -/
-theorem Like.start {F : List (String × FunDef)} : Level W S P wr (.first F) { funs := F } ([], 0) :=
-  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => rfl⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
+theorem Like.start {F : List (String × FunDef)} : Level W S P wr (.first F) { funs := F } ([], 0) := Like.opened (fun _ _ => rfl) fun _ h => absurd rfl h
 
 theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o ↔ o = .on m := by cases n <;> exact Iff.rfl
 
@@ -525,9 +528,9 @@ theorem Matched.weaker {rd : String → Prop} {Can : α → Nat → Meaning → 
 /-! ## The list without branches -/
 
 /-- **From the script as it is written to the list of statements**. Nothing is asked for in states that no run reaches, so scripts with variables and with tables they make are covered. The statements of the list carry
-the meanings chosen for their places, so the list depends on the choice (`ws μ`); what is shown for the list under every choice whose times do not go back is shown for the script. A RETURN behind which nothing is skipped ends the script with success; the premise is about the script without it (`Code.trail`).
+the meanings chosen for their places, so the list depends on the choice (`ws μ`); what is shown for the list under every choice whose times do not go back is shown for the script. A RETURN ends the script with success; the premise is about the script without RETURN (`Code.trail`), in which what a RETURN skips stands in the branches that go on.
 
-題名: どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、その時刻の意味の選び方があって、書かれたスクリプトが普通に、または最後の RETURN で終わるとき、
+題名: どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、その時刻の意味の選び方があって、書かれたスクリプトが普通に、または RETURN で終わるとき、
 分岐のために書いた文の並びも、同じテーブルで成功するか、失敗しうる。書かれたスクリプトが失敗するとき、並びも失敗しうる
 
 変数:
