@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Once
+import Flowtract.Adapter.Makers
 import Flowtract.GoogleSql.Roles
 import Flowtract.LetterCase
 import Flowtract.Adapter.Refused
@@ -4090,6 +4091,27 @@ def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
              confirm := "The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state." }
     else none
 
+/-- 意味: 要素が、`on-run-start` のフックか、いつ動くかが書かれていないフックであること。どのモデルよりも先に動きうる。`on-run-end` だけのものは、除く。 -/
+def isStartHook (e : Json) : Bool :=
+  let turn (t : String) : Bool := match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
+  isOperation e && (turn "on-run-start" || !turn "on-run-end")
+
+/-- 意味: マニフェスト `m` の、`on-run-start` のフックの名前の並び。 -/
+def startHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isStartHook kv.2).map fun kv => nameOf "alias" kv.2
+
+/-- 意味: 名前が `names` の `on-run-start` のフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
+def hookUnseen (inc fr : Option Json) (names : List String) : Warning :=
+  { code := "hook_text_not_compared", subject := ", ".intercalate names
+    confirm := "dbt renders the on-run-start hooks of the project anew for every run, and they run before every node. No compile result was given of " ++
+      " or of ".intercalate ((if inc.isNone then ["the incremental state (--compiled-incremental)"] else []) ++ if fr.isNone then ["the explicit full refresh (--compiled-full-refresh)"] else []) ++
+      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models and tables in the same way." }
+
+/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag.
+
+意味: `on-run-start` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
+def hookTextWarnings (m : Json) (inc fr : Option Json) : List Warning :=
+  if (inc.isSome && fr.isSome) || (startHooks m).isEmpty then [] else [hookUnseen inc fr (startHooks m)]
+
 /-- 意味: バージョンのあるモデルの最新の版で、設定 `latest_version_pointer.enabled` が書かれていないこと。dbt は、このとき、
 版の付かない名前のビューを書くかどうかを、実行の指定から決める。 -/
 def latestByDefault (e : Json) : Bool :=
@@ -4318,7 +4340,7 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
 どの要素も実行しうる SQL（`writers`）である。
 
 作成の状態のものだけから読むことが、ほかのコンパイル結果でも成り立つ理由:
-* 要素の一覧、依存先、フックの種類（`tags`）と順（`index`）、マクロの本文、ソース、シード、関数の名前は、違えば成果物を使えない（`pairProblems`）。
+* 要素の一覧、依存先、フックの種類（`tags`）と順（`index`）、マクロの本文、ソース、シード、関数の名前は、違えば成果物を使えない（`pairProblems`。定理は `same_facts`）。
 * モデルの `pre-hook` と `post-hook` とほかの設定、テーブルとビューのコードは、違えばそのモデルを断る（`changedSettings`、`flagDependence`、`programChanges`）。
 * 関数の定義は、違えばその関数を断る（`functionVaries`）。
 * ほかの種類の要素（テスト、分析など）は、対応していない種別のノードで、依存閉包にあれば断る。閉包に無ければ、先に作るものには数えない。 -/
@@ -4339,7 +4361,7 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
       auxSections.flatMap fun sec => (entries m sec).map fun kv => { name := idOf kv.2, id := kv.1, columns := none }
     sameBranches := sameBranches m inc
     notes := notes m inc fr
-    warnings := warnings m fr c.runResults
+    warnings := warnings m fr c.runResults ++ hookTextWarnings m inc fr
     fileTables := seedTables m
     pointers := pointers m c.runResults
     writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults }
@@ -4751,6 +4773,7 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
     ⟨_, List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hb, hr]⟩, rfl⟩, rfl, rfl, rfl⟩
   obtain ⟨w, hw, hcode, hsubject, hconfirm⟩ := hw
   refine ⟨w, ?_, hcode, hsubject, hconfirm⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw)))
@@ -4805,6 +4828,7 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
         rfl, Or.inr rfl⟩
   obtain ⟨w, hw, hsubject, hcode⟩ := hw
   refine ⟨w, ?_, hsubject, hcode⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
@@ -4823,6 +4847,7 @@ theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (
     (hkv : kv ∈ entries m "functions") (hf : f.bind (·.manifest) = none) :
     ∃ w ∈ (read c i f).warnings, w.subject = idOf kv.2 ∧ w.code = "flag_dependence_not_checked" := by
   refine ⟨flagUnseen (idOf kv.2), ?_, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm, hf]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv))))
@@ -5001,7 +5026,8 @@ theorem seed_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
   · show _ ∈ seedTables (c.manifest.getD (.obj []))
     rw [hm]
     exact List.mem_map.2 ⟨kv, hk, rfl⟩
-  · show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
+  · refine List.mem_append_left _ ?_
+    show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨kv, hk, List.mem_cons_self⟩)))
@@ -5237,7 +5263,7 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
   · simp only [read, hm, Option.getD_some, h]
   · simp only [read, hm, Option.getD_some]
   · simp only [read, hm, Option.getD_some, warnings, h]
-    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))), rfl⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))))), rfl⟩
 
 /-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
 
@@ -5724,6 +5750,7 @@ theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
       w.subject = nameOf "alias" kv.2 ++ ": " ++ x.1 ∧ w.confirm = x.2 := by
   refine ⟨{ code := "setting_premise", subject := nameOf "alias" kv.2 ++ ": " ++ x.1, confirm := x.2, node := nameOf "alias" kv.2 }, ?_, rfl, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, ?_⟩))
@@ -6050,6 +6077,7 @@ theorem snapshot_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : 
     (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSnapshot kv.2 = true) (s : String) (hx : s ∈ snapshotFacts) :
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧ w.confirm = s := by
   refine ⟨{ code := "snapshot_run", subject := nameOf "alias" kv.2, confirm := s, node := nameOf "alias" kv.2 }, ?_, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _

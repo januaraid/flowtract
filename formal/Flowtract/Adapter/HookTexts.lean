@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Makers
 import Flowtract.Adapter.Settled
+import Flowtract.Adapter.Usable
 
 /-!
 # Flowtract.Adapter.HookTexts — a hook of the project is judged by the text of each kind of run
@@ -45,6 +46,23 @@ theorem Dbt.operation_kind {e : Json} (h : Dbt.isOperation e = true) : ∃ s, Db
   have h : e.getStr? "resource_type" = some "operation" := by simpa [Dbt.isOperation] using h
   exact ⟨_, by simp [Dbt.kindOf, h]; rfl⟩
 
+theorem Dbt.hook_node (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+    (ho : Dbt.isOperation kv.2 = true) :
+    Dbt.modelNode (Dbt.contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 ∈ (Dbt.read c i f).extraction.content.nodes ∧
+      ∃ s, (Dbt.modelNode (Dbt.contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2).kind = .other s := by
+  have hr : kv.2.getStr? "resource_type" = some "operation" := by simpa [Dbt.isOperation] using ho
+  obtain ⟨s, hs⟩ := Dbt.operation_kind ho
+  generalize hi : i.bind (·.manifest) = inc
+  generalize hf : f.bind (·.manifest) = fr
+  have hp : Dbt.isProgramTable kv.2 = false := by simp [Dbt.isProgramTable, hr]
+  have hn : Dbt.isSnapshot kv.2 = false := by simp [Dbt.isSnapshot, hr]
+  have hd : Dbt.isSeed kv.2 = false := by simp [Dbt.isSeed, hr]
+  have hk : Dbt.nodeKind inc fr kv.2 = .other s := by simp [Dbt.nodeKind, hs]
+  refine ⟨?_, s, hk⟩
+  have : Dbt.programAt (Dbt.contextOf m c.runResults) inc fr kv.2 (Dbt.entryNode (Dbt.contextOf m c.runResults) inc fr kv.2) ∈ Dbt.nodes m inc fr c.runResults :=
+    List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hd]⟩, rfl⟩)
+  simpa [Dbt.read, hm, hi, hf, Dbt.programAt, hp, Dbt.entryNode, hn] using this
+
 /-- 題名: dbt の `on-run-start` と `on-run-end` のフックから読み取ったノードが、ある種類の実行で送る文字列は、その種類の実行のコンパイル結果にあるコードである
 
 渡されていないコンパイル結果については、作成の状態のコードである（`Dbt.renderingFor`）。
@@ -58,19 +76,12 @@ theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
     (ho : Dbt.isOperation kv.2 = true) :
     ∃ n ∈ (Dbt.read c i f).linkedNodes, n.origin = Dbt.nameOf "alias" kv.2 ∧ n.defined = [] ∧
       ∀ path, n.textsOn path = ((Dbt.renderingFor (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 path).bind (·.getStr? "compiled_code")).toList := by
-  have hr : kv.2.getStr? "resource_type" = some "operation" := by simpa [Dbt.isOperation] using ho
-  obtain ⟨s, hs⟩ := Dbt.operation_kind ho
-  generalize hi : i.bind (·.manifest) = inc
-  generalize hf : f.bind (·.manifest) = fr
-  have hp : Dbt.isProgramTable kv.2 = false := by simp [Dbt.isProgramTable, hr]
-  have hn : Dbt.isSnapshot kv.2 = false := by simp [Dbt.isSnapshot, hr]
-  have hd : Dbt.isSeed kv.2 = false := by simp [Dbt.isSeed, hr]
-  have hk : Dbt.nodeKind inc fr kv.2 = .other s := by simp [Dbt.nodeKind, hs]
+  obtain ⟨mem, s, hk'⟩ := Dbt.hook_node c i f hm hkv ho
+  obtain ⟨s', hs⟩ := Dbt.operation_kind ho
+  generalize i.bind (·.manifest) = inc at *
+  generalize f.bind (·.manifest) = fr at *
+  have hk : Dbt.nodeKind inc fr kv.2 = .other s := hk'
   have hb : Dbt.microbatch kv.2 = false := by simp [Dbt.microbatch, hs]
-  have mem : Dbt.modelNode (Dbt.contextOf m c.runResults) inc fr kv.2 ∈ (Dbt.read c i f).extraction.content.nodes := by
-    have : Dbt.programAt (Dbt.contextOf m c.runResults) inc fr kv.2 (Dbt.entryNode (Dbt.contextOf m c.runResults) inc fr kv.2) ∈ Dbt.nodes m inc fr c.runResults :=
-      List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hd]⟩, rfl⟩)
-    simpa [Dbt.read, hm, hi, hf, Dbt.programAt, hp, Dbt.entryNode, hn] using this
   obtain ⟨n, h1, h2⟩ := linkedNodes_other mem hk
   refine ⟨n, h1, h2.1, h2.2.2.2.2, fun path => (h2.texts path).trans ?_⟩
   have hq : (Dbt.modelNode (Dbt.contextOf m c.runResults) inc fr kv.2).compiledSql = kv.2.getStr? "compiled_code" := by
@@ -101,7 +112,7 @@ theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
 
 題名: dbt の `on-run-start` のフックが、使うものを先に作ると数えられるのは、作成、全件更新、増分更新のそれぞれのコンパイル結果にあるフックのコードが、どれもそれを作るときだけである
 
-ビューは、ここでは述べない（読むビューは、依存閉包のノードである）。述べていないこと: 渡されていないコンパイル結果のコードが、作成の状態のものと同じこと。これは、外部で確認する（`makerPremise`）。
+ビューは、ここでは述べない（読むビューは、依存閉包のノードである）。述べていないこと: 渡されていないコンパイル結果のコードが、作成の状態のものと同じこと。これは、外部で確認する（`hookUnseen`）。
 
 変数:
 * `c` — 作成の状態のコンパイル結果
@@ -136,5 +147,71 @@ theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
       rw [hq] at h6
       obtain ⟨e, h7, h8⟩ := Option.bind_eq_some_iff.1 hq
       exact ⟨e, s, h7, h8, h6⟩
+
+/-- 題名: 増分の状態か全件更新のコンパイル結果が渡されていなければ、読み取りの 1 つの警告が、`on-run-start` のフックのすべてを挙げる
+
+変数:
+* `c` — 作成の状態のコンパイル結果
+* `i`、`f` — 増分の状態のものと、全件更新のもの（あれば）
+* `m` — 作成の状態のマニフェスト
+* `kv` — `nodes` の要素。例: `on-run-start` のフック -/
+theorem Dbt.hook_warned (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+    (ho : Dbt.isStartHook kv.2 = true) (hn : (i.bind (·.manifest)).isNone = true ∨ (f.bind (·.manifest)).isNone = true) :
+    Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m ∧ Dbt.hookUnseen (i.bind (·.manifest)) (f.bind (·.manifest)) (Dbt.startHooks m) ∈ (Dbt.read c i f).warnings := by
+  have hin : Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m := List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, ho⟩, rfl⟩
+  refine ⟨hin, List.mem_append_right _ ?_⟩
+  simp only [hm, Option.getD_some]
+  unfold Dbt.hookTextWarnings
+  have he : (Dbt.startHooks m).isEmpty = false := by
+    cases hs : Dbt.startHooks m with
+    | nil => rw [hs] at hin; cases hin
+    | cons _ _ => rfl
+  rw [ite_eq_right (by rw [he]; rcases hn with e | e <;> simp [Option.isNone_iff_eq_none.1 e])]
+  exact List.mem_singleton_self _
+
+/-! ## No node of the closure is a hook -/
+
+theorem flatMap_names {g : RawNode → List RawNode} (h : ∀ n, [n.name].Sublist ((g n).map (·.name))) : ∀ nodes : List RawNode, (nodes.map (·.name)).Sublist ((nodes.flatMap g).map (·.name))
+  | [] => .refl _
+  | n :: l => by rw [List.map_cons, List.flatMap_cons, List.map_append]; exact (h n).append (flatMap_names h l)
+
+theorem apart_names {ds : List String} {n : RawNode} {v : String} (h : n.name = v) : [v].Sublist ((RawNode.apart ds n).map (·.name)) := by
+  subst h
+  refine List.singleton_sublist.2 ?_
+  unfold RawNode.apart
+  split <;> simp
+
+theorem besideNodes_names (files sources : List String) (writers : List Writer) (nodes : List RawNode) :
+    (nodes.map (·.name)).Sublist ((besideNodes files sources writers nodes).map (·.name)) := by
+  unfold besideNodes
+  dsimp only
+  split
+  · exact .refl _
+  · rw [List.flatMap_map]
+    refine flatMap_names ?_ nodes
+    exact fun n => apart_names rfl
+
+/-- 意味: 読み取りの残りの段は、ノードの名前を減らさない。 -/
+theorem linkedNodes_names (r : Reading) : (r.extraction.content.nodes.map (·.name)).Sublist (r.linkedNodes.map (·.name)) := by
+  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
+  have e : (linkFunctions r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
+    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same r.extraction.content.nodes)
+  rw [e] at h
+  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map (·.name) := by
+    unfold Reading.linkedNodes; rw [List.map_map]; rfl
+  rw [e2]; exact h
+
+/-- 意味: 名前に重複の無い読み取りでは、対応範囲外の理由の無いノードは、フックから来ていない。 -/
+theorem Dbt.hook_apart (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+    (ho : Dbt.isOperation kv.2 = true) (hu : ((Dbt.read c i f).linkedNodes.map (·.name)).Nodup) {n : RawNode} (hn : n ∈ (Dbt.read c i f).linkedNodes) (h : n.unsupported = []) :
+    n.origin ≠ Dbt.nameOf "alias" kv.2 := by
+  intro e
+  obtain ⟨n0, h0, h1, h2⟩ := linked_from (r := Dbt.read c i f) (fun _ hn => (Dbt.nodes_plain hn).2) hn h
+  obtain ⟨hk, s, hs⟩ := Dbt.hook_node c i f hm hkv ho
+  have hu := (linkedNodes_names _).nodup hu
+  have h3 := find_by_name _ hu n0 h0
+  rw [← h2.2.1, e] at h3
+  have := Option.some.inj ((find_by_name _ hu _ hk).symm.trans h3)
+  exact other_unsupported (this ▸ hs) h1
 
 end Flowtract.Adapter
