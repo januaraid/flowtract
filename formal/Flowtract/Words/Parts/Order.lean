@@ -94,7 +94,7 @@ reading_phrase orDoneForm (d : Translate.Done) : "{d}の問い合わせの結果
 reading_names Flowtract.GoogleSql.Tree.begun_script : "E" => "前の有無", "E'" => "別の始まりの有無", "S" => "前の内容", "S'" => "別の始まりの内容", "t" => "テーブル",
   "M" => "関数の意味", "cols" => "書かれた列", "cs1" => "前の文の並び", "cs2" => "後の文の並び", "x" => "前の文", "n" => "ほかのテーブル"
 reading_names Flowtract.Translate.step_begun : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
-  "p" => "前までの内容を表すノード", "e" => "読むか作るノード", "a" => "文を送るノード", "r" => "テーブルと分割", "t" => "作るテーブル", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲",
+  "p" => "残した内容のノード", "e" => "読むか作るノード", "a" => "送るノード", "r" => "求めるもの", "t" => "作るテーブル", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲",
   "texts" => "送る文字列", "z" => "作る文"
 
 end Flowtract.Words
