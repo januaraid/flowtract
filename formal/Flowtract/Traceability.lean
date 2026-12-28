@@ -439,7 +439,7 @@ def requirements : List Entry := [
             situation := "リポジトリには、以前の検証で保存した結果があり、その後に SQL か要件が変わったかもしれない"
             wants := "検証をやり直さずにカタログを開き、保存された結果がいまの対象にまだ当てはまるかを知る" }
           technical := [
-            "比べるのは、構成（フレームワーク・方言・エンジン）、対象の要件体系のうち証明に影響しうるもの、宣言スキーマ、実装、証明、プロジェクトとツールの意味論、解析器、Lean のソースでないファイルの 9 つである。"]
+            "比べるのは、構成（フレームワーク・方言・エンジン）、対象の要件体系のうち証明に影響しうるもの、宣言スキーマ、契約、実装、証明、プロジェクトとツールの意味論、解析器、Lean のソースでないファイル、結果に添える決まった文（検証が信頼しているものと、記録の読み方の注意）の 11 個である。決まった文は、保存した側は文書に書かれている文、現在の側はこの版の文を比べる。"]
           outOfScope := "一致は、カタログを生成した時点に、記録された識別と、そのときの対象から計算した識別が等しかったということであり、検証のやり直しではなく、保存された結果の内容が正しいことも、Flowtract が書いたものであることも示さない。"
           implementation := "現在のファイルの一覧が `verify` の写す規則どおりに作られていること、スキーマ・証明・意味論の識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。" }, statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds] },
       { title := "題名や説明などの表示用の情報だけの変更では再検証を求めず、表示用の情報を比べないことによって、別の対象の結果を現在の対象の結果として示すことも無い",
@@ -553,13 +553,14 @@ def requirements : List Entry := [
             .list [
               "1 行目のハッシュ値が残りの内容と合う。",
               "条件がちょうど検証の 13 個の条件を報告と同じ順に 1 回ずつ並べたものである。",
-              "成立したか・終了コード・理由・最初の行が、条件と命題の結果から計算したとおりである。",
-              "読み手への注意と信頼境界の文がこの版の決まった文である。",
+              "成立したか・終了コード・理由・最初の行・出力の列の違いが、条件と命題の結果などの、残りの内容から計算したとおりである。",
+              "結果が頼るという契約が、前提の行にある契約と同じである。",
               "「成立」なら証明されていない命題も反例も無い。",
               "表示する SQL と依存先が記録された実装の識別どおりである。",
-              "並べたファイルのうち Lean のソースでないものが、記録された識別どおりである。"]]
+              "並べたファイルのうち Lean のソースでないものが、記録された識別どおりである。"],
+            "読み手への注意と信頼境界の文がこの版のものと違うことは、矛盾ではない。別の版が書いた文書は、書かれている文のまま、過去の記録として読む。文の違いは、比べる識別の 1 つとして示し、ほかがすべて等しくても再検証を求める。"]
           outOfScope := "ハッシュ値はだれでも計算できるので、改ざんが無いことの保証ではない。"
-          method := "`verify` が書いた文書を読み取りが受け付けること（書き手と読み手の一致）は定理ではなく、検査スクリプトの有限回の実行で確かめている。" }, statements := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.consistent_expected, ``Flowtract.Verify.Saved.verifyConditions_order] },
+          method := "`verify` が書いた文書を読み取りが受け付けること（書き手と読み手の一致）は定理ではなく、検査スクリプトの有限回の実行で確かめている。" }, statements := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.other_statements_not_corresponds, ``Flowtract.Verify.Saved.read_shows_own, ``Flowtract.Verify.Saved.consistent_expected, ``Flowtract.Verify.Saved.verifyConditions_order] },
       { title := "`verify` には、保存された検証結果を読む場所を指すオプションが無い",
         description := {
           summary := "保存された結果は表示のためのものであり、新しい検証の材料として `verify` に渡す方法は無い。"
