@@ -23,6 +23,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.
+  Both change nothing about the order of the run. Until now such a target ended with 3.
 - **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a
   `CASE x` with statements behind it (`CASE WHEN x = …` is read), and one in the ELSE part while the THEN part goes on; statements that are refused under a condition (CREATE among them) are refused behind such an IF, too.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
