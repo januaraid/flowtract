@@ -373,6 +373,18 @@ def sightText (x : String) : Option Adapter.Sight → String
 def seenIn (c : Content) (n t : String) : Option Adapter.Sight :=
   (Adapter.Order.of c.nodes c.sources).sight n t (c.nodes.find? (·.name == t))
 
+/-- 意味: どのノードの名前でもなく、宣言されたソースの名前でもない `r` と、大文字と小文字だけが違うか、前の部分（プロジェクトなど）が無いだけの、プロジェクトの名前。 -/
+def nearName? (g : Dependency.Graph) (r : String) : Option String :=
+  let k := LetterCase.letterKey r
+  (g.nodes.map (·.name) ++ g.sources).find? fun x => let y := LetterCase.letterKey x; y == k || ('.' :: k).isSuffixOf y
+
+/-- 意味: 近い名前 `x` を読めば見える内容を述べる文。`nearName?` の見つけた名前に続ける。 -/
+def nearText (x : String) : Option Adapter.Sight → String
+  | some .thisRun => ", which the declared order makes before the node: under that name the node reads what this run makes"
+  | some .input => ", a declared source"
+  | some .own => ", the table of the node itself"
+  | s => sightText x s
+
 /-- 意味: 依存閉包の検査（`Dependency.checkClosure`）が通らないとき、最初に見つかる食い違いを述べた文。
 判定には使わない（判定は検査そのもの）。`seen` は、ノードがテーブルを読むときに見える内容。 -/
 def closureDiagnosis (seen : String → String → Option Adapter.Sight) (g : Dependency.Graph) (C : List String) : String :=
@@ -385,7 +397,10 @@ def closureDiagnosis (seen : String → String → Option Adapter.Sight) (g : De
           | none =>
             some (if (g.candidates r).isEmpty then
                 "the SQL of node " ++ n ++ " mentions the table " ++ r ++
-                  ", which is neither a node nor a declared source of the project under that name (a table is named by its full name project.dataset.table, in the same letter case)"
+                  ", which is neither a node nor a declared source of the project under that name (a table is named by its full name project.dataset.table, in the same letter case)" ++
+                    match nearName? g r with
+                    | some x => ". The project has " ++ x ++ nearText x (seen n x)
+                    | none => ""
               else "the SQL of node " ++ n ++ " mentions " ++ r ++ ", which names more than one node or source")
           | some x =>
             if x == n then some ("the query of node " ++ n ++ " reads its own table")
