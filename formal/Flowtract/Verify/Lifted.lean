@@ -51,6 +51,12 @@ theorem elems_mem {t : ColType} : ∀ {es : List Shape}, admitsElems t es = true
     · exact h.1
     · exact elems_mem h.2 e he
 
+/-- 題名: 値の中で、NULL を許さないのに NULL である場所は、NULL を許さないと宣言された場所である
+
+変数:
+* `fs` — STRUCT のフィールド。例: REQUIRED の `sku` と、NULL を許す `note`
+* `vs` — 同じ並びの値の、NULL の有無
+* `p` — 場所。例: `sku` -/
 theorem NullAt.requiredAt {fs : List Field} {vs : List Shape} {p : List String} (h : NullAt fs vs p) : RequiredAt fs p := by
   induction h with
   | here hf => exact .here (List.mem_of_getElem? hf)

@@ -56,6 +56,19 @@ reading_names Flowtract.Verify.conflict_printed : "p" => "対象の命題", "row
   "used" => "使った前提", "e" => "証拠", "x" => "報告の項目", "es" => "証拠のJSONの一覧"
 reading_names Flowtract.Verify.confirmed_printed_anyway : "en" => "対象の証拠", "p" => "対象の命題", "row" => "報告の行"
 reading_names Flowtract.Verify.reasons_printed : "row" => "報告の行", "x" => "報告の項目", "l" => "理由のJSONの一覧", "w" => "理由"
+reading_phrase lbUnformalizedLabel (x : Verify.UnformalizedCondition) : "{x}の識別名" := x.label
+reading_phrase lbUnformalizedText (x : Verify.UnformalizedCondition) : "{x}の文" := x.text
+reading_phrase lbUnformalizedReason (x : Verify.UnformalizedCondition) : "{x}に命題が無い理由" := x.reason
+reading_phrase lbEntryLines (i : Verify.Input) (en : Verify.Entry) : "文の報告での、証拠{en}の行の一覧（{i}で読む）" := Verify.entryLines i en
+reading_phrase lbCxScope : "反例が何を確認したものかを述べる、報告の決まった文" := Verify.counterexampleScope
+reading_phrase lbDeliverable (i : Verify.Input) : "{i}の変換が、変換の段の検査を通り、入力テーブルがプロジェクトの宣言どおりか" := Verify.deliverable i
+reading_phrase lbViewRefers (d : Translate.Delivered) : "{d}のビューごとの、参照するテーブルの名前の一覧" := d.viewRefers
+reading_phrase lbRefers (vs : List (String × List String)) (q : Core.Rel) : "計画{q}が、ビュー（{vs}）を開いて参照するテーブルの名前の一覧（参照するたびに並ぶ）" := Translate.Delivered.refers vs q
+reading_phrase lbExpected (c : Checkers) (v : VersionIdentity) : "版{v}の増分更新のテーブルに期待するスキーマの一覧（{c}で求め、導けなければ値なし）" := closureExpectedTables c v
+reading_phrase lbOptStr (s : Option String) : "文字列{s}を書いた JSON の値（無ければ null）" := Verify.optStr s
+reading_phrase lbUnavailable (u : Assist.Unavailable) : "欠けている情報{u}を書いた JSON の値" := Verify.unavailableJson u
+reading_phrase lbFnOpen (f : Core.Fn) : "{f}が、値を定めきっていない組み込み関数かどうか" := f.isOpen
+
 reading_names Flowtract.Verify.unformalized_printed : "x" => "命題の無い条件"
 reading_names Flowtract.Verify.required_named : "t" => "入力テーブル", "p" => "列の名前の並び", "l" => "確認事項のJSONの一覧", "x" => "確認事項のJSONの値", "before" => "前の文字", "after" => "後の文字"
 reading_names Flowtract.Verify.read_twice_listed : "t" => "入力テーブル", "n" => "ノード", "q" => "問い合わせの計画", "l" => "確認事項のJSONの一覧"
@@ -77,6 +90,19 @@ reading_names Flowtract.Schema.NullAt.not_admitted : "fs" => "フィールドの
 reading_names Flowtract.Schema.NullAt.requiredAt : "fs" => "フィールドの一覧", "vs" => "値の形の一覧", "p" => "フィールドの名前の並び"
 reading_names Flowtract.Verify.names_reported : "x" => "問題のある名前", "r" => "理由の文", "a" => "前の文字", "b" => "後の文字"
 reading_names Flowtract.Verify.outcome_zero_iff : "L" => "読み取ったプロジェクト"
+
+reading_names Flowtract.Verify.history_database : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ts" => "未使用のテーブル", "all" => "契約の一覧",
+  "H" => "文別の入力の内容", "F" => "証明目標の入力", "chosen" => "選んだ読み取り", "E" => "実行の環境", "E'" => "二回目の実行の環境", "st" => "エンジンの選択"
+reading_names Flowtract.Verify.verified_schemas_all : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "L" => "読み取ったプロジェクト",
+  "t" => "証明目標の入力テーブル", "u" => "宣言された入力テーブル"
+reading_names Flowtract.Verify.counterexample_whole_input : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "L" => "読み取ったプロジェクト", "en" => "対象の証拠",
+  "ds" => "前提の定義の一覧", "st" => "エンジンの選択", "F" => "完全な入力", "H" => "文別の入力の内容", "u" => "埋める中身"
+reading_names Flowtract.Verify.row_proved_holds : "L" => "読み取ったプロジェクト", "p" => "対象の命題", "user" => "証明の使う前提", "as" => "証明の使う前提の定義", "rd" => "要件の文",
+  "all" => "明示された前提", "ds" => "明示された前提の定義"
+reading_names Flowtract.Verify.row_refuted_holds : "L" => "読み取ったプロジェクト", "p" => "対象の命題", "en" => "対象の証拠", "ds" => "前提の定義の一覧", "st" => "エンジンの選択"
+reading_names Flowtract.Viewer.counterexample_notice : "sr" => "検証結果"
+reading_names Flowtract.Viewer.counterexample_output : "sr" => "検証結果"
+reading_names Flowtract.Viewer.counterexample_error : "sr" => "検証結果", "error" => "エラーの記録", "out" => "出力の記録"
 
 /-! ## The work package and the pages -/
 
