@@ -5,7 +5,10 @@ import Flowtract.Adapter.Sent
 /-!
 # Flowtract.Whole.SentAgrees — what Flowtract writes for a Dataform table is what the tool sends
 
-`Whole.SentDataform` says what the tool sends, without a function by which Flowtract writes. Here the statements Flowtract writes are compared with it: piece by piece of the text, without white space and comments (`code`).
+`Whole.SentDataform` says what the tool sends, without a function by which Flowtract writes. Here the statements Flowtract writes are compared with it. Both texts are cut into the same parts (`Respelt`): **every text of the author stands in both, character by
+character**, and only words of the tool's own differ, each pair of them listed in `spellings`. Letter case, a sign with or without a blank, or a blank inside a quotation of the author are therefore never passed over.
+
+**Not claimed**: that BigQuery takes the two spellings of a pair to mean the same. It is a fact about the pairs of `spellings` alone: letter case of a keyword, blanks beside a bracket, a comma or an equals sign, a line break in place of two, and one comment.
 
 The results are `creation_agrees` and `update_agrees`, for one entry of `tables`. What stays different is named there or in `docs/sent-dataform.md`: the drop of an object of another kind, the block around a missing dataset, the name of the staging table, and, for
 a view, the kind word and the options. The joining of the statements into one script, and updates that compare the columns, are not compared.
@@ -14,301 +17,156 @@ a view, the kind word and the options. The joining of the statements into one sc
 namespace Flowtract.Whole.Cli
 
 open Adapter (Json DataformUpdate backquoted blankText)
-open GoogleSql.Lex
+open GoogleSql.Lex (blanks isBlank isNameChar)
 
-/-! ## Texts that differ in white space only -/
+/-! ## Texts that differ in the tool's own words only -/
 
-/-- 意味: 文字列の、空白と注釈のほかの部分の並び。 -/
-def code (s : String) : List Piece := solid (lex s.toList)
+/-- 意味: 2 つの文字列を同じように分けた部分の 1 つ。`own` はツール自身の言葉で、ツールの書き方と Flowtract の書き方。`given` は、作者の書いたものなど、両方に同じ文字列で入るもの。 -/
+inductive Part where
+  | own (tool here : String)
+  | given (s : String)
 
-/-- 意味: 文字の並びの後に続くものが、注釈や引用符の中に入らないこと。 -/
-def Shut (a : List Char) : Prop := isSealed (lex a) = true
+def Part.sent : Part → String
+  | .own a _ | .given a => a
+def Part.here : Part → String
+  | .own _ b | .given b => b
+def Part.author : Part → List String
+  | .own .. => []
+  | .given s => [s]
 
-/-- 意味: 前の並び `a` の最後の部分が、後の並び `b` の始まりで終わること。 -/
-def Meets (a b : List Char) : Prop := ∀ p d, (lex a).getLast? = some p → b.head? = some d → p.endsBefore d = true
+/-- 意味: ツール自身の言葉のうち、書き方の違うものの一覧。1 つ目はツール、2 つ目は Flowtract。 -/
+def spellings : List (String × String) :=
+  [("OPTIONS(", "options ("), (")as ", ") as "), ("=", " = "), (",", ", "),
+    ("\t\ninsert into ", "insert into "), ("\nmerge ", "merge "),
+    ("\n\n", "\n"), (" \n\n", "\n"), (" \n ", "\n "),
+    ("\n   ", "\n "), ("\n  \n", "\n"), (" \n   ", "\n "), (" \n  \n", "\n"),
+    ("-- Cleanup staging table\nDROP TABLE IF EXISTS ", "DROP TABLE IF EXISTS ")]
 
-theorem solid_append (a b : List Piece) : solid (a ++ b) = solid a ++ solid b := List.filter_append ..
+/-- 意味: ツール自身の言葉が、同じ文字列か、`spellings` の組であること。 -/
+def Part.Fits : Part → Prop
+  | .own a b => a = b ∨ (a, b) ∈ spellings
+  | .given _ => True
 
-theorem shut_lex {a b : List Char} (ha : Shut a) (h : Meets a b) : lex (a ++ b) = lex a ++ lex b := lex_append _ (Nat.le_refl _) ha h
+def said (f : Part → String) : List Part → String
+  | [] => ""
+  | p :: ps => f p ++ said f ps
 
-theorem Shut.append {a b : List Char} (ha : Shut a) (hb : Shut b) (h : Meets a b) : Shut (a ++ b) := by
-  unfold Shut at *
-  rw [shut_lex ha h]
-  simp only [isSealed, isOpen, Bool.and_eq_true, Bool.not_eq_true', List.any_append, Bool.or_eq_false_iff] at *
-  refine ⟨⟨ha.1, hb.1⟩, ?_⟩
-  rw [List.getLast?_append]
-  cases e : (lex b).getLast? with
-  | none => simpa using ha.2
-  | some p => rw [e] at hb; simpa using hb.2
+theorem said_append (f : Part → String) (ps qs : List Part) : said f (ps ++ qs) = said f ps ++ said f qs := by
+  induction ps with
+  | nil => simp [said]
+  | cons p ps ih => simp [said, ih, String.append_assoc]
 
-/-- 意味: どの部分も、その前で終わる文字。 -/
-def stops (d : Char) : Bool := !isNameChar d && !['\'', '"', '-', '*'].contains d
+/-- **The same text but for the tool's own words.**
 
-theorem ends_stop {p : Piece} {d : Char} (h : stops d = true) : p.endsBefore d = true := by
-  simp only [stops, Bool.and_eq_true, Bool.not_eq_true', List.contains_cons, List.contains_nil, Bool.or_false, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  unfold Piece.endsBefore
-  split <;> simp [h1, h2, h3, h4, h5]
+意味: ツールの送る文字列 `a` と、Flowtract の書く文字列 `b` が、同じ部分に分けられ、`authors` の文字列が、この順に、1 文字も違わずに両方に入り、ほかの部分は、同じか、`spellings` の組であること。 -/
+def Respelt (authors : List String) (a b : String) : Prop :=
+  ∃ ps : List Part, (∀ p ∈ ps, p.Fits) ∧ ps.flatMap Part.author = authors ∧ said Part.sent ps = a ∧ said Part.here ps = b
 
-theorem meets_stop {a b : List Char} (h : ∀ d, b.head? = some d → stops d = true) : Meets a b := fun _ d _ hd => ends_stop (h d hd)
+/-- 意味: 文の並びが、1 つずつ `Respelt` であること。 -/
+inductive RespeltAll : List (List String) → List String → List String → Prop
+  | nil : RespeltAll [] [] []
+  | cons {l ls a as b bs} : Respelt l a b → RespeltAll ls as bs → RespeltAll (l :: ls) (a :: as) (b :: bs)
 
-theorem blank_stops {c : Char} (h : isBlank c = true) : stops c = true := by
-  have : ∀ c ∈ blanks, stops c = true := by decide +kernel
-  exact this c (by simpa [isBlank] using h)
+/-! ## The update -/
 
-/-- 意味: 後に何が続いても、そこで部分が終わる文字。 -/
-def closes (c : Char) : Bool := [' ', '\n', '(', ')', ',', '.', '='].contains c
+/-- 意味: 更新先を絞るために作者の書いたもの。`updatePartitionFilter` と、`incrementalPredicates` を続けたもの。 -/
+def conditions (t : Json) : List String :=
+  (if text (bigquery t) "updatePartitionFilter" = "" then [] else [text (bigquery t) "updatePartitionFilter"]) ++ (if predicates t = "" then [] else [predicates t])
 
-theorem piece_filled : ∀ (k : Nat) {cs : List Char}, cs.length ≤ k → ∀ p ∈ lex cs, p.chars ≠ []
-  | _, [], _, p, hp => by simp [lex, lexed] at hp
-  | 0, _ :: _, h, _, _ => by simp at h
-  | k + 1, c :: r, h, p, hp => by
-    have h0 := (first_reads c r).2
-    rw [lex_cons] at hp
-    rcases List.mem_cons.1 hp with rfl | hp
-    · intro e
-      rcases List.take_eq_nil_iff.1 e with e | e
-      · omega
-      · cases e
-    · exact piece_filled k (by simp only [List.length_drop, List.length_cons] at h ⊢; omega) p hp
+/-- 意味: キーを照らし合わせる条件。 -/
+def keyed (t : Json) : String := " and ".intercalate ((texts t "uniqueKey").map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k)
 
-theorem last_char {a : List Char} {c : Char} (h : a.getLast? = some c) {p : Piece} (hp : (lex a).getLast? = some p) : p.chars.getLast? = some c := by
-  obtain ⟨ps, e⟩ := List.getLast?_eq_some_iff.1 hp
-  have hne := piece_filled _ (Nat.le_refl _) p (by rw [e]; simp : p ∈ lex a)
-  have e1 := lex_text a
-  rw [e, List.flatMap_append, List.flatMap_singleton] at e1
-  rw [← e1, List.getLast?_append] at h
-  cases e2 : p.chars.getLast? with
-  | none => exact absurd (List.getLast?_eq_none_iff.1 e2) hne
-  | some d => rw [e2] at h; simpa using h
-
-/-- A text that ends with such a character can be followed by anything. -/
-theorem meets_closed {a b : List Char} {c : Char} (h : a.getLast? = some c) (hc : closes c = true) : Meets a b := by
-  intro p d hp _
-  have hl := last_char h hp
-  obtain ⟨rest, hr⟩ := (lex_cut a).reads p (List.mem_of_getLast? hp)
-  have h1 : isNameChar c = false ∧ c ∉ ['\'', '"', '-', '/'] := by
-    have : ∀ c ∈ [' ', '\n', '(', ')', ',', '.', '='], isNameChar c = false ∧ c ∉ ['\'', '"', '-', '/'] := by decide +kernel
-    exact this c (by simpa [closes] using hc)
-  unfold Piece.endsBefore
-  cases hk : p.kind <;> rw [hk] at hr <;> simp only [Reads] at hr <;> dsimp only
-  · rw [hr.2.1 c (List.mem_of_getLast? hl)] at h1; cases h1.1
-  · obtain ⟨before, mark, body, e, -, hm⟩ := hr
-    refine absurd ?_ h1.2
-    rw [e, List.getLast?_append] at hl
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl | rfl <;> simp at hl <;> simp [← hl]
-  · obtain ⟨x, e, -⟩ := hr
-    rw [e] at hl ⊢
-    simp only [List.getLast?_singleton, Option.some.injEq] at hl
-    subst hl
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h1
-    simp [h1.2.2.2.1, h1.2.2.2.2]
-
-/-! ## White space between two parts -/
-
-theorem code_blanks : ∀ {w : List Char}, (∀ c ∈ w, isBlank c = true) → ∀ b, solid (lex (w ++ b)) = solid (lex b)
-  | [], _, _ => rfl
-  | c :: w, h, b => by
-    have hc : isBlank c = true := h c (by simp)
-    have h1 : ∀ x, first (c :: x) = (.blank, 1) := fun x => by simp [first, hc]
-    rw [List.cons_append, lex_cons, h1]
-    simp only [List.drop_succ_cons, List.drop_zero, solid, List.filter_cons, Piece.isGap]
-    exact code_blanks (fun d hd => h d (List.mem_cons_of_mem _ hd)) b
-
-/-- **White space between two closed parts of a text does not matter.** -/
-theorem code_gap {a w b : List Char} (ha : Shut a) (hw : ∀ c ∈ w, isBlank c = true) (hm : Meets a (w ++ b)) : solid (lex (a ++ (w ++ b))) = solid (lex a) ++ solid (lex b) := by
-  rw [shut_lex ha hm, solid_append, code_blanks hw]
-
-theorem meets_blank {a b : List Char} {c : Char} (hc : isBlank c = true) : Meets a (c :: b) := meets_stop fun d hd => by cases hd; exact blank_stops hc
-
-theorem alone_shut {s : String} (h : standsAlone s = true) : Shut s.toList := by
-  simp only [standsAlone, Bool.and_eq_true] at h
-  exact h.1.1.2
-
-/-! ## The statements of an update -/
-
-/-- 意味: 更新先を絞る条件の、2 つの書き方の後の部分。`j` は、ツールが条件の間に置く空白。 -/
-theorem conditions_alike {a f p j z : List Char} (ha : Shut a) (hf : f ≠ [] → Shut (" and DATAFORM_DEST.".toList ++ f ++ ['\n'])) (hj : ∀ c ∈ j, isBlank c = true) :
-    solid (lex (a ++ ([' '] ++ (if f = [] then [] else "and DATAFORM_DEST.".toList ++ f) ++ ['\n'] ++ j ++ (if p = [] then [] else ' ' :: p) ++ '\n' :: z))) =
-      solid (lex (a ++ ((if f = [] then [] else " and DATAFORM_DEST.".toList ++ f) ++ (if p = [] then [] else '\n' :: ' ' :: p) ++ '\n' :: z))) := by
-  have hn : isBlank '\n' = true := by decide +kernel
-  have hs : isBlank ' ' = true := by decide +kernel
-  by_cases h0 : f = []
-  · subst h0
-    by_cases h1 : p = []
-    · subst h1
-      have e1 := code_gap (w := [' '] ++ ['\n'] ++ j ++ ['\n']) (b := z) ha (by simpa [hn, hs, or_imp, forall_and] using hj) (meets_blank hs)
-      have e2 := code_gap (w := ['\n']) (b := z) ha (by simp [hn]) (meets_blank hn)
-      simpa using e1.trans e2.symm
-    · have e1 := code_gap (w := [' '] ++ ['\n'] ++ j ++ [' ']) (b := p ++ '\n' :: z) ha (by simpa [hn, hs, or_imp, forall_and] using hj) (meets_blank hs)
-      have e2 := code_gap (w := ['\n', ' ']) (b := p ++ '\n' :: z) ha (by simp [hn, hs]) (meets_blank hn)
-      simpa [h1] using e1.trans e2.symm
-  · have hb : Shut (a ++ (" and DATAFORM_DEST.".toList ++ f ++ ['\n'])) := ha.append (hf h0) (meets_blank hs)
-    have hm : ∀ b, Meets (a ++ (" and DATAFORM_DEST.".toList ++ f ++ ['\n'])) b := fun b => meets_closed (c := '\n') (by rw [← List.append_assoc, List.getLast?_append]; rfl) (by decide)
-    by_cases h1 : p = []
-    · subst h1
-      have e1 := code_gap (w := j ++ ['\n']) (b := z) hb (by simpa [hn, or_imp, forall_and] using hj) (hm _)
-      have e2 := code_gap (w := []) (b := z) hb (by simp) (hm _)
-      simpa [h0] using e1.trans e2.symm
-    · have e1 := code_gap (w := j ++ [' ']) (b := p ++ '\n' :: z) hb (by simpa [hs, or_imp, forall_and] using hj) (hm _)
-      have e2 := code_gap (w := [' ']) (b := p ++ '\n' :: z) hb (by simp [hs]) (hm _)
-      simpa [h0, h1] using e1.trans e2.symm
-
-/-- 意味: 要素 `t` の、分割の式とクラスタ化の列が、続く文字列を注釈や引用符の中に入れないこと。 -/
-structure Laid (t : Json) : Prop where
-  part : Shut (text (bigquery t) "partitionBy").toList
-  cluster : ∀ c ∈ texts (bigquery t) "clusterBy", Shut c.toList
-
-/-- 意味: 要素 `t` に書かれ、ツールが文に書き入れる文字列が、どれも、続く文字列を注釈や引用符の中に入れず、ツールと Flowtract で「空白だけ」の意味が分かれないこと。 -/
-structure Settled (t : Json) : Prop extends Laid t where
-  keys : ∀ k ∈ texts t "uniqueKey", Shut k.toList
-  narrow : text (bigquery t) "updatePartitionFilter" ≠ "" → Shut (text (bigquery t) "updatePartitionFilter" ++ "\n").toList
-  blank : ∀ p ∈ texts (bigquery t) "incrementalPredicates", empty p = blankText p
-
-/-- 意味: 更新のクエリの後に改行を置けば、続くものが、その中に入らないこと。 -/
-def Closed (q : String) : Prop := Shut (q ++ "\n").toList
+theorem backquoted_eq : backquoted = fun c => "`" ++ c ++ "`" := rfl
 
 theorem restriction_same {t : Json} {d : DataformUpdate} (hf : d.partitionFilter = Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter") (hp : d.predicates = texts (bigquery t) "incrementalPredicates")
     (hb : ∀ p ∈ texts (bigquery t) "incrementalPredicates", empty p = blankText p) :
-    (narrowing t).toList = (if (text (bigquery t) "updatePartitionFilter").toList = [] then [] else "and DATAFORM_DEST.".toList ++ (text (bigquery t) "updatePartitionFilter").toList) ∧
-    (spaced (predicates t)).toList = (if (predicates t).toList = [] then [] else ' ' :: (predicates t).toList) ∧
-    d.restriction.toList = (if (text (bigquery t) "updatePartitionFilter").toList = [] then [] else " and DATAFORM_DEST.".toList ++ (text (bigquery t) "updatePartitionFilter").toList) ++
-      (if (predicates t).toList = [] then [] else '\n' :: ' ' :: (predicates t).toList) := by
-  have hz : ∀ s : String, s.toList = [] ↔ s = "" := fun s => ⟨fun h => String.toList_inj.1 (by simpa using h), fun h => by simp [h]⟩
-  refine ⟨?_, ?_, ?_⟩
-  · unfold narrowing; simp only [hz]; split <;> simp
-  · unfold spaced; simp only [hz]; split <;> simp
-  · have hk : d.predicates.filter (!blankText ·) = (texts (bigquery t) "incrementalPredicates").filter (!empty ·) := by
-      rw [hp]; exact List.filter_congr fun p h => by rw [hb p h]
-    unfold DataformUpdate.restriction
-    simp only [hk, String.toList_append]
-    congr 1
-    · rw [hf]
-      unfold Adapter.Dataform.nonempty text
-      cases (bigquery t).getStr? "updatePartitionFilter" with
-      | none => simp
-      | some s => by_cases h : s = "" <;> simp [h, Option.filter]
-    · unfold predicates
-      cases (texts (bigquery t) "incrementalPredicates").filter (!empty ·) with
-      | nil => simp
-      | cons x xs => simp
+    d.restriction = (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t) := by
+  have hk : d.predicates.filter (!blankText ·) = (texts (bigquery t) "incrementalPredicates").filter (!empty ·) := by
+    rw [hp]; exact List.filter_congr fun p h => by rw [hb p h]
+  unfold DataformUpdate.restriction
+  simp only [hk]
+  congr 1
+  · rw [hf]
+    unfold Adapter.Dataform.nonempty text
+    cases (bigquery t).getStr? "updatePartitionFilter" with
+    | none => simp
+    | some s => by_cases h : s = "" <;> simp [h, Option.filter]
+  · unfold predicates
+    cases (texts (bigquery t) "incrementalPredicates").filter (!empty ·) with
+    | nil => simp
+    | cons x xs =>
+      have h : "and " ++ " and ".intercalate ((x :: xs).map fun p => "(" ++ p ++ ")") ≠ "" := fun e => by have := congrArg String.toList e; simp at this
+      dsimp only
+      rw [ite_eq_right (by simp), ite_eq_right h, ← String.append_assoc]
+      rfl
 
-theorem shut_const {a : String} (h : isSealed (lex a.toList) = true) : Shut a.toList := h
-
-/-- 意味: 文字列の終わりの文字。 -/
-theorem last_append {a b : List Char} {c : Char} (h : b.getLast? = some c) : (a ++ b).getLast? = some c := by rw [List.getLast?_append, h]; rfl
-
-/-- Texts written one after another into a list, with a closed end after each. -/
-theorem shut_join {sep : List Char} (hn : sep ≠ []) (hs : Shut sep) (h1 : ∀ b, Meets sep b) (h2 : ∀ a b, Meets a (sep ++ b)) : ∀ {xs : List (List Char)}, (∀ x ∈ xs, Shut x) → Shut (sep.intercalate xs)
-  | [], _ => by simp [List.intercalate, Shut, lex, lexed, isSealed, isOpen]
-  | [x], h => by simpa [List.intercalate] using h x (by simp)
-  | x :: y :: r, h => by
-    have e : sep.intercalate (x :: y :: r) = x ++ (sep ++ sep.intercalate (y :: r)) := by simp [List.intercalate]
-    rw [e]
-    exact (h x (by simp)).append (hs.append (shut_join hn hs h1 h2 fun z hz => h z (List.mem_cons_of_mem _ hz)) (h1 _)) (h2 _ _)
-
-theorem Shut.after {a b : List Char} (ha : Shut a) (hb : Shut b) (h : a.getLast?.any closes = true) : Shut (a ++ b) := by
-  cases e : a.getLast? with
-  | none => rw [List.getLast?_eq_none_iff.1 e]; exact hb
-  | some c => rw [e] at h; exact ha.append hb (meets_closed e h)
-
-theorem Shut.before {a b : List Char} (ha : Shut a) (hb : Shut b) (h : b.head?.all stops = true) : Shut (a ++ b) :=
-  ha.append hb (meets_stop fun d hd => by rw [hd] at h; exact h)
-
-/-- 意味: ツールの文字列 `u` と `v` の間に、閉じた文字列 `x` を書いたもの。 -/
-theorem shut_between {u v : String} {x : List Char} (hx : Shut x) (hu : isSealed (lex u.toList) = true ∧ u.toList.getLast?.any closes = true) (hv : isSealed (lex v.toList) = true ∧ v.toList.head?.all stops = true) :
-    Shut (u.toList ++ (x ++ v.toList)) :=
-  Shut.after hu.1 (hx.before hv.1 hv.2) hu.2
-
-/-- 意味: クエリを括弧の中に書いたもの。 -/
-theorem shut_source {q : String} (h : Closed q) : Shut ("(" ++ q ++ "\n)").toList := by
-  have h1 : Shut ((q ++ "\n").toList ++ [')']) := Shut.before h (by unfold Shut; decide +kernel) (by decide +kernel)
-  have h2 : Shut (['('] ++ ((q ++ "\n").toList ++ [')'])) := Shut.after (a := ['(']) (by unfold Shut; decide +kernel) h1 (by decide +kernel)
-  simpa using h2
-
-theorem shut_keys {ks : List String} (h : ∀ k ∈ ks, Shut k.toList) : Shut (" and ".intercalate (ks.map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k)).toList := by
-  rw [String.toList_intercalate]
-  refine shut_join (by decide) (by unfold Shut; decide +kernel) (fun b => meets_closed (c := ' ') (by decide) (by decide)) (fun a b => meets_blank (by decide +kernel)) fun x hx => ?_
-  simp only [List.map_map, List.mem_map, Function.comp] at hx
-  obtain ⟨k, hk, rfl⟩ := hx
-  have h1 := shut_between (u := "DATAFORM_DEST.") (v := " = DATAFORM_SOURCE.") (h k hk) (by decide +kernel) (by decide +kernel)
-  have h2 := Shut.after h1 (h k hk) (by rw [← List.append_assoc, last_append (c := '.') (by decide)]; decide)
-  simpa using h2
-
-/-- The conditions of an update, as texts. `a` is what stands before them, `z` what stands after the line break behind them. -/
-theorem conditions_text {t : Json} {d : DataformUpdate} {a j z : String} (hs : Settled t) (ha : Shut a.toList) (hj : ∀ c ∈ j.toList, isBlank c = true)
-    (hf : d.partitionFilter = Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter") (hp : d.predicates = texts (bigquery t) "incrementalPredicates") :
-    code (a ++ " " ++ narrowing t ++ "\n" ++ j ++ spaced (predicates t) ++ "\n" ++ z) = code (a ++ d.restriction ++ "\n" ++ z) := by
-  obtain ⟨e1, e2, e3⟩ := restriction_same hf hp hs.blank
-  have key := conditions_alike (f := (text (bigquery t) "updatePartitionFilter").toList) (p := (predicates t).toList) (j := j.toList) (z := z.toList) ha
-    (fun h => by
-      have := Shut.after (a := " and DATAFORM_DEST.".toList) (by unfold Shut; decide +kernel) (hs.narrow fun e => h (by rw [e]; rfl)) (by decide +kernel)
-      rw [String.toList_append, ← List.append_assoc] at this
-      exact this) hj
-  have h1 : " ".toList = [' '] := rfl
-  have h2 : "\n".toList = ['\n'] := rfl
-  unfold code
-  simp only [String.toList_append, e1, e2, e3, h1, h2, List.append_assoc, List.cons_append, List.nil_append] at key ⊢
-  exact key
-
-theorem code_line (s : String) : code ("\n" ++ s) = code s := by
-  unfold code
-  rw [String.toList_append]
-  exact code_blanks (by decide +kernel) _
-
-/-- 題名: キーで照らし合わせる更新の文は、ツールの送るものと、空白のほかは同じである
+/-- 題名: キーで照らし合わせる更新の文は、作者の書いたものを、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
 
 変数:
 * `t` — `tables` の要素
 * `name` — テーブルの、引用符で囲んだ名前
 * `columns` — 既存のテーブルの列
-* `d` — 読み取った更新の宣言
+* `r` — 更新先を絞る条件の、Flowtract の書き方
 * `q` — 更新のクエリ -/
-theorem merging_alike {t : Json} {name : String} {columns : List String} {d : DataformUpdate} {q : String} (hs : Settled t) (hname : Shut name.toList) (hq : Closed q)
-    (hf : d.partitionFilter = Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter") (hp : d.predicates = texts (bigquery t) "incrementalPredicates") :
-    code (merging t name columns ("(" ++ q ++ "\n)")) =
-      code ("merge " ++ name ++ " DATAFORM_DEST\nusing " ++ ("(" ++ q ++ "\n)") ++ " DATAFORM_SOURCE\non " ++ " and ".intercalate ((texts t "uniqueKey").map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k) ++
-        d.restriction ++ "\nwhen matched then\n  update set " ++ ",".intercalate (columns.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c) ++
+theorem merging_respelt {t : Json} {name : String} {columns : List String} {r q : String}
+    (hr : r = (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t)) :
+    Respelt ([name, q, keyed t] ++ conditions t) (merging t name columns ("(" ++ q ++ "\n)"))
+      ("merge " ++ name ++ " DATAFORM_DEST\nusing " ++ ("(" ++ q ++ "\n)") ++ " DATAFORM_SOURCE\non " ++ keyed t ++ r ++ "\nwhen matched then\n  update set " ++
+        ",".intercalate (columns.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c) ++
         "\nwhen not matched then\n  insert (" ++ ",".intercalate (columns.map backquoted) ++ ") values (" ++ ",".intercalate (columns.map backquoted) ++ ")") := by
-  have ha : Shut ("merge " ++ name ++ " DATAFORM_DEST\nusing " ++ ("(" ++ q ++ "\n)") ++ " DATAFORM_SOURCE\non " ++ " and ".intercalate ((texts t "uniqueKey").map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k)).toList := by
-    rw [String.toList_append, String.toList_append, String.toList_append, String.toList_append, String.toList_append]
-    refine Shut.after (Shut.before (Shut.after (Shut.before (Shut.after ?_ hname ?_) ?_ ?_) (shut_source hq) ?_) ?_ ?_) (shut_keys hs.keys) ?_
-    · unfold Shut; decide +kernel
-    · decide +kernel
-    · unfold Shut; decide +kernel
-    · decide +kernel
-    · rw [last_append (c := ' ') (by decide +kernel)]; decide
-    · unfold Shut; decide +kernel
-    · decide +kernel
-    · rw [last_append (c := ' ') (by decide +kernel)]; decide
-  have key := conditions_text (j := "") (z := "when matched then\n  update set " ++ ",".intercalate (columns.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c) ++
-        "\nwhen not matched then\n  insert (" ++ ",".intercalate (columns.map backquoted) ++ ") values (" ++ ",".intercalate (columns.map backquoted) ++ ")") hs ha (by simp) hf hp
-  have e : ("\nwhen matched then\n  update set " : String) = "\n" ++ "when matched then\n  update set " := rfl
-  rw [e]
-  refine Eq.trans ?_ (key.trans ?_)
-  · have e2 : ("` = DATAFORM_SOURCE.`" : String) = "`" ++ " = DATAFORM_SOURCE." ++ "`" := rfl
-    unfold merging listed backquoted
+  let f := text (bigquery t) "updatePartitionFilter"
+  let c := predicates t
+  let z := "when matched then\n  update set " ++ (",".intercalate (columns.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c) ++
+        ("\nwhen not matched then\n  insert (" ++ (",".intercalate (columns.map backquoted) ++ (") values (" ++ (",".intercalate (columns.map backquoted) ++ ")")))))
+  let start : List Part := [.own ("\n" ++ "merge ") "merge ", .given name, .own (" DATAFORM_DEST\nusing " ++ "(") (" DATAFORM_DEST\nusing " ++ "("), .given q, .own ("\n)" ++ " DATAFORM_SOURCE\non ") ("\n)" ++ " DATAFORM_SOURCE\non "), .given (keyed t)]
+  let mid : List Part :=
+    if f = "" then if c = "" then [.own (" " ++ ("\n" ++ "\n")) "\n"] else [.own (" " ++ ("\n" ++ " ")) "\n ", .given c, .own "\n" "\n"]
+    else [.own (" " ++ "and DATAFORM_DEST.") " and DATAFORM_DEST.", .given f] ++ if c = "" then [.own ("\n" ++ "\n") "\n"] else [.own ("\n" ++ " ") "\n ", .given c, .own "\n" "\n"]
+  have hmid : ∀ p ∈ mid, p.Fits := by
+    simp only [mid]
+    split <;> split <;> simp [Part.Fits, spellings]
+  have e1 : ("\nwhen matched then\n  update set " : String) = "\n" ++ "when matched then\n  update set " := rfl
+  have e2 : ("` = DATAFORM_SOURCE.`" : String) = "`" ++ " = DATAFORM_SOURCE." ++ "`" := rfl
+  refine ⟨start ++ mid ++ [.own z z], ?_, ?_, ?_, ?_⟩
+  · intro p hp
+    simp only [start, mid, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with ((rfl | rfl | rfl | rfl | rfl | rfl) | hp) | rfl
+    all_goals first
+      | exact .inl rfl
+      | exact trivial
+      | exact .inr (by decide +kernel)
+      | skip
+    exact hmid p hp
+  · simp only [start, mid, conditions, f, c]
+    split <;> split <;> simp [Part.author]
+  · unfold merging narrowing spaced listed
     rw [e2]
-    simp only [String.append_assoc, String.empty_append, code_line]
-  · simp only [String.append_assoc]
+    simp only [start, mid, f, c, z, backquoted_eq]
+    split <;> split <;> simp only [said, Part.sent, keyed, String.append_assoc, String.append_empty, List.cons_append, List.nil_append]
+  · rw [e1, hr]
+    simp only [start, mid, f, c, z]
+    split <;> split <;> simp only [said, Part.here, String.append_assoc, String.append_empty, String.empty_append, List.cons_append, List.nil_append]
 
-/-- 題名: 行を追加する更新の文は、ツールの送るものと、始まりの空白のほかは同じである
+/-- 題名: 行を追加する更新の文は、ツールの送るものと、始まりの空白のほかは同じ文字列である
 
 変数:
 * `name` — テーブルの、引用符で囲んだ名前
 * `columns` — 既存のテーブルの列
-* `source` — 追加する行を選ぶ文字列 -/
-theorem inserting_alike (name : String) (columns : List String) (source : String) :
-    code (inserting name columns source) = code ("insert into " ++ name ++ "\n(" ++ ",".intercalate (columns.map backquoted) ++ ")\nselect " ++ ",".intercalate (columns.map backquoted) ++ "\nfrom " ++ source) := by
-  have e : ("\t\ninsert into " : String) = "\t\n" ++ "insert into " := rfl
-  unfold inserting listed code backquoted
-  rw [e]
-  simp only [String.append_assoc]
-  rw [String.toList_append]
-  exact code_blanks (by decide +kernel) _
+* `q` — 更新のクエリ -/
+theorem inserting_respelt (name : String) (columns : List String) (q : String) :
+    Respelt [name, q] (inserting name columns ("(" ++ q ++ "\n)" ++ " as insertions"))
+      ("insert into " ++ name ++ "\n(" ++ ",".intercalate (columns.map backquoted) ++ ")\nselect " ++ ",".intercalate (columns.map backquoted) ++ "\nfrom " ++ ("(" ++ q ++ "\n) as insertions")) := by
+  let z := "\n(" ++ (",".intercalate (columns.map backquoted) ++ (")\nselect " ++ (",".intercalate (columns.map backquoted) ++ ("\nfrom " ++ "("))))
+  have e : ("\n) as insertions" : String) = "\n)" ++ " as insertions" := rfl
+  refine ⟨[.own "\t\ninsert into " "insert into ", .given name, .own z z, .given q, .own ("\n)" ++ " as insertions") ("\n)" ++ " as insertions")], ?_, rfl, ?_, ?_⟩
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl <;> first | exact trivial | exact .inl rfl | exact .inr (by decide +kernel)
+  · unfold inserting listed
+    simp only [said, Part.sent, z, backquoted_eq, String.append_assoc, String.append_empty]
+  · rw [e]; simp only [said, Part.here, z, String.append_assoc, String.append_empty]
 
-/-- 題名: 分割を置き換える 3 つの文は、途中のテーブルの名前が同じなら、ツールの送るものと、空白と注釈のほかは同じである
+/-- 題名: 分割を置き換える 3 つの文は、途中のテーブルの名前が同じなら、作者の書いたものを、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
 
 変数:
 * `t` — `tables` の要素
@@ -317,47 +175,67 @@ theorem inserting_alike (name : String) (columns : List String) (source : String
 * `columns` — 既存のテーブルの列
 * `d` — 読み取った更新の宣言
 * `q` — 更新のクエリ -/
-theorem overwriting_alike {t : Json} {name staging : String} {columns : List String} {d : DataformUpdate} {q : String} (hs : Settled t) (hname : Shut name.toList) (htemp : Shut staging.toList)
-    (hf : d.partitionFilter = Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter") (hp : d.predicates = texts (bigquery t) "incrementalPredicates")
+theorem overwriting_respelt {t : Json} {name staging : String} {columns : List String} {d : DataformUpdate} {q : String}
+    (hr : d.restriction = (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t))
     (hm : d.method = .overwrite (text (bigquery t) "partitionBy")) (query : String) (hq : d.source query = q) :
-    (overwriting t name staging columns q).map code = (d.statements ⟨name, staging, columns, none⟩ query).map code := by
+    RespeltAll [[staging, q], [text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t, [staging]]
+      (overwriting t name staging columns q) (d.statements ⟨name, staging, columns, none⟩ query) := by
   let b := text (bigquery t) "partitionBy"
-  have ha : Shut ("BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ b ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ b ++
-      " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++ " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ b ++
-      " IN UNNEST(dataform_partitions_for_replacement)").toList := by
-    have step : ∀ {a x v : String}, Shut a.toList → a.toList.getLast?.any closes = true → Shut x.toList → Shut v.toList → v.toList.head?.all stops = true → Shut (a ++ x ++ v).toList := by
-      intro a x v h1 h2 h3 h4 h5
-      rw [String.toList_append, String.toList_append]
-      exact Shut.before (Shut.after h1 h3 h2) h4 h5
-    have last : ∀ {a v : String}, v.toList.getLast? = some ' ' → (a ++ v).toList.getLast?.any closes = true := by
-      intro a v h
-      rw [String.toList_append, last_append h]; rfl
-    refine step (step (step (step (step (step ?_ ?_ hs.part ?_ ?_) ?_ htemp ?_ ?_) ?_ hs.part ?_ ?_) ?_ hname ?_ ?_) ?_ htemp ?_ ?_) ?_ hs.part ?_ ?_
-    all_goals first
-      | exact last (by decide +kernel)
-      | (unfold Shut; decide +kernel)
-      | decide +kernel
-  have key := conditions_text (j := "  ") (z := "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ ",".intercalate (columns.map backquoted) ++ ") VALUES (" ++ ",".intercalate (columns.map backquoted) ++ ");\nEND")
-    hs ha (by decide +kernel) hf hp
+  let f := text (bigquery t) "updatePartitionFilter"
+  let c := predicates t
+  let z := "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ (",".intercalate (columns.map backquoted) ++ (") VALUES (" ++ (",".intercalate (columns.map backquoted) ++ ");\nEND")))
   have e1 : ("\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" : String) = "\n" ++ "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" := rfl
   have e2 : (" IN UNNEST(dataform_partitions_for_replacement) " : String) = " IN UNNEST(dataform_partitions_for_replacement)" ++ " " := rfl
-  have e3 : ("\n  " : String) = "\n" ++ "  " := rfl
-  have e4 : code ("-- Cleanup staging table\nDROP TABLE IF EXISTS " ++ staging) = code ("DROP TABLE IF EXISTS " ++ staging) := by
-    have h : ("-- Cleanup staging table\nDROP TABLE IF EXISTS " : String) = "-- Cleanup staging table\n" ++ "DROP TABLE IF EXISTS " := rfl
-    unfold code
-    rw [h, String.append_assoc, String.toList_append, shut_lex (by unfold Shut; decide +kernel) (meets_closed (c := '\n') (by decide +kernel) (by decide)), solid_append,
-      show solid (lex "-- Cleanup staging table\n".toList) = [] by decide +kernel]
-    rfl
-  unfold overwriting DataformUpdate.statements
-  rw [hm]
-  simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, hq, e4, List.cons.injEq, and_true, true_and]
-  rw [e1, e2, e3]
-  simp only [String.append_assoc] at key ⊢
-  exact key
+  let same (s : String) : Part := .own s s
+  let start : List Part := [same "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT ", .given b, same "\n      FROM ", .given staging, same "\n      WHERE ", .given b,
+    same " IS NOT NULL\n    )\n  );\n\n  MERGE ", .given name, same " DATAFORM_DEST\n  USING ", .given staging, same " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND ", .given b,
+    same " IN UNNEST(dataform_partitions_for_replacement)"]
+  let mid : List Part :=
+    if f = "" then if c = "" then [.own (" " ++ ("\n  " ++ "\n")) "\n"] else [.own (" " ++ ("\n  " ++ " ")) "\n ", .given c, .own "\n" "\n"]
+    else [.own (" " ++ "and DATAFORM_DEST.") " and DATAFORM_DEST.", .given f] ++ if c = "" then [.own ("\n  " ++ "\n") "\n"] else [.own ("\n  " ++ " ") "\n ", .given c, .own "\n" "\n"]
+  have hmid : ∀ p ∈ mid, p.Fits := by
+    simp only [mid]
+    split <;> split <;> simp [Part.Fits, spellings]
+  have hs : d.statements ⟨name, staging, columns, none⟩ query = ["CREATE OR REPLACE TEMP TABLE " ++ staging ++ " AS (\n  " ++ q ++ "\n)",
+      "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ b ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ b ++ " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++
+        " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ b ++ " IN UNNEST(dataform_partitions_for_replacement)" ++ d.restriction ++
+        "\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ ",".intercalate (columns.map backquoted) ++ ") VALUES (" ++ ",".intercalate (columns.map backquoted) ++ ");\nEND",
+      "DROP TABLE IF EXISTS " ++ staging] := by
+    unfold DataformUpdate.statements
+    rw [hm, ← hq]; rfl
+  rw [hs]
+  refine .cons ⟨[same "CREATE OR REPLACE TEMP TABLE ", .given staging, same " AS (\n  ", .given q, same "\n)"], ?_, rfl, ?_, ?_⟩ (.cons ⟨start ++ mid ++ [.own z z], ?_, ?_, ?_, ?_⟩ (.cons ⟨[.own "-- Cleanup staging table\nDROP TABLE IF EXISTS " "DROP TABLE IF EXISTS ", .given staging], ?_, rfl, ?_, ?_⟩ .nil))
+  · intro p hp
+    simp only [same, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl <;> first | exact trivial | exact .inl rfl
+  · simp only [said, same, Part.sent, String.append_assoc, String.append_empty]
+  · simp only [said, same, Part.here, String.append_assoc, String.append_empty]
+  · intro p hp
+    simp only [start, mid, same, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with ((rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) | hp) | rfl
+    all_goals first
+      | exact .inl rfl
+      | exact trivial
+      | skip
+    exact hmid p hp
+  · simp only [start, mid, same, conditions, f, c, b]
+    split <;> split <;> simp [Part.author]
+  · rw [e2]
+    unfold narrowing spaced listed
+    simp only [start, mid, same, f, c, z, b, backquoted_eq]
+    split <;> split <;> simp only [said, Part.sent, String.append_assoc, String.append_empty, List.cons_append, List.nil_append]
+  · rw [e1, hr]
+    simp only [start, mid, same, f, c, z, b]
+    split <;> split <;> simp only [said, Part.here, String.append_assoc, String.append_empty, String.empty_append, List.cons_append, List.nil_append]
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact .inr (by decide +kernel)
+    · exact trivial
+  · simp only [said, Part.sent, String.append_empty]
+  · simp only [said, Part.here, String.append_empty]
 
 /-! ## The statement that makes a table -/
-
-theorem empty_iff (s : String) : s.toList = [] ↔ s = "" := ⟨fun h => String.toList_inj.1 (by simpa using h), fun h => by simp [h]⟩
 
 theorem clauses_same {t : Json} (hk : Adapter.Dataform.kindOf t ≠ .view) (h : Adapter.Dataform.clauseProblems t = []) :
     Adapter.Dataform.clausesOf t ++ " " = " " ++ (if text (bigquery t) "partitionBy" = "" then "" else "partition by " ++ text (bigquery t) "partitionBy" ++ " ") ++
@@ -387,35 +265,13 @@ theorem clauses_same {t : Json} (hk : Adapter.Dataform.kindOf t ≠ .view) (h : 
 /-- 意味: 0 でない整数を、数字だけで書いたもの。コンパイラは、分割の期限の日数を、こう書く。 -/
 def daysText (d : String) : Bool := d.toList.all Char.isDigit && d.toList.any (· != '0')
 
-theorem word_shut {cs : List Char} (h : ∀ c ∈ cs, isNameChar c = true) : Shut cs := by
-  cases cs with
-  | nil => unfold Shut; decide +kernel
-  | cons c r =>
-    have hb : isBlank c = false := by
-      have key : ∀ d ∈ blanks, isNameChar d = false := by decide +kernel
-      cases e : isBlank c with
-      | false => rfl
-      | true => exact absurd (h c (by simp)) (by rw [key c (by simpa [isBlank] using e)]; decide)
-    have ht : (c :: r).takeWhile isNameChar = c :: r := by
-      have gen : ∀ l : List Char, (∀ c ∈ l, isNameChar c = true) → l.takeWhile isNameChar = l := by
-        intro l
-        induction l with
-        | nil => exact fun _ => rfl
-        | cons c l ih => intro h; rw [List.takeWhile_cons, h c (by simp), ih fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
-      exact gen _ h
-    have hf : first (c :: r) = (.word, (c :: r).length) := by
-      rw [first_word hb (h c (by simp)), ht]; simp
-    unfold Shut
-    rw [lex_cons, hf]
-    simp [lex, lexed, isSealed, isOpen]
-
 /-- 題名: `OPTIONS` に書く設定は、ツールの書くものと、名前も値も順も同じである
 
 変数:
 * `t` — 断る理由の無い、`tables` の要素
 * `hd` — 分割の期限の日数は、0 か、数字だけの整数であること。コンパイラは、この項目を整数で書く -/
 theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = []) (hd : ∀ d, (bigquery t).get? "partitionExpirationDays" = some (.num d) → d ≠ "0" → daysText d = true) :
-    options t = (Adapter.Dataform.writtenOptions t).map (fun o => o.1 ++ "=" ++ o.2) ∧ ∀ o ∈ Adapter.Dataform.writtenOptions t, Shut o.1.toList ∧ o.1 ≠ "" ∧ Shut o.2.toList := by
+    options t = (Adapter.Dataform.writtenOptions t).map (fun o => o.1 ++ "=" ++ o.2) := by
   have eb : Adapter.Dataform.bigqueryOf t = bigquery t := rfl
   have hp : Adapter.Dataform.partitioned t = !decide (text (bigquery t) "partitionBy" = "") := by
     unfold Adapter.Dataform.partitioned text
@@ -479,7 +335,7 @@ theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = [])
         rw [List.filterMap_cons, ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
         simp [e, h1, h2]
     exact gen _ hq
-  have hpos : ∀ {d : String}, daysText d = true → Adapter.positiveText d = true ∧ Shut d.toList := by
+  have hpos : ∀ {d : String}, daysText d = true → Adapter.positiveText d = true := by
     intro d h
     simp only [daysText, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
     obtain ⟨h1, x, hx, h2⟩ := h
@@ -494,7 +350,6 @@ theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = [])
       cases l with
       | nil => rfl
       | cons c r => rw [List.dropWhile_cons, hl c (by simp)]; rfl
-    refine ⟨?_, word_shut hname⟩
     unfold Adapter.positiveText
     rw [hd1 _ hb, hd1 _ (fun c hc => hb c (List.mem_reverse.1 hc)), List.reverse_reverse]
     have h3 : d.toList.filter (· == '.') = [] := List.filter_eq_nil_iff.2 fun c hc e => by
@@ -503,7 +358,6 @@ theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = [])
       exact absurd this (by decide)
     simp only [h3, List.length_nil, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, decide_eq_true_eq]
     exact ⟨⟨fun c hc => by simp [h1 c hc], by omega⟩, x, hx, h1 x hx, h2⟩
-  constructor
   · unfold options Adapter.Dataform.writtenOptions
     rw [eb]
     erw [hw]
@@ -520,41 +374,12 @@ theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = [])
           | num d =>
             by_cases h1 : d = "0"
             · subst h1; simp [show Adapter.positiveText "0" = false by decide +kernel]
-            · simp [h1, (hpos (hd d e h1)).1]
+            · simp [h1, hpos (hd d e h1)]
           | _ => rfl
       · unfold flag
         cases ((bigquery t).get? "requirePartitionFilter").bind Json.bool? with
         | none => rfl
         | some b => cases b <;> rfl
-  · intro o ho
-    unfold Adapter.Dataform.writtenOptions at ho
-    rw [eb] at ho
-    erw [hw] at ho
-    rcases List.mem_append.1 ho with ho | ho
-    · split at ho
-      · rcases List.mem_append.1 ho with ho | ho
-        · split at ho
-          · split at ho
-            · cases List.mem_singleton.1 ho
-              have hget := ‹(bigquery t).get? "partitionExpirationDays" = some (Json.num _)›
-              have hp1 := ‹Adapter.positiveText _ = true›
-              refine ⟨shut_const (a := "partition_expiration_days") (by decide +kernel), by simp, (hpos (hd _ hget fun e => ?_)).2⟩
-              rw [e] at hp1
-              exact absurd hp1 (by decide +kernel)
-            · cases ho
-          · cases ho
-        · split at ho
-          · cases List.mem_singleton.1 ho
-            exact ⟨by unfold Shut; decide +kernel, by decide, by unfold Shut; decide +kernel⟩
-          · cases ho
-      · cases ho
-    · obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 ho
-      obtain ⟨v, e, h1, h2⟩ := hq kv hkv
-      have key : ∀ x ∈ Adapter.optionKinds, isSealed (lex x.1.toList) = true ∧ x.1 ≠ "" := by decide +kernel
-      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 h1
-      obtain ⟨a, b, e3, -⟩ := List.lookup_eq_some_iff.1 hk
-      have := key (kv.1, k) (by rw [e3]; simp)
-      exact ⟨this.1, this.2, by rw [e]; exact alone_shut (Adapter.option_fits_alone h2)⟩
 
 /-- 意味: ツールが、クエリの前に書く句（`OPTIONS` を除く）。 -/
 def clauses (t : Json) : String :=
@@ -581,429 +406,95 @@ theorem clauses_written {t : Json} (h : Adapter.Dataform.valueProblems t = []) :
       exact h.1.1.1.1.1
     rw [clauses_same hk h1, String.append_assoc]; rfl
 
-theorem shut_clauses {t : Json} (hs : Laid t) : Shut (clauses t).toList ∧ ((clauses t).toList = [] ∨ (clauses t).toList.getLast? = some ' ') := by
-  have h1 : ∀ {a x : String}, isSealed (lex a.toList) = true ∧ a.toList.getLast?.any closes = true → Shut x.toList → Shut (a ++ x ++ " ").toList ∧ (a ++ x ++ " ").toList.getLast? = some ' ' := by
-    intro a x ha hx
-    rw [String.toList_append, String.toList_append]
-    exact ⟨Shut.before (Shut.after ha.1 hx ha.2) (by unfold Shut; decide +kernel) (by decide +kernel), last_append rfl⟩
-  have h0 : Shut "".toList := by unfold Shut; decide +kernel
-  have hp : Shut (if text (bigquery t) "partitionBy" = "" then "" else "partition by " ++ text (bigquery t) "partitionBy" ++ " ").toList ∧
-      ((if text (bigquery t) "partitionBy" = "" then "" else "partition by " ++ text (bigquery t) "partitionBy" ++ " ").toList = [] ∨
-        (if text (bigquery t) "partitionBy" = "" then "" else "partition by " ++ text (bigquery t) "partitionBy" ++ " ").toList.getLast? = some ' ') := by
-    split
-    · exact ⟨h0, .inl rfl⟩
-    · exact ⟨(h1 (by decide +kernel) hs.part).1, .inr (h1 (by decide +kernel) hs.part).2⟩
-  have hc : Shut (if texts (bigquery t) "clusterBy" = [] then "" else "cluster by " ++ ", ".intercalate (texts (bigquery t) "clusterBy") ++ " ").toList ∧
-      ((if texts (bigquery t) "clusterBy" = [] then "" else "cluster by " ++ ", ".intercalate (texts (bigquery t) "clusterBy") ++ " ").toList = [] ∨
-        (if texts (bigquery t) "clusterBy" = [] then "" else "cluster by " ++ ", ".intercalate (texts (bigquery t) "clusterBy") ++ " ").toList.getLast? = some ' ') := by
-    split
-    · exact ⟨h0, .inl rfl⟩
-    · have hj : Shut (", ".intercalate (texts (bigquery t) "clusterBy")).toList := by
-        rw [String.toList_intercalate]
-        refine shut_join (by decide) (by unfold Shut; decide +kernel) (fun b => meets_closed (c := ' ') (by decide) (by decide)) (fun a b => meets_stop fun d hd => by cases hd; decide +kernel) fun x hx => ?_
-        obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hx
-        exact hs.cluster c hc
-      exact ⟨(h1 (by decide +kernel) hj).1, .inr (h1 (by decide +kernel) hj).2⟩
-  unfold clauses
-  rw [String.toList_append]
-  refine ⟨?_, ?_⟩
-  · rcases hp.2 with e | e
-    · rw [e]; exact hc.1
-    · exact Shut.after hp.1 hc.1 (by rw [e]; rfl)
-  · rcases hc.2 with e | e
-    · rw [e, List.append_nil]; exact hp.2
-    · exact .inr (last_append e)
-
-/-- 意味: 語を大文字にした部分の並び。SQL の語は、大文字と小文字を区別しない。引用符や逆引用符の中は、そのまま。 -/
-def upper (ps : List Piece) : List Piece := ps.map fun p => if p.kind == .word then ⟨p.kind, p.chars.map Char.toUpper⟩ else p
-
-/-- 意味: 文字列の、空白と注釈のほかの部分の並び。語は大文字にする。 -/
-def folded (s : String) : List Piece := upper (code s)
-
-theorem code_append {a b : String} (ha : Shut a.toList) (h : Meets a.toList b.toList) : code (a ++ b) = code a ++ code b := by
-  unfold code
-  rw [String.toList_append, shut_lex ha h, solid_append]
-
-theorem folded_append {a b : String} (ha : Shut a.toList) (h : Meets a.toList b.toList) : folded (a ++ b) = folded a ++ folded b := by
-  unfold folded upper
-  rw [code_append ha h, List.map_append]
-
-/-- The settings between the parentheses, written with and without white space. -/
-theorem listed_options : ∀ {os : List (String × String)}, (∀ o ∈ os, Shut o.1.toList ∧ o.1 ≠ "" ∧ Shut o.2.toList) →
-    Shut (",".intercalate (os.map fun o => o.1 ++ "=" ++ o.2)).toList ∧ Shut (", ".intercalate (os.map fun o => o.1 ++ " = " ++ o.2)).toList ∧
-      code (",".intercalate (os.map fun o => o.1 ++ "=" ++ o.2)) = code (", ".intercalate (os.map fun o => o.1 ++ " = " ++ o.2)) := by
-  have one : ∀ {o : String × String}, Shut o.1.toList → Shut o.2.toList → Shut (o.1 ++ "=" ++ o.2).toList ∧ Shut (o.1 ++ " = " ++ o.2).toList ∧ code (o.1 ++ "=" ++ o.2) = code (o.1 ++ " = " ++ o.2) := by
-    intro o h1 h2
-    have a1 : Shut (o.1 ++ "=").toList := by rw [String.toList_append]; exact Shut.before h1 (by unfold Shut; decide +kernel) (by decide +kernel)
-    have a2 : Shut (o.1 ++ " = ").toList := by rw [String.toList_append]; exact Shut.before h1 (by unfold Shut; decide +kernel) (by decide +kernel)
-    have l1 : (o.1 ++ "=").toList.getLast? = some '=' := by rw [String.toList_append]; exact last_append rfl
-    have l2 : (o.1 ++ " = ").toList.getLast? = some ' ' := by rw [String.toList_append]; exact last_append rfl
-    refine ⟨by rw [String.toList_append]; exact Shut.after a1 h2 (by rw [l1]; rfl), by rw [String.toList_append]; exact Shut.after a2 h2 (by rw [l2]; rfl), ?_⟩
-    rw [code_append a1 (meets_closed l1 (by decide)), code_append a2 (meets_closed l2 (by decide)), code_append h1 (meets_stop fun d hd => by cases hd; decide +kernel),
-      code_append h1 (meets_stop fun d hd => by cases hd; decide +kernel), show code "=" = code " = " by decide +kernel]
-  intro os
-  induction os with
-  | nil => exact fun _ => ⟨by unfold Shut; decide +kernel, by unfold Shut; decide +kernel, rfl⟩
-  | cons o os ih =>
-    intro h
-    obtain ⟨h1, -, h2⟩ := h o (by simp)
-    obtain ⟨b1, b2, b3⟩ := one h1 h2
-    cases os with
-    | nil =>
-      have e : ∀ sep x : String, sep.intercalate [x] = x := fun sep x => by apply String.toList_inj.1; simp
-      simp only [List.map_cons, List.map_nil, e]
-      exact ⟨b1, b2, b3⟩
-    | cons o' os =>
-      obtain ⟨c1, c2, c3⟩ := ih fun x hx => h x (List.mem_cons_of_mem _ hx)
-      have e : ∀ (sep : String) (f : String × String → String), sep.intercalate ((o :: o' :: os).map f) = f o ++ sep ++ sep.intercalate ((o' :: os).map f) := by
-        intro sep f
-        apply String.toList_inj.1
-        simp [List.intercalate]
-      rw [e, e]
-      have a1 : Shut (o.1 ++ "=" ++ o.2 ++ ",").toList := by rw [String.toList_append]; exact Shut.before b1 (by unfold Shut; decide +kernel) (by decide +kernel)
-      have a2 : Shut (o.1 ++ " = " ++ o.2 ++ ", ").toList := by rw [String.toList_append]; exact Shut.before b2 (by unfold Shut; decide +kernel) (by decide +kernel)
-      have l1 : (o.1 ++ "=" ++ o.2 ++ ",").toList.getLast? = some ',' := by rw [String.toList_append]; exact last_append rfl
-      have l2 : (o.1 ++ " = " ++ o.2 ++ ", ").toList.getLast? = some ' ' := by rw [String.toList_append]; exact last_append rfl
-      refine ⟨by rw [String.toList_append]; exact Shut.after a1 c1 (by rw [l1]; rfl), by rw [String.toList_append]; exact Shut.after a2 c2 (by rw [l2]; rfl), ?_⟩
-      rw [code_append a1 (meets_closed l1 (by decide)), code_append a2 (meets_closed l2 (by decide)), code_append b1 (meets_stop fun d hd => by cases hd; decide +kernel),
-        code_append b2 (meets_stop fun d hd => by cases hd; decide +kernel), b3, c3, show code "," = code ", " by decide +kernel]
-
-theorem assoc (a b c : String) : a ++ b ++ c = a ++ (b ++ c) := String.append_assoc
-
-/-- 意味: ツールが作る文の、作るものの種類の語。 -/
 def kindWords (t : Json) (kind : String) : String := (if flag t "materialized" then "materialized " else "") ++ kind
 
-/-- 題名: 作り直す文は、ツールの送るものと、作るものの種類の語も含めて、空白と、語の大文字と小文字のほかは同じである
+/-- 意味: `OPTIONS` の設定の部分。 -/
+def optionParts : List (String × String) → List Part
+  | [] => []
+  | [o] => [.given o.1, .own "=" " = ", .given o.2]
+  | o :: o' :: os => [.given o.1, .own "=" " = ", .given o.2, .own "," ", "] ++ optionParts (o' :: os)
 
-ツールの送る文と、ここに書いた文は、クエリを、どちらも、書かれたままの文字列で含む。
+theorem option_parts : ∀ os : List (String × String), (∀ p ∈ optionParts os, p.Fits) ∧ (optionParts os).flatMap Part.author = os.flatMap (fun o => [o.1, o.2]) ∧
+    said Part.sent (optionParts os) = ",".intercalate (os.map fun o => o.1 ++ "=" ++ o.2) ∧ said Part.here (optionParts os) = ", ".intercalate (os.map fun o => o.1 ++ " = " ++ o.2)
+  | [] => ⟨by simp [optionParts], rfl, rfl, rfl⟩
+  | [o] => by
+    refine ⟨?_, rfl, ?_, ?_⟩
+    · intro p hp
+      simp only [optionParts, List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl <;> first | exact trivial | exact .inr (by decide +kernel)
+    · simp [optionParts, said, Part.sent, String.append_assoc]
+    · simp [optionParts, said, Part.here, String.append_assoc]
+  | o :: o' :: os => by
+    obtain ⟨h1, h2, h3, h4⟩ := option_parts (o' :: os)
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro p hp
+      rcases List.mem_append.1 hp with hp | hp
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+        rcases hp with rfl | rfl | rfl | rfl <;> first | exact trivial | exact .inr (by decide +kernel)
+      · exact h1 p hp
+    · simp only [optionParts, List.flatMap_append, h2]; rfl
+    · simp only [optionParts, said_append, h3]; simp [said, Part.sent, String.append_assoc]
+    · simp only [optionParts, said_append, h4]; simp [said, Part.here, String.append_assoc]
+
+/-- 題名: 作り直す文は、作るものの種類の語も含めて、作者の書いたものを、ツールの送るものと 1 文字も違わずに持ち、ほかは `OPTIONS` の書き方だけが違う
 
 変数:
 * `t` — 断る理由の無い、`tables` の要素
 * `kind` — 作るものの種類。`table` か `view`
 * `name` — 引用符で囲んだ名前 -/
-theorem creating_alike {t : Json} {kind name : String} (hs : Laid t) (hname : Shut name.toList) (hkind : kind = "table" ∨ kind = "view") (hv : Adapter.Dataform.valueProblems t = [])
+theorem creating_respelt {t : Json} {kind name : String} (hv : Adapter.Dataform.valueProblems t = [])
     (hn : Adapter.Dataform.nestedUnsupported t = []) (hd : ∀ d, (bigquery t).get? "partitionExpirationDays" = some (.num d) → d ≠ "0" → daysText d = true) :
-    folded (creating t kind name) =
-      folded ("create or replace " ++ kindWords t kind ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ Adapter.optionsText (Adapter.Dataform.writtenOptions t) ++ " as " ++ text t "query") := by
-  obtain ⟨ho, hshut⟩ := options_same hn hd
+    Respelt ([name, clauses t] ++ (Adapter.Dataform.writtenOptions t).flatMap (fun o => [o.1, o.2]) ++ [text t "query"]) (creating t kind name)
+      ("create or replace " ++ kindWords t kind ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ Adapter.optionsText (Adapter.Dataform.writtenOptions t) ++ " as " ++ text t "query") := by
   have hc := clauses_written hv
-  obtain ⟨k1, k2⟩ := shut_clauses hs
-  let a := "create or replace " ++ kindWords t kind ++ " " ++ name ++ " " ++ clauses t
-  have hk : Shut ("create or replace " ++ kindWords t kind ++ " ").toList ∧ ("create or replace " ++ kindWords t kind ++ " ").toList.getLast? = some ' ' := by
-    unfold kindWords Shut
-    rcases hkind with rfl | rfl <;> cases flag t "materialized" <;> decide +kernel
-  have hb : Shut ("create or replace " ++ kindWords t kind ++ " " ++ name ++ " ").toList := by
-    rw [String.toList_append, String.toList_append]
-    exact Shut.before (Shut.after hk.1 hname (by rw [hk.2]; rfl)) (by unfold Shut; decide +kernel) (by decide +kernel)
-  have hbl : ("create or replace " ++ kindWords t kind ++ " " ++ name ++ " ").toList.getLast? = some ' ' := by rw [String.toList_append]; exact last_append rfl
-  have ha : Shut a.toList := by
-    show Shut ("create or replace " ++ kindWords t kind ++ " " ++ name ++ " " ++ clauses t).toList
-    rw [String.toList_append]; exact Shut.after hb k1 (by rw [hbl]; rfl)
-  have hal : a.toList.getLast? = some ' ' := by
-    show ("create or replace " ++ kindWords t kind ++ " " ++ name ++ " " ++ clauses t).toList.getLast? = _
-    rw [String.toList_append]
-    rcases k2 with e | e
-    · rw [e, List.append_nil]; exact hbl
-    · exact last_append e
-  have hw : ∀ x : String, "create or replace " ++ kindWords t kind ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ " " ++ x = a ++ x := by
+  have ho := options_same hn hd
+  obtain ⟨p1, p2, p3, p4⟩ := option_parts (Adapter.Dataform.writtenOptions t)
+  let k := "create or replace " ++ (kindWords t kind ++ " ")
+  let l : List Part := if Adapter.Dataform.writtenOptions t = [] then [.own "as " "as "] else .own "OPTIONS(" "options (" :: optionParts (Adapter.Dataform.writtenOptions t) ++ [.own (")" ++ "as ") ") as "]
+  have hw : ∀ x : String, Adapter.Dataform.clausesOf t ++ (" " ++ x) = " " ++ (clauses t ++ x) := by
     intro x
-    show _ = "create or replace " ++ kindWords t kind ++ " " ++ name ++ " " ++ clauses t ++ x
-    simp only [String.append_assoc] at hc ⊢
-    rw [← assoc (Adapter.Dataform.clausesOf t), hc, assoc]
-  have hsent : creating t kind name = a ++ (if options t = [] then "" else "OPTIONS(" ++ ",".intercalate (options t) ++ ")") ++ "as " ++ text t "query" := by
-    show _ = "create or replace " ++ kindWords t kind ++ " " ++ name ++ " " ++ clauses t ++ _ ++ _ ++ _
-    unfold creating head kindWords clauses
-    simp only [String.append_assoc]
-  rw [hsent, ho]
-  unfold Adapter.optionsText
-  cases e : Adapter.Dataform.writtenOptions t with
-  | nil =>
-    simp only [List.map_nil, ite_true, List.isEmpty_nil, String.append_empty]
-    rw [show (" as " : String) = " " ++ "as " from rfl, ← assoc _ " ", hw]
-  | cons o os =>
-    rw [← e]
-    have hne : Adapter.Dataform.writtenOptions t ≠ [] := by rw [e]; simp
-    rw [ite_eq_right (by simpa using hne), ite_eq_right (by simpa using hne)]
-    obtain ⟨c1, c2, c3⟩ := listed_options hshut
-    have hw2 : ∀ x y : String, "create or replace " ++ kindWords t kind ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ (" options (" ++ x ++ ")") ++ " as " ++ y =
-        a ++ ("options (" ++ (x ++ (") as " ++ y))) := by
-      intro x y
-      rw [← hw]
-      have e1 : (" options (" : String) = " " ++ "options (" := rfl
-      have e2 : (") as " : String) = ")" ++ " as " := rfl
-      rw [e1, e2]
-      simp only [String.append_assoc]
-    rw [hw2]
-    have hs2 : ∀ x y : String, a ++ ("OPTIONS(" ++ x ++ ")") ++ "as " ++ y = a ++ ("OPTIONS(" ++ (x ++ (")as " ++ y))) := by
-      intro x y
-      have e2 : (")as " : String) = ")" ++ "as " := rfl
-      rw [e2]
-      simp only [String.append_assoc]
-    rw [hs2]
-    have m1 : ∀ {x : String} (y : String), Shut x.toList → folded (x ++ (")as " ++ y)) = folded x ++ (folded ")as " ++ folded y) := by
-      intro x y hx
-      rw [folded_append hx (meets_stop fun d hd => by rw [String.toList_append] at hd; cases hd; decide +kernel), folded_append (by unfold Shut; decide +kernel) (meets_closed (c := ' ') (by decide +kernel) (by decide))]
-    have m2 : ∀ {x : String} (y : String), Shut x.toList → folded (x ++ (") as " ++ y)) = folded x ++ (folded ") as " ++ folded y) := by
-      intro x y hx
-      rw [folded_append hx (meets_stop fun d hd => by rw [String.toList_append] at hd; cases hd; decide +kernel), folded_append (by unfold Shut; decide +kernel) (meets_closed (c := ' ') (by decide +kernel) (by decide))]
-    rw [folded_append ha (meets_closed hal (by decide)), folded_append ha (meets_closed hal (by decide)),
-      folded_append (a := "OPTIONS(") (by unfold Shut; decide +kernel) (meets_closed (c := '(') (by decide +kernel) (by decide)),
-      folded_append (a := "options (") (by unfold Shut; decide +kernel) (meets_closed (c := '(') (by decide +kernel) (by decide)), m1 _ c1, m2 _ c2,
-      show folded "OPTIONS(" = folded "options (" by decide +kernel, show folded ")as " = folded ") as " by decide +kernel]
-    unfold folded at *
-    rw [c3]
-
-/-! ## The texts of an accepted entry are closed
-
-The clauses of a table are accepted only in fixed forms (`clauseWords`), none of which opens a quotation or a comment. -/
-
-/-- 意味: 語の並びに、`-` が 2 つ続かないこと。 -/
-def noDash : List String → Bool
-  | a :: b :: r => !(a == "-" && b == "-") && noDash (b :: r)
-  | _ => true
-
-theorem noDash_tail {x : String} {ws : List String} (h : noDash (x :: ws) = true) : noDash ws = true := by
-  cases ws with
-  | nil => rfl
-  | cons y r => simp only [noDash, Bool.and_eq_true] at h; exact h.2
-
-theorem noDash_with {w : List Char} {ws : List String} (h : noDash (Adapter.withWord w ws) = true) : noDash ws = true := by
-  unfold Adapter.withWord at h
-  split at h
-  · exact h
-  · exact noDash_tail h
-
-theorem shut_first {c : Char} {r : List Char} {k : Kind} {n : Nat} (h : first (c :: r) = (k, n)) (hk : k ≠ .broken ∧ k ≠ .comment) (hr : Shut ((c :: r).drop n)) : Shut (c :: r) := by
-  unfold Shut at *
-  rw [lex_cons, h]
-  simp only [isSealed, isOpen, Bool.and_eq_true, Bool.not_eq_true', List.any_cons, Bool.or_eq_false_iff, beq_eq_false_iff_ne, List.getLast?_cons] at hr ⊢
-  refine ⟨⟨hk.1, hr.1⟩, ?_⟩
-  cases e : (lex ((c :: r).drop n)).getLast? with
-  | none => simp [hk.2]
-  | some p => rw [e] at hr; simpa using hr.2
-
-theorem first_sign {c : Char} {r : List Char} (h1 : isBlank c = false) (h2 : isNameChar c = false) (h3 : (c == '#' || ['-', '-'].isPrefixOf (c :: r)) = false) (h4 : c ≠ '/') (h5 : (c == '\'' || c == '"') = false) :
-    first (c :: r) = if c == '`' then (match closeAt '`' false 1 r with | some n => (.name, n) | none => (.broken, (c :: r).length)) else (.sign, 1) := by
-  have h6 : ['/', '*'].isPrefixOf (c :: r) = false := by
-    show ('/' == c && _) = false
-    rw [beq_eq_false_iff_ne.2 (Ne.symm h4)]; rfl
-  simp only [first, h1, h2, h3, h5, h6, Bool.false_eq_true, ite_false]
-  rfl
-
-theorem words_run : ∀ {cs w : List Char} {ws : List String}, Adapter.clauseWords false w cs = some ws → ∃ w', Adapter.clauseWords false w' (cs.dropWhile isNameChar) = some ws
-  | [], w, _, h => ⟨w, h⟩
-  | c :: r, w, ws, h => by
-    by_cases hc : isNameChar c = true
-    · rw [List.dropWhile_cons, ite_eq_left hc]
-      refine words_run (w := c :: w) ?_
-      rw [Adapter.clauseWords, ite_eq_right (by decide), ite_eq_left (show (c.isAlphanum || c == '_') = true from hc)] at h
-      exact h
-    · rw [List.dropWhile_cons, ite_eq_right hc]; exact ⟨w, h⟩
-
-theorem words_quoted : ∀ {r w : List Char} {ws : List String} (m : Nat), Adapter.clauseWords true w r = some ws →
-    ∃ n, closeAt '`' false m r = some (m + n) ∧ ∃ ws' x, Adapter.clauseWords false [] (r.drop n) = some ws' ∧ ws = x :: ws'
-  | [], _, _, _, h => by simp [Adapter.clauseWords] at h
-  | c :: r, w, ws, m, h => by
-    rw [Adapter.clauseWords, ite_eq_left rfl] at h
-    split at h
-    · rename_i hc
-      split at h
-      · cases h
-      · obtain ⟨ws', h1, h2⟩ := Option.map_eq_some_iff.1 h
-        have hc : c = '`' := by simpa using hc
-        subst hc
-        exact ⟨1, by rw [closeAt_plain (by decide)]; rfl, ws', _, h1, h2.symm⟩
-    · rename_i hc
-      split at h
-      · cases h
-      · rename_i hq
-        obtain ⟨n, h1, h2⟩ := words_quoted (m + 1) h
-        simp only [Bool.not_eq_true', Bool.not_eq_false] at hq
-        have hs : c ≠ '\\' := by rintro rfl; revert hq; decide
-        have hb : isBreak c = false := by
-          cases e : isBreak c with
-          | false => rfl
-          | true =>
-            simp only [isBreak, Bool.or_eq_true, beq_iff_eq] at e
-            rcases e with rfl | rfl <;> revert hq <;> decide
-        refine ⟨n + 1, ?_, by simpa using h2⟩
-        rw [closeAt_plain hs, ite_eq_right (by decide), ite_eq_right hc, ite_eq_right (by simp [hb]), h1]
-        congr 1; omega
-
-theorem words_shut : ∀ (k : Nat) {cs w : List Char} {ws : List String}, cs.length ≤ k → Adapter.clauseWords false w cs = some ws → noDash ws = true → Shut cs
-  | _, [], _, _, _, _, _ => by unfold Shut; decide +kernel
-  | 0, _ :: _, _, _, h, _, _ => by simp at h
-  | k + 1, c :: r, w, ws, hk, h, hd => by
-    have hl : ∀ n, 0 < n → ((c :: r).drop n).length ≤ k := fun n hn => by simp only [List.length_drop, List.length_cons] at hk ⊢; omega
-    by_cases hn : isNameChar c = true
-    · have hb : isBlank c = false := by
-        have key : ∀ d ∈ blanks, isNameChar d = false := by decide +kernel
-        cases e : isBlank c with
-        | false => rfl
-        | true => exact absurd hn (by rw [key c (by simpa [isBlank] using e)]; decide)
-      obtain ⟨w', h'⟩ := words_run h
-      have hdrop : (c :: r).drop ((c :: r).takeWhile isNameChar).length = (c :: r).dropWhile isNameChar := by
-        have gen : ∀ l : List Char, l.drop (l.takeWhile isNameChar).length = l.dropWhile isNameChar := by
-          intro l
-          induction l with
-          | nil => rfl
-          | cons d l ih => by_cases hd : isNameChar d = true <;> simp [hd, ih]
-        exact gen _
-      have hf : first (c :: r) = (.word, ((c :: r).takeWhile isNameChar).length) := by
-        rw [first_word hb hn, hdrop]
-        refine ite_eq_right ?_
-        cases e : (c :: r).dropWhile isNameChar with
-        | nil => simp
-        | cons d r' =>
-          rw [e] at h'
-          have : d ≠ '\'' ∧ d ≠ '"' := by
-            constructor <;> rintro rfl <;> revert h' <;> rw [Adapter.clauseWords] <;> simp <;> decide
-          simp [this.1, this.2]
-      refine shut_first hf ⟨by decide, by decide⟩ ?_
-      rw [hdrop]
-      refine words_shut k ?_ h' hd
-      rw [← hdrop]; exact hl _ (by rw [List.takeWhile_cons, ite_eq_left hn]; simp)
-    · have hn' : (c.isAlphanum || c == '_') = false := by simpa [isNameChar] using hn
-      rw [Adapter.clauseWords, ite_eq_right (by decide), ite_eq_right (by simp [hn'])] at h
-      split at h
-      · rename_i hw
-        obtain ⟨ws', h1, rfl⟩ := Option.map_eq_some_iff.1 h
-        have hb : isBlank c = true := by
-          simp only [Char.isWhitespace, Bool.or_eq_true, decide_eq_true_eq] at hw
-          rcases hw with ((rfl | rfl) | rfl) | rfl <;> decide +kernel
-        exact shut_first (k := .blank) (n := 1) (by simp [first, hb]) ⟨by decide, by decide⟩ (words_shut k (hl 1 (by omega)) h1 (noDash_with hd))
-      · split at h
-        · rename_i hc
-          have hc : c = '`' := by simpa using hc
-          subst hc
-          split at h
-          · obtain ⟨n, h1, ws', x, h2, rfl⟩ := words_quoted 1 h
-            have hf : first ('`' :: r) = (.name, 1 + n) := by
-              rw [first_sign (by decide +kernel) (by decide) rfl (by decide) (by decide), ite_eq_left (by decide), h1]
-            refine shut_first hf ⟨by decide, by decide⟩ ?_
-            refine words_shut k (hl _ (by omega)) (w := []) (ws := ws') ?_ (noDash_tail hd)
-            rw [Nat.add_comm, List.drop_succ_cons]; exact h2
-          · cases h
-        · split at h
-          · rename_i hc
-            obtain ⟨ws', h1, rfl⟩ := Option.map_eq_some_iff.1 h
-            have hd1 := noDash_with hd
-            have hf : first (c :: r) = (.sign, 1) := by
-              simp only [Bool.or_eq_true, beq_iff_eq] at hc
-              rcases hc with ((rfl | rfl) | rfl) | rfl
-              iterate 3
-                exact (first_sign (by decide +kernel) (by decide) rfl (by decide) (by decide)).trans (ite_eq_right (by decide))
-              · have hne : r.head? ≠ some '-' := by
-                  intro e
-                  cases r with
-                  | nil => cases e
-                  | cons d r' =>
-                    simp only [List.head?_cons, Option.some.injEq] at e
-                    subst e
-                    rw [Adapter.clauseWords, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)] at h1
-                    obtain ⟨ws2, -, rfl⟩ := Option.map_eq_some_iff.1 h1
-                    simp [Adapter.withWord, noDash] at hd1
-                have h2 : ['-', '-'].isPrefixOf ('-' :: r) = false := by
-                  cases r with
-                  | nil => rfl
-                  | cons d r' => 
-                    simp only [List.head?_cons, ne_eq, Option.some.injEq] at hne
-                    show ('-' == '-' && ('-' == d && _)) = false
-                    rw [beq_eq_false_iff_ne.2 (Ne.symm hne)]; rfl
-                exact (first_sign (by decide +kernel) (by decide) (by rw [h2]; rfl) (by decide) (by decide)).trans (ite_eq_right (by decide))
-            exact shut_first hf ⟨by decide, by decide⟩ (words_shut k (hl 1 (by omega)) h1 (noDash_tail hd1))
-          · cases h
-
-theorem range_dash : ∀ {ws : List String}, (∀ y ∈ Adapter.Dataform.signedWords ws, Adapter.Dataform.isInteger y = true ∨ y = "," ∨ y = ")") → noDash ws = true
-  | [], _ => rfl
-  | [_], _ => rfl
-  | w :: n :: r, h => by
-    have hm : Adapter.Dataform.isInteger "--" = false := by decide +kernel
-    by_cases hw : w = "-"
-    · subst hw
-      rw [Adapter.Dataform.signedWords] at h
-      have hn : n ≠ "-" := by
-        rintro rfl
-        rcases h _ (List.mem_cons_self ..) with e | e | e
-        · rw [show ("-" ++ "-" : String) = "--" from rfl, hm] at e; cases e
-        · exact absurd e (by decide)
-        · exact absurd e (by decide)
-      have ih := range_dash (ws := r) fun y hy => h y (List.mem_cons_of_mem _ hy)
-      cases r with
-      | nil => simp [noDash, hn]
-      | cons x r => simp only [noDash, Bool.and_eq_true] at ih ⊢; simp [hn, ih]
-    · rw [Adapter.Dataform.signedWords.eq_2 _ _ (fun _ _ e => absurd e hw)] at h
-      have ih := range_dash (ws := n :: r) fun y hy => h y (List.mem_cons_of_mem _ hy)
-      simp [noDash, hw, ih]
-
-theorem column_dash {c : String} (h : (Adapter.clauseColumn c).isSome = true) : c ≠ "-" := by
-  rintro rfl; revert h; decide +kernel
-
-theorem names_dash : ∀ {ws ns : List String}, Adapter.namesInWords ws = some ns → noDash ws = true
-  | [], _, _ => rfl
-  | [_], _, _ => rfl
-  | c :: x :: r, ns, h => by
-    unfold Adapter.namesInWords at h
-    split at h
-    · cases ‹c :: x :: r = [_]›
+    rw [← String.append_assoc, hc, String.append_assoc]
+  refine ⟨[.own k k, .given name, .own " " " ", .given (clauses t)] ++ l ++ [.given (text t "query")], ?_, ?_, ?_, ?_⟩
+  · intro p hp
+    simp only [l, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with ((rfl | rfl | rfl | rfl) | hp) | rfl
+    all_goals first
+      | exact .inl rfl
+      | exact trivial
+      | skip
+    split at hp
+    · cases List.mem_singleton.1 hp; exact .inl rfl
+    · simp only [List.cons_append, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | hp | rfl
+      · exact .inr (by decide +kernel)
+      · exact p1 p hp
+      · exact .inr (by decide +kernel)
+  · simp only [l, List.flatMap_append]
+    split
+    · rename_i e; rw [e]; rfl
+    · simp only [List.cons_append, List.flatMap_cons, List.flatMap_append, p2]; simp [Part.author]
+  · unfold creating head
+    rw [ho]
+    simp only [l]
+    split
     · rename_i e
-      cases e
-      obtain ⟨n, h1, h2⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨ms, h3, -⟩ := Option.map_eq_some_iff.1 h2
-      have ih := names_dash h3
-      have : noDash ("," :: r) = true := by cases r <;> simp [noDash] at ih ⊢; exact ih
-      simp only [noDash, this, Bool.and_true, Bool.not_eq_true', Bool.and_eq_false_iff]
-      exact .inr (by decide)
-    · cases h
+      rw [e]
+      simp only [said, said_append, Part.sent, k, kindWords, clauses, List.map_nil, ite_true, String.append_assoc, String.append_empty]
+    · rename_i e
+      have en : ¬ (List.map (fun o : String × String => o.1 ++ "=" ++ o.2) (Adapter.Dataform.writtenOptions t) = []) := by simpa using e
+      rw [ite_eq_right en]
+      simp only [said, said_append, Part.sent, k, kindWords, clauses, List.cons_append, p3, String.append_assoc, String.append_empty, String.empty_append]
+  · unfold Adapter.optionsText
+    simp only [l]
+    split
+    · rename_i e
+      rw [e, show (" as " : String) = " " ++ "as " from rfl]
+      simp only [said, said_append, Part.here, k, List.isEmpty_nil, ite_true, String.append_assoc, String.append_empty, hw]
+    · rename_i e
+      rw [ite_eq_right (by simpa using e), show (" options (" : String) = " " ++ "options (" from rfl, show (") as " : String) = ")" ++ " as " from rfl]
+      simp only [said, said_append, Part.here, k, List.cons_append, p4, String.append_assoc, String.append_empty, String.empty_append, hw]
 
-theorem partition_dash {s : String} (h : (Adapter.Dataform.partitionColumn s).isSome = true) : ∃ ws, Adapter.clauseWords false [] s.toList = some ws ∧ noDash ws = true := by
-  unfold Adapter.Dataform.partitionColumn Adapter.Dataform.partitionBy? at h
-  dsimp only at h
-  split at h
-  · rename_i c e; exact ⟨_, e, rfl⟩
-  · rename_i f c e; exact ⟨_, e, by simp [noDash]⟩
-  · rename_i f c u e; exact ⟨_, e, by simp [noDash]⟩
-  · rename_i f c g rest e
-    refine ⟨_, e, ?_⟩
-    split at h
-    · rename_i hc
-      simp only [Bool.and_eq_true] at hc
-      have hr : noDash rest = true := by
-        refine range_dash fun y hy => ?_
-        have h1 := hc.2
-        unfold Adapter.Dataform.isRange at h1
-        split at h1
-        · rename_i e1
-          rw [e1] at hy
-          simp only [Bool.and_eq_true] at h1
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-          rcases hy with rfl | rfl | rfl | rfl | rfl <;> simp [h1]
-        · rename_i e1
-          rw [e1] at hy
-          simp only [Bool.and_eq_true] at h1
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-          rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [h1]
-        · cases h1
-      have h2 : noDash ("(" :: rest) = true := by cases rest <;> simp [noDash] at hr ⊢; exact hr
-      simp [noDash, h2]
-    · cases h
-  · cases h
-
-/-- 題名: 断る理由の無い要素では、分割の式とクラスタ化の列は、続く文字列を注釈や引用符の中に入れない -/
-theorem laid_accepted {t : Json} (h : Adapter.Dataform.TextsAlone t) : Laid t := by
-  obtain ⟨-, h1, h2, -⟩ := h
-  refine ⟨?_, fun c hc => ?_⟩
-  · unfold text
-    cases e : (bigquery t).getStr? "partitionBy" with
-    | none => unfold Shut; decide +kernel
-    | some s =>
-      by_cases h0 : s = ""
-      · subst h0; unfold Shut; decide +kernel
-      · obtain ⟨ws, h3, h4⟩ := partition_dash (h1 s e h0)
-        exact words_shut _ (Nat.le_refl _) h3 h4
-  · obtain ⟨ns, h3⟩ := Option.isSome_iff_exists.1 (h2 c hc)
-    obtain ⟨ws, h4, h5⟩ := Option.bind_eq_some_iff.1 h3
-    exact words_shut _ (Nat.le_refl _) h4 (names_dash h5)
+/-! ## Texts that are left out -/
 
 /-- What the tool leaves out as empty and what Flowtract leaves out as blank are the same, for a text that is not refused. -/
 theorem blank_same {s : String} (h : Adapter.Dataform.oddBlank s = false) : empty s = blankText s := by
@@ -1036,42 +527,6 @@ theorem blank_alike {t : Json} (h : Adapter.Dataform.valueProblems t = []) :
   simp only [Adapter.Dataform.valueProblems, List.append_eq_nil_iff] at h
   exact ⟨fun p hp => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.2 (List.mem_singleton.2 rfl) hp), fun k hk s hs => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.1 hk hs)⟩
 
-/-- 題名: 断る理由の無い増分テーブルの要素では、更新の宣言の文字列は、続く文字列を注釈や引用符の中に入れない -/
-theorem settled_accepted {t : Json} (h : Adapter.Dataform.TextsAlone t) (hk : Adapter.Dataform.kindOf t = .incremental) (hv : Adapter.Dataform.valueProblems t = []) : Settled t := by
-  refine { laid_accepted h with keys := fun k hk1 => ?_, narrow := fun h0 => ?_, blank := (blank_alike hv).1 }
-  · refine alone_shut (h.1 ("uniqueKey", k) ?_)
-    unfold Adapter.Dataform.writtenTexts
-    rw [ite_eq_left hk]
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
-    unfold texts at hk1
-    cases e : t.get? "uniqueKey" with
-    | none => rw [e] at hk1; cases hk1
-    | some j =>
-      rw [e] at hk1
-      cases j with
-      | arr xs =>
-        cases e2 : (Json.arr xs).strs? with
-        | none => simp [e2] at hk1
-        | some ns =>
-          simp only [Option.bind_some, e2, Option.getD_some] at hk1
-          simp only [Adapter.DeclaredKey.ofJson, e2]
-          exact List.mem_map_of_mem hk1
-      | _ => cases hk1
-  · unfold text at h0 ⊢
-    cases e : (bigquery t).getStr? "updatePartitionFilter" with
-    | none => rw [e] at h0; exact absurd rfl h0
-    | some s =>
-      rw [e] at h0
-      refine alone_shut (h.1 ("bigquery.updatePartitionFilter", s ++ "\n") ?_)
-      unfold Adapter.Dataform.writtenTexts
-      rw [ite_eq_left hk]
-      refine List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨s, ?_, rfl⟩))
-      have eb : Adapter.Dataform.bigqueryOf t = bigquery t := rfl
-      unfold Adapter.Dataform.nonempty
-      rw [eb, e]
-      simp only [Option.getD_some] at h0
-      simp [Option.filter, h0]
-
 /-! ## An entry of `tables` -/
 
 theorem kind_typed {t : Json} {k : Dependency.NodeKind} {en : String} (h : Adapter.Dataform.kindOf t = k) (hk : (k, en) ∈ [(Dependency.NodeKind.table, "TABLE"), (.view, "VIEW"), (.materializedView, "VIEW"), (.incremental, "INCREMENTAL")]) :
@@ -1098,9 +553,9 @@ theorem kind_typed {t : Json} {k : Dependency.NodeKind} {en : String} (h : Adapt
       · exact absurd h.symm (hs _)
     all_goals exact absurd h.symm (hs _)
 
-/-- 題名: 名前に断る理由の無いアクションでは、ツールの書く名前は、Flowtract が書く名前と同じ文字列で、続く文字列を引用符の中に入れない -/
+/-- 題名: 名前に断る理由の無いアクションでは、ツールの書く名前は、Flowtract が書く名前と同じ文字列 -/
 theorem name_same {t : Json} {name : String} (h : Adapter.Dataform.namePartProblems t = []) (hc : target? t = some name) (hn : (t.get? "target").any fun o => (o.getStr? "name").isSome) :
-    name = backquoted (Adapter.Dataform.nameOf t) ∧ Shut name.toList := by
+    name = backquoted (Adapter.Dataform.nameOf t) := by
   obtain ⟨o, ho, h1⟩ := Option.bind_eq_some_iff.1 hc
   obtain ⟨d, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
   rw [ho] at hn
@@ -1136,12 +591,7 @@ theorem name_same {t : Json} {name : String} (h : Adapter.Dataform.namePartProbl
           rw [this]; rfl
       unfold quoted backquoted
       rw [show text o "database" ++ "." ++ text o "schema" ++ "." ++ n = Adapter.qualified (text o "database") (text o "schema") n from rfl, keep _ hq, String.ofList_toList]
-    refine ⟨he, ?_⟩
-    rw [he, e]
-    have e2 : (backquoted (Adapter.qualified (text o "database") (text o "schema") n)).toList = '`' :: ((Adapter.qualified (text o "database") (text o "schema") n).toList ++ ['`']) := by simp [backquoted]
-    unfold Shut
-    rw [e2, Adapter.lex_name hq []]
-    simp [isSealed, isOpen, lex, lexed]
+    exact he
 
 /-- 意味: 要素 `t` が、Flowtract の読み取りで断られず、ツールの述べ方にも、述べない場合の理由が無いこと。`version` は、文書の版。 -/
 structure Taken (version : String) (t : Json) (v : Nat × Nat × Nat) (name : String) : Prop where
@@ -1155,13 +605,6 @@ structure Taken (version : String) (t : Json) (v : Nat × Nat × Nat) (name : St
   /-- 意味: 期限の日数は、0 か、数字だけの整数。コンパイラは、この項目を整数で書く。 -/
   days : ∀ d, (bigquery t).get? "partitionExpirationDays" = some (.num d) → d ≠ "0" → daysText d = true
 
-theorem Taken.alone {version : String} {t : Json} {v} {name} (h : Taken version t v name) : Adapter.Dataform.TextsAlone t :=
-  Adapter.Dataform.texts_alone h.values fun o ho => by
-    have h1 := h.nested
-    unfold Adapter.Dataform.nestedUnsupported at h1
-    have h2 := (List.append_eq_nil_iff.1 h1).2
-    rwa [ho] at h2
-
 theorem compiled_mode {t : Json} (h : Adapter.Dataform.isJit t = false) : ¬ ((t.get? "jitCode").isSome ∨ ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) = some "ACTION_COMPILATION_MODE_JIT") := by
   unfold Adapter.Dataform.isJit at h
   simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at h
@@ -1172,10 +615,10 @@ theorem compiled_mode {t : Json} (h : Adapter.Dataform.isJit t = false) : ¬ ((t
 /-- 意味: 作るものの種類。ビューとマテリアライズドビューでは `view`、ほかでは `table`。 -/
 def madeAs (t : Json) : String := if text t "enumType" = "VIEW" then "view" else "table"
 
-/-- 題名: 対象を作り直す実行では、ツールの送る文は、`preOps`、別の種類のものを消す文、作り直す文、`postOps` の順に並び、通常のテーブルと増分テーブルの作り直す文は、Flowtract の書くものと同じである
+/-- 題名: 対象を作り直す実行では、ツールの送る文は、`preOps`、別の種類のものを消す文、作り直す文、`postOps` の順に並び、通常のテーブルと増分テーブルの作り直す文は、Flowtract の書くものと、`OPTIONS` の書き方のほかは同じである
 
-「同じ」は、空白と、語の大文字と小文字のほかに違いが無いこと。クエリは、書かれたままの文字列で入る。ビューとマテリアライズドビューでは、作るものの種類の語が違い、論理ビューでは、Flowtract の書く文に設定が無い。
-その 2 つのほかに違いが無いことが、`creating_alike` である。
+「同じ」は `Respelt` の意味で、作者の書いたものは、クエリも含めて、1 文字も違わない。ビューとマテリアライズドビューでは、作るものの種類の語が違い、論理ビューでは、Flowtract の書く文に設定が無い。
+その 2 つのほかに違いが無いことが、`creating_respelt` である。
 
 変数:
 * `version` — 文書の版
@@ -1190,12 +633,12 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
     (hu : Adapter.Dataform.kindOf t = .incremental → updated? t asked found = none) :
     ofTable version t found asked missing suffix =
         .jobs (job (if missing then home? t else none) (texts t "preOps") (dropping (madeAs t) name found ++ [creating t (madeAs t) name]) (texts t "postOps")) ∧
-      folded (creating t (madeAs t) name) =
-        folded ("create or replace " ++ kindWords t (madeAs t) ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ Adapter.optionsText (Adapter.Dataform.writtenOptions t) ++ " as " ++ text t "query") ∧
-      (madeAs t = "table" → flag t "materialized" = false → folded (creating t (madeAs t) name) = folded ((Adapter.Dataform.tableNode t).wholeText (text t "query"))) := by
-  obtain ⟨hn1, hn2⟩ := name_same h.names h.target h.named
-  have hkind : madeAs t = "table" ∨ madeAs t = "view" := by unfold madeAs; split <;> simp
-  have ha := creating_alike (laid_accepted h.alone) hn2 hkind h.values h.nested h.days
+      Respelt ([name, clauses t] ++ (Adapter.Dataform.writtenOptions t).flatMap (fun o => [o.1, o.2]) ++ [text t "query"]) (creating t (madeAs t) name)
+        ("create or replace " ++ kindWords t (madeAs t) ++ " " ++ name ++ Adapter.Dataform.clausesOf t ++ Adapter.optionsText (Adapter.Dataform.writtenOptions t) ++ " as " ++ text t "query") ∧
+      (madeAs t = "table" → flag t "materialized" = false → 
+        Respelt ([name, clauses t] ++ (Adapter.Dataform.writtenOptions t).flatMap (fun o => [o.1, o.2]) ++ [text t "query"]) (creating t (madeAs t) name) ((Adapter.Dataform.tableNode t).wholeText (text t "query"))) := by
+  have hn1 := name_same h.names h.target h.named
+  have ha := creating_respelt (kind := madeAs t) (name := name) h.values h.nested h.days
   have hj : Adapter.Dataform.isJit t = false := by
     rcases hk with e | e | e | e
     · exact (kind_typed e (en := "TABLE") (by simp)).2
@@ -1215,8 +658,7 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
       simp [madeAs, e1]
     · have e1 := (kind_typed e (en := "INCREMENTAL") (by simp)).1
       simp [madeAs, e1, hu e]
-  · rw [ha]
-    have hv : Adapter.Dataform.kindOf t ≠ .view := by
+  · have hv : Adapter.Dataform.kindOf t ≠ .view := by
       intro e1
       have := (kind_typed e1 (en := "VIEW") (by simp)).1
       simp [madeAs, this] at e
@@ -1234,12 +676,19 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
     unfold Adapter.RawNode.wholeText Adapter.RawNode.textWith Adapter.RawNode.comparison Adapter.contractOptions Adapter.contractColumns
     rw [hne]
     simp only [hct, hcp, hcl, ho, hwr, hr, List.isEmpty_nil, ite_true, Bool.false_eq_true, ite_false, List.append_nil]
-    unfold kindWords
-    rw [e, hm]
-    simp only [Bool.false_eq_true, ite_false, String.append_assoc, String.empty_append]
-    rfl
+    unfold kindWords at ha
+    rw [e, hm] at ha
+    rw [e]
+    simp only [Bool.false_eq_true, ite_false, String.append_assoc, String.empty_append] at ha ⊢
+    exact ha
 
-/-- 題名: 既存の増分テーブルを更新する実行では、ツールの送る文は、更新の前の文、更新の文、更新の後の文の順に並び、更新の文は、途中のテーブルの名前をツールの決めるものとすれば、Flowtract の書くものと、空白と注釈のほかは同じである
+/-- 意味: 更新の文のそれぞれに入る、作者の書いたもの。`staging` は、途中のテーブルの名前。 -/
+def updateAuthors (t : Json) (name staging : String) : List (List String) :=
+  if text t "incrementalStrategy" = "INSERT_OVERWRITE" then
+    [[staging, updating t], [text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t, [staging]]
+  else if texts t "uniqueKey" = [] then [[name, updating t]] else [[name, updating t, keyed t] ++ conditions t]
+
+/-- 題名: 既存の増分テーブルを更新する実行では、ツールの送る文は、更新の前の文、更新の文、更新の後の文の順に並び（1.4.8 までの版の文書では、前後の文は `preOps` と `postOps`）、更新の文は、途中のテーブルの名前をツールの決めるものとすれば、作者の書いたものは Flowtract の書くものと 1 文字も違わず、ほかはツール自身の言葉の書き方だけが違う
 
 列を比べる更新（`onSchemaChange` が `IGNORE` でないもの）については、何も述べない。ツールの述べ方が、その場合を述べないとしているからである。
 
@@ -1248,14 +697,13 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
 * `columns` — 既存のテーブルの列
 * `d` — 読み取った更新の宣言
 * `q` — 更新のクエリ -/
-theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) (hv : modern v = true) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
+theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
     (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
-    {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") (hc : Closed (updating t))
-    (hsuffix : Shut ("`staging_table_temp_" ++ suffix ++ "`").toList) :
-    ∃ main, ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps")) ∧
-      main.map code = (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q).map code := by
-  obtain ⟨hn1, hn2⟩ := name_same h.names h.target h.named
-  have hset := settled_accepted h.alone hk h.values
+    {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") :
+    ∃ main, ofTable version t found asked missing suffix = .jobs (if modern v then job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job (if missing then home? t else none) (texts t "preOps") main (texts t "postOps")) ∧
+      RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`")) main (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) := by
+  have hn1 := name_same h.names h.target h.named
+  have hbl := (blank_alike h.values).1
   obtain ⟨hen, hj⟩ := kind_typed hk (en := "INCREMENTAL") (by simp)
   have hr : (Adapter.Dataform.tableNode t).relation = name := hn1.symm
   have ek : ∀ k, Adapter.Dataform.nonempty (bigquery t) k = if text (bigquery t) k = "" then none else some (text (bigquery t) k) := by
@@ -1288,7 +736,7 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
       rcases hs with rfl | rfl
       · exact absurd h1 (by simp [Adapter.Dataform.schemaPolicies])
       · rfl
-  suffices hmain : ∃ main, changing t name suffix columns = some main ∧ main.map code = (d.statements ⟨name, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q).map code by
+  suffices hmain : ∃ main, changing t name suffix columns = some main ∧ RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`")) main (d.statements ⟨name, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) by
     obtain ⟨main, h1, h2⟩ := hmain
     refine ⟨main, ?_, by rw [hr]; exact h2⟩
     unfold ofTable
@@ -1297,8 +745,6 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
     rw [ite_eq_right (by rw [hen]; decide), ite_eq_right (by rw [hen]; decide), ite_eq_left hen, hu]
     dsimp only
     rw [ite_eq_left hs, h1]
-    dsimp only
-    rw [ite_eq_left hv]
   have eb : Adapter.Dataform.bigqueryOf t = bigquery t := rfl
   have et : Adapter.Dataform.textsOf (bigquery t) "incrementalPredicates" = texts (bigquery t) "incrementalPredicates" := rfl
   unfold Adapter.Dataform.statementOf Adapter.dataformStatement at hd
@@ -1315,7 +761,9 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
     · rw [ite_eq_right hp] at hd
       cases hd
       refine ⟨_, by unfold changing; rw [ite_eq_left hst, ite_eq_right hp], ?_⟩
-      refine overwriting_alike hset hn2 hsuffix ?_ ?_ rfl q (hsrc rfl)
+      unfold updateAuthors
+      rw [ite_eq_left hst]
+      refine overwriting_respelt (restriction_same ?_ ?_ hbl) rfl q (hsrc rfl)
       · simp [hov]
       · simp [hov]
   · rw [ite_eq_right hov] at hd
@@ -1355,31 +803,30 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
       unfold changing
       rw [ite_eq_right hst.1, ite_eq_left hst.2]
     refine ⟨_, hch, ?_⟩
+    unfold updateAuthors
+    rw [ite_eq_right hst.1]
     rcases hkeys _ rfl with ⟨k, r, e1, e2⟩ | ⟨e1, e2⟩
     · rw [e2] at hd
       cases hd
-      rw [e1, ite_eq_right (List.cons_ne_nil _ _)]
+      rw [ite_eq_right (by rw [e1]; exact List.cons_ne_nil _ _), ite_eq_right (by rw [e1]; exact List.cons_ne_nil _ _)]
       let d0 : DataformUpdate :=
         { method := .merge (k :: r)
           condition := Adapter.Dataform.nonempty t "where"
           partitionFilter := Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter"
           predicates := texts (bigquery t) "incrementalPredicates"
           compared := false }
-      have hm := merging_alike (columns := columns) (q := updating t) (d := d0) hset hn2 hc rfl rfl
-      rw [e1] at hm
+      have hm := merging_respelt (name := name) (columns := columns) (q := updating t) (restriction_same (d := d0) rfl rfl hbl)
       have hf : (decide (t.getStr? "incrementalStrategy" = some "INSERT_OVERWRITE") || !(Adapter.DeclaredKey.columns (k :: r) == .absent || Adapter.DeclaredKey.columns (k :: r) == .columns [])) = true := by simp
       unfold DataformUpdate.statements
-      simp only [hf, ite_true, List.map_cons, List.map_nil]
-      rw [hsrc rfl, hm]
-      rfl
-    · rw [e1, ite_eq_left rfl]
+      simp only [hf, ite_true]
+      rw [hsrc rfl, ← e1]
+      exact .cons hm .nil
+    · rw [ite_eq_left e1, ite_eq_left e1]
       split at hd
       · rename_i k r e3; exact absurd e3 (e2 k r)
       · cases hd
         unfold DataformUpdate.statements
-        simp only [List.map_cons, List.map_nil]
-        rw [hsrc rfl, inserting_alike]
-        simp only [String.append_assoc]
-        rfl
+        rw [hsrc rfl]
+        exact .cons (inserting_respelt name columns (updating t)) .nil
 
 end Flowtract.Whole.Cli

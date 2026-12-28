@@ -55,16 +55,16 @@ Everything of one entry of `tables` is **one text and so one job** (ES 142-154, 
 
 **The block of an update that compares columns** (ES 301-582): `incrementalPreOps`; an empty **real** table `<name>_df_temp_<id>_empty` in the dataset of the target; comparison through INFORMATION_SCHEMA; drop of the empty table; an error for a difference the policy forbids; temporary staging table with the query; for EXTEND and SYNCHRONIZE `ALTER TABLE` through EXECUTE IMMEDIATE; the DML through EXECUTE IMMEDIATE, with the columns of the **query**; drop of the staging table; `incrementalPostOps`. On an error the empty table is dropped and the error raised again.
 
-**Documents of core 1.4.8 or older**: `preOps` and `postOps` also around an update (ES 102-132).
+**Documents of core 1.4.8 or older**: around an update `preOps` and `postOps` are sent **instead of** `incrementalPreOps` and `incrementalPostOps` (`semver.gt(version, "1.4.8")`, ES 102-132).
 
 **Joining** (QT 71-114): each text is trimmed, a blank one is left out, each text but the last one with code gets a `;` **before** its trailing comments; the last gets none.
 
-**A missing dataset** (RUN 698-781, QT 144-152): no job of its own. The first task that writes there is wrapped, in the same job: `create schema if not exists ...; begin ... end;`. Other tasks wait and are sent unwrapped after a success. The check of an assertion is never wrapped. For an operation this happens only with `hasOutput`.
+**A missing dataset** (RUN 698-781, QT 144-152): no job of its own. The first task that writes there is wrapped, in the same job: `create schema if not exists ...; begin ... end;`. Other tasks that write there wait for it. If it succeeds, they are sent unwrapped; **if it fails, the next one that waited is wrapped itself**, and so on, because the dataset may or may not have been made. So more than one job of a run can be wrapped, and one after a failure can meet a dataset that is there. The check of an assertion is never wrapped. For an operation this happens only with `hasOutput`.
 
 ## 3. The run around the jobs
 
 - **Order**: an action starts when the actions it depends on, as far as they are in the run, have ended successfully; otherwise it is skipped (RUN 455-537). A failed assertion (a row count above 0) is a failure (RUN 848-855).
-- **Retry, asked for**: `--action-retry-limit`, 0 by default, sends the **whole text** again up to that many times (RUN 822-832). The source exempts tasks of the type `operation`, but the tasks of operations have the type `statement` (ES 247), so **operations are sent again as well**.
+- **Retry, asked for**: `--action-retry-limit`, 0 by default, sends the **whole text** again up to that many times (RUN 822-832). The source exempts tasks of the type `operation`, but the tasks of operations have the type `statement` (ES 247), so **operations are sent again as well**. Only the sending is repeated: the count of an assertion that found rows is not.
 - **Retry, always**: up to 3 attempts of the whole text if the message of BigQuery says that retrying may solve the problem (BQ 46, 503-593).
 - **Settings of a job** (BQ 469-485, 506): the project of the credentials, not the one of the target; standard SQL; location, labels, reservation; no default dataset.
 - **Afterwards**: for an entry of `tables`, description, column descriptions, policy tags and labels are set through the API; if that fails, the action has failed although the rows are written (RUN 658-682, BQ 382-411).
@@ -91,49 +91,58 @@ The introduction to materialized views says that single columns of a materialize
 
 ### 4.2 What is proved
 
-`creation_agrees` and `update_agrees` (`Whole/SentAgrees.lean`), for one entry of `tables` that the reading does not refuse:
+**The relation** (`Respelt`, `Whole/SentAgrees.lean`). Both texts are cut into the same parts. A part that comes from the author, or from what BigQuery reports (names, query, clauses, options, conditions, keys), stands in both **character by character**, in a stated order. A part that is the tool's own wording is the same or is one of the 14 pairs of `spellings`: `OPTIONS(` and `options (`, `)as ` and `) as `, `=` and ` = ` between an option and its value, `,` and `, ` between options, nine pairs that differ in blanks and line breaks, and the comment before the last `DROP TABLE`. Nothing is said about tokens, and no difference in the author's text is passed over. That BigQuery takes the two spellings of a pair to mean the same is no theorem.
 
-- **Creation** of a table, view, materialized view or incremental table: the job is `preOps`, the drop, the creating statement, `postOps`. The creating statement has the tokens of the text written from Flowtract's clauses and options (`clausesOf`, `writtenOptions`), words compared without letter case; for tables and incremental tables this is `RawNode.wholeText`. The query is the same text.
-- **Update** with `onSchemaChange` IGNORE, by a document newer than core 1.4.8: the job is `incrementalPreOps`, the update, `incrementalPostOps`. Its statements have the same tokens as `DataformUpdate.statements`, for all three methods, if the staging table is given the name the tool chose.
-
-Tokens are compared without white space and comments. Hypotheses that the reading does not check: the days of an expiration are written as an integer (the compiler does so); the update query leaves no quotation or comment open; `incrementalQuery` is not empty; the words the tool adds to the staging name close no backquote. For a table, `materialized` is not true (the reading refuses it).
-
-Checked beside the proofs, on tasks recorded from the real CLI (`research/execution-sql/dataform`), a finite comparison:
-
-- The definition of what is sent, against 102 recorded actions: 81 have the same characters, 2 differ for a known reason (blank lines and a closing `;` from splitting the staging script in three; a byte order mark missing in the repository's copy), 19 are named as not covered (3 compiled at run time, 16 that compare columns).
-- The hypotheses above, evaluated for the 83 recorded entries of `tables`: they hold for 62. The others are 2 disabled entries, 3 compiled at run time, and 16 that compare columns.
-
-**The jobs** (`Whole/SentJobs.lean`). `creation_jobs` and `update_jobs` carry this to `RawNode.jobs`, from which the conversion starts, for the runs `create`, `refresh` and `incremental` of tables and incremental tables: both sides send exactly one job, with the same texts of the author before and after the statement of the tool, in the same order. That the tool's "empty" and `blankText` agree on the author's texts is no hypothesis: a text without any visible ASCII character that is not blank for Flowtract is refused (`Dataform.oddTexts`, `blank_alike`). Views are not in these two theorems (row 1), and the joining of the texts is not compared (row 4).
+- **Creation** (`creation_agrees`, `creation_jobs`) of a table, view, materialized view or incremental table: the job is `preOps`, the drop, the creating statement, `postOps`. For tables and incremental tables the creating statement is `RawNode.wholeText` in this sense.
+- **Update** with `onSchemaChange` IGNORE (`update_agrees`, `update_jobs`): the job is `incrementalPreOps`, the update, `incrementalPostOps`; its statements are `DataformUpdate.statements` in this sense, for all three methods, if the staging table is given the name the tool chose.
+- **Jobs**: `creation_jobs` and `update_jobs` speak of `RawNode.jobs`, from which the conversion starts. Both sides send exactly one job with the same texts of the author before and after, in the same order.
+- **Which run it is** (`run_of`): no table seen is `create`; a table seen, a full refresh asked and the table not protected, or its protection overridden, is `refresh`; the rest is `incremental`.
+- **Operations** (`operation_jobs`): both sides send one job of the texts of `queries` that are not blank, the same characters in the same order, or nothing. The tool looks at nothing and drops nothing.
+- **Assertions** (`assertion_jobs`): Flowtract writes nothing for them and uses them for the order of the run only. The tool sends the statement that makes the view of the assertion's own name and, in a job of its own, the count. `view_alone`: the first of the two leaves the view and writes no other name. The count reads only.
 
 **Around the statements** (`Whole/SentJob.lean`, in the meaning of a run of `Whole/Run.lean`):
 
 - `wrapped_ends`, `wrapped_can`: a job whose script stands in the block for a missing dataset does what the script does alone, with the same statements having stood, or it fails at the statement that makes the dataset, before any statement of the script. Every run of the script alone is also one of the wrapped job.
-- `dropped_made`: after the drop and the creating statement of a table, the table holds the rows of the query and every other name what it held. Hypotheses: no row fades by age, the table is no temporary one, the job ends normally. `drop_unread`: a query that does not read the dropped name, also not through a view, has the same results with and without the drop.
+- `dropped_made`: after the drop and the creating statement of a table, the table holds the rows of the query. `dropped_viewed`: after the drop and the making of a view, the name holds the view. Every other name whose rows do not go by their age holds what it held. Rows of other tables may go by age meanwhile; no table is asked to keep its rows.
+- `drop_unread`: a query that does not read the dropped name, also not through a view, has the same results with and without the drop, if the tables it reads keep their rows.
 
-Trusted: that BigQuery takes the text `create schema if not exists ...; begin ... end;` to mean such a block, and that making a dataset changes no table.
+These speak of a job in which both statements have ended. Trusted: that BigQuery takes the text of the block to mean such a block, and that making a dataset changes no table (`TrustBoundary.lean`).
 
-### 4.3 The differences that remain
+### 4.3 What the theorems suppose, and what the product does there
+
+| Hypothesis | What the product does where it does not hold |
+|---|---|
+| the entry is not disabled | nothing is sent. A disabled table is read as an external input, and the report lists it (`disabled_table_is_input`); a disabled operation without an output is no node; any other disabled node is refused |
+| the text is not made at run time | refused, or an external contract |
+| the target names project, dataset and table in characters that are accepted | refused |
+| the version is three numbers | accepted with the warning `version_not_confirmed` if there is any digit; read as "1.4.8 or older" where three numbers cannot be read, so two different lists of operations are refused |
+| for an update: newer than 1.4.8, or the two lists of operations are the same | refused (`operationsByVersion`); this is the hypothesis of `update_jobs` |
+| `onSchemaChange` is absent or IGNORE | **accepted without a theorem** (row 6) |
+| `incrementalQuery` is there and not empty | unusable input, 3 |
+| the days of an expiration are written as an integer | not looked at; the compiler writes them so |
+
+### 4.4 The differences that remain
 
 | # | Difference | What covers it |
 |---|---|---|
-| 1 | a view is written as `create or replace table` | `creation_agrees` gives the tool's statement with its own kind word, clauses and options; the step from there to `wholeText` is stated for tables only. That the table made by the query has the rows and columns a reader of the view gets is not a theorem here |
-| 2 | the drop of a view or table of the other kind, between `preOps` and the creating statement | `dropped_made` and `drop_unread` for a table that replaces a view. Not covered: the drop of a table before a view is made, and rows that fade by age. An operation in `preOps` still sees the old object, one in `postOps` the new |
+| 1 | a view is written as `create or replace table` | the text is how the analyzer is asked for the query. **That a view and a table made from the same query give the same rows is false in general**: a table stores a NULL array as an empty one and `-0.0` as `0.0`, and refuses an array with a NULL element, while a view keeps all of these. The model tells the two apart (`GoogleSql/Core/Stored.lean`). What has to be shown in the whole-path theorem is that the delivered node is a view of this query; nothing may be derived from the table the text would make |
+| 2 | the drop of a view or table of the other kind, between `preOps` and the creating statement | `dropped_made`, `dropped_viewed`, `drop_unread` where both statements end. **Neither covered nor excluded**: `preOps`, or the query, that read or write the target's own name while an object of the other kind stands there; they see the old object. If the creating statement fails after the drop, the name is left without an object |
 | 3 | options of a plain view are missing | the options that are accepted are texts, labels and an expiry of the view, which is a premise (`viewOptionFields`) |
 | 4 | the joining into one script: `;` before or behind trailing comments, texts of white space only | **not compared here**; the lemma is written for both tools in `Whole/Texts.lean` (another session) |
-| 5 | no block around the job for a missing dataset | `wrapped_ends`, `wrapped_can`: proved for a job that is one script; no premise needed. Not yet used in the whole-path theorem |
+| 5 | no block around the job for a missing dataset | `wrapped_ends`, `wrapped_can`, for a job that is one script. **Open for a job that makes a view**: the making of a view, and a drop, have no form inside a block in the model, so a view, or a table that replaces a view, as the first object in a missing dataset is not covered (in a dataset that is missing there is nothing to drop) |
 | 6 | an update that compares columns is written without the comparison | **accepted form without a theorem**. To be proved, or refused at the end of the phase (chapter 5) |
 | 7 | the staging table has a fixed name | `update_agrees` holds for every name. That the name does not matter for the rows is not a theorem here |
-| 8 | an unknown kind under the name of a node (materialized view, external table, snapshot): the tool takes it for absent | accepted as a premise that is printed (chapter 5); `Found.Known` states it, `dropping_leaves` says what it gives. **Not printed yet** |
-| 9 | "blank" of JavaScript includes more characters than `blankText` | nothing remains for the texts around the statement, the conditions and the texts of operations: a text of such characters only is refused (`Dataform.oddTexts`) |
-| 10 | an empty `incrementalQuery`: the tool takes `query`, Flowtract keeps the empty text | expected to be refused by the analyzer, not tried |
-| 11 | the premise on retries names only "the script of a table" | its first sentence covers every job; the example should name operations too |
+| 8 | an unknown kind under the name of a node (materialized view, external table, snapshot): the tool takes it for absent | a premise (`completeRunPremise` names the case); `Found.Known` states it, `dropping_leaves` says what it gives. It must not be asked of a node that is itself a materialized view: its own object stands there from the second run on |
+| 9 | "blank" of JavaScript includes more characters than `blankText` | nothing remains: a text of such characters only is refused (`Dataform.oddTexts`, `blank_alike`) |
+| 10 | a `protected` table, a full refresh asked and `--override-protected` | the tool makes the table anew (`run_of`). **Outside the model**, which says that a protected table is never refreshed; stated in `TrustBoundary.lean` |
+| 11 | a job is sent again after a failure (chapter 3) | what an earlier attempt did stays. In particular, if only `postOps` failed after a view was replaced by a table, the second attempt meets a table with the statement `drop view if exists`, because the text is the same, and fails. That is a failure of the run, never another result. The printed premise names "the script of a table" as its example; it should name operations too |
 
 ## 5. Not settled
 
-- Lemmas for 1, 4, 6 and 7 of the table above and for the open part of 2, and the connection to the whole-path theorem.
+- Lemmas for 4, 6 and 7 of the table above, for the open parts of 2 and 5, and the connection to the whole-path theorem, where 1 belongs. The types of a job have changed on the branch of the whole-path work, so `SentJob.lean` has to follow them there.
+- That the job with the drop, as a whole and with the statements around it, does what Flowtract's script does without it: the theorems give the state behind the two statements, not yet the equality of the two jobs.
 - **For the list of the phase** (docs/completion-plan.md, to be added by the main session): "`onSchemaChange` other than IGNORE (Dataform): accepted form without a theorem that the update written without the comparison of columns does what the tool's script does. Prove it, or refuse it at the end of the phase."
 - **Where the project itself makes an object of another kind** under the name of a node, by a statement of its own: inside the closure it is refused, because the analyzer is asked for the kinds of `scriptKinds` only, and no statement that creates a view, materialized view, snapshot or external table is among them. An operation **outside** the closure is not read; it falls under the general premise that nothing outside the closure interferes. This was read from the source, not tried.
-- Premise for 8, printed only for the nodes for which it matters; the whole-path work puts it into the output: "Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot)."
-- `Whole/Sent.lean` says that a statement creating the dataset is sent first and does not concern the contents. The tool sends no such statement of its own: the first task that writes to a missing dataset is wrapped in the same job, `create schema if not exists ...; begin ... end;`, operations only with `hasOutput`, checks of assertions never. In that state the text differs from `texts`.
-- Operations and assertions are described in `SentDataform.lean` but not compared.
+- The wording of the premise for 8, with the exception for materialized views: "Before the run there is, under the name of each table and logical view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot); under the name of a materialized view of the closure there may also be a materialized view."
+- What is sent for a plain table is written twice: `Dataform.texts` (`Whole/Sent.lean`) and `Cli.ofTable`. One of them has to go when the whole-path theorem is connected; `Cli.ofTable` is the general one.
 - **Dataform on Google Cloud** is another program. This source shows neither its statements nor its order, retries or treatment of a view under a table's name. Only comments and settings mention it (such as `preserveGovernanceControls`, Iceberg tables); nothing said here may be carried over to it.

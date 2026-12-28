@@ -516,6 +516,10 @@ External obligations (not established by Lean):
     analyzer resolves these names against the table; a name that denotes no column of it is refused. A run that overrides the declaration (Dataform `--override-protected`;
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
+  - what the Dataform CLI 3.2.1 sends (`Whole.Cli`, docs/sent-dataform.md) is a reading of its source. Where the dataset of
+    the target is missing, the tool sends the job as `create schema if not exists ...; begin ... end;`, and Flowtract writes no such
+    block. Trusted is that BigQuery takes this text to mean the statement that makes the dataset and then the script in a block, and
+    that making a dataset changes no table; what such a job does is `Whole.wrapped_ends` and `Whole.wrapped_can`;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
     a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core. Verified is
     one batch, for every time span between two neighbouring boundaries of the declared size in UTC (`Translate.step_spans`); that dbt computes the spans in this way was read

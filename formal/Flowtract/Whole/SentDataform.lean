@@ -116,10 +116,11 @@ def dropping (kind name : String) : Found → List String
   | .table _ => if kind = "view" then ["drop table if exists " ++ name] else []
   | _ => []
 
-/-- **What the tool does not see.** Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot). The tool takes such an object for nothing (STATE 11-13), so that
+/-- **What the tool does not see.** Before the run there is, under the name of each table and logical view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot). Not asked of a node that is itself a materialized view: from
+the second run on its own object stands there, the tool takes it for nothing, drops nothing and sends `create or replace materialized view`, which replaces it. What is asked there is that no external table and no snapshot has the name. The tool takes such an object for nothing (STATE 11-13), so that
 the statement that makes the table fails or does something else. Whether it holds is confirmed outside; `dropping_leaves` is what it is needed for.
 
-意味: 名前の下に見たものが、ツールの知らない種類のものでないこと。 -/
+意味: 名前の下に見たものが、ツールの知らない種類のものでないこと。テーブルと論理ビューのノードについての前提で、マテリアライズドビューのノードについては求めない。 -/
 def Found.Known (f : Found) : Prop := f ≠ .unknown
 
 /-- 意味: 名前の下に、種類 `kind`（`table` か `view`）のものとは別の種類のものがあること。 -/
