@@ -1116,7 +1116,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h
       · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
         exact hd d (List.mem_of_find?_eq_some h1)
-    · exact of_find hd
+    · exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

@@ -251,8 +251,8 @@ declaration of **everything** the processing does; that nothing is missing is co
 * `reads` — 契約の関数の入力になるテーブル。引数だけから決まるなら、書かない
 * `gives` — 結果の行き先
 
-契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。形は `Form.tables`。読むテーブルが 1 つ以下なら
-`Form.table` でもよく、そのときは 1 つのテーブルの中で、読むテーブルの列の後に引数を並べる。どちらでも `Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
+契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。`EXECUTE IMMEDIATE` では、実行する文字列が最初の引数で、`USING` の値が続く。形は `Form.tables`。読むテーブルが 1 つ以下なら
+`Form.table` でもよく、そのときは 1 つのテーブルの中で、読むテーブルの列の後に引数を並べる（引数があり、`Contract.same` を書く契約では使えない。テーブルに行が無いと、引数が残らないため）。どちらでも `Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
 structure OutsideEffect where
   statement : String
   reads : List String := []

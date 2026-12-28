@@ -98,7 +98,7 @@
 | `INTO x` | `intoPieces`、`ItemKind.into` | 済\* | 列の型は、変数の型と同じでなければ断る（4）。公式文書は同じ型を求め、違う型のとき、変換するか失敗するかを述べていない（観測では、INT64 から FLOAT64 は変換し、試したほかの組は失敗した） |
 | `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（どちらも読み取りが断る） |
 | 文字列が `SET @@time_zone` | `zoneItem` | 済\* | `SET` と同じ。時間帯は、その後に残る。公式文書が、同じスクリプトの中で前に設定した時間帯は、すべての日付と時刻の式に及ぶと述べる（観測も同じ） |
-| 計算できない文字列（契約） | `effectPieces` | 葉 | 参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
+| 計算できない文字列（契約） | `effectPieces` | 葉 | 文字列は、契約の関数の 1 番目の引数になる（`call_hands`）。参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
 | スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。設定した後の CALL と、手続きの中の設定は、読み取りが断る（4）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
 | 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 葉 | 契約のある EXECUTE IMMEDIATE と同じ |
 | `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 済\* | 前提は、本体の検査で断られないこと（`World.refuses`）。下の「失敗の扱い」 |

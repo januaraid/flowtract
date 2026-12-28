@@ -362,17 +362,26 @@ def sameAsk (run : Bool) (names : Option String) : Ask :=
       (match names with
         | none => "for equal arguments"
         | some ns => "when the constant arguments and these columns are equal, whatever the other columns hold (# and a number is a position, counted from 0): [" ++ ns ++ "],") ++
-      (if run then " in a whole run (same). So the processing makes no random choice, does not depend on the current time or on the default time zone (@@time_zone), and reads no table, model or service that changes during the run, also none that the pipeline itself writes, except what the SQL hands over to it."
+      (if run then " in a whole run (same). So the processing makes no random choice, does not depend on the current time, on who runs it or on a system variable (the default time zone @@time_zone, the default dataset @@dataset_id), and reads no table, model or service that changes during the run, also none that the pipeline itself writes and no temporary table of a script, except what the SQL hands over to it."
         else " within one statement (same). So the processing makes no random choice, and it reads nothing that changes while the statement runs, except what the SQL hands over to it.") ++
       " The rows of a group, or of a table that the SQL hands over, count as equal in whatever order they come; those of a window only in the same order."
     ja := "契約は、" ++ (match names with
         | none => "同じ引数に"
         | some ns => "定数の引数と、次の列が同じなら、ほかの列が何であっても（# と数は、0 から数えた位置）：[" ++ ns ++ "]、") ++
-      (if run then "同じ結果を返すと、1 回の実行の全体について約束している（same）。したがって、この処理は、偶然で決まる値を使わず、現在の時刻にも既定のタイムゾーン（@@time_zone）にも依らず、SQL が渡すもののほかには、実行の間に変わるテーブル、モデル、サービスを読まない。パイプライン自身が書くテーブルも読まない。"
+      (if run then "同じ結果を返すと、1 回の実行の全体について約束している（same）。したがって、この処理は、偶然で決まる値を使わず、現在の時刻にも、実行する人にも、システム変数（既定のタイムゾーン @@time_zone、既定のデータセット @@dataset_id など）にも依らず、SQL が渡すもののほかには、実行の間に変わるテーブル、モデル、サービスを読まない。パイプライン自身が書くテーブルも、スクリプトの一時テーブルも読まない。"
         else "同じ結果を返すと、1 つの文の中について約束している（same）。したがって、この処理は、偶然で決まる値を使わず、SQL が渡すもののほかには、文の実行の間に変わるものを読まない。") ++
       "グループの行と、SQL が渡す表の行は、どの順序で来ても同じとみなす。ウィンドウの行は、順序も同じときだけ、同じとみなす。"
     more := "The proofs may use this wherever a call is evaluated again, for example at two references to a WITH name or to a view."
     moreJa := "証明は、呼び出しがもう一度計算される所（WITH の名前やビューを 2 回参照する所など）で、この約束を使うことができる。" }
+
+/-- 意味: 同じ引数に同じ結果を約束する契約のうち、呼び出しが渡すものの一部が契約からは見えない形について、加えて確認すること。`window` は、ウィンドウの形か、集計の形か。 -/
+def unseenAsk (window : Bool) : Ask :=
+  if window then
+    { en := "The contract sees the rows of a window in the order of its ORDER BY, but neither the values it orders by nor which rows have equal ones. So the promise also says that the result does not depend on these."
+      ja := "契約に見えるのは、ウィンドウの行が ORDER BY の順に並んだものであり、並べるための値も、どの行の値が等しいかも見えない。そのため、この約束は、結果がそれらに依らないことも述べている。" }
+  else
+    { en := "Of a group without rows the contract sees no argument, also none that is the same for every row (a parameter NOT AGGREGATE, such as a delimiter or a number of results). So the promise also says that the result for no rows is the same whatever is written there."
+      ja := "行の無いグループでは、契約には引数が 1 つも見えない。どの行でも同じ値である引数（NOT AGGREGATE の引数。区切りの文字や、結果の個数など）も見えない。そのため、この約束は、行が無いときの結果が、そこに何を書いても同じであることも述べている。" }
 
 /-- 意味: `GoogleSql.Tree.onceRule` の日本語。 -/
 def onceRuleJa : String :=
@@ -475,10 +484,11 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++
+      (match c.same, c.form with | some _, .aggregate .. => [unseenAsk false] | some _, .window .. => [unseenAsk true] | _, _ => []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることと、集計とウィンドウでは契約に見えないものを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -492,6 +502,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     ((∃ t ∈ c.form.output, t.hasText = true) → collationAsk ∈ contractAsks h r c) ∧
     (c.form.whole?.isSome = true → c.effect = none → resultColumnsAsk ∈ contractAsks h r c) ∧
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
+    (c.same.isSome = true → ∀ i o, (c.form = .aggregate i o → unseenAsk false ∈ contractAsks h r c) ∧ (c.form = .window i o → unseenAsk true ∈ contractAsks h r c)) ∧
     (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
@@ -500,12 +511,14 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs i o => ⟨fun hf => ?_, fun hf => ?_⟩, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
   · simp [contractAsks, hw, he]
   · simp [contractAsks, hs]
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hs; simp [contractAsks, hs, hf]
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hs; simp [contractAsks, hs, hf]
   · simp [contractAsks, hs, he]
   · simp [contractAsks, hf]
   · simp [contractAsks, hc]

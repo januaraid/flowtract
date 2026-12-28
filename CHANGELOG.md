@@ -25,8 +25,18 @@ query writes, the names of statements and the plans of the goals change. A proof
   deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
   `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
 
+### Fixed
+
+- **A wrong verification was possible with a contract for `EXECUTE IMMEDIATE` that has `same`, also in `v0.1.0-dev.6`.** The text that is run was no input of the contract, so two executions of different texts counted as the same call
+  and their results as equal. The text is the first argument now, a `STRING`, and the values of `USING` follow. **Every contract for `EXECUTE IMMEDIATE` has to be written anew** with an input for the text; one without it is refused (4).
+  The same was possible for a `CALL` whose contract has `same`, reads one table and takes the arguments as columns behind those of the table (form `table`): when the table had no row, calls with different arguments counted as one.
+  Such a contract is refused (4); write the form `tables` with the arguments in a table of their own (`docs/external-contracts.md` 2.1). With `v0.1.0-dev.6`, leave `same` out of both kinds of contract and verify again.
+
 ### Changed
 
+- The premises about contracts say more: variables handed to processing that no contract gives a value, transactions, and, with `same`, who runs the processing, system variables, temporary tables,
+  the arguments of an aggregate function for a group without rows, and the order a window function sees.
+- New warning `table_written_by_contract`: an entry outside the closure calls processing whose contract says that it writes a table which a node of the closure uses or writes. Refused (4) where the node reads the table after writing it.
 - `flowtract docs --results` reads a saved result of the present format (`flowtract-saved-result/6`) also when its trust statements or its notice are those of another
   version of Flowtract. Until now it was refused as contradicting itself, and no catalog was written. It is shown as a record with its own statements, always as one that needs a
   new verification; the comparison has a new row, `statements`. A result that does contradict itself stays refused (3), and the reason now names each place.
