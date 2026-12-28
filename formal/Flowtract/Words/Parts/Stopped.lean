@@ -24,7 +24,7 @@ reading_phrase stHaltGoal (P : Verify.Program) (all : List Core.Contract) (as : 
 reading_phrase stWrittenOnce (P : Verify.Program) : "{P}の対象を、最後の 1 つの文だけが書くかどうか" := P.writtenOnce
 reading_phrase stPartway {V : Type} (js : List (Job V)) (ended : String → Nat) : "終えた文の数{ended}は、{js}を依存先から順に途中まで進めたものである"
   note "1 つでも文を終えたノードの依存先は、文をすべて終えている。" := Partway js ended
-reading_phrase stUpTo {V : Type} (js : List (Job V)) (ended : String → Nat) : "{js}の文を、ノードごとに{ended}の数だけ、並びのとおりにつないだもの" := inTurnUpTo js ended
+reading_phrase stUpTo {V : Type} (js : List (Job V)) (ended : String → Nat) : "{js}の文を、ノードごとに{ended}の数だけ、並びのとおりに並べたもの" := inTurnUpTo js ended
 reading_phrase stAfter {V : Type} (runs : Contents V → List (Job V) → Prop) (between : Contents V → Contents V → Prop) (start : Contents V → Prop) (s : Contents V) :
     "途中で止まってもよい実行を 0 回以上繰り返した後に、全部のテーブルの内容は{s}でありうる（実行しうるノードの並び：{runs}、実行の間の変化：{between}、最初の内容の条件：{start}）" := After runs between start s
 
