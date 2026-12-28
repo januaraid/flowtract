@@ -172,9 +172,9 @@ theorem uncalled_follows {M : Meaning} (h : NoReads M) {m : Memory} : M.Follows 
   · exact fun f _ _ is _ hr => absurd hr (h.inside f is)
   · intro t u s v r _ hr; exact (congrFun (congrFun (congrFun (congrFun (congrFun e1 t) u) s) v) r).mpr hr
   · intro f t rows r _ hr; exact (congrFun (congrFun (congrFun (congrFun e2 f) t) rows) r).mpr hr
-  · intro f t n rows r _ hr; exact (congrFun (congrFun (congrFun (congrFun e3 f) t) rows) r).mpr hr
-  · intro f t n b s r _ hr; exact (congrFun (congrFun (congrFun (congrFun (congrFun e4 f) t) n) s) r).mpr hr
-  · intro f t n rows r _ hr; exact (congrFun (congrFun (congrFun (congrFun e2 f) t) rows) r).mpr hr
+  · intro f t n _ rows r _ hr; exact (congrFun (congrFun (congrFun (congrFun e3 f) t) rows) r).mpr hr
+  · intro f t n b _ s r _ _ hr; exact (congrFun (congrFun (congrFun (congrFun (congrFun e4 f) t) n) s) r).mpr hr
+  · intro f t n _ rows r _ hr; exact (congrFun (congrFun (congrFun (congrFun e2 f) t) rows) r).mpr hr
   · intro n sig rs as vs r _ _ hr; exact (congrFun (congrFun (congrFun (congrFun (congrFun e5 n) sig) rs) vs) r).mpr hr
 
 /-- What an accepted expression means has an outcome also where the moment of the statement is written down. -/
@@ -183,7 +183,7 @@ theorem speaks_follows (hN : NoReads (meaning D w node)) {m : Memory} : ((meanin
 
 /-- A statement in a job that sees no function calls none. -/
 theorem uncalled_bare (q : Stmt) : q.scan.Meets (.uncalled []) :=
-  Scan.Meets.of (ι := Empty) (A := nofun) ⟨fun f _ _ _ => bare_definition f, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩ q.scan
+  Scan.Meets.of (ι := Empty) (A := nofun) ⟨fun f _ _ _ => bare_definition f, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩ q.scan
     nofun
 
 /-- 題名: 変換が受け付ける問い合わせには、読むテーブルがどれも読めるなら、ジョブに見える関数の定義を呼ばないなら、ジョブの中でも、結果かエラーがある

@@ -201,8 +201,10 @@ theorem commands_avoids {s : Scope} {place : Option String} {joined : List (Col 
     cases h; exact avoids_dml hg h0 _
   · split at h
     · rw [passOver_nil _ h]; exact avoids_nil
-    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_avoids hg y h1
+    split at h
+    · rw [(Scope.beginOf_ok h).1]; exact avoids_nil
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      exact createOf_avoids hg y h1
   · rw [functionOf_nil r h]; exact avoids_nil
   · dsimp only at h
     split at h

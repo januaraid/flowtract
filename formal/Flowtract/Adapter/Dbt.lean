@@ -1140,7 +1140,7 @@ def sourceFields : List Field :=
     { key := "unrendered_database", cls := .noEffect, record := true }, { key := "unrendered_schema", cls := .noEffect, record := true },
     { key := "doc_blocks", cls := .noEffect, record := true },
     { key := "external", cls := .premise [.null]
-        "The source is an external table: its rows are read from files or another system at the moment of the query and stay the same while one statement runs."
+        "The source is an external table: its rows are read from files or another system at the moment of the query. Whenever a statement reads it, they can be read, fit the declared columns, and stay the same while the statement runs."
       why := "the contents are kept outside BigQuery" } ]
 
 /-- Keys of `depends_on` of a model of a supported kind.

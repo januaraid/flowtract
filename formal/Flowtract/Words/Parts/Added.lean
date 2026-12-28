@@ -351,6 +351,13 @@ reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : 
 reading_phrase nwUnreadStatements (n : Adapter.RawNode) (ds : List String) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（宣言された依存先は{ds}、そのような SQL が無ければ空）" := Assess.unreadStatements n ds
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
+reading_phrase nwRowKind (r : Assess.Metadata.Row) : "{r}が述べるテーブルの種別" := r.kind
+reading_phrase nwReadKind (r : Assess.Metadata.Read) : "{r}の、種別の分からないテーブルの一覧" := r.kindUnknown
+reading_phrase nwReadSaid (r : Assess.Metadata.Read) : "{r}から宣言に添える注釈" := r.said
+reading_phrase nwIsExternal (rs : List Assess.Metadata.Row) : "行{rs}が外部テーブルのものであるか" := Assess.Metadata.isExternal rs
+reading_phrase nwOfKind (ks : List String) (rs : List Assess.Metadata.Row) : "行{rs}が述べるテーブルの種別が、{ks}の 1 つであるか" := Assess.Metadata.ofKind ks rs
+reading_noun nwStoredKinds : "行を保存するテーブルの種別の一覧" := Assess.Metadata.storedKinds
+reading_noun nwViewKinds : "ビューの種別の一覧" := Assess.Metadata.viewKinds
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown
 reading_phrase nwMetadataDeclare (j : Adapter.Json) : "メタデータ{j}から作る、テーブルの宣言の一覧（断るときは、その理由）" := Assess.Metadata.declare j
 reading_phrase nwUseCollation (u : Assess.SchemaUse) : "{u}のうち、文字の照合順序の分からない列があるテーブルの一覧" := u.collationUnknown
@@ -371,7 +378,8 @@ reading_phrase nwAskText (a : Ask) : "{a}の文に、説明を続けたもの" :
 reading_phrase nwAskFull (as : List Ask) : "確認するよう求めること{as}を、説明とともに並べた全文" := Ask.full as
 reading_noun nwColumnsAsks : "どの入力テーブルについても確認すること（列と照合順序）" := Translate.columnsAsks
 reading_phrase nwSchemaAsks (t : Schema.Table) : "{t}について外部で確認すること" := Translate.schemaAsks t
-reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の、外部テーブルであること、疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_noun nwExternalAsk : "外部テーブルについて確認すること" := Translate.externalAsk
 reading_phrase nwSchemaLead (s : String) : "表{s}のスキーマの前提の書き出し" := Translate.schemaLead s
 reading_phrase nwExistingLead (s c : String) : "前からある表{s}（列は{c}）についての前提の書き出し" := Translate.existingLead s c
 reading_noun nwExistingAsks : "前からあるテーブルの列について確認すること" := Translate.existingAsks
@@ -415,7 +423,7 @@ reading_phrase nwAnewNotes (m : Proto.Msg) : "解析器の答え{m}について�
 reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
 reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
 reading_noun nwKnownAsks : "名前の入らない前提の文のそれぞれについて、確認することの一覧" := Verify.knownAsks
-reading_noun nwInputsUnchangedText : "1 つの文が何度も参照する入力の行が、その文の中で変わらないという、前提の文" := Translate.inputsUnchangedText
+reading_noun nwInputsUnchangedText : "1 つの文が何度も読みうる入力の行が、その文の中で変わらないという、前提の文" := Translate.inputsUnchangedText
 reading_noun nwRowsVisibleText : "行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、前提の文" := Translate.rowsVisibleText
 reading_noun nwStateBeforeRunText : "実行の前からある行についての前提に添える文" := Translate.stateBeforeRunText
 reading_noun nwRunsCoveredText : "証明がどの実行に及ぶかのまとめの、読み方の文" := Translate.runsCoveredText
@@ -444,10 +452,9 @@ reading_phrase nwCoverageName (c : RunCoverage) : "範囲{c}の、機械可読�
 reading_phrase nwCoverageText (c : RunCoverage) : "範囲{c}を述べる語句" := Verify.coverageText c
 reading_phrase nwCoverageJson (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を、テーブルが無い実行と在る実行に分けて書いた文書" := Verify.coverageJson c
 reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を述べる、報告の行" := Verify.coverageLines c
-reading_noun nwStateAfterWrite : "同じ実行のより前の文が書いた後の読み取りについての前提に添える文" := Translate.stateAfterWriteText
-reading_noun nwStatePerhaps : "プロジェクトのほかの要素が先に書いたかどうかが分からない読み取りについての前提に添える文" := Translate.statePerhapsWrittenText
-reading_noun nwStatePastVersion : "同じ実行の文が書くテーブルの過去の版の読み取りについての前提に添える文" := Translate.statePastVersionText
-reading_phrase nwRowsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの時点（実行の文が書く前か、書いた後か、分からないか、過去の版か）の一覧" := Verify.rowsAt d t
+reading_noun nwStatePerhaps : "成果物に見えないまま先に書かれたかもしれない読み取りについての前提に添える文" := Translate.statePerhapsWrittenText
+reading_noun nwStatePastVersion : "成果物に見えないまま先に書かれたかもしれないテーブルの過去の版の読み取りについての前提に添える文" := Translate.statePastVersionText
+reading_phrase nwRowsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの時点（実行の前か、分からないか、過去の版か）の一覧" := Verify.rowsAt d t
 reading_phrase nwReadsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの、時点と、文の場所の一覧" := Verify.readsAt d t
 reading_phrase nwNameAt (d : Translate.Delivered) (k : Verify.RowsAt) (t : String) : "時点{k}についての文で、{d}のテーブル{t}を呼ぶ名前" := Verify.nameAt d k t
 reading_phrase nwStateGroups (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}の対象のうち、実行をまたぐか、実行の文が書くものを、いつの行かで分けた一覧（入力：{i}）" := Verify.stateGroups i r
@@ -455,7 +462,7 @@ reading_phrase nwStateText (i : Verify.Input) (r : AssumptionRow) : "作成者�
 reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものと、パイプラインの文が書く入力の一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
-reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も参照する入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も読みうる入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
 reading_phrase nwWritesInput (d : Translate.Delivered) (t : String) : "{d}のどれかのノードの前後の文が、入力のテーブル{t}を書くかどうか" := Verify.writesInput d t
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate

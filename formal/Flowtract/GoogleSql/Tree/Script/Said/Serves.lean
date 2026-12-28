@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Meanings
 # Flowtract.GoogleSql.Tree.Script.Said.Serves — the check that statements serve the contracts of processing outside the script
 
 `servesB` computes, from the trees the analyzer gave, what `outside_matched` asks of the statements that were read for a CALL or a computed text: the claims of the contracts and the parts of `Serves`. What it does not decide are the
-sets of tables that are read and written (`rd`, `wr`), which are hypotheses of `servesB_ok`. `judging_meaning`: the meaning of a node knows IS NULL and NOT.
+sets of tables that are read and written (`rd`, `wr`), which are hypotheses of `servesB_ok`. Nothing applies it to a delivered translation yet, and the statement `ASSERT (e) IS NOT NULL`, which is written before those of an EXECUTE IMMEDIATE, belongs to none of its lists. `judging_meaning`: the meaning of a node knows IS NULL and NOT.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference

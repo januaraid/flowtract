@@ -160,7 +160,8 @@ theorem lateOn_keyed {n : RawNode} {ws : List String} : ∀ x ∈ n.lateOn ws, x
 * `cs` — 読んだ文の並び -/
 theorem operationCommands_extended (ages : List Schema.Table) (moved : List String) (n : RawNode) (tables : List Schema.Table) (fading : List String) (s : Scope) (ws : List String) (cs : List Command) :
     Extended (dueOf ages n tables fading) cs (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) := by
-  refine .planOf (.before (firstChecks_kinds (D := dueOf ages n tables fading) rfl (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) fun x hx => Or.inr (.inr (.inl hx)))
+  refine .planOf (.before (fun c hc => firstChecks_kinds (D := dueOf ages n tables fading) (s := .start n.name none (startOf n moved tables).there) (changed := n.rewritten) (read := untouched cs n.readKeys) rfl
+      (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) (fun x hx => Or.inr (.inr (.inl (List.mem_filter.1 hx).1))) c hc)
       (.after (lastChecks_kinds (D := dueOf ages n tables fading) fun x hx => Or.inr (.inl (lateOn_keyed x hx))) (.refl cs))) (fun m _ t ht f hf => ⟨_, ?_, hf⟩)
     (fun f hf => ?_) _ nofun
   · unfold operationAge at hf ⊢
@@ -211,7 +212,7 @@ theorem operation_added {ages tables : List Schema.Table} {moved fades : List St
   refine ⟨operationCommands_extended .., fun hm => ?_⟩
   · obtain ⟨a1, a2, -, rfl, a6⟩ := mayAdd_none hm hq
     cases a6 hk
-    refine ⟨_, (startOf n moved tables).first n none, s.lastChecks (n.lateOn ws), ?_, rfl, fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)⟩
+    refine ⟨_, (startOf n moved tables).first (operationReads n cs) none, s.lastChecks (n.lateOn ws), ?_, rfl, fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)⟩
     rw [operationCommands_same a1 a2]; rfl
 
 /-- The tree of a node with the tables that its statements give an expiration, chosen so that the check of the answer speaks about them. -/

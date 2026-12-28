@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.WrittenRow
 import Flowtract.GoogleSql.Tree.Script.Variables
 
 /-!
@@ -15,14 +16,14 @@ namespace Flowtract.GoogleSql.Tree
 * `call` — 行ごとの関数の呼び出し。結果の型と引数の式とともに
 * `cast` — 型変換。元の型、先の型、SAFE_CAST かどうか
 * `agg` — 集約関数
-* `win` — 窓関数。NULL の扱いの指定と、枠が書かれているか
+* `win` — 窓関数。NULL の扱いの指定と、枠が書かれているか、引数の式
 * `tvf` — テーブル関数の呼び出し
 * `table` — 読むテーブルの名前。再帰する問い合わせが読む自分自身は `Core.workName` -/
 structure Asks where
   call : Fn → Ty → List Expr → Prop
   cast : Ty → Ty → Bool → Prop
   agg : Fn → Ty → Prop
-  win : Fn → Ty → String → Bool → Prop
+  win : Fn → Ty → String → Bool → List Expr → Prop
   tvf : String → Sig → List Kept → List TvfArg → Prop
   table : String → Prop
 
@@ -54,7 +55,7 @@ def Calls.Meets (ask : Asks) : List Agg → Prop
   | [] => True
   | a :: rest => a.Meets ask ∧ Calls.Meets ask rest
 def Win.Meets (ask : Asks) : Win → Prop
-  | .mk f t as _ n fr => ask.win f t n fr.isSome ∧ Exprs.Meets ask as
+  | .mk f t as _ n fr => ask.win f t n fr.isSome as ∧ Exprs.Meets ask as
 def Wins.Meets (ask : Asks) : List (Col × Win) → Prop
   | [] => True
   | (_, w) :: rest => w.Meets ask ∧ Wins.Meets ask rest
@@ -105,7 +106,7 @@ def Asks.known (F : List (String × FunDef)) : Asks where
   call f _ _ := Known f
   cast _ _ _ := True
   agg f _ := Known f
-  win f _ _ _ := Known f
+  win f _ _ _ _ := Known f
   tvf _ _ _ _ := False
   table _ := True
 where

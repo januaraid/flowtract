@@ -215,6 +215,21 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 
 有限回の観測で、証明ではない。
 
+## CREATE TABLE IF NOT EXISTS の対象が既に在るとき（2026-12-28）
+
+架空の表だけを使った。1 行（`x` = 7）のある表 `a (x INT64)` が、既に在る。1 回ずつ。実行したのは別の作業者で、ここには、その報告を書き写した。
+
+| 文 | 答え | モデルとの対応 |
+|---|---|---|
+| `CREATE TABLE IF NOT EXISTS a AS SELECT DIV(1, 0) AS x` | 失敗しない。`a` は変わらない | 問い合わせは計算されないとする（`Tree.idleText`） |
+| `CREATE TABLE IF NOT EXISTS a AS SELECT ERROR('e') AS x` | 失敗しない。`a` は変わらない | 同じ |
+| `CREATE TABLE IF NOT EXISTS a AS SELECT x FROM not_there`（無い表） | `a` が在っても、Not found で失敗する | 問い合わせの読む表が、スクリプトの中で無いと分かるか、在るとは言えないとき、何もしない文とは扱わない（`Scope.idle`）。宣言した依存先と入力でない表は、解析器に渡さないので、断る |
+| `CREATE TABLE IF NOT EXISTS a (x STRING, y DATE) PARTITION BY y` | 何も変わらない。`x` は INT64 のまま | 何もしない文 |
+| `a` が論理ビューのとき、同じ文 | 失敗しない。ビューのまま | ビューのときは断っている |
+| 対照：`SELECT DIV(1, 0)` | 失敗した | |
+
+有限回の観測で、証明ではない。
+
 ## 期限で行が消えた後の、宣言された外部キー（2026-12-28）
 
 架空の表だけを使った。親 `p(id, day)` は `day` で分割し、主キー `id` を宣言した。子 `c(pid)` には、`p.id` を指す外部キーを宣言し、`p` に在る値の行を 1 つ入れた。その後で、`p` の行を無くした。どの文も 1 回ずつ。実行したのは別の作業者で、ここには、その報告を書き写した。答えは [answers.json](answers.json) の `lost` にある。

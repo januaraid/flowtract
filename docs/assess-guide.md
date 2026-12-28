@@ -14,9 +14,9 @@
 ## 1. 用意するもの
 
 1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する（Lean のツールチェーンが無ければ取得する。`flowtract setup --plan yes` で、行うことだけを先に見られる）。
-   ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` は、成果物を取ってから結果を報告するまでの手順、オプション、最終テーブルの区分を表示する。結果の細かい読み方（3 章）と、うまくいかないときのことは、この文書だけにある。
+   ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` は、成果物を取ってから結果を報告するまでの手順（もう 1 度診断するときのことも）、オプション、最終テーブルの区分を表示する。結果の細かい読み方（3 章）と、うまくいかないときのことは、この文書だけにある。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
-   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
+   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。導入は、他者のパッケージを取得し、そのコードを動かすことがあるので、AI は先に利用者に尋ねる。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。`workflow_settings.yaml` に `dataformCoreVersion` があるプロジェクトでは、何も導入しない（`dataform install` は断られ、`package.json`・`package-lock.json`・`node_modules` があるとコンパイルが失敗する）。コンパイルのたびに、その版の `@dataform/core` を npm から取得する。`package.json` のあるプロジェクトでは、先に `npm ci` か `dataform install` を実行する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
    - dbt: `dbt compile` の `target` ディレクトリ。**`dbt compile` は、dbt が BigQuery に接続する。`run_query`、`statement`、`dbt_utils.get_column_values` のようなマクロがあると、コンパイルのあいだに、テーブルの行を読む問い合わせも実行される。** 先にモデル・マクロ・パッケージを検索し、あれば、何を読むかを利用者に示して許しを得る。
      増分更新のモデルがあれば、結果が 3 つ要る。次の「dbt の 3 つの結果」のとおりに作る。
@@ -63,7 +63,8 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
     bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json
     ```
 
-    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として取り出す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
+    問い合わせが 2 つ以上あるとき（ロケーションの違うデータセットや、プロジェクトのテーブル）は、結果の**行**を 1 つの配列に並べる。配列の配列にはしない（入れ子の中は使われず、`Metadata that was not used` に出る）。1 行に 1 つのオブジェクトを書いた形（JSONL）は、断る（3）。`jq` があれば `jq -s 'flatten' a.json b.json > metadata.json` でよく、`bq show` の出力も一緒に入れられる。
+    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として、テーブルの種別も `table_type` として取り出す。外部テーブルの行には、ファイルの形式が書かれていないので、疑似列 `_FILE_NAME` を読むテーブルは、`bq show` の出力で渡す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
   - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。テーブル、スナップショット、ビュー、マテリアライズドビュー、外部テーブルを読む。モデルには列が無いので、渡さなくてよい（要るのは契約である）。
   - メタデータが述べていて、列の宣言には書く所の無いこと（既定値、STRUCT の中の文字の長さ、列へのアクセス制御、ビューであることなど）は、確かめるべきことを添えて挙げる（JSON では `metadataNotes`）。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。
@@ -182,7 +183,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 自分自身を依存先に宣言することは、直し方にならない。Dataform も dbt も受け付けない。
 
-**プロジェクトが作る関数やモデルを、作る要素を待たずに使うとき。** 操作などが作るのに、使うノードがそれを依存先に宣言していないものは、ソースとして宣言してあっても、「判定できない」に区分し、作る要素を名指す。契約を書くだけでは変換が断るので、契約で対応できるものには数えない。モデルを作る操作（`CREATE MODEL`）はまだ変換できないため、依存先に宣言しても対象は断られる。その操作を別のプロジェクトに移し、モデルを使う関数の契約を書く。そのときは、次のことを外部で確かめる。モデルが、初回を含むどの実行の前からも在ること。実行の間に置き換えたり消したりしないこと。再学習したどの版も、契約（出力の列、型と、契約が約束するほかのすべて）を満たすこと。実行と実行の間の再学習は、かまわない。
+**プロジェクトが作る関数やモデルを、作る要素を待たずに使うとき。** 操作などが作るのに、使うノードがそれを依存先に宣言していないものは、ソースとして宣言してあっても、「判定できない」に区分し、作る要素を名指す。契約を書くだけでは変換が断るので、契約で対応できるものには数えない。モデルを作る操作（`CREATE MODEL`）はまだ変換できないため、依存先に宣言しても対象は断られる。その操作を別のプロジェクトに移し、モデルを使う関数の契約を書く。そのときは、次のことを外部で確かめる。モデルが、初回を含むどの実行の前からも在ること。実行の間と、依存閉包のビューを読む間に、モデルも、それが使うほかの関数やモデルも、置き換えたり、変えたり、消したりしないこと。再学習したどの版も、契約（出力の列、型と、契約が約束するほかのすべて）を満たすこと。実行と実行の間の再学習は、かまわない。
 
 **何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、SQL が BigQuery で有効であること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。印の無い前提のうち、一部のテーブルにだけ当たるもの（既定の照合順序が設定されていないことなど）は、文字の出力では終わり近くの `for some of the tables within the range` の見出しの下に、何についてのものか、テーブルの数、文の初めの一文が並ぶ。JSON の `premisesOfTables` には、文の全体とテーブルの名前がある。`translate` が述べる前提は、このどれかに必ず現れる。`verify` だけが求める前提（行と値を隠す設定、実行中の入力の変化）は、診断には出ない。前提の文の全体は、`translate` と `verify` が述べる。
 
@@ -194,7 +195,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |
 | `a logical or materialized view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューか、マテリアライズドビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |
-| `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
+| `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）か、前までの実行が残した内容として宣言した `<テーブル> (before)` がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
 | `the rows have to satisfy the declared keys` | 閉包のどこかの文か、強制される dbt の契約が、主キーか外部キーを宣言している。BigQuery はキーを確かめないが、頼って違う行を返すことがあるので、書く行がキーを守ることを、正常実行の証明で示す必要がある。変換の妨げではない。入力の性質だけで決まるなら、入力についての前提を書く。ノードの名前も並ぶ（JSON では `nodesWithDeclaredKeys`） |
 | `a cast with FORMAT may take the year or the month from the moment of the run` | 書式を指定した `CAST` に、文字列に無い年（の上の桁）や月を、実行した時点から補うものがある（`CAST('03' AS DATE FORMAT 'DD')` など）。モデルは、ノードごとにも、後の読み取りでも、違う値を許すので、同じ値であることを使う要件は証明できない |
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
@@ -239,7 +240,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - **論理ビュー。** テーブルを読むビューも対象にできる。何を前提とするかは、上の表の `a logical or materialized view that is read after its tables were built` の行にある。クエリが失敗しうることは、妨げではない。
 - **SQL が読まない依存先**（文の出力の `declared and not read by the SQL`、JSON の `unreadDependencies`）。宣言したが SQL がテーブルとして読まないもので、それ自体は妨げではない。依存閉包には含まれるので、そのノードの妨げは対象の妨げになる。外部の入力テーブルなら、スキーマが要る。モデルやルーチンなら、それを名指しする外部契約が要る。契約が名前を挙げるものは、SQL が呼ばなくても、この一覧には出ない（`translate` と `verify` は挙げる）。クエリが読むテーブルを決められないノードでは、一覧は空になる。Dataform のアサーションへの依存は、妨げではない。
 - 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。書き間違いのこともある。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
-- **`SAFE.` を付けた外部の関数**（`SAFE. before a function whose meaning only an external contract gives`）。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断る。契約を書いても範囲に入らないので、契約を書く前に、`SAFE.` を外せるかどうかを決める。
+- **`SAFE.` を付けた外部の関数**（`SAFE. before a function whose meaning an external contract, or a definition in SQL, gives`）。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断る。SQL で書かれた関数（本体を読むもの）の前の `SAFE.` も断る。BigQuery も受け付けない。契約を書いても範囲に入らないので、契約を書く前に、`SAFE.` を外せるかどうかを決める。
 - **対応していない種類の文**（`statement of a kind, or on a table, that is not followed`）。`CREATE VIEW`、`CREATE MODEL`、`LOAD DATA` のように文の種類そのものに対応していないか、前後の文が、ほかのノードのテーブルや、名前が `project.dataset.table` の形でないテーブルへ書いている。どのノードも作らないテーブルへ書く文は、そのスキーマの宣言があれば調べる。
 - **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
@@ -257,17 +258,42 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 1. 組織の規則で、開発版のソフトウェアを動かしてよいこと、成果物とメタデータをその端末に置いてよいことを確かめる。
 2. Flowtract を用意する（1 章）。`flowtract --version` の出力を控える。
 3. 作業用のディレクトリを、**リポジトリの外に**作る。以下のファイルはすべてそこに置く。
-4. 1 章のとおり、コンパイル成果物を取る。dbt の増分更新があれば 3 つとも取る。
-5. まずメタデータ無しで動かす。`WHAT TO DO NEXT` に、スキーマの要るテーブルの名前と、列の情報を取り出す問い合わせが並ぶ（JSON では `missingSchemas` と `metadataQuery`）。
-6. それらのデータセットのメタデータを取り、`--metadata` を付けて `diagnosis.txt` と `diagnosis.json`（`--format json`）を作る。**この 2 つは組織の中に留める。**
+4. 1 章のとおり、コンパイル成果物を取る。dbt の増分更新があれば 3 つとも取る。使ったコマンドとオプション（`--vars`、`--default-database`、dbt の `--target` など）を控える。設定ファイルに無く、リリースの設定や CI だけが渡している値があるので、本番と同じかを利用者に確かめる。
+5. まずメタデータ無しで動かす。`WHAT TO DO NEXT` に、スキーマの要るテーブルの名前と、列の情報を取り出す問い合わせが並ぶ（JSON では `missingSchemas` と `metadataQuery`）。一覧は 2 つありうる。外部の入力テーブル（要る）と、SQL から列の分からない、プロジェクトのテーブル（在れば、その先まで調べられる）である。
+6. それらのテーブルのメタデータを取り、1 つの `metadata.json` にまとめ（1 章「スキーマの渡し方」）、`--metadata` を付けて `diagnosis.txt` と `diagnosis.json`（`--format json`）を作る。**この 2 つは組織の中に留める。**
 7. `diagnosis.txt` の `Metadata that was not used` が空に近く、`WHAT TO DO NEXT` にスキーマの足りないテーブルがほとんど残っていないことを確かめる。多く残ると、件数は「判定できない」に偏り、優先順位を決める材料にならない。
 8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。ファイルに入れるのは標準出力だけにする。失敗したときの標準エラーのメッセージには、テーブルの名前やパスが入りうる。
 9. `summary.json` を開いて、全体を読む。5 章の内容しか無いことを、自分の目で確かめる。
 10. 組織の規則に従って、`summary.json` を外に出してよいかを決める。
 
-終わったら、作業用のディレクトリを消す。
+11. もう 1 度診断する見込みがあれば、作業用のディレクトリを組織の中に残す（次の節）。無ければ消す。
 
-外部の AI に任せるときは、次のことを、診断を頼んだだけでは許したことにしない: プロジェクトの変更、パイプラインの実行、利用者のアカウントでの倉庫への接続（`dbt compile` とメタデータの取得を含む）、テーブルの行の読み取り、認証情報の扱い、外への送信、管理者の権限の使用。AI はその都度、利用者に尋ねる。同じ一覧が `flowtract --help`、`flowtract describe`、Agent Skill にある。
+外部の AI に任せるときは、次のことを、診断を頼んだだけでは許したことにしない: プロジェクトの変更、他者のパッケージの取得と実行（写しの中でも。`npm ci`、`dataform install`、`dbt deps`、`npx @dataform/cli`、`@dataform/core` を取得する `dataform compile`）、パイプラインの実行、利用者のアカウントでの倉庫への接続（`dbt compile` とメタデータの取得を含む）、テーブルの行の読み取り、認証情報の扱い、外への送信、管理者の権限の使用。AI はその都度、利用者に尋ねる。同じ一覧が `flowtract --help`、`flowtract describe`、Agent Skill にある。
+
+### もう 1 度診断する（再診断）
+
+残しておくもの: コンパイル成果物、`metadata.json`、`diagnosis.txt` と `diagnosis.json`、使ったコマンド、`flowtract --version` の出力（診断の結果には、Flowtract の版は入らない）。残していなければ、初めからやり直す。
+
+| 変わったもの | すること |
+|---|---|
+| Flowtract の版 | 新しい版をインストールし、`flowtract setup` を動かす。**同じ成果物とメタデータで**、同じコマンドを動かす。コンパイルもメタデータの取得も、やり直さない。`--project` を使っているなら、その Lean のプロジェクトを `flowtract upgrade` で新しい版に合わせる |
+| 足りなかった列の情報 | 前の `metadata.json` に行を足し（1 つの平らな配列のまま）、同じ成果物で動かす |
+| 足りなかった宣言（`declareSource`） | 診断を先へ進めるだけなら、そのテーブルの `bq show --format=json` の出力を `metadata.json` に足し、同じ成果物で動かす（写しは変えない）。宣言が無いことは、妨げとして残る。除くには、プロジェクトがテーブルを宣言し、読むノードもそれを `ref()`、`source()` か `dependencies` で参照して、コンパイルし直す |
+| プロジェクトの SQL や設定 | 写しを作り直し、**前と同じオプションで**コンパイルし直す。列の変わった入力テーブルのメタデータも取り直す |
+| 契約 | Lean のプロジェクトに契約を宣言し（下）、同じ成果物とメタデータに `--project` を加えて動かす |
+
+- 新しい結果は、前の結果を上書きせず、別の名前（`diagnosis-2.txt`、`diagnosis-2.json`）で書く。
+- **変えるのは 1 度に 1 つにする。** 版とプロジェクトを同時に変えると、どちらで結果が変わったかが分からない。
+- テーブルごとに比べる。JSON の `tables` の `name`、`final`、`classes`（区分。`inRange` だけなら範囲内）と `obstacles` を見る。件数（`overview`）だけでは、入れ替わりが見えない。
+- 「判定できない」から「範囲外」に変わったのは、悪くなったのではない。前に見えなかった妨げが見えた。1 つの妨げを除くと、その下流や、同じ文の残りに、別の妨げが見つかることがある。
+- 前の版と件数を比べるときの注意は、5 章にある。
+
+**契約を加えて診断する。** 診断だけなら、契約は要らない（契約の要るテーブルとして数えて終わる）。その先へ進むと決めたら:
+
+1. `flowtract init --out <dir>/lean --name Shop` で Lean のプロジェクトを作る（リポジトリに置くと決めていれば、その場所に）。その中で `lake update flowtract-formal` を動かす。
+2. `DETAILS` の `Contracts to begin with` を `Shop/Contracts.lean` に写し、`‹…›` を埋める。先頭に `import Flowtract.GoogleSql.Core.Contract` と `open Flowtract.GoogleSql.Core`、末尾に `def Shop.contracts : List Contract := [ … ]` を書く。結果の型は、関数の定義を見るか、管理している人に尋ねる。確かでない約束は書かない。
+3. `flowtract.toml` の `[catalog]` に `contracts = "Shop.contracts"` を書き、`[verify]` の `specification` に挙がるモジュール（`Shop/Requirements.lean`）で `import Shop.Contracts` とする。
+4. `--project <dir>/lean` を加えて、もう 1 度診断する。`--metadata` は、そのまま付けておく。
 
 ### 開発者に知らせるとよいこと
 

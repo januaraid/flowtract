@@ -126,6 +126,8 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
     intro r h
     split at h
     · exact fun _ hx => passOver_copied (s := { s with copied := _ }) _ h (List.mem_append_left _ hx)
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun _ hx => hx
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun _ hx => createOf_copied b h1 (List.mem_append_left _ hx)
   case h_8 => exact functionOf_copied
@@ -166,6 +168,16 @@ theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   obtain ⟨x, h1, h2⟩ := item_sources h
   rw [h2]; exact steps_copied x h1
 
+/-- A statement that makes a table from its columns alone has no source. -/
+theorem unfilled_source {c : RawTable} (h : c.fills = false) : c.source? = none := by
+  simp only [RawTable.fills, RawTable.copies, Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at h
+  obtain ⟨-, ⟨h1, h2⟩, h3⟩ := h
+  simp only [RawTable.source?, h2, h3, Option.or_none]
+  unfold likeWritten
+  split
+  · rename_i e; rw [e] at h1; cases h1
+  · rfl
+
 /-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文に書かれた元のテーブルの名前が、引き継ぐものを調べるテーブルに入っている
 
 変数:
@@ -191,9 +203,12 @@ theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   cases h0
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   have hz : n ∈ y.2.copied := by
-    replace h4 := (show (if s.idle c then _ else _) = _ from h4)
+    replace h4 := (show (if s.idle c then _ else if s.opens c then _ else _) = _ from h4)
     split at h4
     · exact passOver_copied (s := { s with copied := _ }) _ h4 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+    split at h4
+    · obtain ⟨-, hf, -⟩ := Scope.beginOf_ok h4
+      rw [unfilled_source hf] at hn; cases hn
     · obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
       exact createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
   obtain ⟨_, -, h5⟩ := bind_ok.1 h5

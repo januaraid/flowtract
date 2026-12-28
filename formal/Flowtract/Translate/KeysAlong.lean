@@ -209,7 +209,7 @@ def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
           GoogleSql.Tree.Script.Near S gone still st xs st' → KeepsKey T0 c t k st'
 
 theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {w : Script}
-    (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h4 : n.rewritten = raw.rewritten) (h5 : n.readKeys = raw.readKeys) :
+    (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h4 : n.rewritten = raw.rewritten) :
     HoldsAlong desk raw w := by
   intro cs s hj
   obtain ⟨zs, ht, hc, hz⟩ := hj.trail
@@ -243,21 +243,21 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
   obtain ⟨st1, r1, r2⟩ := hrun.split
   have k1 : GoogleSql.Tree.KeysStand S T0 gone still w.before st1 := by
-    refine GoogleSql.Tree.first_near (others := raw.rewritten) (read := raw.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 (fun _ h => h) r1
+    refine GoogleSql.Tree.first_near (others := raw.rewritten) (read := n.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 (fun _ h => h) r1
     rw [e1, h2, h1]
     unfold Start.first
-    rw [h3, h4, h5]
+    rw [h3, h4]
     rfl
   exact hac.keeps S T0 gone still st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv k1 r2 t htc k hfound hp (GoogleSql.Tree.check_seen.2 hr) hs hf
 
 theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
     (h : Ran desk ages tables moved raw b w all) : HoldsAlong desk raw w := by
   cases h with
-  | operation => exact holds_along rfl rfl rfl rfl rfl
+  | operation => exact holds_along rfl rfl rfl rfl
   | script h =>
     cases h with
-    | table | create | update | refresh => exact holds_along rfl rfl rfl rfl rfl
-    | first | again => exact holds_along rfl rfl rfl rfl rfl
+    | table | create | update | refresh => exact holds_along rfl rfl rfl rfl
+    | first | again => exact holds_along rfl rfl rfl rfl
 
 /-- **From the first statement to the last, every declared key holds wherever a statement reads the table.**
 
