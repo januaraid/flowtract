@@ -550,7 +550,7 @@ theorem Script.Stuck.next {E S st st' M c cs} (h1 : Step.Ev M E (S M) st c (.ok 
   obtain ⟨b, a, M', q, st'', rfl, h0, h2, h3⟩ := h
   exact ⟨(M, c) :: b, a, M', q, st'', rfl, h0, .next h1 h2, h3⟩
 
-theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
+theorem stmt_reads [M.Whole] {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
     (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩ res) :
     Stmt.Ev M (st.tables T) ⟨out, s', false⟩ res := by
   cases he with
@@ -650,7 +650,7 @@ theorem Original.Reads.writes {w : Original} {c' : Command} (h : Original.Reads 
   | _ => rfl
 
 /-- One statement. -/
-theorem Original.Step.reads {st : State} {σ : VarTypes} {E T w c res} (hP : Helpers M) (hσ : st.Settled σ) (h : st.Held τ) (hw : τ Core.workName = none)
+theorem Original.Step.reads [M.Whole] {st : State} {σ : VarTypes} {E T w c res} (hP : Helpers M) (hσ : st.Settled σ) (h : st.Held τ) (hw : τ Core.workName = none)
     (hr : Original.Reads τ w c) (hk : w.Known σ) (he : Original.Step M τ E T st w res) :
     Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ ∃ e, res = .error e ∧ Original.Idle M τ T st w e := by
   have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩) res) :
@@ -912,11 +912,11 @@ theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.S
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
-    {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Settled σ → Original.Ev E S st ws res →
+    {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res →
     Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
       ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
-  | _, _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, he => by
+  | _, _, _, st, res, .nil, _, _, he => by cases he; exact .inl .done
+  | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, hM, he => by
     by_cases hq : ∃ r, Step.Ev M E (S M) st c r
     case neg => exact .inr (.inr (.inl ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩))
     obtain ⟨r, h1⟩ := hq
@@ -924,17 +924,18 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     | error e => exact .inr (.inl ⟨_, _, .stop h1⟩)
     | ok st' =>
       obtain rfl := hc.stays h1
-      rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4 | h4
+      rcases Original.Ev.reads hr hh hM he with h4 | ⟨st', e, h4⟩ | h4 | h4
       · exact .inl (.next h1 h4)
       · exact .inr (.inl ⟨_, _, .next h1 h4⟩)
       · exact .inr (.inr (.inl (h4.next h1)))
       · exact .inr (.inr (.inr h4))
-  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, he => by
+  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, he => by
+    haveI := hM _ List.mem_cons_self
     have h0 := hh.held.within hs
     cases he with
     | next h2 h3 =>
       rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
-      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
+      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
         · exact .inr (.inr (.inl (h5.next h4)))

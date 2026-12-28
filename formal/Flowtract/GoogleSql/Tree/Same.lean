@@ -167,12 +167,41 @@ theorem Case.Ev.to : ∀ {as as' : List Expr} {v res}, Each (Expr.To M x o r x' 
 
 /-! ## Expressions -/
 
+theorem filterMap_to {R : Expr → Expr → Prop} {l l' : List Expr} (h : Each R l l') : ∀ is : List Nat, Each R (is.filterMap fun i : Nat => l[i]?) (is.filterMap fun i : Nat => l'[i]?)
+  | [] => trivial
+  | i :: is => by
+    have ih := filterMap_to h is
+    rw [List.filterMap_cons, List.filterMap_cons]
+    have key : ∀ {l l' : List Expr}, Each R l l' → ∀ i : Nat, (l[i]? = none ∧ l'[i]? = none) ∨ ∃ a b, l[i]? = some a ∧ l'[i]? = some b ∧ R a b := by
+      intro l l' h
+      induction h using Each.ind with
+      | nil => exact fun _ => .inl ⟨rfl, rfl⟩
+      | cons a _ ih => exact fun i => match i with
+        | 0 => .inr ⟨_, _, rfl, rfl, a⟩
+        | i + 1 => by simpa using ih i
+    rcases key h i with ⟨h1, h2⟩ | ⟨a, b, h1, h2, h3⟩
+    · simp only [h1, h2]; exact ih
+    · simp only [h1, h2]; exact ⟨h3, ih⟩
+
+theorem lit_to (t : Ty) (l : Lit) (e : Bool) (i : Int) : Expr.To M x o r x' o' r' (.lit t l e i) (.lit t l e i) :=
+  ⟨rfl, rfl, fun h => by cases h with | lit h => exact .lit h, fun ⟨_, h, _⟩ => by cases h⟩
+
+theorem insideArgs_to {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') (is : List Nat) :
+    Each (Expr.To M x o r x' o' r') (insideArgs is as) (insideArgs is as') := by
+  have h1 := filterMap_to (valueArgs_to h) is
+  unfold insideArgs
+  generalize 0 :: is = js
+  induction js with
+  | nil => exact h1
+  | cons j js ih => exact ⟨lit_to .., ih⟩
+
 theorem apart_to {f : Fn} {t : Ty} {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as')
-    (he : ∀ res, Expr.Ev M x o r (.call f t as) res → Expr.Ev M x' o' r' (.call f t as') res) {e : Err} :
+    (he : ∀ f as as' res, Each (Expr.To M x o r x' o' r') as as' → Expr.Ev M x o r (.call f t as) res → Expr.Ev M x' o' r' (.call f t as') res) {e : Err} :
     (∃ p, Apart M (.call f t as) p ∧ Expr.Ev M x o r p (.error e)) → ∃ p, Apart M (.call f t as') p ∧ Expr.Ev M x' o' r' p (.error e) := by
   rintro ⟨p, h1, h2⟩
   cases h1 with
-  | extern h => exact ⟨_, .extern h, he _ h2⟩
+  | extern h1 => exact ⟨_, .extern h1, he _ _ _ _ h h2⟩
+  | inside h1 => exact ⟨_, .inside h1, he _ _ _ _ (insideArgs_to h _) h2⟩
   | call h3 h4 =>
     obtain ⟨b, hb, hr⟩ := Each.to_mem (valueArgs_to h) _ h3
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
@@ -208,7 +237,7 @@ theorem call_ev {f : Fn} {t : Ty} {as as' : List Expr} {res} (h : Each (Expr.To 
     exact .early h1 hb h5 h6
 
 theorem call_to (f : Fn) (t : Ty) {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : Expr.To M x o r x' o' r' (.call f t as) (.call f t as') :=
-  ⟨rfl, rfl, call_ev h, apart_to h fun _ => call_ev h⟩
+  ⟨rfl, rfl, call_ev h, apart_to h fun _ _ _ _ h => call_ev h⟩
 
 theorem cast_to (t : Ty) {a a' : Expr} (s : Bool) (h : Expr.To M x o r x' o' r' a a') : Expr.To M x o r x' o' r' (.cast t a s) (.cast t a' s) := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩

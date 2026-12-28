@@ -28,7 +28,7 @@ theorem mark_ok {r : Asn} {p : Expr} {v : Value} (h : Expr.Ev M x o r p (.ok v))
   · rename_i e; exact .ifElse rfl h e (.lit rfl)
 
 /-- 意味: `IF` の結果のすべて。 -/
-theorem if_ev {r : Asn} {f : Fn} (hf : f.name = "GoogleSQL:if") {t : Ty} {c a b : Expr} {res} (h : Expr.Ev M x o r (.call f t [c, a, b]) res) :
+theorem if_ev [hM : M.Whole] {r : Asn} {f : Fn} (hf : f.name = "GoogleSQL:if") {t : Ty} {c a b : Expr} {res} (h : Expr.Ev M x o r (.call f t [c, a, b]) res) :
     (Expr.Ev M x o r c (.ok (some (.bool true))) ∧ Expr.Ev M x o r a res) ∨
     (∃ v, Expr.Ev M x o r c (.ok v) ∧ v ≠ some (.bool true) ∧ (Expr.Ev M x o r b res ∨ v.isBoolish = false)) ∨
     ∃ e, res = .error e ∧ (Expr.Ev M x o r c (.error e) ∨ ∃ q ∈ [a, b], ∃ s, Apart M q s ∧ Expr.Ev M x o r s (.error e)) := by
@@ -52,7 +52,7 @@ theorem if_ev {r : Asn} {f : Fn} (hf : f.name = "GoogleSQL:if") {t : Ty} {c a b 
     · exact .inr ⟨_, h1, _, h2, h3⟩
 
 /-- 意味: 印の式の結果は、条件の値の印か、条件のエラーである。 -/
-theorem mark_iff {r : Asn} {p : Expr} (hp : Boolish M x p) {res} : Expr.Ev M x o r (mark p) res ↔
+theorem mark_iff [hM : M.Whole] {r : Asn} {p : Expr} (hp : Boolish M x p) {res} : Expr.Ev M x o r (mark p) res ↔
     (∃ v, res = .ok (markOf v) ∧ Expr.Ev M x o r p (.ok v)) ∨ ∃ e, res = .error e ∧ Expr.Ev M x o r p (.error e) := by
   constructor
   · intro h
@@ -75,7 +75,7 @@ theorem mark_iff {r : Asn} {p : Expr} (hp : Boolish M x p) {res} : Expr.Ev M x o
 /-- 意味: 位置 `k` の値を、その印に替えた行。 -/
 def markAt (k : Nat) (r : List Value) : List Value := r.modify k markOf
 
-theorem exprs_mark {r : Asn} : ∀ {as : List Expr} {k : Nat} {p : Expr}, as[k]? = some p → Boolish M x p → ∀ {res},
+theorem exprs_mark [M.Whole] {r : Asn} : ∀ {as : List Expr} {k : Nat} {p : Expr}, as[k]? = some p → Boolish M x p → ∀ {res},
     (Exprs.Ev M x o r (as.modify k mark) res ↔ (∃ vs, res = .ok (markAt k vs) ∧ Exprs.Ev M x o r as (.ok vs)) ∨ ∃ e, res = .error e ∧ Exprs.Ev M x o r as (.error e))
   | a :: as, 0, p, h, hp, res => by
     cases h
@@ -130,7 +130,7 @@ theorem exprs_mark {r : Asn} : ∀ {as : List Expr} {k : Nat} {p : Expr}, as[k]?
             cases h3 with
             | err h1 h2 => exact .err (List.mem_cons_of_mem _ h1) h2
 
-theorem argRows_mark {as : List Expr} {k : Nat} {p : Expr} (h : as[k]? = some p) (hp : Boolish M x p) : ∀ {l : List Asn} {res},
+theorem argRows_mark [M.Whole] {as : List Expr} {k : Nat} {p : Expr} (h : as[k]? = some p) (hp : Boolish M x p) : ∀ {l : List Asn} {res},
     (ArgRows.Ev M x o (as.modify k mark) l res ↔
       (∃ vs, res = .ok (vs.map (markAt k)) ∧ ArgRows.Ev M x o as l (.ok vs)) ∨ ∃ e, res = .error e ∧ ArgRows.Ev M x o as l (.error e))
   | [], res => by
@@ -280,7 +280,7 @@ theorem called_mark {M : Meaning} {f : Fn} {t : Ty} {k : Nat} {d : Bool} {n : St
     · simp at h
 
 /-- 意味: 条件の値が真偽値か NULL なら、条件の行だけを読む集約と、印で書いた集約は、同じ結果を許す。 -/
-theorem marked_same {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {p : Expr}
+theorem marked_same [M.Whole] {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {p : Expr}
     (h : as[as.length - is.length - 1]? = some p) (hp : Boolish M x p) :
     Agg.Same M x x (.mk f t as d n (some "WHERE") is l) (Agg.marked (.mk f t as d n (some "WHERE") is l)) := by
   intro o rows res

@@ -26,10 +26,11 @@ def Asks.within (rd : String → Prop) : Asks where
   tvf _ _ _ _ := True
   table := rd
 
-theorem Meaning.Follows.refl (ask : Asks) (M : Meaning) : M.Follows ask M where
+theorem Meaning.Follows.refl (rd : String → Prop) (M : Meaning) : M.Follows (.within rd) M where
   scalar _ _ _ _ _ _ _ h := h
   form _ _ _ _ _ _ h := h
   apart _ _ _ _ h := h
+  inside _ _ _ _ _ h := ⟨h, trivial⟩
   cast _ _ _ _ _ _ h := h
   agg _ _ _ _ _ h := h
   win _ _ _ _ _ _ h := h
@@ -141,8 +142,8 @@ theorem declared_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ns : List String
       fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 M) r ▸ h2⟩⟩)
 
 theorem command_same (hS : W.Still rd wr S) {st : State} (hs : Wrote wr st) {c : Command} (hc : c.Meets (.within rd)) :
-    Step.Ev (M.reading m.values) W.there (W.before st M) st c = Step.Ev (M.reading m.values) W.there (S M) st c := by
-  have go : ∀ {T T' : Tables}, (∀ n r, rd n → st.tables T n r → st.tables T' n r) → ∀ r, Step.Ev (M.reading m.values) W.there T st c r → Step.Ev (M.reading m.values) W.there T' st c r := by
+    Step.Ev (m.meaning M) W.there (W.before st M) st c = Step.Ev (m.meaning M) W.there (S M) st c := by
+  have go : ∀ {T T' : Tables}, (∀ n r, rd n → st.tables T n r → st.tables T' n r) → ∀ r, Step.Ev (m.meaning M) W.there T st c r → Step.Ev (m.meaning M) W.there T' st c r := by
     intro T T' hT r h
     cases h with
     | run h1 h2 => exact .run h1 (h2.still (.refl _ _) hT hc)
@@ -175,7 +176,7 @@ theorem steps_same (hS : W.Still rd wr S) : ∀ (cs : List Command), (∀ c ∈ 
   | [], _, st, hs, r, h => ⟨h, fun t e => by cases h.symm.trans e; exact hs⟩
   | c :: cs, hc, st, hs, r, ⟨x, h1, h2⟩ => by
     obtain ⟨h3, h4⟩ := hc c List.mem_cons_self
-    have h5 : told (Step.Ev (M.reading m.values) W.there (S M) st c) x := by rw [← command_same hS hs h3]; exact h1
+    have h5 : told (Step.Ev (m.meaning M) W.there (S M) st c) x := by rw [← command_same hS hs h3]; exact h1
     match x, h1, h2, h5 with
     | some (.ok t), h1, h2, h5 =>
       obtain ⟨h6, h7⟩ := steps_same hS cs (fun c h => hc c (List.mem_cons_of_mem _ h)) t (command_wrote hs h4 h1) r h2

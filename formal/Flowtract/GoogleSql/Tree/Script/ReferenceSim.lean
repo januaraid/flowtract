@@ -485,8 +485,20 @@ theorem Like.at {S : Meaning → Tables} {P : String → Bool} {V : Scope} {F : 
 /-- 意味: `Like` のように対応し、最後の文の時刻も同じであること。 -/
 def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (V : Scope) (F : List (String × FunDef)) (m : Memory) (s : State × Nat) : Prop := Like W S P V F m s.1 ∧ s.2 = m.now
 
-/-- 意味: 読んだ文から、見える変数 `V` が同じ型で見え、関数が `F` であること。 -/
-def VarTypes.Sees (τ : VarTypes) (V : Scope) (F : List (String × FunDef)) : Prop := (∀ x ∈ V, τ x.1 = some x.2.1) ∧ τ.defs = F
+/-- **The definitions that were read permit what the written ones permit.** `F` are the written definitions, whose bodies may call one another; those of `τ` may have the calls in their bodies replaced.
+
+意味: 読んだ文から、見える変数 `V` が同じ型で見え、読んだ文での関数の定義が、書かれた関数 `F` の、変数の値が何でも許される結果を、どれも許すこと。 -/
+def VarTypes.Sees (τ : VarTypes) (V : Scope) (F : List (String × FunDef)) : Prop :=
+  (∀ x ∈ V, τ x.1 = some x.2.1) ∧ ∀ (M : Meaning) (v : String → Option (Ty × Value)), ((M.define F).reading ⟨v, F⟩).Wider (M.reading ⟨v, τ.defs⟩)
+
+/-- 題名: 関数の定義が書かれたとおりで、どの関数もほかの関数を呼ばないなら、読んだ文での関数は、書かれた関数に許される結果をどれも許す
+
+変数:
+* `τ` — 読んだ文が読める変数と関数の定義
+* `V` — 見える変数
+* `F` — 書かれた関数の定義 -/
+theorem VarTypes.Sees.flat {τ : VarTypes} {V : Scope} {F : List (String × FunDef)} (hV : ∀ x ∈ V, τ x.1 = some x.2.1) (hd : τ.defs = F) (hF : Flat F) : VarTypes.Sees τ V F :=
+  ⟨hV, fun M v => hd ▸ define_wider hF M v⟩
 
 variable {S : Meaning → Tables} {P : String → Bool} {V : Scope} {F : List (String × FunDef)} {τ : VarTypes} {m : Memory} {s : State}
 
@@ -525,13 +537,14 @@ theorem var_name {n : String} {x : Var} (h : m.var? n = some x) : x ∈ m.vars �
 * `m` — 書かれたスクリプトの状態
 * `s` — 読んだ文の状態
 * `M` — 関数の意味 -/
-theorem Like.reading (h : Like W S P V F m s) (hv : VarTypes.Sees τ V F) (M : Meaning) : (M.reading m.values).Wider (M.reading (s.values τ)) := by
-  have e : definition (s.values τ).defs = definition m.values.defs := by show definition τ.defs = definition m.funs; rw [h.funs, hv.2]
-  refine ⟨fun f ps t vs r hr => ?_, by simp only [Meaning.reading, e], rfl, rfl, rfl, rfl, rfl, by simp only [Meaning.reading, e]⟩
-  simp only [Meaning.reading, e] at hr ⊢
+theorem Like.reading (h : Like W S P V F m s) (hv : VarTypes.Sees τ V F) (M : Meaning) : (m.meaning M).Wider (M.reading (s.values τ)) := by
+  have h0 : (m.meaning M).Wider (M.reading ⟨m.values.value, τ.defs⟩) := by
+    have := hv.2 M m.values.value
+    rw [← h.funs] at this; exact this
+  refine h0.trans ⟨fun f ps t vs r hr => ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩
+  simp only [Meaning.reading] at hr ⊢
   split at hr
-  · obtain ⟨h1, v, h2, h3⟩ := hr
-    refine ⟨h1, v, ?_, h3⟩
+  · refine hr.imp_left fun ⟨h1, v, h2, h3⟩ => ⟨h1, v, ?_, h3⟩
     simp only [Memory.values, Option.map_eq_some_iff] at h2
     obtain ⟨x, h4, h5⟩ := h2
     cases h5
@@ -578,7 +591,7 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
   | none, _, h3 => cases h3
 
 theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State} (h : W.Steps N m [c] st (some r)) :
-    Step.Ev (N.reading m.values) W.there (W.before st N) st c r := by
+    Step.Ev (m.meaning N) W.there (W.before st N) st c r := by
   obtain ⟨x, h1, h2⟩ := h
   match x, h1, h2 with
   | some (.ok t), h1, h2 => cases h2; exact h1
@@ -598,14 +611,14 @@ theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State
 * `a` — 読んだ文の場所
 * `c` — 文 -/
 theorem sim_tables (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {c : Command}
-    (hW : W.Timely F (Can a) fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) (hv : VarTypes.Sees (R.vars a) V F)
+    (hW : W.Timely F (Can a) fun N m => Step.Ev (m.meaning N) W.there (S N) m.tables c) (hv : VarTypes.Sees (R.vars a) V F)
     (hs : R.stmt a = .other c) (hw : ∀ n ∈ c.writes ++ c.dropped, P n = false) :
     Sim W (Level W S P V F) (Level W S P V F) (readsAny Can R W.there S) (.tables [c]) (.stmt a .done) := by
   rintro n m s ⟨h, hn⟩
   have key : ∀ o, (Code.tables [c]).Run W n m o → W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) o := by
     have hk : ¬ m.saved.isSome = true := by rw [h.saved]; nofun
     cases n <;> exact fun _ ho => ho.elim (fun h => absurd h.1 hk) (·.2)
-  have step : ∀ {k N r}, W.At (m.at k) N → W.Steps N (m.at k) [c] m.tables (some r) → ∃ M, Can a k M ∧ Step.Ev (M.reading m.values) W.there (S M) m.tables c r := fun {k _ _} h1 h2 =>
+  have step : ∀ {k N r}, W.At (m.at k) N → W.Steps N (m.at k) [c] m.tables (some r) → ∃ M, Can a k M ∧ Step.Ev (m.meaning M) W.there (S M) m.tables c r := fun {k _ _} h1 h2 =>
     (hW (m.at k) _ h.zone h.saved h.funs h1).imp fun M ⟨hM, h3⟩ => ⟨hM, h3 _ (by have h4 := steps_one h2; rw [hS] at h4; exact h4)⟩
   constructor
   · intro t ht
@@ -1162,7 +1175,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F 
   | block {V N : Scope} {p : Code} {f : Flow α} : Matched W S P F Can R V p f (N ++ V) → Matched W S P F Can R V (.block p) f V
   | guarded {V N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P F Can R V p f (N ++ V) → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P F Can R V (.guarded p h) (.guarded f a g .done) V
   | dead {V V' : Scope} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P F Can R V p f V'
-  | tables {V : Scope} {a : α} {c : Command} : W.Timely F (Can a) (fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) → VarTypes.Sees (R.vars a) V F →
+  | tables {V : Scope} {a : α} {c : Command} : W.Timely F (Can a) (fun N m => Step.Ev (m.meaning N) W.there (S N) m.tables c) → VarTypes.Sees (R.vars a) V F →
       R.stmt a = .other c → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Matched W S P F Can R V (.tables [c]) (.stmt a .done) V
   | set {V : Scope} {a : α} {n : String} {e e' : Expr} {c : Col} {l : Core.Conv} {g : Head} : W.Timely F (Can a) (fun N m r => W.Given N m c.type l e (some r)) →
       VarTypes.Sees (R.vars a) V F → R.stmt a = giving n c e' g → (∀ k M, Can a k M → Takes M c.type l e e') → (n, c.type, l) ∈ V → c.type.sql?.isSome = true → Ty.steady c.type = true →

@@ -166,6 +166,7 @@ theorem Expr.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w
       cases ha with
       | extern h => exact absurd (by assumption) h.1
       | call ha h => exact Q ρ hc r hr _ (hp ▸ ha) p e h
+      | inside h => exact h.elim
     · split at h
       · simp only [refuse_else] at h
         obtain ⟨_, h⟩ := h
@@ -175,6 +176,7 @@ theorem Expr.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w
         cases hp with
         | extern _ => exact S.column (by simp) hc hr
         | call ha hp => exact Q ρ hc.left r hr _ ha p e hp
+        | inside h => exact h.elim
       · split at h
         · obtain ⟨rfl, rfl, rfl⟩ := fresh_ok h1 h
           have S := esim_fresh (D := D) (w := w) (db := db) (node := node) (x := x) (o := o) (ρo := ρo) (cur := cur) (t := t) (by assumption) (by assumption) (by assumption)
@@ -182,6 +184,7 @@ theorem Expr.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w
           cases hp with
           | extern _ => exact S.column (by simp) hc hr
           | call ha _ => cases ha
+          | inside h => exact h.elim
         simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
         obtain ⟨e, ⟨op, h4, h5⟩, h⟩ := h
         cases h
@@ -191,6 +194,7 @@ theorem Expr.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w
         cases hp with
         | extern h => have := h.2; rw [hs'] at this; cases this
         | call ha hp => exact Q ρ hc r hr _ ha p e hp
+        | inside h => exact h.elim
   | .cast t a s, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h

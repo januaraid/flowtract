@@ -231,6 +231,7 @@ structure Meaning.Follows (ask : Asks) (M M' : Meaning) : Prop where
   scalar : ∀ f t as vs r, ask.call f t as → vs.length = (valueArgs as).length → M.scalar f (as.filterMap partOf) t vs r → M'.scalar f (as.filterMap partOf) t vs r
   form : ∀ f t as rs r, ask.call f t as → M.form f (as.filterMap partOf) rs r → M'.form f (as.filterMap partOf) rs r
   apart : ∀ f t as, ask.call f t as → M.apart f → M'.apart f
+  inside : ∀ f t as is, ask.call f t as → M.inside f is → M'.inside f is ∧ ask.call f.inside t (insideArgs is as)
   cast : ∀ t u s v r, ask.cast t u s → M.cast t u s v r → M'.cast t u s v r
   agg : ∀ f t rows r, ask.agg f t → M.agg f t rows r → M'.agg f t rows r
   win : ∀ f t n rows r, ask.win f t n false → M.win f t rows r → M'.win f t rows r
@@ -284,6 +285,12 @@ theorem Apart.still (hM : M.Follows ask M') {a s : Expr} (h : Apart M a s) (ha :
   | sub => exact ⟨.sub, ha⟩
   | operand hk _ ih => exact (ih ha.1).imp_left (.operand hk)
   | extern h => exact ⟨.extern (hM.apart _ _ _ ha.1 h), ha⟩
+  | inside h =>
+    have h1 := hM.inside _ _ _ _ ha.1 h
+    refine ⟨.inside h1.1, h1.2, exprs_meet.2 fun b hb => ?_⟩
+    rcases List.mem_append.1 hb with hb | hb
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hb; trivial
+    · obtain ⟨i, _, h2⟩ := List.mem_filterMap.1 hb; exact exprs_meet.1 (value_args ha.2) _ (List.mem_of_getElem? h2)
   | call hm _ ih => exact (ih (exprs_meet.1 (value_args ha.2) _ hm)).imp_left (.call hm)
   | cast _ ih => exact (ih ha.2).imp_left .cast
   | makeStruct hm _ ih => exact (ih (exprs_meet.1 ha _ hm)).imp_left (.makeStruct hm)
@@ -411,6 +418,175 @@ theorem OnEach.Ev.still (hM : M.Follows ask M') {o q a l res} (h : OnEach.Ev M x
 * `res` — 結果 -/
 theorem Scan.Ev.still (hM : M.Follows ask M') {o s res} (h : Scan.Ev M x o s res) : ∀ y, Ctx.Follows ask x y → s.Meets ask → Scan.Ev M' y o s res := by
   in_still Scan.Ev.rec M M' ask hM
+
+/-! ### Functions of the script that call no other -/
+
+/-- 意味: `p` に当たる関数か、そのような関数の中の、別に計算される部分（`Fn.inside`）。 -/
+inductive OrInside (p : Fn → Prop) : Fn → Prop
+  | self {f : Fn} : p f → OrInside p f
+  | inside {f : Fn} : OrInside p f → OrInside p f.inside
+
+/-- 意味: 変数の読み取りでも、`F` にある関数の呼び出しでもないこと。 -/
+def Outside (F : List (String × FunDef)) (f : Fn) : Prop := f.variable? = none ∧ definition F f = none
+
+/-- 意味: 変数も、`F` にある関数も使わないこと。 -/
+def Asks.outside (F : List (String × FunDef)) : Asks where
+  call f _ _ := OrInside (Outside F) f
+  cast _ _ _ := True
+  agg _ _ := True
+  win _ _ _ _ := True
+  tvf _ _ _ _ := True
+  table _ := True
+
+/-- 意味: `F` にあるどの関数の本体も、`F` にある関数を呼ばず、変数を読まないこと。 -/
+def Flat (F : List (String × FunDef)) : Prop := ∀ f d, definition F f = some d → d.body.Meets (.outside F)
+
+theorem definition_first (x : String × FunDef) (F : List (String × FunDef)) (f : Fn) : definition (x :: F) f = (definition [x] f).or (definition F f) := by
+  unfold definition
+  split
+  · rw [List.lookup_cons, List.lookup_cons]; cases f.name == x.1 <;> rfl
+  · rfl
+
+theorem definition_cons {x : String × FunDef} {F : List (String × FunDef)} {f : Fn} (h : definition (x :: F) f = none) : definition [x] f = none ∧ definition F f = none := by
+  rwa [definition_first, Option.or_eq_none_iff] at h
+
+theorem definition_mem : ∀ {F : List (String × FunDef)} {f : Fn} {d : FunDef}, definition F f = some d → ∃ x ∈ F, definition [x] f = some d
+  | [], f, d, h => by unfold definition at h; split at h <;> cases h
+  | x :: F, f, d, h => by
+    rw [definition_first, Option.or_eq_some_iff] at h
+    rcases h with h | ⟨_, h⟩
+    · exact ⟨x, List.mem_cons_self, h⟩
+    · obtain ⟨y, h1, h2⟩ := definition_mem h; exact ⟨y, List.mem_cons_of_mem _ h1, h2⟩
+
+theorem definition_inside {F : List (String × FunDef)} {f : Fn} : definition F f.inside = none := definition_variable (Fn.inside_variable f).choose_spec
+
+theorem OrInside.undefined {F : List (String × FunDef)} {f : Fn} (h : OrInside (Outside F) f) : definition F f = none := by
+  cases h with
+  | self h => exact h.2
+  | inside _ => exact definition_inside
+
+theorem define_scalar {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn}, Outside F f → ∀ {ps t vs r}, (M.define F).scalar f ps t vs r ↔ M.scalar f ps t vs r
+  | [], _, _, _, _, _, _ => .rfl
+  | x :: F, f, h, ps, t, vs, r => by
+    obtain ⟨h1, h2⟩ := definition_cons h.2
+    simp only [Meaning.define, Meaning.reading, h.1, h1]
+    exact define_scalar ⟨h.1, h2⟩
+
+theorem define_form {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn} {ps rs r}, (M.define F).form f ps rs r → M.form f ps rs r
+  | [], _, _, _, _, h => h
+  | _ :: _, _, _, _, _, h => define_form h.2.2
+
+theorem define_apart {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn}, (M.define F).apart f → M.apart f
+  | [], _, h => h
+  | _ :: _, _, h => define_apart h.2.2
+
+theorem form_define {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn} {ps rs r}, Outside F f → M.form f ps rs r → (M.define F).form f ps rs r
+  | [], _, _, _, _, _, h => h
+  | _ :: _, _, _, _, _, h, hr => have h1 := definition_cons h.2; ⟨h.1, h1.1, form_define ⟨h.1, h1.2⟩ hr⟩
+
+theorem apart_define {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn}, Outside F f → M.apart f → (M.define F).apart f
+  | [], _, _, h => h
+  | _ :: _, _, h, hr => have h1 := definition_cons h.2; ⟨h.1, h1.1, apart_define ⟨h.1, h1.2⟩ hr⟩
+
+/-- 題名: スクリプトの関数でない関数の、中の一部だけの失敗は、スクリプトの関数の意味を加えても、加える前からあるものだけである
+
+変数:
+* `M` — 関数の意味
+* `F` — スクリプトの関数
+* `f` — 関数
+* `is` — その部分が使う引数の位置 -/
+theorem define_inside {M : Meaning} : ∀ {F : List (String × FunDef)} {f : Fn} {is}, definition F f = none → (M.define F).inside f is →
+    M.inside f is ∧ ∀ {ps t vs r}, (M.define F).scalar f.inside ps t vs r → M.scalar f.inside ps t vs r
+  | [], _, _, _, h => ⟨h, fun h => h⟩
+  | x :: F, f, is, h, hi => by
+    obtain ⟨h1, h2⟩ := definition_cons h
+    simp only [Meaning.define, Meaning.reading, h1] at hi
+    obtain ⟨h3, h4⟩ := define_inside h2 hi
+    refine ⟨h3, fun {ps t vs r} hr => ?_⟩
+    obtain ⟨n, hn⟩ := Fn.inside_variable f
+    simp only [Meaning.define, Meaning.reading, hn] at hr
+    rcases hr with ⟨_, _, hr, _⟩ | ⟨g, js, h5, _, hr⟩
+    · cases hr
+    · obtain rfl := Fn.inside_inj h5
+      rw [h1] at hr
+      exact h4 hr.2
+
+theorem define_rest {M : Meaning} : ∀ {F : List (String × FunDef)}, (M.define F).cast = M.cast ∧ (M.define F).agg = M.agg ∧ (M.define F).win = M.win ∧ (M.define F).pos = M.pos ∧ (M.define F).tvf = M.tvf
+  | [] => ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | _ :: F => define_rest (F := F)
+
+/-- **A body that calls no function of the script means the same without their definitions.**
+
+題名: 変数もスクリプトの関数も使わない所では、スクリプトの関数の意味を加えた意味で許される結果は、加える前の意味でも許される
+
+変数:
+* `M` — 関数の意味
+* `F` — スクリプトの関数 -/
+theorem define_follows (M : Meaning) (F : List (String × FunDef)) : (M.define F).Follows (.outside F) M where
+  scalar f t as vs r hf hl hr := by
+    cases hf with
+    | self h => exact (define_scalar h).1 hr
+    | inside h => exact scalar_part h hr
+  form _ _ _ _ _ _ h := define_form h
+  apart _ _ _ _ h := define_apart h
+  inside _ _ _ _ hf h := ⟨(define_inside hf.undefined h).1, .inside hf⟩
+  cast _ _ _ _ _ _ h := define_rest.1 ▸ h
+  agg _ _ _ _ _ h := define_rest.2.1 ▸ h
+  win _ _ _ _ _ _ h := define_rest.2.2.1 ▸ h
+  pos _ _ _ _ _ _ _ h := define_rest.2.2.2.1 ▸ h
+  framed _ _ _ _ _ _ h := define_rest.2.1 ▸ h
+  tvf _ _ _ _ _ _ _ _ h := define_rest.2.2.2.2 ▸ h
+where
+  scalar_part {f : Fn} : ∀ {F : List (String × FunDef)} {ps t vs r}, OrInside (Outside F) f → (M.define F).scalar f.inside ps t vs r → M.scalar f.inside ps t vs r
+  | [], _, _, _, _, _, h => h
+  | x :: F, ps, t, vs, r, h, hr => by
+    obtain ⟨n, hn⟩ := Fn.inside_variable f
+    have h1 := definition_cons h.undefined
+    simp only [Meaning.define, Meaning.reading, hn] at hr
+    rcases hr with ⟨_, _, hr, _⟩ | ⟨g, js, h5, _, hr⟩
+    · cases hr
+    · obtain rfl := Fn.inside_inj h5
+      rw [h1.1] at hr
+      exact (define_inside h1.2 hr.1).2 hr.2
+
+/-- 題名: どの関数も、スクリプトのほかの関数を呼ばないなら、関数の本体に許される結果は、ほかの関数の意味を加えても加えなくても同じだけ許される
+
+変数:
+* `M` — 関数の意味
+* `F` — スクリプトの関数
+* `V` — 変数の値 -/
+theorem define_wider {F : List (String × FunDef)} (hF : Flat F) (M : Meaning) (V : String → Option (Ty × Value)) : ((M.define F).reading ⟨V, F⟩).Wider (M.reading ⟨V, F⟩) where
+  scalar f ps t vs r h := by
+    simp only [Meaning.reading] at h ⊢
+    split at h
+    · refine h.imp_right fun ⟨g, is, h1, h2, h3⟩ => ⟨g, is, h1, h2, ?_⟩
+      split at h3
+      · rename_i d hd
+        obtain ⟨e, h4, q, h5, h6, h7, h8⟩ := h3
+        have h9 := h5.still (define_follows M F) (hF _ _ hd)
+        exact ⟨e, h4, q, h9.1, h6, h7, h8.still (define_follows M F) _ (.plain fun _ _ _ h => h) h9.2⟩
+      · rename_i hd
+        have h4 := define_inside hd h3.1
+        exact ⟨h4.1, h1 ▸ h4.2 (h1 ▸ h3.2)⟩
+    · split at h
+      · rename_i hd; exact ⟨h.1, h.2.1, h.2.2.still (define_follows M F) _ (.plain fun _ _ _ h => h) (hF _ _ hd)⟩
+      · rename_i hv _ hd; exact (define_scalar ⟨hv, hd⟩).1 h
+  form := by
+    funext f ps rs r
+    exact propext ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, h2, form_define ⟨h1, h2⟩ h3⟩, fun ⟨h1, h2, h3⟩ => ⟨h1, h2, define_form h3⟩⟩
+  apart := by
+    funext f
+    exact propext ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, h2, apart_define ⟨h1, h2⟩ h3⟩, fun ⟨h1, h2, h3⟩ => ⟨h1, h2, define_apart h3⟩⟩
+  inside f is h := by
+    simp only [Meaning.reading] at h ⊢
+    split at h
+    · rename_i hd; obtain ⟨q, h1, h2⟩ := h; exact ⟨q, (h1.still (define_follows M F) (hF _ _ hd)).1, h2⟩
+    · rename_i hd; exact (define_inside hd h).1
+  cast := (define_rest (M := M) (F := F)).1.symm
+  agg := (define_rest (M := M) (F := F)).2.1.symm
+  win := (define_rest (M := M) (F := F)).2.2.1.symm
+  pos := (define_rest (M := M) (F := F)).2.2.2.1.symm
+  tvf := (define_rest (M := M) (F := F)).2.2.2.2.symm
 
 /-! ### Statements -/
 
@@ -656,7 +832,7 @@ conversion of an assignment (`Reference.Converts`), is not in the tree and has t
 
 意味: `M` で、関数、型変換、集約関数、窓関数、テーブル関数に、どの引数の値でも、許される結果があり、`T` で、読むテーブルに内容かエラーがあること。 -/
 def Asks.answered (M : Meaning) (T : Tables) : Asks where
-  call f t as := f.name ∈ lazyNames ∨ ∀ vs, vs.length = (valueArgs as).length → ∃ r, M.scalar f (as.filterMap partOf) t vs r
+  call f t as := f.name ∈ lazyNames ∨ (∃ g : Fn, f = g.inside) ∨ ∀ vs, vs.length = (valueArgs as).length → ∃ r, M.scalar f (as.filterMap partOf) t vs r
   cast t u s := ∀ v, ∃ r, M.cast t u s v r
   agg f t := ∀ rows, ∃ r, M.agg f t rows r
   win := M.Windowed
@@ -670,9 +846,10 @@ theorem OrFails.of {β : Type} {R : Except Err β → Prop} {r : Except Err β} 
 
 /-- 意味: `M` で結果の無い関数を、失敗するものとみなした意味。窓関数と、枠の上の集約関数は、どの形の呼び出しにも結果があるとは言えないときに、失敗するものとみなす。 -/
 def Meaning.filled (M : Meaning) : Meaning where
-  scalar f ps t vs r := M.scalar f ps t vs r ∨ (f.name ∉ lazyNames ∧ (¬ ∃ r, M.scalar f ps t vs r) ∧ ∃ e, r = .error e)
+  scalar f ps t vs r := M.scalar f ps t vs r ∨ (f.name ∉ lazyNames ∧ (∀ g : Fn, f ≠ g.inside) ∧ (¬ ∃ r, M.scalar f ps t vs r) ∧ ∃ e, r = .error e)
   form := M.form
   apart := M.apart
+  inside := M.inside
   cast t u s v := OrFails (M.cast t u s v)
   agg f t rows r := M.agg f t rows r ∨ ((¬ ∃ r, M.agg f t rows r) ∧ (∀ n, ¬ M.Windowed f t n true) ∧ ∃ e, r = .error e)
   win f t rows r := M.win f t rows r ∨ ((∀ n, ¬ M.Windowed f t n false) ∧ ∃ e, r = .error e)
@@ -683,9 +860,10 @@ def Meaning.filled (M : Meaning) : Meaning where
 def Tables.filled (T : Tables) : Tables := fun n => OrFails (T n)
 
 theorem Meaning.filled_follows (M : Meaning) (T : Tables) : M.filled.Follows (.answered M T) M where
-  scalar _ _ _ vs _ h hl hr := hr.resolve_right fun h1 => h.elim h1.1 fun h2 => h1.2.1 (h2 vs hl)
+  scalar _ _ _ vs _ h hl hr := hr.resolve_right fun h1 => h.elim h1.1 fun h => h.elim (fun ⟨g, h2⟩ => h1.2.1 g h2) fun h2 => h1.2.2.1 (h2 vs hl)
   form _ _ _ _ _ _ h := h
   apart _ _ _ _ h := h
+  inside _ _ _ _ _ h := ⟨h, .inr (.inl ⟨_, rfl⟩)⟩
   cast _ _ _ v _ h hr := hr.of (h v)
   agg _ _ rows _ h hr := hr.resolve_right fun h1 => h1.1 (h rows)
   win _ _ n _ _ h hr := hr.resolve_right fun h1 => h1.1 n h
@@ -693,10 +871,11 @@ theorem Meaning.filled_follows (M : Meaning) (T : Tables) : M.filled.Follows (.a
   framed _ _ n _ _ h hr := hr.resolve_right fun h1 => h1.2.1 n h
   tvf _ _ _ _ vs _ h ho hr := hr.of (h vs ho)
 
-theorem Meaning.follows_filled (M : Meaning) (ask : Asks) : M.Follows ask M.filled where
+theorem Meaning.follows_filled (M : Meaning) (T : Tables) : M.Follows (.answered M T) M.filled where
   scalar _ _ _ _ _ _ _ h := .inl h
   form _ _ _ _ _ _ h := h
   apart _ _ _ _ h := h
+  inside _ _ _ _ _ h := ⟨h, .inr (.inl ⟨_, rfl⟩)⟩
   cast _ _ _ _ _ _ h := .inl h
   agg _ _ _ _ _ h := .inl h
   win _ _ _ _ _ _ h := .inl h
@@ -752,10 +931,10 @@ theorem Scan.Ev.answered {M : Meaning} {T : Tables} {s : Scan} (hs : s.Meets (.a
 * `f` — 外側の関数
 * `t` — その型
 * `as` — その引数
-* `g` — 意味の無い関数
+* `g` — 意味の無い関数。変数の読み取りでも、関数の中の一部を表す名前（`Fn.inside`）でもない
 * `u` — その型 -/
-theorem unanswered {M : Meaning} {T : Tables} {f g : Fn} {t u : Ty} {as : List Expr} (hg : g.name ∉ lazyNames) (h : ∀ ps vs r, ¬ M.scalar g ps u vs r) (ha : .call g u [] ∈ as) :
+theorem unanswered {M : Meaning} {T : Tables} {f g : Fn} {t u : Ty} {as : List Expr} (hg : g.name ∉ lazyNames) (hi : g.variable? = none) (h : ∀ ps vs r, ¬ M.scalar g ps u vs r) (ha : .call g u [] ∈ as) :
     ¬ (Expr.call f t as).Meets (.answered M T) := fun ⟨_, h1⟩ =>
-  ((exprs_meet.1 h1 _ ha).1.resolve_left hg [] rfl).elim fun r h2 => h _ _ r h2
+  (((exprs_meet.1 h1 _ ha).1.resolve_left hg).resolve_left (fun ⟨k, hk⟩ => by obtain ⟨_, h2⟩ := Fn.inside_variable k; rw [← hk, hi] at h2; cases h2) [] rfl).elim fun r h2 => h _ _ r h2
 
 end Flowtract.GoogleSql.Tree

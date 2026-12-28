@@ -113,7 +113,7 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
           GoogleSql.Tree.Script.Stuck E S st (ms.zip cs) ∨
           ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e := by
   obtain ⟨ws, h1, h2, h3⟩ := h.original hl hP
-  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 fun n ty hn => ?_⟩
+  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 (fun n ty hn => ?_) fun x hx => (hP _ (h2 x hx)).whole⟩
   simp [Scope.types, typesOf, hs] at hn
 
 /-- **The nodes made of a script permit what the script permits as it is written.**

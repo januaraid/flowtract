@@ -146,8 +146,8 @@ theorem turned_branches {t : Desk} {before : Scope} {texts : List String} {cs : 
   rw [entries_of a3] at b2
   obtain ⟨-, same, fails⟩ := hn.same hP hi
   have free := hn.free hP hi hg
-  have key := fun res (hr : Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws res) => hr.reads h3 fun n ty hn => by
-    simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn
+  have key := fun res (hr : Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws res) => hr.reads h3 (fun n ty hn => by
+    simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) fun x hx => (hall _ (h2 x hx)).whole
   have fine : ∀ st e, ¬ GoogleSql.Tree.Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs) (st, some e) :=
     fun st e hev => let ⟨e', h5⟩ := fails.2 ⟨st, e, hev⟩; safe e' h5
   refine ⟨js, ps, rs, ws.map (·.1), a1, a2, ⟨by simpa using (congrArg List.length a3).symm, fun N hN => ?_⟩, b1, ?_⟩

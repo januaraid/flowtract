@@ -187,7 +187,7 @@ theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = so
 * `s` — 文が始まる時刻
 * `M` — その時刻の、関数の意味
 * `c` — 文 -/
-theorem tables_unknown {s : Nat} (h0 : m.now ≤ s) {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At (m.at s) M) (h : ∀ r, ¬ Step.Ev (M.reading m.values) W.there (W.before m.tables M) m.tables c r) :
+theorem tables_unknown {s : Nat} (h0 : m.now ≤ s) {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At (m.at s) M) (h : ∀ r, ¬ Step.Ev (m.meaning M) W.there (W.before m.tables M) m.tables c r) :
     (Code.tables [c]).Run W n m .unknown := by
   have key : W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) .unknown :=
     ⟨s, M, h0, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩

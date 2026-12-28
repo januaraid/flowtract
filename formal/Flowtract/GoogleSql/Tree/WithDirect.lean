@@ -43,12 +43,6 @@ def With.Total (M : Meaning) (x : Ctx) (o : Asn) : Asn → List (Col × Expr) �
 
 /-! ## Rows that give the same values -/
 
-theorem lit_to {o' r' : Asn} (t : Ty) (l : Lit) (b : Bool) (i : Int) : Expr.To M x o r x o' r' (.lit t l b i) (.lit t l b i) := by
-  refine ⟨rfl, rfl, fun h => ?_, ?_⟩
-  · cases h with
-    | lit h => exact .lit h
-  · rintro e ⟨p, h, -⟩; cases h
-
 theorem col_to {o' r' : Asn} {c : Col} {k k' : Bool} (h : (if k then o c.id else r c.id) = if k' then o' c.id else r' c.id) :
     Expr.To M x o r x o' r' (.col c k) (.col c k') := by
   refine ⟨rfl, rfl, fun h1 => ?_, ?_⟩

@@ -31,6 +31,7 @@ the pages do not contradict.
 | EXCEPTION | the rest of the block is passed over, and the handler runs without the variables of the block | [PL] BEGIN...EXCEPTION |
 | RAISE | always fails | [PL] RAISE |
 | RETURN | stops the execution of the script | [PL] RETURN |
+| a call of a temporary function | the outcomes of its body on the values of the arguments; besides, a subquery or an external call in the body may fail although its place is not reached, as one in the statement itself may, also through functions that call functions (`Meaning.define`, `Meaning.inside`) | observed on 2026-12-28: `IF(k = 0, 0, f(k))` over an array with the row k = 0 failed with the error of a subquery in the body of f, directly and through a second function, and gave 0 over a temporary table |
 | CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`) | [DDL]; observed on 2026-12-28 |
 | CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
@@ -74,7 +75,7 @@ about the reading of a script has to show there, too, that every value of the pa
 
 **Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
 `@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE; GRANT, REVOKE and the forms of ALTER that change neither rows nor columns;
-ALTER of columns, which the reader turns into a CREATE; bodies of stored procedures and functions
+ALTER of columns, which the reader turns into a CREATE; which definition the body of an older function calls after OR REPLACE of the function it names (`Memory.meaning`); bodies of stored procedures and functions
 (`unknown`, or the meaning of the function in `World.meaning`); sessions, so that every script starts anew; the size limits of variables and the nesting limit of blocks; quota, rights, cancellation and conflicts with other transactions.
 -/
 
@@ -194,6 +195,11 @@ def Memory.var? (m : Memory) (n : String) : Option Var := m.vars.find? (·.name 
 /-- 意味: 式が読む、変数の値と関数の定義。 -/
 def Memory.values (m : Memory) : Values := ⟨fun n => (m.var? n).map fun v => (v.type, v.value), m.funs⟩
 
+/-- **A function of the script may call others of the script.** The pages do not say which definition a body calls when the function it names is replaced later (OR REPLACE): that case is left out.
+
+意味: 状態 `m` での、変数と、スクリプトが作った関数を含む、関数の意味。作った関数の本体の中の、ほかの作った関数の呼び出しも、その定義の意味を持つ。 -/
+def Memory.meaning (m : Memory) (M : Meaning) : Meaning := (M.define m.funs).reading m.values
+
 /-- 意味: 名前 `n` の変数のうち、一番新しいものの値を `v` にした並び。 -/
 def assign (n : String) (v : Value) : List Var → List Var
   | [] => []
@@ -289,11 +295,11 @@ def World.At (m : Memory) (M : Meaning) : Prop := M = W.meaning (m.saved.elim m.
 
 /-- 意味: 状態 `m` で、式 `e` に許される結果。 -/
 def World.Eval (M : Meaning) (m : Memory) (e : Expr) (r : Except Err Value) : Prop :=
-  Expr.Ev (M.reading m.values) (.mk (m.tables.tables (W.before m.tables M)) []) .empty .empty e r
+  Expr.Ev (m.meaning M) (.mk (m.tables.tables (W.before m.tables M)) []) .empty .empty e r
 
 /-- 意味: 状態 `m` で、問い合わせ `q` に許される結果。 -/
 def World.Query (M : Meaning) (m : Memory) (q : Stmt) (r : Except Err (List (List Value))) : Prop :=
-  Stmt.Ev (M.reading m.values) (m.tables.tables (W.before m.tables M)) q r
+  Stmt.Ev (m.meaning M) (m.tables.tables (W.before m.tables M)) q r
 
 /-! ### Choices, and choices without an outcome -/
 
@@ -447,7 +453,7 @@ def World.Given (M : Meaning) (m : Memory) (u : Ty) (l : Core.Conv) (e : Expr) :
 /-- 意味: 書かれた文 1 つの、テーブルについての働きを順に行った結果。どれかが失敗すれば、文の全体が何も変えない。 -/
 def World.Steps (M : Meaning) (m : Memory) : List Command → State → Answer State
   | [], st => fun r => r = some (.ok st)
-  | c :: cs, st => Answer.next (told (Step.Ev (M.reading m.values) W.there (W.before st M) st c)) fun t => World.Steps M m cs t
+  | c :: cs, st => Answer.next (told (Step.Ev (m.meaning M) W.there (W.before st M) st c)) fun t => World.Steps M m cs t
 
 /-- [TX]: "Transactions can't use DDL statements that affect permanent entities"; CREATE TEMP TABLE, DROP TABLE of a temporary table and DML with TRUNCATE are supported.
 
@@ -542,7 +548,7 @@ def elementRows (one : Bool) (n : Nat) : Value → Option (List (List Value))
 /-- 意味: FOR の行の並びでありうるものか、エラー。順序が決まっていない問い合わせでは、どの順の並びも許す。 -/
 def World.Listed (M : Meaning) (m : Memory) (rows : Rows) : Answer (List (List Value)) := match rows with
   | .query q false => told (W.Query M m q)
-  | .query q true => Answer.next (told (Scan.Ev (M.reading m.values) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
+  | .query q true => Answer.next (told (Scan.Ev (m.meaning M) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
       r = (l.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok
   | .elements e fs => Answer.next (told (W.Eval M m e)) fun v r => r = (elementRows (match e.type with | .array (.struct _) => false | _ => true) fs.length v).map .ok
 

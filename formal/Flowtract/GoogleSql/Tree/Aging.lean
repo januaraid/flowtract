@@ -166,10 +166,11 @@ theorem call_settled {f : Fn} {t : Ty} {as : List Expr} {vs : List Value} {op : 
 section
 variable {M : Meaning}
 
-private theorem still_call {f : Fn} {t : Ty} {as : List Expr} (hf : ¬ M.apart f) (h : ∀ a ∈ as, ∀ p, ¬ Apart M a p) : ∀ p, ¬ Apart M (.call f t as) p := by
+private theorem still_call {f : Fn} {t : Ty} {as : List Expr} (hf : M.Plain f) (h : ∀ a ∈ as, ∀ p, ¬ Apart M a p) : ∀ p, ¬ Apart M (.call f t as) p := by
   intro p hp
   cases hp with
-  | extern h1 => exact hf h1
+  | extern h1 => exact hf.1 h1
+  | inside h1 => exact hf.2 _ h1
   | call h1 h2 => exact h _ (List.mem_filter.1 h1).1 _ h2
 
 private theorem still_one {a : Expr} (h : ∀ p, ¬ Apart M a p) : ∀ x ∈ [a], ∀ p, ¬ Apart M x p := by
@@ -315,8 +316,8 @@ section
 variable (h : Free D)
 
 include h in
-private theorem still_of (n : String) (hn : n ∈ names) (safe : Bool := false) : ¬ (meaning D w node).apart { builtin n with safe := safe } :=
-  fun h1 => nomatch (congrArg Option.isSome (h.of n hn safe)).symm.trans h1.2
+private theorem still_of (n : String) (hn : n ∈ names) (safe : Bool := false) : (meaning D w node).Plain { builtin n with safe := safe } :=
+  ⟨fun h1 => (nomatch (congrArg Option.isSome (h.of n hn safe)).symm.trans h1.2), fun _ h1 => h1⟩
 
 include h in
 private theorem still_le {a b : Expr} (ha : ∀ p, ¬ Apart (meaning D w node) a p) (hb : ∀ p, ¬ Apart (meaning D w node) b p) :
@@ -354,7 +355,7 @@ private theorem still_coin : ∀ p, ¬ Apart (meaning D w node) coin p :=
 
 private theorem still_when {c a b : Expr} (hc : ∀ p, ¬ Apart (meaning D w node) c p) (ha : ∀ p, ¬ Apart (meaning D w node) a p)
     (hb : ∀ p, ¬ Apart (meaning D w node) b p) : ∀ p, ¬ Apart (meaning D w node) (when c a b) p :=
-  still_call (fun h1 => h1.1 (by decide)) fun x hx => by
+  still_call ⟨fun h1 => h1.1 (by decide), fun _ h1 => h1⟩ fun x hx => by
     rcases List.mem_cons.1 hx with rfl | hx
     · exact hc
     · exact still_two ha hb x hx
