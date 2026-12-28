@@ -13,6 +13,7 @@ import Flowtract.Translate.Connected
 import Flowtract.Translate.EvaluationsSound
 import Flowtract.GoogleSql.Tree.AgainOnce
 import Flowtract.Translate.Moments
+import Flowtract.Translate.OwnName
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Names
 import Flowtract.Translate.ReferenceLive
@@ -1225,9 +1226,10 @@ def requirements : List Entry := [
             who := "ノードの種類をテーブルからビューに変えたデータ開発者"
             situation := "前後の文に、同じ名前のテーブルを作る CREATE OR REPLACE TABLE が残っている"
             wants := "2 回目の実行から失敗し続ける文を、検証が成立したと報告される前に知る" }
-          notFormal := "変換は、ビューのノードの文から、ビューの問い合わせのほかにテーブルを作る文が残れば断る（viewStep、shownStep）。ビューの問い合わせも、解析器には、同じ名前のテーブルを作る文として渡すので、開発者の書いた文と分けて述べる命題を、まだ書いていない。解消するには、テーブルを作る文も、ビューを作る文も、読めば必ず文を 1 つ残すことと、残る文が 1 つだけであること（loneQuery?）とを、読んだ文の並び全体についてつなぐ。ビューのノードの前後の文（viewStep）には、別の証明が要る。"
-          confirm := [{ what := "ビューのノードの前後の文に、ビューと同じ名前のテーブルを作る文が無いこと", how := "成果物の、ノードの前後の文を読む。" }] },
-        statements := [] },
+          technical := "読んだ文を、送る順にすべて並べた一覧（Whole）について言う。CREATE の文であることは、解析器の答えを読んだものによる（ReadItem.Makes）。CREATE の文は必ず文を 1 つ残し、残る文のうち名前を書くものはノードを 1 つ作るか、在ると分かっているテーブルをそのままにする。後に残るノードが 1 つだけなので、名前を書く文も 1 つだけである（steps_once）。ビューを作る操作では、その 1 つが CREATE VIEW である。外部テーブルを作る操作には、ほかに実行する文が残らない。"
+          limits := "ビューのノードの問い合わせは、解析器に、同じ名前のテーブルを作る文として渡すので、文の数で述べる。その 1 つが、開発者の文ではなくツールの文であることは、別の命題にしていない。名前の書き方が違う同じもの、計算できない文字列の EXECUTE IMMEDIATE、契約に任せた手続きが作るものについては、述べない。"
+          trust := "解析器が、CREATE の文を、CREATE の文として答えること。" },
+        statements := [``Flowtract.Translate.step_named_once] },
       { title := "契約が答える呼び出しは、依存閉包の文が定義する、本体を読める関数や、手続きのものではない",
         description := {
           summary := "定義が読めるなら、意味は定義から決まり、契約はその代わりにならない。名前は、プロジェクトを省いた形と全部を書いた形も、大文字と小文字の違いも、同じものでありうるとして比べる。どのプロジェクトで実行するかは、成果物から分からないからである。同じ理由で、同じものでありうる 2 つの名前を契約どうしが書いていれば、断る。"

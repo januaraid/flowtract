@@ -54,6 +54,7 @@ import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Followed
+import Flowtract.Words.Parts.OwnName
 import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Branches
 import Flowtract.Words.Parts.Discharged
@@ -331,6 +332,7 @@ import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.KeysMeanwhile
+import Flowtract.Translate.OwnName
 import Flowtract.Translate.Through
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
