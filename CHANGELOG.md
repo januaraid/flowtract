@@ -56,6 +56,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - A saved result is also compared by the rules by which the verifier accepted its proofs (`acceptance`), identified by the content of these rules. A result of
   `v0.1.0-dev.6` does not record them, so it is never shown as agreeing; verify again to renew it.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- **What is listed for a transaction is more exact.** A row whose expiration had passed when the transaction began can disappear between its statements, and the answer says so. For confirmation outside remains that a row
+  whose expiration passes only later stays until the transaction ends; until now the answer asked this of every row. The goals allowed the rows to disappear before, too, so no proof changes.
 - **One more premise where an ALTER depends on it.** A node that keeps its table between runs and sends `ALTER COLUMN … SET DATA TYPE` or `ALTER COLUMN … DROP NOT NULL` now also lists for confirmation outside that the lengths and NOT NULL of
   the table that is there are exactly those its creating statements write. Until now only "no stricter limits" was asked for, and BigQuery refuses such a statement also where they are looser. For every other table the sentence is as before.
 - The warning `statements_added` names one thing the proof about expiring rows still assumes: at one moment the current time is the same for every statement.
