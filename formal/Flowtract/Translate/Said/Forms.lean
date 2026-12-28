@@ -6,7 +6,7 @@ import Flowtract.Translate.Sends
 # Flowtract.Translate.Said.Forms — the nodes permit the written script, for the forms of `Told`
 
 `step_said_run` speaks of the forms of `Reference.Says`; `step_told_run` of those of `Reference.Told`, which has them all as a part (`Told.said`): blocks, handlers that always fail, CASE x WHEN, SET of several variables, statements with
-checks, functions, WHILE, REPEAT, LOOP, FOR, transactions, and a RETURN at the end (`Code.trail`). It begins where a script begins, with nothing written by the
+checks, functions, WHILE, REPEAT, LOOP, FOR, transactions, and RETURN outside loops and handlers (`Code.trail`). It begins where a script begins, with nothing written by the
 script, but with the tables from before that can lose rows (`Scene.first F O`); rows of these, of inputs and of earlier nodes can expire on the way (`Aged`).
 
 What it asks besides what `step_said_run` asks:
