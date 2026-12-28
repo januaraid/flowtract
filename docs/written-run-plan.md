@@ -62,7 +62,7 @@ theorem verified_written (i : Input) (L : Project)
 | 欠けている行、消える行は、期限を宣言したテーブルの、宣言した期限を過ぎた行だけである | `Aged.found`（中の `Elapsed`）、`Overdue` | 示す前提（`Adapter.expirationPremise`：宣言のほかに古さで消えるものは無く、期限は宣言より短くなく、行は文の始まりから 24 時間以内に読む） | 済。`Aged.opens` は世界について何も求めない（前から在る行を状態に置くという定めで、内容から決まる） |
 | 開いているトランザクションの間に、行が期限で消えない | `Code.Run` の `World.Ages`、`World.still` | 示す前提（`transactionNote`）と信頼境界（公式文書のスナップショット分離） | 済 |
 | 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 選び方については済み：世界の時計を時刻だけから取れば成り立つ（`overdue_clock`）。全体の実行の世界（`wip/d20-sound` の `Lawful.means`）はそう取る。つなぐまで、警告 `statements_added` が、証明していない前提として述べる |
-| 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`gathers_trail`。1 つの文から読んだもの（ブロック、ハンドラー、`CASE x`、CALL、繰り返しの組み立て）が `Gathers` の形であることは、`statementFlow` の式から見て取れるが、定理は、文の並びと、IF と CASE の分岐の並びについてだけ | 残りは、`Told` を計算するときに合わせて扱う |
+| 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`statementFlow_gathers`（受け付けるどの種類の文も、構文木の同じ節に書かれたもの（`codeOf`）から組み立てられている）、`gathers_trail`、`script_shaped`。繰り返しと CALL は 1 つの部分として扱い、中の文については述べない | 残りは、`Told` を計算するときに合わせて扱う |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、断る（`viewsFault?`） |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | `Told` の形については仮定ではなくなった：書かれたジョブを順に行う実行（`Chained`）は、読んだジョブの並びにもノードの並びにも許される（`jobs_permit`、`step_told_run` と `step_shown_run` の 2 つ目の部分）。残りは 2 つ：渡された変換のジョブがその形であること（1 つのジョブのときと同じ）と、後のジョブが、前のジョブの一時テーブルと同じ名前を作る形（`Between.left`。読んだ側は、先に DROP と CREATE を加える）。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |

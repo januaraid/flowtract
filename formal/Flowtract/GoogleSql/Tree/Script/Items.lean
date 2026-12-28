@@ -883,7 +883,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         let cs ← mapV (clauseOf "body") (clausesIn y "when_then_clauses" "when_then_clauses")
         match oneMsg y "expression" with
         | none => .ok (← ladder (statementFlow n w) last w.away none (clausesIn y "else_list" "statement_list") cs).1
-        | some e => do
+        | some e => if cs.isEmpty then refuse (.inconsistent y.type "a CASE without WHEN") else do
           let v ← spanIn 8 e
           .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
       else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)

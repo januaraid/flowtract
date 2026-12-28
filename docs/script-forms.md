@@ -76,7 +76,7 @@
 | `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済\* | |
 | `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済\* | 条件は、`x` を入れた変数と `v` の比較。葉は `hold_matched` と `choice_matched`、`x` を読んだ文の条件は `Keeps`（検査は `keepsB`） |
 | `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済\* | |
-| `RETURN`（後に行う文が無いものと、IF か、x の無い CASE の THEN の側で終わるもの） | `Shape.leave` | 済\* | 一番外側だけ。書かれた側は `Code.trail`、読む側は `onward` が、後の文を ELSE の側に移す（`run_trail`、`told_returned`）。読む側の組み立て方が、書かれた側の `Code.trail` と同じ形になることは `gathers_trail` と `listFlow_gathers`、`ladder_gathers`（場所だけでなく、条件、`CASE x` の値、RAISE のメッセージ、文が、書かれたものに対応することを含む。対応そのものは `Pairing` の仮定で、`Told` を計算するときに与える）。ELSE の側だけが RETURN で終わるもの、ブロックと `CASE x` の中で後ろに文のあるもの、続く道が 2 つあるものは、断る（証明した形が無い）。`CASE x` のどの道も RETURN か RAISE に着くなら、IF の成り立つ側の終わりに書ける。繰り返しの中と、ハンドラーの文の中も断る（ハンドラーで守られた側では、後ろに文が無ければ受け付ける）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
+| `RETURN`（後に行う文が無いものと、IF か、x の無い CASE の THEN の側で終わるもの） | `Shape.leave` | 済\* | 一番外側だけ。書かれた側は `Code.trail`、読む側は `onward` が、後の文を ELSE の側に移す（`run_trail`、`told_returned`）。読む側の組み立て方が、書かれた側の `Code.trail` と同じ形になることは `gathers_trail`、`script_shaped` と `listFlow_gathers`、`ladder_gathers`、`statementFlow_gathers`（場所だけでなく、条件、`CASE x` の値、RAISE のメッセージ、文が、書かれたものに対応することを含む。対応そのものは `Pairing` の仮定で、`Told` を計算するときに与える）。ELSE の側だけが RETURN で終わるもの、ブロックと `CASE x` の中で後ろに文のあるもの、続く道が 2 つあるものは、断る（証明した形が無い）。`CASE x` のどの道も RETURN か RAISE に着くなら、IF の成り立つ側の終わりに書ける。繰り返しの中と、ハンドラーの文の中も断る（ハンドラーで守られた側では、後ろに文が無ければ受け付ける）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済\* | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`）。抜ける所で何も読まないことは `leave_empty` と `out_rests`。どの回も、同じ書かれた条件と本体を読んだものであることは、前提で、渡された変換については、まだ述べていない |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済\* | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済\* | 同上 |
@@ -222,7 +222,7 @@
 | `SET (x, y) = e` | `fields` | `Splits`。対応する状態で、読んだ問い合わせが値を分けること | `splits_lays`、`splits_picks`（`Said/Fields.lean`） | はい |
 | `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `hold_matched`、`choice_matched`、`block_matched`、検査は `keepsB`（`Said/Blocks.lean`） | はい |
 | 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Stops`）。ハンドラーの中は読まないこと | `guarded_matched`、`raises_fails`、`read_shut`、検査は `shutB`（`Said/Blocks.lean`） | はい |
-| `RETURN` | （`Code.trail`） | 済み（`Told` の側）。形は `returned_trail`、読む側の形との一致は `gathers_trail`、組み立ては `told_returned` | `ReferenceTrail.lean`、`ReferenceOnward.lean`、`Said/Returns.lean` | P1-7 の担当（`Says` の外側） |
+| `RETURN` | （`Code.trail`） | 済み（`Told` の側）。形は `returned_trail`、読む側の形との一致は `gathers_trail` と `script_shaped`、組み立ては `told_returned` | `ReferenceTrail.lean`、`ReferenceOnward.lean`、`ReferenceStatements.lean`、`Said/Returns.lean` | P1-7 の担当（`Says` の外側） |
 | `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `whilst_matched`、`repeats_matched`、`loop_matched`、`turns_whilst`、`turns_repeats`、`turns_loop`（`Said/Loops.lean`） | はい |
 | `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `each_matched`、`unturned_matched`、検査は `filled?`（`Said/Loops.lean`）、`Tree.for_round` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
