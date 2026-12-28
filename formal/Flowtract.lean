@@ -366,6 +366,7 @@ import Flowtract.Verify.Accepted
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts
+import Flowtract.Verify.ErrorsApart
 import Flowtract.Ask
 import Flowtract.Verify.Asks
 import Flowtract.Verify.Topics

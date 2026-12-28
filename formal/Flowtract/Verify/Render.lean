@@ -1,4 +1,5 @@
 import Flowtract.Verify.DataText
+import Flowtract.Verify.ErrorsApart
 import Flowtract.GoogleSql.Tree.Limits
 import Flowtract.Translate.Declare
 import Flowtract.Effects
@@ -891,6 +892,23 @@ def referenceCode : Reference → String
   | .written => "asWritten"
   | .early => "earlyEvaluation"
 
+/-- 意味: 反例が、書かれた順の評価でも起こるか（`Counterexample.writtenOrder`）。MERGE の失敗は、対応する行を示せれば、早い評価に頼らない。 -/
+def orderOf (i : Input) (cx : Counterexample) : Option Bool :=
+  match failingMerge i cx with
+  | some f => if f.clash.isSome then some true else none
+  | none => cx.writtenOrder (cx.model i.model)
+
+/-- 意味: `orderOf` の答えの、機械可読の名前。 -/
+def orderCode : Option Bool → String
+  | some true => "alsoAsWritten"
+  | some false => "earlyOnly"
+  | none => "undetermined"
+
+/-- 意味: 反例の評価の順序について、計算したことを述べる項目。データが書かれた順の評価を主張しているか、MERGE の失敗であれば、無い（別の文が述べる）。 -/
+def orderFields (i : Input) (cx : Counterexample) : List (String × Json) :=
+  if cx.reference == .written || (failingMerge i cx).isSome then [] else
+    [("writtenOrder", .obj [("code", .str (orderCode (orderOf i cx))), ("text", .str (orderText (cx.shown.fails) (orderOf i cx)))])]
+
 /-- 意味: 反例の場合について述べる文。 -/
 def caseScope : String :=
   "The counterexample is a run of this case. A table that keeps its content between runs is present before the run exactly if the data list its rows (an empty table is present; a table that is not listed does not exist yet). The rows listed for it are its content BEFORE the run. A full refresh is asked for only where the project permits one."
@@ -970,10 +988,10 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("keyCheck", match cx.keyCheck (cx.model i.model) with
             | some b => .obj [("certain", .bool b), ("text", .str (keyCheckText b))]
             | none => .null)]),
-    ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
+    ("evaluation", .obj ([("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
       ("text", .str (match failingMerge i cx with
         | some f => mergeEvaluationText (f.clash.map (·.certain))
-        | none => referenceText cx.reference))]),
+        | none => referenceText cx.reference))] ++ orderFields i cx)),
     ("authorNote", .obj [("text", .str cx.note),
       ("checkedByFlowtract", .bool false)])] ++ branchFields i cx
 
@@ -1330,6 +1348,16 @@ def keyedNodes (i : Input) : List String := i.translation.keyed
 def keyedFields (i : Input) : List (String × Json) :=
   if (keyedNodes i).isEmpty then [] else [("declaredKeys", .obj [("nodes", strs (keyedNodes i)), ("text", .str keyedText)])]
 
+/-- **What is known of each kind of failure.** The two kinds are all of them (`errors_apart`), so the proof of normal execution excludes both, and a counterexample to either
+refutes it.
+
+意味: 正常実行の行 `row` の結果から、失敗の種類ごとに分かること。 -/
+def failureState (i : Input) (row : ObligationRow) (k : FailureKind) : FailureState :=
+  if row.result == .proved then .excluded else
+  if (entries i).any fun en => (en.evidence.proposition, en.evidence.kind) == row.key && en.refutes &&
+      (en.fact.bind (·.counterexample)).any fun cx => orderOf i cx == some (k == .written) then .shown
+  else .open_
+
 /-- **The result of normal execution in the report**, apart from the propositions of the
 author: what it is, its goal, the assumptions it is stated under (all the assumptions the
 requirement system states), the result with its reasons, the assumptions the accepted
@@ -1354,6 +1382,8 @@ def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
     ("assumptionsText", .str runAssumptionsText),
     ("coverage", coverageJson row.coverage),
     ("result", .str (resultName row.result)),
+    ("failureKinds", .obj [("text", .str failureKindsText), ("kinds", .arr ([FailureKind.written, .early].map fun k =>
+      .obj [("code", .str k.code), ("text", .str k.text), ("state", .str (failureState i row k).code), ("stateText", .str (failureState i row k).text)]))]),
     ("reasons", .arr (row.reasons.map fun x =>
       .obj [("code", .str (rowReasonName i row x)), ("text", .str (rowReasonText i row x))])),
     ("usedAssumptions", .arr (row.used.map fun u =>
@@ -2238,7 +2268,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
   branchLines i cx ++
   (match failingMerge i cx with
     | some f => ["        the failure of the MERGE is " ++ mergeWord (f.clash.map (·.certain))]
-    | none => [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference]) ++
+    | none => [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++ (if cx.reference == .written then [] else ["          " ++ orderText (cx.shown.fails) (orderOf i cx)])) ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 
@@ -2389,6 +2419,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
    "      " ++ runAssumptionsText] ++
   (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
   coverageLines row.coverage ++ batchLines i ++
+  ["      failures by kind: " ++ failureKindsText] ++ ([FailureKind.written, .early].map fun k => "        " ++ k.text ++ ": " ++ (failureState i row k).text) ++
   (match row.result with
     | .proved => []
     | .refuted => []

@@ -44,6 +44,10 @@ reading_noun vvReferenceWritten : "書かれた位置" note "どの条件も問�
 reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよい、または、囲む IF などが必要としない副問い合わせも計算してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
 reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "{m}を、世界{E}、入力{db}、選択{st}で、条件を書かれた位置のまま評価した実行" := m.written E db st
+reading_phrase vvCxWrittenOrder (m : Verify.Model) (cx : Verify.Counterexample) :
+    "{m}への{cx}の示すことが、書かれた順の評価でも起こるかどうか（起こるなら真、早い評価などだけが許すなら偽、決まらなければ値なし）" := cx.writtenOrder m
+reading_names Flowtract.Verify.errors_apart : "all" => "契約の一覧", "as" => "前提の定義一覧", "E" => "実行の世界", "db" => "入力", "st" => "エンジンの選択"
+reading_names Flowtract.Verify.writtenOrder_fact : "all" => "契約の一覧", "as" => "前提の定義一覧", "base" => "元の世界", "st" => "エンジンの選択", "other" => "別の世界", "st'" => "別の選択"
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日や時刻、関数の値、答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"

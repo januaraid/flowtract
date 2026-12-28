@@ -61,6 +61,47 @@ def mergeRowsText : Bool → String
   | true => "The rows of the failing MERGE. The Lean kernel confirmed that this MERGE can fail in this way; it did NOT confirm which rows make it fail. The rows are computed by Flowtract from the data, for the run in which the engine makes no choice of its own and which fails as shown (Flowtract.Verify.mergeClash_fact): one row of the table before the MERGE, and every row of the source that the ON condition matches with it. Other rows can fail as well."
   | false => "Which rows make this MERGE fail is not known: the run in which the engine makes no choice of its own does not fail as shown, or its rows could not be computed. The Lean kernel confirmed that this MERGE can fail in this way."
 
+/-- 意味: 早い評価に頼りうると述べる反例について、書かれた順の評価でも起こるかを、Flowtract が計算して述べる文。 -/
+def orderText (fails : Bool) : Option Bool → String
+  | some true => "Computed by Flowtract from the data: the evaluation in the written order shows the same, so what is shown does not need an early evaluation. The Lean kernel did not confirm this, because the data do not claim it."
+  | some false => if fails then "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, does not fail on them. The failure is one that only an evaluation earlier than the written one permits, or another choice the model leaves to the engine. Whether BigQuery makes it is not known, and normal execution has to exclude it all the same."
+    else "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, has another result. What is shown is one that only another choice the model leaves to the engine permits. Whether BigQuery makes it is not known."
+  | none => "Whether the evaluation in the written order shows the same was not determined."
+
+/-- 意味: 正常実行が除く失敗の 2 つの種類。書かれた順の評価の失敗と、早い評価などだけが許す失敗。 -/
+inductive FailureKind where
+  | written
+  | early
+  deriving DecidableEq, Repr
+
+def FailureKind.code : FailureKind → String
+  | .written => "asWritten"
+  | .early => "earlyOnly"
+
+def FailureKind.text : FailureKind → String
+  | .written => "failures of the evaluation in the written order: every condition stays where the analyzed query has it"
+  | .early => "failures that only an earlier evaluation permits, while the evaluation in the written order has a result: for example an expression on a row that a condition drops, or parts of a sum added in another order"
+
+/-- 意味: 失敗の種類 1 つについて、この実行で分かったこと。`excluded` は、証明が除いたこと。`shown` は、確認された反例があること。`open_` は、どちらでもないこと。 -/
+inductive FailureState where
+  | excluded
+  | shown
+  | open_
+  deriving DecidableEq, Repr
+
+def FailureState.code : FailureState → String
+  | .excluded => "excluded"
+  | .shown => "possible"
+  | .open_ => "notExcluded"
+
+def FailureState.text : FailureState → String
+  | .excluded => "excluded by the proof"
+  | .shown => "possible: a confirmed counterexample shows one"
+  | .open_ => "not excluded: no proof, and no confirmed counterexample known to be of this kind"
+
+def failureKindsText : String :=
+  "Every run-time error the formal model permits is of one of these two kinds (proved: Flowtract.Verify.errors_apart). Normal execution excludes both, and a verification is established only then: the documentation of BigQuery does not exclude an early evaluation."
+
 /-- 意味: MERGE の失敗と、早い評価の関係を述べる文。失敗が確かなとき、公式の文書からは決まらないとき、行を求められなかったとき。 -/
 def mergeEvaluationText : Option Bool → String
   | some true => "This failure does not rest on an early evaluation. A MERGE fails if two or more rows of its source, each with a clause that applies, match one row of the table and one of these clauses writes it; that this is so for the rows shown is computed from the data. Which rows the source has can itself depend on a choice of the engine (a LIMIT without a complete order, for example); the run shown makes none. The data name the evaluation as possibly early only because the model computes this failure in a subquery of its own."
