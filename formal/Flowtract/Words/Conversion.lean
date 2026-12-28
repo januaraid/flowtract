@@ -271,6 +271,7 @@ reading_phrase sameRows (os : List (String × String)) (st : Tree.State) (its : 
 
 reading_phrase columnNameOf (s : String) : "{s}が、BigQuery の列の名前に使える文字だけの、300 文字までの名前かどうか"
   note "使えるのは、どの言語の文字と数字、空白、_ - & % = + : ' < > # |。ASCII の外の記号は、よく使うものだけを一覧で断る。" := Schema.columnName s
+reading_phrase isWrittenOf (s : String) : "{s}が、引用符の間にそのまま書いて 1 つの名前を表す文字列かどうか" := Translate.isWritten s
 reading_phrase isIdentOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かどうか" := Translate.isIdent s
 reading_phrase foldOf (s : String) : "{s}の大文字を小文字にそろえたもの" := Translate.fold s
 reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (r : Adapter.ReadReport) (t : Adapter.TargetReport)

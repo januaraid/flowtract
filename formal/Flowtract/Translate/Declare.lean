@@ -66,6 +66,12 @@ def isIdent (s : String) : Bool := match s.toList with
   | c :: cs => (c.isAlpha || c = '_') && cs.all fun c => c.isAlphanum || c = '_'
   | [] => false
 
+/-- BigQuery takes letters, marks and numbers of every language, `_` and the like, dashes and spaces for the name of a table (reference page "Introduction to tables"). Between
+backquotes, and between single quotes, each of them stands for itself. Of the characters outside ASCII it is not checked which kind they are: a table that is there has a name BigQuery took.
+
+意味: 引用符の間にそのまま書いて、1 つの名前を表す文字列であること。英数字、`_`、`-`、空白と、ASCII の外の、制御文字でない文字だけからなる。例: `日別 売上`、`2024-orders`。 -/
+def isWritten (s : String) : Bool := s != "" && s.toList.all fun c => c.isAlphanum || c = '_' || c = '-' || c = ' ' || 0xa0 ≤ c.toNat
+
 /-- The name of a project: letters, digits and `-`. -/
 def isProject (s : String) : Bool := match s.toList with
   | c :: cs => c.isAlpha && cs.all fun c => c.isAlphanum || c = '-'
@@ -90,8 +96,10 @@ def routinePlaces (s : String) : Option (List Place) := (routine? s).map fun (pa
 
 /-- 意味: `project.dataset.table` の形で、どの部分も、引用符の中にそのまま書ける文字だけからなること。 -/
 def properTable (s : String) : Bool := match Analyzer.nameParts? s with
-  | some (p, d, t) => isProject p && isIdent d && isIdent t
+  | some (p, d, t) => isProject p && isWritten d && isWritten t
   | none => false
+
+#guard ["p.d.orders", "my-project.d.2024-orders", "p.d.日別 売上"].all properTable && !["d.orders", "p.d.a`b", "p.d.a'b", "p.d.a:b", "p.d.a\\b", "p.d.a.b", "p.d.", "p.d.a\nb"].any properTable
 
 /-- No routine has this form: the name of a project has no colon.
 
@@ -109,7 +117,7 @@ theorem nodeTable_head {fn s : String} (h : nodeTable? fn = some s) : fn.toList.
 
 /-- 意味: ノードのスクリプトが作る JavaScript の一時的な関数の、契約の相手としての名前（`Tree.tempCallee`）であること。例: `temp:shop.mart.orders:clean`。 -/
 def isTempFunction (fn : String) : Bool := match fn.splitOn ":" with
-  | ["temp", t, f] => properTable t && isIdent f && fn.toList.head? = some 't'
+  | ["temp", t, f] => properTable t && isWritten f && fn.toList.head? = some 't'
   | _ => false
 
 /-- A name of BigQuery, without letter case: written in capital letters. -/
@@ -216,7 +224,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
   | .type f => "the contract of " ++ f ++ ": it has an array of arrays, which GoogleSQL does not have"
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
-  | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored; the types of the input columns tell two contracts of a table function apart only if their results have the same columns)"
+  | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored; the types of the input columns tell two contracts of a table function apart only if their results have the same columns). For a table function: give the columns of one of the tables other names in the SQL (AS) and in its contract (inputs), or write one contract if both say the same; for any other function, write one contract that holds for every call"
   | .fixed f => "the contract of " ++ f ++ ": fixed states a value for a constant argument it does not have, for a field that the STRUCT does not have, or of another type than the argument"
   | .undecided f x => "the contract of " ++ f ++ ": the value of " ++ x ++ " decides the columns or the number of the rows of the result, and the contract does not say for which value it is meant; state it in fixed"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"

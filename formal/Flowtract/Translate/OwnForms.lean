@@ -320,6 +320,8 @@ def one := program [("orders__id", .int64)]
     "select 'p.d.users' as `source`, cast(null as INT64) as `orders__id`, `id` as `users__id` from `p.d.users`))")
 #guard (standIn one ["p.d.orders"] "p.d.py").toOption = some "select * from `node:p.d.py`((select 'p.d.orders' as `source`, `id` as `orders__id` from `p.d.orders`))"
 #guard (standIn (program []) [] "p.d.py").toOption = some "select * from `node:p.d.py`((select '' as `source` limit 0))"
+#guard (standIn (program [("日別-注文 1__id", .int64)]) ["p.d.日別-注文 1"] "p.d.py 2-x").toOption =
+  some "select * from `node:p.d.py 2-x`((select 'p.d.日別-注文 1' as `source`, `id` as `日別-注文 1__id` from `p.d.日別-注文 1`))"
 #guard hand two [orders, users] bothParts
 #guard hand one [orders] (part 1 orders [("source", str), ("orders__id", int)] (fun own => [text "p.d.orders", .col own[0]! false]) [0])
 #guard hand (program []) [] noPart

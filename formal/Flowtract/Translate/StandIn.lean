@@ -73,7 +73,7 @@ def afterPrefix? (p c : String) : Option String :=
 
 /-- 意味: 列の名前の読み方（依存先のテーブルと、その列）の、すべて。 -/
 def readings (deps : List String) (c : String) : List (String × String) :=
-  deps.flatMap fun t => (prefixesOf t).filterMap fun p => ((afterPrefix? p c).filter isIdent).map (t, ·)
+  deps.flatMap fun t => (prefixesOf t).filterMap fun p => ((afterPrefix? p c).filter Schema.columnName).map (t, ·)
 
 /-- A field name with a quote or another character that ends a type is not written into the query.
 
@@ -125,7 +125,7 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
             .ok ("select * from `node:" ++ n ++ "`((" ++ " union all ".intercalate parts ++ "))")
         | _ => fault "the first input column is source, of type STRING: the name of the table the row comes from"
       else fault "it has constant arguments, or as many names as types are missing for the input columns (inputs)"
-    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table (or, for a dependency, project.dataset.INFORMATION_SCHEMA.view) with letters, digits and _"
+    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table (or, for a dependency, project.dataset.INFORMATION_SCHEMA.view), each part made of letters, digits, _, dashes and spaces (a project: letters, digits and dashes)"
   | _ => fault "the program that makes a table takes the rows of the dependencies as one table: write the form table"
 
 /-- 意味: プログラムが作るテーブルに契約が無いことの、断る理由の名前。診断（`Flowtract.Assess`）は、この名前で、契約を書けばよい場合を見分ける。 -/
