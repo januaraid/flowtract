@@ -1223,7 +1223,7 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     if Dependency.nodeOk g p.order n.name then bare
     else bare ++ [match Translate.assertionRead? n (node.sqlRefs ++ node.incrementalRefs.getD []) with
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
-      | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
+      | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis (Translate.seenIn p.content) g [n.name]⟩]
 
 /-- One missing contract is one obstacle: where another one already names the model, nothing is added.
 
