@@ -407,6 +407,8 @@ reading_phrase dbtFunctionBodyProblems (e : Adapter.Json) : "dbt の関数の要
 reading_phrase dbtFunctionTextProblems (e : Adapter.Json) : "dbt の関数の要素{e}の文字列のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionTextProblems e
 reading_phrase dbtFunctionProblems (e : Adapter.Json) : "dbt の関数の要素{e}を、関数を定義するだけのものとは扱えない理由の一覧（フックと、標準でない作り方）" := Adapter.Dbt.functionProblems e
 reading_phrase dbtBehindEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデルでない{x}にたどり着く" := Adapter.Dbt.BehindEphemeral l id x
+reading_phrase dbtIsThroughEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデル{x}にたどり着く"
+  note "出発点が、それ自体、一時的なモデルなら、たどり着く先に入る。" := Adapter.Dbt.ThroughEphemeral l id x
 reading_phrase dbtDependsOn (e : Adapter.Json) : "dbt の要素{e}の depends_on に書かれたノードの識別名の一覧" := Adapter.Dbt.dependsOn e
 reading_phrase dbtThroughEphemeral (ephemeral : List (String × List String)) (n : Nat) (id : String) :
     "識別名{id}を、ephemeral のモデルならその依存先に置き換えた一覧（ephemeral のモデルと依存先は{ephemeral}、置き換えは{n}回まで）"

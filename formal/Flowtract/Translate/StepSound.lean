@@ -418,6 +418,23 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → Origin snap desk ages tables moved n sql (.update c u none)
 
+/-- 意味: 論理ビューかマテリアライズドビューのノード `n` の問い合わせの解析木が `s` であること。送るのがクエリだけなら、`sql` から作った要求への答えを読んだもので、
+消えうる行が欠けていてもよいことを書き加え（`losing`）、更新されるテーブルを読む名前を替えてある（`reading`）。ほかの文も送るなら、送る文を読んで残った、ただ 1 つの文である（`OnlyQuery`）。 -/
+def ViewQuery (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) (s : GoogleSql.Tree.Stmt) : Prop :=
+  (queryOnly n = true ∧ ∃ stmt q, Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt ∧
+    s = reading moved q (losing n tables stmt)) ∨ queryOnly n = false ∧ OnlyQuery desk tables moved n s
+
+/-- A view or a materialized view is delivered in the form of its query. -/
+theorem Origin.viewQuery {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {source : GoogleSql.Tree.Stage}
+    (h : Origin snap desk ages tables moved n sql source) (hk : n.kind.computed = true) (hv : plainView n = true) :
+    ∃ s, ViewQuery desk tables moved n sql s ∧ source = stageOf snap n.kind s := by
+  cases h with
+  | query h1 h2 => exact ⟨_, .inl ⟨h1, _, _, h2, rfl⟩, rfl⟩
+  | view h1 _ _ h2 => exact ⟨_, .inr ⟨h1, h2⟩, rfl⟩
+  | script _ hk' | only _ hk' => rw [hk] at hk'; cases hk'
+  | operation _ hk' | keeps _ hk' => rw [hk'] at hk; cases hk
+  | update hi => simp [plainView, hi] at hv
+
 /-- The tree says which node is a view. -/
 theorem Origin.isView {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
     (h : Origin snap desk ages tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) : s.isView = (!snap && n.kind == .view) := by
@@ -2526,36 +2543,38 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
+* `sql` — 解析した SQL
+* `tables` — 解析のときに宣言した表
+* `moved` — 更新した後の内容を読むノード
 * `s` — ノードの問い合わせの解析木 -/
-theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
+theorem step_materialized : ∃ rep ds cs, i.reading.report = some rep ∧
+    Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .materializedView →
-      (n.name ≠ d.target → ∃ s : GoogleSql.Tree.Stmt, n.source = .cached s.answered) ∧
-      (n.name = d.target → (∃ s : GoogleSql.Tree.Stmt, n.source = .single false s.answered) ∧ targetPremise raw ∈ d.readingPremises)) := by
-  obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
+      ∃ sql tables moved s, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+        ViewQuery (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql s ∧
+        (n.name ≠ d.target → n.source = .cached s.answered) ∧
+        (n.name = d.target → n.source = .single false s.answered ∧ targetPremise raw ∈ d.readingPremises)) := by
+  obtain ⟨rep, ds, cs, -, h2, hds, hcs, hn⟩ := node_facts h
   obtain ⟨f, _, _, hf, -, -, -, -, -, h3, -, ⟨L, hconv, -⟩, -⟩ := run_facts (step_done h)
   obtain ⟨-, -, ⟨x, hx, hxn, -, hxc, -⟩, -⟩ := GoogleSql.Tree.Stages.conv_ok hconv
   obtain ⟨-, -, -, -, -, -, -, -, -, -, hcl, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   have hnd : (d.nodes.map (·.name)).Nodup := h3 ▸ (Adapter.targetClosure_sound _ _ _ hcl).1
-  refine ⟨rep, h2, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, a0, a2, -, -, hp, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
+  refine ⟨rep, ds, cs, h2, hds, hcs, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, a0, a2, -, -, hp, -, sql, tables, moved, a4, a5, -, a6, -⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun hk => ?_⟩
   have hkc : raw.kind.computed = true := by rw [hk]; rfl
-  have form : ∃ s, n.source = stageOf snap .materializedView s := by
-    generalize n.source = s at a5
-    cases a5 with
-    | query | view => rw [hk]; exact ⟨_, rfl⟩
-    | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
-    | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
-    | update hi => have := hp hkc; simp [plainView, hi] at this
-  obtain ⟨s, hs⟩ := form
-  refine ⟨fun hne => ?_, fun he => ?_⟩
+  obtain ⟨s, hq, hs⟩ := a5.viewQuery hkc (hp hkc)
+  rw [hk] at hs
+  refine ⟨sql, tables, moved, s, a4, fun t ht => a6 _ (List.mem_map_of_mem ht), hq, fun hne => ?_, fun he => ?_⟩
   · cases snap with
     | true => exact absurd (a0 rfl).1 hne
-    | false => exact ⟨s, hs⟩
+    | false => exact hs
   · cases snap with
-    | true => exact ⟨⟨s, hs⟩, (a0 rfl).2.2⟩
+    | true => exact ⟨hs, (a0 rfl).2.2⟩
     | false =>
       -- the conversion refuses a target that is still a materialized view
       obtain ⟨m, hm, hmx⟩ := List.mem_map.1 (show x ∈ d.nodes.map fun n => (n.name, n.source) from hx)
@@ -2594,23 +2613,31 @@ theorem step_cached : ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols �
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `s` — ノードの問い合わせの解析木 -/
-theorem step_view_rows : ∃ rep, i.reading.report = some rep ∧
+* `sql` — 解析した SQL
+* `tables` — 解析のときに宣言した表
+* `moved` — 更新した後の内容を読むノード
+* `s` — ノードの問い合わせの解析木。写し取るのは、対象のビューだけである -/
+theorem step_view_rows : ∃ rep ds cs, i.reading.report = some rep ∧
+    Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .view →
-      ∃ s, n.source = .single true s ∨ n.source = .single false s.read) := by
-  obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
-  refine ⟨rep, h2, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, -, a2, -, -, hp, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
+      ∃ sql tables moved s, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+        ViewQuery (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql s ∧
+        (n.source = .single true s ∨ n.name = d.target ∧ n.source = .single false s.read)) := by
+  obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
+  refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, a0, a2, -, -, hp, -, sql, tables, moved, a4, a5, -, a6, -⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun hk => ?_⟩
   have hkc : raw.kind.computed = true := by rw [hk]; rfl
-  generalize n.source = s at a5
-  cases a5 with
-  | query | view => rw [hk]; cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
-  | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
-  | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
-  | update hi => have := hp hkc; simp [plainView, hi] at this
+  obtain ⟨s, hq, hs⟩ := a5.viewQuery hkc (hp hkc)
+  rw [hk] at hs
+  refine ⟨sql, tables, moved, s, a4, fun t ht => a6 _ (List.mem_map_of_mem ht), hq, ?_⟩
+  cases snap with
+  | true => exact .inr ⟨(a0 rfl).1, hs⟩
+  | false => exact .inl hs
 
 /-- **The shape a run leaves is the shape the next run finds.**
 
