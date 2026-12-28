@@ -1,5 +1,5 @@
 import Flowtract.Translate.Graph
-import Flowtract.Parallel
+import Flowtract.ParallelDrawn
 
 /-!
 # Flowtract.Translate.Parallel — a delivered closure, run in parallel
