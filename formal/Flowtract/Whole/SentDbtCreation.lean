@@ -377,7 +377,102 @@ theorem stores_kind {e : Json} {k : Kind} (hs : Stores e) (hc : kindOf e = .ok k
   · rename_i hr hm; rw [hr, text _ hm] at hs; exfalso; revert hs; simp <;> (repeat' split) <;> simp
   · cases hc
 
-/-- 意味: 受け付けたモデルで、比べる 2 つの読み取りについて仮定すること。`full` は、要るコンパイル結果がそろっていること、`pre` と `post` は、フックの Jinja の値が同じであること、`once` は、ラベルのキーが重ならないこと。 -/
+/-! ## The hooks -/
+
+theorem blank_python {c : Char} : Adapter.pythonBlank c = isSpace c := by
+  have e : ∀ d : Char, c = d ↔ c.toNat = d.toNat := fun d => ⟨fun h => h ▸ rfl, fun h => Char.toNat_inj.1 h⟩
+  unfold Adapter.pythonBlank isSpace Char.isWhitespace
+  rw [Bool.eq_iff_iff]
+  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false, e]
+  simp only [show ' '.toNat = 32 from rfl, show '\t'.toNat = 9 from rfl, show '\r'.toNat = 13 from rfl, show '\n'.toNat = 10 from rfl]
+  omega
+
+theorem trimmed_strip (s : String) : Adapter.trimmed s = strip s := by
+  unfold Adapter.trimmed strip
+  rw [show Adapter.pythonBlank = isSpace from funext fun _ => blank_python]
+
+theorem head_not_space : ∀ (l : List Char), (∀ c ∈ l.dropWhile isSpace, isSpace c = true) → l.dropWhile isSpace = []
+  | [], _ => rfl
+  | c :: l, h => by
+    rw [List.dropWhile_cons] at h ⊢
+    split
+    · rename_i hc; rw [ite_eq_left hc] at h; exact head_not_space l h
+    · rename_i hc; rw [ite_eq_right hc] at h; exact absurd (h c (by simp)) hc
+
+theorem strip_blank {s : String} (h : blankText (strip s) = true) : strip s = "" := by
+  have hw : ∀ c ∈ (strip s).toList, isSpace c = true := fun c hc => by
+    have := List.all_eq_true.1 h c hc
+    unfold isSpace; simp [this]
+  unfold strip at hw ⊢
+  rw [String.toList_ofList] at hw
+  have h1 := head_not_space (s.toList.dropWhile isSpace).reverse fun c hc => hw c (List.mem_reverse.2 hc)
+  rw [h1]; rfl
+
+/-- 意味: フックの Jinja を評価する `render` が、Flowtract の決める文字列と同じ値を与えること。Flowtract が値を決めないものについては、何も言わない。 -/
+def Renders (ctx : Adapter.Dbt.Context) (e : Json) (render : String → String) : Prop := ∀ raw x, Adapter.hookText (Adapter.Dbt.hookNames ctx e) raw = some x → render raw = x
+
+/-- **The hooks are the same texts.**
+
+題名: 受け付けたモデルで、Flowtract が実行すると読むフックの文字列は、dbt が送るものと、順も含めて等しい
+
+前提は、フックの Jinja の値が、Flowtract の決めるものと同じであることだけである（`hr`）。
+
+変数:
+* `ctx`、`e` — 読み取りの文脈と、モデルの記録
+* `key` — `pre-hook` か `post-hook`
+* `render` — dbt が Jinja を評価すること -/
+theorem hooks_read {ctx : Adapter.Dbt.Context} {key : String} {e : Json} {render : String → String} (h : Adapter.Dbt.hookProblems ctx key e = []) (hr : Renders ctx e render) :
+    Adapter.Dbt.hookSql ctx key e = hookTexts (hooksOf e key render) := by
+  have hl : ((setting e key).bind Json.items?).getD [] = Adapter.Dbt.hooksOf key e := by
+    rw [setting_config]; unfold Adapter.Dbt.hooksOf
+    cases (Adapter.Dbt.configOf e).get? key with
+    | none => rfl
+    | some v => cases v <;> rfl
+  unfold Adapter.Dbt.hookProblems at h
+  unfold Adapter.Dbt.hookSql hookTexts hooksOf
+  rw [hl]
+  revert h
+  induction Adapter.Dbt.hooksOf key e with
+  | nil => intro _; rfl
+  | cons x l ih =>
+    intro h
+    have hin : ((x.get? "transaction").bind Json.bool? != some false) = Adapter.Dbt.hookRuns x := rfl
+    cases hx : Adapter.Dbt.hookRuns x with
+    | false =>
+      rw [List.filter_cons_of_neg (by simp [hx])] at h ⊢
+      rw [List.map_cons, List.filter_cons_of_neg (by simp [hin, hx])]
+      exact ih h
+    | true =>
+      rw [List.filter_cons_of_pos hx] at h ⊢
+      rw [List.map_cons, List.filter_cons_of_pos (by simp [hin, hx])]
+      rw [List.filterMap_cons] at h ⊢
+      split at h
+      · rename_i hn
+        have ih := ih h
+        cases hs : x.getStr? "sql" with
+        | none => rw [hs] at hn; cases hn
+        | some raw =>
+          rw [hs] at hn
+          simp only at hn
+          cases ht : Adapter.Dbt.hookSent ctx e raw with
+          | none => rw [ht] at hn; cases hn
+          | some y =>
+            have hy : strip (render raw) = y := by
+              unfold Adapter.Dbt.hookSent at ht
+              obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 ht
+              rw [hr raw z hz, trimmed_strip]
+            simp only [Option.bind_some, ht, Option.getD_some, hy]
+            by_cases hb : blankText y = true
+            · have : y = "" := by rw [← hy] at hb ⊢; exact strip_blank hb
+              subst this
+              rw [List.filter_cons_of_neg (by simp [hb]), List.filter_cons_of_neg (by simp)]
+              exact ih
+            · have : y.isEmpty = false := by
+                rw [← Bool.not_eq_true, String.isEmpty_iff]; rintro rfl; exact hb rfl
+              rw [List.filter_cons_of_pos (by simp [hb]), List.filter_cons_of_pos (by simp [this]), List.map_cons, ih]
+      · cases h
+
+/-- 意味: 受け付けたモデルで、比べる 2 つの読み取りについて仮定すること。`full` は、要るコンパイル結果がそろっていること、`renders` は、フックの Jinja の値が同じであること、`once` は、ラベルのキーが重ならないこと。 -/
 structure Accepted (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json) (render : String → String) (s : Settings) : Prop where
   read : Settings.ofEntry e render = .ok s
   stores : Stores e
@@ -385,8 +480,7 @@ structure Accepted (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json)
   problems : Adapter.Dbt.settingProblems ctx e = []
   batches : s.strategy ≠ .microbatch
   keys : Adapter.Dbt.enforced e = true → KeysApart e
-  pre : Adapter.Dbt.hookSql ctx "pre-hook" e = hookTexts s.pre
-  post : Adapter.Dbt.hookSql ctx "post-hook" e = hookTexts s.post
+  renders : Renders ctx e render
   once : KeysOnce e
 
 /-- 題名: 受け付けたモデルでは、Flowtract の読む `OPTIONS` は、dbt の書くものと、並ぶ順と、`true` と `True` の綴りのほかは、同じである -/
@@ -399,6 +493,22 @@ theorem Accepted.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e :
   have hk : (s.kind == .view) = false := by rcases stores_kind h.stores (Settings.parts h.read).kind with h | h <;> rw [h.1] <;> rfl
   rw [hk] at ho
   exact options_read h.stores ho (by simp_all) (by simp_all) (by simp_all) (by simp_all) h.once
+
+theorem Accepted.pre {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+    Adapter.Dbt.hookSql ctx "pre-hook" e = hookTexts s.pre := by
+  have hp := h.problems
+  unfold Adapter.Dbt.settingProblems at hp
+  simp only [List.append_eq_nil_iff] at hp
+  rw [(Settings.parts h.read).pre]
+  exact hooks_read (by simp_all) h.renders
+
+theorem Accepted.post {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+    Adapter.Dbt.hookSql ctx "post-hook" e = hookTexts s.post := by
+  have hp := h.problems
+  unfold Adapter.Dbt.settingProblems at hp
+  simp only [List.append_eq_nil_iff] at hp
+  rw [(Settings.parts h.read).post]
+  exact hooks_read (by simp_all) h.renders
 
 theorem Accepted.updated {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
     s.kind = .incremental := by

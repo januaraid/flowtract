@@ -195,6 +195,13 @@ def pythonBlank (c : Char) : Bool :=
   let n := c.toNat
   (9 ≤ n && n ≤ 13) || (28 ≤ n && n ≤ 32) || n == 0x85 || n == 0xA0 || n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200A) || n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F || n == 0x3000
 
+/-- 意味: 文字列の両端から、Python が空白とみなす文字を除いたもの。dbt は、フックを、こうしてから送る。
+
+例: 改行と全角の空白で囲んだ `select 1` では、`select 1`。 -/
+def trimmed (s : String) : String := String.ofList ((s.toList.dropWhile pythonBlank).reverse.dropWhile pythonBlank).reverse
+
+#guard trimmed "\n\u3000select 1; \n" == "select 1;"
+
 /-! ## The update statement: what is declared -/
 
 /-- 意味: 列名を、BigQuery の引用符で囲んだもの。 -/

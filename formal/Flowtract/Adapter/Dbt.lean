@@ -1690,10 +1690,15 @@ def hookNames (ctx : Context) (e : Json) : HookNames :=
     model := modelKeys.filterMap fun k => (e.getStr? k).map (k, ·)
     shadowed := ctx.hookShadows }
 
+/-- **The text of a hook that dbt sends**: the one of the artifact with its names replaced, and trimmed (`dbt/include/global_project/macros/materializations/hooks.sql`, line 8).
+
+意味: 成果物に書かれたフック `raw` の、送られる文字列。名前を置き換え（`hookText`）、両端の空白を除いたもの。決められなければ「なし」。 -/
+def hookSent (ctx : Context) (e : Json) (raw : String) : Option String := (hookText (hookNames ctx e) raw).map trimmed
+
 /-- 意味: 名前 `key` のフックのうち実行されるものの SQL を、書かれた順に並べたもの。空白だけのものは、
 dbt が送らないので除く。 -/
 def hookSql (ctx : Context) (key : String) (e : Json) : List String :=
-  (((hooksOf key e).filter hookRuns).filterMap fun h => (h.getStr? "sql").bind fun raw => hookText (hookNames ctx e) raw).filter
+  (((hooksOf key e).filter hookRuns).filterMap fun h => (h.getStr? "sql").bind (hookSent ctx e)).filter
     (!blankText ·)
 
 /-- 意味: 実行されるフックのうち、送られる SQL を成果物から決められないもの。 -/
@@ -1702,16 +1707,13 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
     match h.getStr? "sql" with
     | none => some ("hook without SQL: config." ++ key, h.render)
     | some raw =>
-      match hookText (hookNames ctx e) raw with
+      match hookSent ctx e raw with
       | none => some ("hook with Jinja whose value is not in the artifact: config." ++ key ++
           " (what is missing is the compiled text of the hook: dbt writes the hook as it stands in the project. Read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, "
           ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
           ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
           ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
-      | some s => if !blankText s && s.toList.all pythonBlank then
-            some ("hook of white space that SQL does not know: config." ++ key ++ " (dbt sends no such hook; remove it)", Json.quote raw)
-          else if wholeText s then none
-          else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
+      | some s => if wholeText s then none else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
 /-- 意味: 契約を強制すると宣言されていること。 -/
 def enforced (e : Json) : Bool := (((configOf e).get? "contract").bind (·.get? "enforced")).bind Json.bool? == some true
@@ -5873,7 +5875,7 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [job] ++
         (hookSql ctx "post-hook" e).map ([.sql .after ·])) ∧
     ∀ key, ∀ s ∈ hookSql ctx key e, ∃ h ∈ hooksOf key e, hookRuns h = true ∧
-      ∃ raw, h.getStr? "sql" = some raw ∧ hookText (hookNames ctx e) raw = some s := by
+      ∃ raw, h.getStr? "sql" = some raw ∧ hookSent ctx e raw = some s := by
   refine ⟨fun path => ?_, fun key s hs => ?_⟩
   · unfold runsOf
     split
@@ -5893,19 +5895,19 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     exact ⟨h, hh, hr, raw, h1, h2⟩
 
 /-- 意味: 並び `sent` が、モデル `e` に `key` で書かれたフックのうち、dbt が実行するものの SQL のすべてを、書かれた順に並べたものから、空白だけのものを除いたものであること。
-どのフックの SQL も、名前の置き換え（`hookText`）で決まる。 -/
+どのフックの SQL も、名前の置き換えと、両端の空白を除くことで決まる（`hookSent`）。 -/
 def HooksSent (ctx : Context) (key : String) (e : Json) (sent : List String) : Prop :=
   ∃ texts : List String, sent = texts.filter (!blankText ·) ∧
-    texts.map some = ((hooksOf key e).filter hookRuns).map fun h => (h.getStr? "sql").bind (hookText (hookNames ctx e))
+    texts.map some = ((hooksOf key e).filter hookRuns).map fun h => (h.getStr? "sql").bind (hookSent ctx e)
 
 theorem hookSql_sent {ctx : Context} {key : String} {e : Json} (h : hookProblems ctx key e = []) : HooksSent ctx key e (hookSql ctx key e) := by
   refine ⟨_, rfl, ?_⟩
-  have h : ∀ x ∈ (hooksOf key e).filter hookRuns, ∃ s, (x.getStr? "sql").bind (hookText (hookNames ctx e)) = some s := fun x hx => by
+  have h : ∀ x ∈ (hooksOf key e).filter hookRuns, ∃ s, (x.getStr? "sql").bind (hookSent ctx e) = some s := fun x hx => by
     have hp := List.filterMap_eq_nil_iff.1 h x hx
     cases hs : x.getStr? "sql" with
     | none => rw [hs] at hp; cases hp
     | some raw =>
-      cases ht : hookText (hookNames ctx e) raw with
+      cases ht : hookSent ctx e raw with
       | none => simp only [hs, ht, reduceCtorEq] at hp
       | some s => exact ⟨s, ht⟩
   generalize (hooksOf key e).filter hookRuns = l at h
@@ -5913,7 +5915,7 @@ theorem hookSql_sent {ctx : Context} {key : String} {e : Json} (h : hookProblems
   | nil => rfl
   | cons x l ih =>
     obtain ⟨s, hs⟩ := h x List.mem_cons_self
-    rw [List.filterMap_cons_some (f := fun h : Json => (h.getStr? "sql").bind fun raw => hookText (hookNames ctx e) raw) hs, List.map_cons, List.map_cons, hs, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+    rw [List.filterMap_cons_some (f := fun h : Json => (h.getStr? "sql").bind (hookSent ctx e)) hs, List.map_cons, List.map_cons, hs, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 /-- **No hook is left out in silence.**
 

@@ -103,6 +103,8 @@ reading_phrase dbtHookSql (c : Adapter.Dbt.Context) (key : String) (e : Adapter.
 reading_phrase dbtHooksOf (key : String) (e : Adapter.Json) : "dbt のモデル{e}に書かれた、名前{key}のフックの一覧" := Adapter.Dbt.hooksOf key e
 reading_phrase dbtHookRuns (h : Adapter.Json) : "フック{h}が実行されるか（transaction が false でないか）" := Adapter.Dbt.hookRuns h
 reading_phrase hookTextOf (n : Adapter.HookNames) (raw : String) : "フックの SQL {raw}の、名前を{n}の値に置き換えた文字列（値の決まらない Jinja があれば値なし）" := Adapter.hookText n raw
+reading_phrase trimmedText (s : String) : "{s}の両端から、Python が空白とみなす文字を除いたもの" := Adapter.trimmed s
+reading_phrase dbtHookSent (c : Adapter.Dbt.Context) (e : Adapter.Json) (raw : String) : "dbt のモデル{e}のフックの SQL {raw}の、名前を値に置き換え、両端の空白を除いた、送られる文字列（値の決まらない Jinja があれば値なし、文脈は{c}）" := Adapter.Dbt.hookSent c e raw
 reading_noun hookNamesWord : "フックの中で使える名前" note "自分のテーブルを表す this、モデルを指す ref、ソースを指す source と、それぞれの値。" := Adapter.HookNames
 reading_phrase dbtHookNames (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}のフックの中で使える名前（文脈は{c}）" := Adapter.Dbt.hookNames c e
 reading_phrase hookNamesValue (n : Adapter.HookNames) (x : Adapter.HookName) : "{n}での、{x}の値（決まらなければ値なし）" := n.value x

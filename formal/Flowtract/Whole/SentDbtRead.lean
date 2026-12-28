@@ -18,7 +18,7 @@ theorem bind_ok {α β : Type} {x : Read α} {f : α → Read β} {b : β} (h : 
   | ok a => exact ⟨a, rfl, h⟩
 
 /-- 意味: 設定を読めたときに、設定のどの項目がどう読まれたか。 -/
-structure Parts (e : Json) (s : Settings) : Prop where
+structure Parts (e : Json) (render : String → String) (s : Settings) : Prop where
   this : need "an entry without relation_name" ((e.getStr? "relation_name").filter fun s => s.endsWith "`") = .ok s.this
   kind : kindOf e = .ok s.kind
   covered : covered e s.kind = .ok ()
@@ -34,11 +34,13 @@ structure Parts (e : Json) (s : Settings) : Prop where
   contract : contractOf e = .ok s.contract
   requireFilter : s.requireFilter = ((setting e "require_partition_filter").bind Json.bool? == some true)
   onChange : s.onChange = onChangeOf e
+  pre : s.pre = hooksOf e "pre-hook" render
+  post : s.post = hooksOf e "post-hook" render
   fullRefresh : s.fullRefresh = (setting e "full_refresh").bind Json.bool?
   options : optionsOf e (s.kind == .view) false = .ok s.options
   snapshot : (if s.kind == .snapshot then (snapshotOf e).map some else .ok none) = .ok s.snapshot
 
-theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) : Parts e s := by
+theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) : Parts e render s := by
   unfold Settings.ofEntry at h
   obtain ⟨_, h0, h⟩ := bind_ok h
   obtain ⟨_, h1, h⟩ := bind_ok h
@@ -61,7 +63,7 @@ theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h
     rename_i hk
     obtain ⟨_, h13, h⟩ := bind_ok h
     cases h
-    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl, rfl, ho, by simpa [hk] using h13⟩
+    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl, rfl, rfl, rfl, ho, by simpa [hk] using h13⟩
 
 /-! ## The settings one by one -/
 
