@@ -193,7 +193,10 @@ External obligations (not established by Lean):
   goal quantifies over is not established by Lean. A proof under an
   assumption about that state says nothing about whether the state in fact satisfies it. What the creation establishes and
   every run preserves holds after every sequence of runs (`Verify.Program.after_every_run`), provided that every one of
-  these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside.
+  these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside. Where one statement
+  writes the target, runs that stop partway are covered too (`Verify.Program.after_every_stop_once`), provided that a statement writes
+  all it writes or nothing, which is trusted, and that no statement of a stopped run ends after the next run began, which is
+  confirmed outside.
 * **Schema of the existing table of an incremental node**, and of an operation that keeps its own table (owner decision 2026-12-13,
   seventh directive). Which table must have which schema is derived from what the node makes: the types and the
   names of its output columns (`Pipeline.expectedTables`, `Pipeline.expectedTables_complete`). It is a premise of

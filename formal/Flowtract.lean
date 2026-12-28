@@ -51,6 +51,7 @@ import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Order
+import Flowtract.Words.Parts.Stopped
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Branches
@@ -347,6 +348,8 @@ import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Stopped
+import Flowtract.ParallelStopped
 import Flowtract.Verify.Branches
 import Flowtract.Verify.Reads
 import Flowtract.Verify.Toolbox

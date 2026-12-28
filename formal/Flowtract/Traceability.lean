@@ -72,6 +72,8 @@ import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Stopped
+import Flowtract.ParallelStopped
 import Flowtract.Verify.Unheld
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
@@ -4595,6 +4597,25 @@ def requirements : List Entry := [
                                                                                          situation := "「注文番号は重複しない」が、今日だけでなく、毎日の更新の後も続くことを求めている"
                                                                                          wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
         statements := [``Flowtract.Verify.Program.after_every_run, ``Flowtract.Verify.Program.after_every_run_parts, ``Flowtract.Verify.Program.postGoal_parts, ``Flowtract.Verify.Program.runGoal_parts, ``Flowtract.Verify.Halves.creation_alone_insufficient, ``Flowtract.Verify.Halves.preservation_alone_insufficient] },
+      { title := "対象を 1 つの文だけが書くなら、初回の作成で成り立ち、更新で保たれる性質は、途中で止まった実行を含めて、何回実行した後にも成り立つ",
+        description := {
+          summary := "正常に終わることを証明しても、権限の不足、容量の上限、中断などで、実行は途中で止まりうる。そのとき、終わった文の書いたものは残り、次の実行がそれを読む。対象を 1 つの文だけが書くなら、止まった実行の後の対象は、実行の前のままか、書き終えたものかのどちらかなので、成功した実行についての証明だけで足りる。"
+          scene := some {
+            who := "毎日更新されるテーブルの、障害の後の対応を決める責任者"
+            situation := "昨夜の実行が途中で止まり、今朝の実行が、残ったテーブルの上に更新を重ねた"
+            wants := "作り直さなくても、証明した性質が対象に成り立っていると言えるかを判断する" }
+          technical := "対象のほかのテーブルについては、別に述べる。止まった並行な実行が残す内容は、依存先から順に途中まで、文を 1 つずつ実行したものである（stopped_serial）。だから、そのような途中までの実行がどれも保つ性質は、テーブルの間の性質でも、止まった実行の後に残る（kept_across_stops）。"
+          limits := [.list [
+            "対象を複数の文で書くノードでは、文ごとの内容がどれも性質を満たすことの証明が、別に要る（after_every_stop の引数）。検証は、これを求めず、確かめもしない。",
+            "テーブルの間の性質についての定理は、読み書きの順序がすべて宣言されているパイプラインだけについて述べる。途中までの実行がどれも性質を保つことは、作者が示す。変換した問い合わせとの対応は証明していない。",
+            "対象のほかのテーブルについての前提は、止まった実行の次の実行でも、成り立たなければならない。",
+            "対象が、作るノードとの順序の決まらないテーブルを読むとき、対象が書き終わった後で、そのテーブルを作るノードが止まる場合は、定理の言う実行に含まれない。",
+            "パーティションのコピーは、1 つの文として扱っている。一部だけを写して止まった状態は含まない。"]]
+          trust := "1 つの文が、書くものをすべて書くか、何も書かないこと。"
+          confirm := [
+            { what := "止まった実行の文が、次の実行の始まった後に書き終えないことと、実行どうしが重ならないこと"
+              how := "止まった実行のジョブが終わったことを BigQuery のジョブの一覧で確かめてから、次の実行を始める。" }] },
+        statements := [``Flowtract.Verify.Program.after_every_stop_once, ``Flowtract.Verify.Program.after_every_stop, ``Flowtract.Verify.Program.halt_of_post, ``Flowtract.Parallel.stopped_serial, ``Flowtract.Parallel.kept_across_stops] },
       { title := "全件更新の処理が作成の処理と同じなら、全件更新の実行は、テーブルが無いときの作成の実行と同じ処理になる", description := { summary := "同じであるとは、変換した後の処理が同じ形であることをいう。証明目標は、テーブルが既にあって全件更新をする場合についても述べる。処理が同じなら、更新前の内容も読まないので、作成の場合と同じ議論で示せる。処理が違っても、全件更新のどの実行にも結果の同じ作成の実行があることを、証明を書く人が示せば、作成の場合の証明目標から全件更新の場合の証明目標が出る。事後条件については、要件の条件が、このノードの更新前の内容を取り除いた入力で成り立てば元の入力でも成り立つことも要る。結果が同じだと示せないときは、全件更新の処理についての議論が別に要る。読み取りは、全件更新のクエリを、作成のクエリと同じであってもそのまま持つ。",
                                                                                          scene := some {
                                                                                            who := "増分更新のテーブルの証明の手間を見積もる人"

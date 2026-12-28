@@ -60,6 +60,14 @@
 | `w_pastno` | 同じビューで、`mart.a` との順序が決まらない | 4 |
 | `w_pastaft`・`w_begin` | `mart.a` が、自分の前までの内容を読むビューを待つか、読む | 4 |
 
+順序の決まらない読み取りの読む側か作る側に、列や行を変えずに別の要素が触れるもの（`late.py`。`mart.r` が `mart.a` を、順序を宣言せずに読む）。
+
+| 入力 | 内容 | `translate` |
+|---|---|---|
+| `q_keyr` | 別の操作が、読む側の `mart.r` に主キーを付ける | 4（読む側に、問い合わせのほかのものが付くため） |
+| `q_keya` | 別の操作が、作る側の `mart.a` に主キーを付ける | 4（`mart.a` にほかに書くものがあるとして、読み取りの段階で断る） |
+| `q_fn`・`q_fnno` | 読む側が、別の操作の作る関数を呼ぶ | 4（読む側に、問い合わせのほかのものが付くため） |
+
 ## もう一度行うとき
 
 `Day/` に `Inputs.lean`、`Requirements.lean`、`Proofs.lean` を置いた Lean のプロジェクトを作り、`flowtract instruct --task prove` で `Day/Goals.lean` を作ってから、`flowtract verify` を動かす。対象は `demo-shop.mart.final`、定数は `Day.inputs`、`Day.systems`、`Day.evidence`。
