@@ -41,7 +41,7 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   | first {texts fading c s} : n.kind = .operation → n.incremental = none → b.present = false → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → (∀ t ∈ s.fading, t ∈ fading) →
       Chosen desk tables moved n b (createScript (fadingNode fading n) (startOf n moved tables) texts)
-  | again {texts fading c s own u s'} : n.kind = .operation → n.incremental = none → b.present = true → jobsOf n [] .create = .ok texts →
+  | again {texts fading c s own u s'} : n.kind = .operation → n.incremental = none → b.present = true → jobsOf n [] .create = .ok texts → KeepsOwn desk tables n texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s'.fading, t ∈ fading) →
       Chosen desk tables moved n b (updateScript (fadingNode fading n) (startOf n moved tables) own texts)
@@ -444,7 +444,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
           refine ⟨_, .script (.create hi hrf hb hj) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_right (by simp [hb])]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
-    | @keeps texts fading c s own u s2 hq hk hi hj hcr ho hm hu hf =>
+    | @keeps texts fading c s own u s2 hq hk hi hj hcr ho hm hu hf hw =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm
       -- the columns that the update reads its table with are those of the node
       have htypes : own.cols.filterMap (·.2.sql?) = n.columns.map (·.2) := by
@@ -462,7 +462,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
       | true =>
         have hu' := hu
         obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hu
-        refine ⟨_, .script (.again hk hi hb hj hcr ho hu' fun t ht => hf t (List.mem_append_right _ ht)) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_left hb]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T hT => ?_⟩
+        refine ⟨_, .script (.again hk hi hb hj hw hcr ho hu' fun t ht => hf t (List.mem_append_right _ ht)) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_left hb]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T hT => ?_⟩
         simp only [↓reduceIte]
         refine .script h3 fun its hits => right_update rfl (htypes ▸ hT rfl rfl) (hits _ List.mem_cons_self) fun m hm => hits m (List.mem_append_right _ hm)
       | false =>

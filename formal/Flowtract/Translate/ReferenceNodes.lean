@@ -286,6 +286,7 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+        (viewsWarning n.name ∉ d.warnings → ViewsClear l p cmds) ∧
         (∀ k, GoogleSql.Tree.Asserted k cmds all → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
@@ -293,8 +294,8 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
             (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ KeepsWritten (d.caseDecls cs p) E (fun E' => ∀ e, ¬ d.Ev cs p E' F (.error e)) is names t before texts start outs F.stored its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
-  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun k hall => ?_⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, fun k hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 k hall
   refine ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits => ⟨(k5 con E U F g1 g2 g3 g4 g5 its hits).2.1, ?_⟩⟩
   intro world hw normal x p' hj hp W P rd wr hW hS hP r hr code G Γ' hm k

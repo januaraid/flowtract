@@ -420,7 +420,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
-* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
+* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`）
+* `touched` — ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい（`Command.touched`） -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -452,6 +453,7 @@ structure Scope where
   owed : List (List String × KeyFact) := []
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
+  touched : List String := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -4360,7 +4362,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むテーブル（`visits`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4606,6 +4608,9 @@ theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Ta
       merge both [same, gone null], merge both [same, gone (call "$not" [null])], merge both [same, gone either], merge key [same, insert]].all refused &&
     [merge never [insert, gone since], merge never [insert, gone either], merge both [same, gone since], merge both [same, insert]].all accepted
 
+/-- 意味: 文 `c` が書くか、作るか、消すテーブルの名前。 -/
+def Command.touched (c : Command) : List String := c.writes ++ c.dropped
+
 /-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
   if c.isBeside then [] else (c.mentions.eraseDups.filter fun n => !(s.table? n).any (·.made)).map (·, c)
@@ -4686,6 +4691,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
+          touched := s.touched ++ x.1.flatMap Command.touched
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
@@ -4801,7 +4807,8 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf
+      touched := s.touched ++ (z.1.map Original.command).flatMap Command.touched }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -4827,6 +4834,11 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     x.2.visits = s.visits ++ x.1.flatMap s.visitsOf := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  rfl
+
+theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.touched = s.touched ++ x.1.flatMap Command.touched := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
 

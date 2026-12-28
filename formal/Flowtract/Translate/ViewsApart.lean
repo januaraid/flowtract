@@ -1,0 +1,141 @@
+import Flowtract.Translate.BranchesRun
+import Flowtract.Translate.Noted
+import Flowtract.GoogleSql.Tree.Script.ReferenceViews
+
+/-!
+# Flowtract.Translate.ViewsApart — no view of an earlier node shows a table that a script writes
+
+BigQuery evaluates a view when it is read, the model gives the content it had before the script. The translation computes whether that can make a difference (`viewsBefore`) and names every node for which it cannot say no
+(`viewsWarning`). `node_read` says of every other node: whatever a script of it writes, makes or drops, no view of a node before it names it. With `GoogleSql.Tree.still_of_apart` this is the premise about views, `World.Still`, of
+the theorems about the script as it is written.
+-/
+
+namespace Flowtract.Translate
+
+open Adapter (RawNode)
+open Flowtract.GoogleSql.Tree (Scope Command)
+
+theorem Items.touched {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s'.touched = s.touched ++ cs.flatMap Command.touched := by
+  induction h with
+  | nil => simp
+  | cons _ _ h3 _ ih => rw [ih, GoogleSql.Tree.item_touched (Desk.reads_ok h3), List.flatMap_append, List.append_assoc]
+
+theorem Jobs.touched {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s'.touched = s.touched ++ cs.flatMap Command.touched := by
+  induction h with
+  | nil => simp
+  | cons _ _ _ h4 _ ih => rw [ih, List.flatMap_append, ← List.append_assoc, ← h4.touched]; rfl
+
+/-- The script of a case is one of the scripts that were read for the node. -/
+theorem OfJobs.sent {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {b : GoogleSql.Core.Branch} {t before texts cs w}
+    (h : OfJobs desk ages tables moved n b t before texts cs w) (hk : n.incremental = none → n.kind.computed = false) : ∃ path, t = desk path ∧ Sent desk (aroundTables n tables) n path before texts := by
+  have made : ∀ {ts}, jobsOf n [] .create = .ok ts → creationOf n = .ok ts := fun {ts} hj => by
+    unfold creationOf
+    split
+    · rename_i e
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at e
+      rw [hk e.1] at e; cases e.2
+    · exact hj
+  cases h with
+  | operation _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
+  | script hc =>
+    cases hc with
+    | table _ hj => exact ⟨_, rfl, .create (made hj)⟩
+    | create _ _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
+    | first _ _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
+    | update hi _ _ hj hcr ho ht =>
+      obtain ⟨_, _, hjobs, -⟩ := hcr
+      exact ⟨_, rfl, .update (made hj) hjobs ho (.inl ⟨by rw [hi]; rfl, ht⟩)⟩
+    | refresh hi _ hf hj hcr ho ht =>
+      obtain ⟨_, _, hjobs, -⟩ := hcr
+      exact ⟨_, rfl, .refresh (made hj) hjobs ho hi hf ht⟩
+    | again hk' hi _ hj hw hcr ho =>
+      obtain ⟨_, _, hjobs, -⟩ := hcr
+      obtain ⟨cs1, s1, h1, h2⟩ := hw
+      obtain ⟨rfl, rfl⟩ := Jobs.unique h1 hjobs
+      exact ⟨_, rfl, .update (made hj) hjobs ho (.inr ⟨hi, hk', h2, rfl⟩)⟩
+
+/-- 意味: ノード `n` のスクリプトが書くテーブルを `ws` がすべて含み、`n` より前のどのノードのビューも `ws` のどれも指さないこと。`n` は、成果物の `raw` から来る。 -/
+def ApartFrom (d : Delivered) (desk : String → Desk) (tables : List Schema.Table) (raw : RawNode) (ws : List String) : Prop :=
+  (∀ path before texts, Sent desk (aroundTables raw tables) raw path before texts → ∀ cs s, Jobs (desk path) 0 before texts cs s → ∀ c ∈ cs, ∀ w ∈ c.touched, w ∈ ws) ∧
+    GoogleSql.Tree.viewsApart (d.trees.takeWhile (·.1 != raw.name)) ws = true
+
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+/-- **What a delivered node was read from, and what its scripts write.**
+
+意味は、`node_facts` と同じところから来る。答えが `viewsWarning` で名前を挙げないノードの、送るどのスクリプトについても、それが書くか、作るか、消すテーブルは、前のノードのどのビューも指さない。 -/
+theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables moved fades, queryOf cs raw = .ok sql ∧
+      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
+      (∀ w ∈ raw.beside, w ∉ d.trees.names) ∧
+      (queryOnly raw = false → viewsWarning n.name ∉ d.warnings → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  obtain ⟨rep, _, _, -, hrep, -, -, facts⟩ := node_facts h
+  cases hf.report.symm.trans hrep
+  obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
+  refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
+  obtain ⟨e, he, e1⟩ := hd.named n hn
+  obtain ⟨⟨n', hn', a1, a2, -⟩, g, x, snap, hx, hN⟩ := hd.made e he
+  obtain rfl : n' = n := by
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
+    obtain ⟨k', hk', rfl⟩ := List.mem_iff_getElem.1 hn'
+    have e : (d.nodes.map (·.name))[k']'(by simpa using hk') = (d.nodes.map (·.name))[k]'(by simpa using hk) := by simpa using a1.trans e1
+    have := (List.Nodup.getElem_inj (step_apart h).1).1 e
+    subst this; rfl
+  obtain ⟨moved, ho⟩ := hN.began
+  obtain ⟨m1, m2, -⟩ := hf.nodes _ hx
+  have m1 : e.raw ∈ f.static.content.nodes := hN.raw ▸ m1
+  obtain ⟨raw, b1, _, -, b2, -, -, -, -, _, _, _, -, -, -, -, -, -, -, -, -, -, b3, -⟩ := facts _ hn
+  obtain rfl : raw = e.raw := by
+    have h1 := Adapter.find_by_name _ hcons.unique e.raw m1
+    have h2 := Adapter.find_by_name _ hcons.unique raw b1
+    rw [b2, ← e1, h1] at h2
+    cases h2; rfl
+  refine ⟨_, m1, e1, snap, e.sql, e.tables, moved, e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩⟩
+  · rw [a2, ← hf.ages.1]; exact ho
+  · refine Bool.eq_false_iff.2 fun hc => quiet ?_
+    rw [← hf.ages.1] at hc
+    exact e1 ▸ hd.added e he hc
+  · intro path before texts hs cs s hj c hc w hw
+    obtain ⟨cs', s', h1, h2, -⟩ := (hd.scripted hf he hq).2.2 path before texts hs
+    obtain ⟨rfl, rfl⟩ := Jobs.unique h1 hj
+    refine h2.touched ?_
+    rw [hj.touched]
+    exact List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, hw⟩)
+  · obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
+    have : viewsBefore done e = true := by
+      cases hc : viewsBefore done e with
+      | true => rfl
+      | false => exact absurd (e1 ▸ hd.views e he hc) quiet
+    rw [ht]; exact this
+
+/-- **No view that stands before shows a table that the statements `cmds` write.**
+
+意味: 文 `cmds` が書くか、作るか、消すテーブルのすべてを含む名前 `ws` で、ノード `l` の、場合 `p` に置くどのビューの問い合わせも、`ws` のどれも、その名前でも、更新した後の内容の名前でも、読まないものがあること。 -/
+def ViewsClear (l : List CoreNode) (p : String → GoogleSql.Core.Branch) (cmds : List Command) : Prop :=
+  ∃ ws : List String, (∀ c ∈ cmds, ∀ w ∈ c.touched, w ∈ ws) ∧ ∀ y ∈ l.flatMap fun m => m.source.nodes m.name (p m.name), y.isView = true →
+    y.stmt.scan.only (GoogleSql.Tree.unshown ws) = true ∧ GoogleSql.Tree.unshown ws GoogleSql.Core.workName = true
+
+theorem views_clear (h : step sha i = .done format toFile d) {n : CoreNode} {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) {raw : RawNode} (hname : raw.name = n.name)
+    {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {p : String → GoogleSql.Core.Branch} {t before texts cs w}
+    (hj : OfJobs desk ages tables moved raw (p n.name) t before texts cs w) (hk : raw.incremental = none → raw.kind.computed = false)
+    (hv : ∃ ws, ApartFrom d desk tables raw ws) : ViewsClear l p cs := by
+  obtain ⟨ws, h1, h2⟩ := hv
+  obtain ⟨path, rfl, hs⟩ := hj.sent hk
+  obtain ⟨s, hjobs⟩ := hj.jobs
+  refine ⟨ws, h1 path before texts hs cs s hjobs, ?_⟩
+  intro y hy hy'
+  obtain ⟨m, hm, hy⟩ := List.mem_flatMap.1 hy
+  have hin : (m.name, m.source) ∈ d.trees.takeWhile (·.1 != raw.name) := by
+    have e : d.trees = l.map (fun m => (m.name, m.source)) ++ (n.name, n.source) :: r.map fun m => (m.name, m.source) := by unfold Delivered.trees; rw [hl]; simp
+    have hnd := (step_apart h).1
+    rw [hl, List.map_append, List.map_cons] at hnd
+    rw [e, List.takeWhile_append_of_pos fun x hx => ?_]
+    · exact List.mem_append_left _ (List.mem_map_of_mem hm)
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hx
+      rw [hname]
+      exact bne_iff_ne.2 ((List.nodup_append.1 hnd).2.2 _ (List.mem_map_of_mem hk) _ List.mem_cons_self)
+  have h3 := List.all_eq_true.1 (List.all_eq_true.1 h2 _ hin) _ (GoogleSql.Tree.Stage.nodes_views y hy hy')
+  exact Bool.and_eq_true_iff.1 h3
+
+end Flowtract.Translate

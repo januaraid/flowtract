@@ -11,7 +11,7 @@ import Flowtract.Translate.Warned
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
-import Flowtract.Translate.ReferenceSaid
+import Flowtract.Translate.ReferenceLive
 import Flowtract.Translate.Rights
 import Flowtract.Translate.Copied
 import Flowtract.Translate.Start
@@ -2182,12 +2182,12 @@ def requirements : List Entry := [
             "スクリプトが 1 つのジョブで送られること。いくつものジョブに分かれるノードについては、述べない。答えの警告（several_jobs）が、それがありうるノードの名前を挙げる。",
             "外の処理の答えが、宣言した数の列を持つことと、Flowtract が変数に付ける名前を持つテーブルが無いこと。",
             "Flowtract の加える文が、最初の文の前と最後の文の後の、キーの確認だけであること。行が期限で消えうるときと、ほかの者も書くテーブルを変えるときは、行を変える文を加えるので、含まない。答えの警告（statements_added）が、そのノードの名前を挙げる。",
-            "スクリプトの読むビューが、スクリプトの書くテーブルに依存しないこと（World.Still）。変換は確かめていない。",
+            "前のノードのビューが、スクリプトの書くテーブルを指さないこと。変換がこれを計算し、指すノードの名前を、答えの警告（written_table_in_view）が挙げる。挙げないノードについては、ビューを読むたびに計算しても成り立つ（step_live_run）。過去の版、ワイルドカードのテーブル、プロジェクトが宣言しないビューの内容は、スクリプトの書くものによって変わらないとしている。",
             "書かれたスクリプトの時刻と、外の処理の答えが、製品の 1 つの世界のものであること。契約で扱う処理について、これは証明しておらず、次の条件にしてある。",
             "パイプラインが失敗しえないこと。検証が成立したときに成り立つことを、この定理にはつないでいない。",
             "配列の変数、型の合わない定数、いくつもの文として読んだ文は、含まない。形ごとの状態は docs/script-forms.md にある。"]]
           trust := "解析器の答えが、書かれた文の構文と式の意味を表すこと。書かれたスクリプトの意味の規則が公式文書のとおりで、文書が述べないところでは BigQuery のすることをどれも許すこと。" },
-        statements := [``Flowtract.Translate.step_said_run, ``Flowtract.Translate.step_one_job] },
+        statements := [``Flowtract.Translate.step_said_run, ``Flowtract.Translate.step_live_run, ``Flowtract.Translate.step_one_job] },
       { title := "書かれたスクリプトの中の、契約で扱う処理の答えは、どの時刻のものも、検証の対象にした 1 つの世界の答えに入る",
         description := {
           summary := "契約で扱う関数を、スクリプトの中で何度も呼ぶとき、呼ぶたびに違う答えが返りうる。そのどれもが、検証の対象に入っていることを求める。"

@@ -364,6 +364,10 @@ theorem stageOf_forms (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tre
 theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .view) = false := by
   cases k <;> simp_all [Dependency.NodeKind.computed]
 
+/-- 意味: 操作 `n` の文字列 `texts` を、テーブルが無いところから読んだ文の並びが、自分のテーブルの前の内容を持ち越すもの（`keepsOwn`）であること。 -/
+def KeepsOwn (desk : String → Desk) (tables : List Schema.Table) (n : RawNode) (texts : List String) : Prop :=
+  ∃ cs s, Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s ∧ keepsOwn n cs = true
+
 /-- **Where the trees of a node come from.**
 
 意味: ノード `n` の処理の木 `source` の出どころ。`tables` は、解析のときに宣言した、依存先のテーブル。`moved` は、名前を
@@ -412,7 +416,7 @@ inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List 
       (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → OriginWith snap desk ages tables moved n sql s.fading (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
-      (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → OriginWith snap desk ages tables moved n sql fading (.update c u none)
+      (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → KeepsOwn desk tables n texts → OriginWith snap desk ages tables moved n sql fading (.update c u none)
 
 /-- 意味: 渡される木 `source` が、ノード `n` の送る文字列への答えと、Flowtract の作った表と変数とから作られていること（`OriginWith`）。文が分割の期限を設定したテーブルの並びは、どれでもよい。 -/
 def Origin (snap : Bool) (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) (source : GoogleSql.Tree.Stage) : Prop :=
@@ -878,7 +882,7 @@ theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables :
 
 theorem keptStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {ages : List Schema.Table} {x : Mentioned} {tables : List Schema.Table}
     {texts fading : List String} {d : Done} {cols ex} (hq : queryOnly x.node = false) (hv : x.node.kind = .operation) (hi : x.node.incremental = none)
-    (hc : jobsOf x.node [] .create = .ok texts)
+    (hc : jobsOf x.node [] .create = .ok texts) (hw : KeepsOwn desk tables x.node texts)
     (h : keptStep sha desk D moved tables x (startOf x.node moved tables) texts fading = .ok (.done d cols ex)) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ OriginWith false desk ages tables moved x.node x.sql d.fading d.source ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
   unfold keptStep at h
@@ -901,7 +905,7 @@ theorem keptStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
             split at h
             · cases h
             · obtain ⟨e1, e2, e3, ⟨e4, e6⟩, e5⟩ := scripted_done h
-              exact ⟨e1, e2, e3, e4 ▸ e6 ▸ .keeps hq hv hi hc (Script.read_ends h1) ho hm (Script.read_ends h2) (by simpa [or_imp, forall_and] using hf), e5⟩
+              exact ⟨e1, e2, e3, e4 ▸ e6 ▸ .keeps hq hv hi hc (Script.read_ends h1) ho hm (Script.read_ends h2) (by simpa [or_imp, forall_and] using hf) hw, e5⟩
       · cases h
 
 theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table}
@@ -922,10 +926,11 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
       split at h
       · cases h
       · split at h
-        · split at h
+        · rename_i hw
+          split at h
           · split at h
             · cases h
-            · exact keptStep_done hq hv hi hc h
+            · exact keptStep_done hq hv hi hc ⟨_, _, Desk.jobs_ok h1, hw⟩ h
           · cases h
         · split at h
           · exact absurd h stopReasons_ne

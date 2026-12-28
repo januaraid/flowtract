@@ -56,7 +56,7 @@ theorem verified_written (i : Input) (L : Project)
 | 入力の内容が、文の間で変わらない | `step_said_run`、`step_branches_run` の `F` | なくす（`History` で述べる。3 の 2） | 残る。それまで、答えの文に名前を挙げる（b4fc273e） |
 | 書いた行が、実行の間に期限で消えない。加えた文が、行を変えない | `Asserted k cmds all` | 定理（`Script.Free` を通す。3 の 3） | 残る。それまで、警告 `statements_added` がノードの名前を挙げる |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
-| スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 定理（変換の確認 `besideFault?` と、依存の順から） | 残る |
+| スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、警告 `written_table_in_view` が名前を挙げる |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |
 | `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 前提の文との結び付きは済（`World.Alterable`、`alter_told`）。変換の確認は残る |
 | 読み飛ばした文が成功する | `World.Confirmed` | 示す前提（`Delivered.statementPremises`） | 済 |

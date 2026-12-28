@@ -18,4 +18,8 @@ def heldNotice : String :=
 def jobsNotice : String :=
   "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written is proved, for the forms of scripts that the guide names, only where all of them are sent as one job. For this node it is proved of the statements as Flowtract read them, one job after the other. Confirm this node by a review of the goals"
 
+/-- 意味: 前のノードのビューが、ノードのスクリプトの書くテーブルを指すときに、変換に載せる文。 -/
+def viewsNotice : String :=
+  "a view of an earlier node of the pipeline reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement which reads the view finds what this node wrote. The proof that the goals permit every result of the statements as they are written does not cover this node. Confirm outside that no statement of the node reads such a view after it wrote the table, or read the table itself instead of the view"
+
 end Flowtract.Translate

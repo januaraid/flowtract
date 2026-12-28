@@ -1,6 +1,7 @@
 import Flowtract.Translate.Lines
 import Flowtract.Translate.BranchesRun
 import Flowtract.Translate.Rollback
+import Flowtract.Translate.ViewsApart
 
 /-!
 # Flowtract.Translate.StepBranches — the branches of the scripts of a delivered translation
@@ -141,21 +142,21 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+        (viewsWarning n.name ∉ d.warnings → ViewsClear l p cmds) ∧
         (∀ k, GoogleSql.Tree.Asserted k cmds all → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             (names.length = all.length ∧ names.Nodup ∧ ∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
-  obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
+  obtain ⟨rep, ds, cs', hrep, hds, hc', facts⟩ := node_read h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6, -, -, told⟩ := facts n hn
-  -- where the answer does not name the node, the tables its statements give an expiration are none
-  obtain ⟨fades, a5, quiet⟩ := a5.quiet told
+  obtain ⟨raw, a1, a2, snap, sql, tables, moved, fades, a4, a5, quiet, a6, clear⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, fades, a4, a5, ?_⟩
-  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, hsp, ⟨h6, h7⟩, h5⟩
+  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 a6 (p n.name) with
+    ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, ⟨hq, hkind⟩, h2, h3, h4, hsp, ⟨h6, h7⟩, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun k hall => ?_⟩
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun hw => views_clear h hl a2 h1 hkind (clear hq hw), fun k hall => ?_⟩
   obtain ⟨s, hjobs⟩ := h1.jobs
   obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
   have shorter : k + cmds.length ≤ all.length := by obtain ⟨a, b, rfl, rfl, -⟩ := hall; simp only [List.length_append]; omega
@@ -180,7 +181,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     exact (List.nodup_append.1 hnd).2.2 m (List.mem_flatMap.2 ⟨k, hk, hk'⟩) m (List.mem_append_left _ hm) rfl
   have besides : ∀ m ∈ besideOf raw tables, its.lookup m = none := fun m hm => old m fun k hk hk' => by
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hm
-    exact (a6 _ (besideTables_stored hx).2).1 (within (before' hk) hk')
+    exact a6 _ (besideTables_stored hx).2 (within (before' hk) hk')
   have novars := (Bool.and_eq_true_iff.1 (step_separate h hc).noVariables).2
   have held : Around.Held F.stored its raw tables := by
     refine ⟨fun x hx => ⟨besides _ (List.mem_map_of_mem hx), beside_laid hb hx⟩, fun m hm => ⟨old m fun k hk hk' => ?_, ?_⟩⟩
@@ -299,7 +300,7 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
             KeepsBranches t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
-  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, -, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun con E U F g1 g2 g3 g4 g5 its hits k hall normal => ?_⟩
   obtain ⟨is, -, -, k5⟩ := k4 k hall
   exact ((k5 con E U F g1 g2 g3 g4 g5 its hits).2.2 normal).branches
