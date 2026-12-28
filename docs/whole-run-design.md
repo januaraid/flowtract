@@ -56,7 +56,7 @@ Definitions, each with a sentence for a person in the file:
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
   written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
   A `BEGIN ... END` without a handler is the sequence of the acts in it, so a view that a block makes needs no form of its own.
-  Only the case of a node of one query is written of both.
+  Both have a case for a query and one for a script. `step_scripts_heard` (HeardOf.lean) ties the answers about a script to what the step of this run asked. What the answers say of a script is a second parameter of `Tells` (`Writes`). Open: no such relation is given yet.
 
 Other results:
 
@@ -65,6 +65,12 @@ Other results:
   rows, rows computed several times: GoogleSql/Tree/WrittenForm.lean, printed by `step_written_forms`), not from Flowtract's plan. So a premise that is no longer printed breaks the proof.
 - `run_occurs`, `premises_met` (Occurs.lean): all hypotheses of `one_table_verified` about the artifact's node, the analyzer, the run, the premises, the names and the author's assumptions hold together, for every plain table of an artifact, every content of the inputs, clock, undetermined value and external answer that suits
   the premises in the sense of the goals, and for a target that is absent, a table with rows, or a view.
+- `jobs_chain` (Chain.lean): the jobs of a node whose acts are all statements are, in the record of a run, its written jobs one after the other. If the node did not end normally, some job fails, breaks off with BREAK or CONTINUE, never ends (`Code.Breaks`: `Reference.jobs_permit` answers each with a failure of what was read), or
+  is `ChainAstray`. The two cases of that, and what is shown of them (Astray.lean):
+  - a statement writes a name that a view or another kind of object has. It was found there, not made by the job (`clash_found`); it stood there before the run or another node left it (`found_stood`); so it does not happen where neither is so (`clash_none`). `Adapter.plainObjectsPremise` says it for the names of Dataform nodes and kinds other than a view, the lines on the expected columns
+    for a table found before an update. Open: a table that only the author's text names.
+  - a place permits no outcome. An accepted query or expression has one where its tables can be read, in a job without variables and functions of its own (`query_speaks`, `eval_speaks`), and so has a CREATE OR REPLACE TABLE of it (`create_speaks`). Open: places that read a variable or a function of the script, computed texts without a reading, a CALL of a procedure of which nothing is
+    known, and the whole script at once.
 - `Dml.outcome` (GoogleSql/Tree/Script/ReferenceChanges.lean): INSERT, UPDATE, DELETE, TRUNCATE and MERGE have an outcome if every part fits (`Dml.Fits`), as `Stmt.outcome` says for a query.
 
 ### Trust: the fields of `Lawful`

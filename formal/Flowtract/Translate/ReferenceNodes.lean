@@ -48,7 +48,9 @@ theorem nodeOf_nodup {names : List String} {is : List Nat} (h1 : is.Pairwise (·
 def CanAt (D : Decls) (world : Nat → Nat → String → GoogleSql.Core.World) (names : List String) (is : List Nat) (i j : Nat) (M : Meaning) : Prop :=
   ∃ k u, M = (GoogleSql.Tree.meaning D (world j k (nodeOf names is i)) (nodeOf names is i)).on u
 
-/-- 意味: 1 つの SQL の文から作ったノードが、番号 `ρ` の時点の、同じ内容を見つけること。 -/
+/-- **Only the moment of the tables is tied.** The clock, the random values and the answers of outside processing are chosen for each node, so a calculation in front of a statement may have others than the statement: more runs are asked of the goals than happen, and none is lost.
+
+意味: 1 つの SQL の文から作ったノードが、番号 `ρ` の時点の、同じ内容を見つけること。時計、乱数、外の処理の答えは、ノードごとに選ぶ。 -/
 def Tied {β : Type} (T : Nat → β) (ρ : String → Nat) : Prop := ∀ a b, GoogleSql.Tree.statementOf a = GoogleSql.Tree.statementOf b → T (ρ a) = T (ρ b)
 
 /-- **A moment for every node, from those of the statements that were read.**
@@ -436,7 +438,7 @@ theorem numbers_rise : ∀ {cs : List GoogleSql.Tree.Command} {k i : Nat} {a : G
     exact h3 hb j m' (by omega) (by simpa using hm)
 
 /-- **What was read for two statements stands for two written statements.** `is`: where the statements that were read stand in the verified list `cs`. A calculation in front of an UPDATE or a MERGE (`Command.isBeside`) is none of them: it has
-the number of the statement behind it, so its node finds what that statement finds (`Tied`). -/
+the number of the statement behind it, so its node finds what that statement finds (`Tied`, which ties the tables and not the clock, random values or outside answers). -/
 theorem names_apart {cs : List GoogleSql.Tree.Command} {names : List String} (h : GoogleSql.Tree.Script.together cs names = true) (hl : names.length = cs.length)
     {is : List Nat} (h1 : is.Pairwise (· < ·)) (h2 : ∀ k ∈ is, ∃ a, cs[k]? = some a ∧ a.isBeside = false) :
     ∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j := by

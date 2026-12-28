@@ -413,7 +413,10 @@ def Course.Open (c : Course) (u : Nat) : Prop := c.begins ≤ u ∧ ∀ e l, c.f
 def Site.Faded (s : Site) (u : Nat) (x : Key) (h h' : Option (Option Thing)) : Prop :=
   h' = h ∨ ∃ n cs l l', x = .table n ∧ h = some (some (.rows cs l)) ∧ h' = some (some (.rows cs l')) ∧ Thinned (fun r => ∃ j, j ≤ u ∧ s.gone j n r) l l'
 
-/-- 意味: 時刻 `u` に、名前 `x` に在るのが `h` であってよいこと。最後に書いたノードが残したものか、始まりの内容で、期限によって消えてよい行は、消えていてもよい。 -/
+/-- **More is permitted than happens.** Which rows are gone is chosen anew for every moment, so a row that was gone at one moment may be there again at a later one. No row comes back in BigQuery; a claim about every such record holds of the real ones among them.
+
+意味: 時刻 `u` に、名前 `x` に在るのが `h` であってよいこと。最後に書いたノードが残したものか、始まりの内容で、期限によって消えてよい行は、消えていてもよい。
+どの行が消えているかは、時刻ごとに選ぶ。前に消えていた行が、後の時刻に在る記録も許す。 -/
 def Record.Holds (s : Site) (r : Record) (u : Nat) (x : Key) (h : Option (Option Thing)) : Prop := ∃ h0, r.Last s.start u x h0 ∧ s.Faded u x h0 h
 
 /-- 意味: 時刻 `u` に、`k` のほかのノードが途中で、名前 `x` に、その途中の内容を残していてもよいこと。送る文が 1 つのノードは、終わるまで何も残さない。意味を言えない文字列を送るノードは、どの名前にも書きうる。 -/
