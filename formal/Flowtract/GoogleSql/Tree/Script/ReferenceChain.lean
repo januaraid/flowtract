@@ -62,6 +62,27 @@ structure Between (lasts : String → Bool) (P : String → Bool) (Γ : Scene) (
   left : ∀ n x, lasts n = false → Γ.holds n (some x) → P' n = true
   holds : ∀ n x, Γ.holds n x → Γ'.holds n (if lasts n = true then x else none)
 
+open Classical in
+/-- After any job that leaves no transaction open there are such names and such a scene: the names of the temporary tables the job can have left are used up, so that the only thing asked of the next job is that it does not make them again.
+
+題名: 開いたトランザクションを残さないどのジョブの後にも、次のジョブの前に見えるものを定められる
+
+変数:
+* `P` — ジョブの使わない名前
+* `Γ` — ジョブの後に見えるもの
+* `lasts` — ジョブが終わっても残る名前 -/
+theorem between_some (lasts P : String → Bool) {Γ : Scene} (h : Γ.saved = none) : ∃ P' Γ', Between lasts P Γ P' Γ' :=
+  ⟨fun n => P n || (!lasts n && decide (∃ x, Γ.holds n (some x))),
+    { Γ with vars := [], funs := Γ.funs.filter (lasts ·.1), procs := Γ.procs.filter (lasts ·.1), zone := none, depth := 0, callers := [], saved := none, holds := ⟨fun n y => ∃ x, Γ.holds n x ∧ y = if lasts n = true then x else none, fun {n _ _ _} hg ⟨x, hx, e⟩ => by
+      by_cases hl : lasts n = true
+      · rw [ite_eq_left hl] at e; subst e; exact ⟨_, Γ.holds.fewer hg hx, by rw [ite_eq_left hl]⟩
+      · rw [ite_eq_right hl] at e; cases e⟩ },
+    { closed := h, vars := rfl, funs := rfl, procs := rfl, zone := rfl, depth := rfl, callers := rfl, saved := rfl
+      more := fun n hn => by simp [hn]
+      same := fun n hl hn => by simpa [hl] using hn
+      left := fun n x hl hx => by simp only [hl, Bool.not_false, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq]; exact .inr ⟨x, hx⟩
+      holds := fun _ x hx => ⟨x, hx, by rfl⟩ }⟩
+
 theorem lookup_filter {β : Type} {f : String → Bool} {n : String} : ∀ {l : List (String × β)}, (l.filter (f ·.1)).lookup n = if f n = true then l.lookup n else none
   | [] => by split <;> rfl
   | (m, x) :: l => by

@@ -116,6 +116,20 @@ theorem Overdue.mono {L L' : String → Prop} {all : List Command} {world : Nat 
     (hL : ∀ n, L n → L' n) (hg : ∀ j n r, gone' j n r → gone j n r) : Overdue L' all world gone' :=
   fun j n r hr => have a := h j n r (hg j n r hr); ⟨a.1, hL n a.2.1, a.2.2⟩
 
+/-- **The third part of `Overdue` is a choice, and no premise about a run.** Whoever takes the worlds from a run takes the clock of a world from its time alone; then the third part holds, and what is asked of the rows is all that is left.
+
+題名: 時刻ごとに 1 つの時計から作った世界では、期限について求めることは、消える行についてのことだけである
+
+変数:
+* `clock` — 時刻ごとの時計。`h`: 世界の時計が、その時刻の時計であること
+* `L`、`all`、`world`、`gone` — `Overdue` のとおり -/
+theorem overdue_clock {L : String → Prop} {all : List Command} {world : Nat → Nat → String → GoogleSql.Core.World} {gone : Nat → String → List GoogleSql.Core.Value → Prop} {clock : Nat → GoogleSql.Core.Clock}
+    (h : ∀ j k n, (world j k n).env.toClock = clock j) (hr : ∀ j n r, gone j n r → GoogleSql.Tree.ofVariable n = false ∧ L n ∧ ∀ (t : Target) (f : Fading), t.loseRows f ∈ all → t.name = n → f.May (clock j).now (GoogleSql.Tree.store r)) :
+    Overdue L all world gone := fun j n r hg =>
+  have now : ∀ i k m, (world i k m).env.now = (clock i).now := fun i k m => congrArg GoogleSql.Core.Clock.now (h i k m)
+  have a := hr j n r hg
+  ⟨a.1, a.2.1, fun i k m k' m' => (now i k m).trans (now i k' m').symm, fun t f ht hn k m => now j k m ▸ a.2.2 t f ht hn⟩
+
 theorem gapsOf_at {G : Meaning → Perish} {last g : Perish} : ∀ {cs : List (Meaning × Command)} {i : Nat}, (gapsOf G last cs)[i]? = some g → g = goneBefore G last (cs.drop (i + 1))
   | _ :: _, 0, h => (Option.some.inj h).symm
   | _ :: cs, _ + 1, h => gapsOf_at (cs := cs) h
