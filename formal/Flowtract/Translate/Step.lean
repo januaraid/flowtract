@@ -4020,6 +4020,10 @@ def Done.usesNow (nodes : List RawNode) (done : List Done) (d : Done) : List Ada
 def Done.meets (nodes : List RawNode) (done : List Done) (d : Done) : List (Adapter.Made × List String) :=
   if queryOnly d.raw then (d.usesNow nodes done).map (·, []) else d.met.flatMap fun u => (madeOf (Adapter.viewNames nodes) u.1).map (·, u.2)
 
+/-- 意味: プロジェクトの外で作り、契約で述べるものについて、確かめることの説明。`Adapter.noInterferencePremise` が求めることと同じ。 -/
+def madeOutsideText : String :=
+  ". It then has to be there before every run, the first included, must not be replaced or dropped during a run, and every version of it, each retrained model included, has to satisfy the contract: the output columns, the types and whatever else the contract promises"
+
 /-- 意味: 使うものを作る要素が、ノードより先に終わると決まっていないことの説明。 -/
 def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String := (match t with
   | .after => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++ " of the project, which runs after the node. " ++
@@ -4027,7 +4031,7 @@ def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String
   | _ => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++
       " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ name ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)") ++
   match o with
-  | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract"
+  | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract" ++ madeOutsideText
   | _ => ""
 
 /-- 意味: ノード自身の文が作りうるものを、それより前の文が確かに作ったと分からない文が使うことの説明。 -/
@@ -4043,7 +4047,7 @@ def ownMakerText (o : Adapter.Made) : String :=
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
     " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
-    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
+    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract" ++ madeOutsideText
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
