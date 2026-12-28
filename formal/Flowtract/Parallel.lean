@@ -490,4 +490,91 @@ theorem untouched {js : List (Job V)} (hn : (js.map (·.name)).Nodup) {s : Conte
         obtain rfl := job_unique hn hj hm e; omega
       simpa [put, e] using hd
 
+/-! ## A part of a project -/
+
+/-- 意味: 並び `js` のどれかの文が、テーブル `t` を読むか書くこと。 -/
+def touches (js : List (Job V)) (t : String) : Prop := ∃ j ∈ js, ∃ v ∈ j.stmts, t ∈ v.reads ∨ t ∈ v.writes
+
+/-- The dependencies of the part may be written down in another way, as long as each is an order that the project keeps.
+
+意味: プロジェクトの全体 `ps` のうちの一部 `js` で、どのノードも同じ文を送り、`js` に書いた依存先は、どれも、全体の宣言された依存をたどって先に来るもので、ほかのノードは、`js` の文が読むテーブルにも書くテーブルにも書かないこと。 -/
+structure Part (ps js : List (Job V)) : Prop where
+  names : (ps.map (·.name)).Nodup
+  mine : (js.map (·.name)).Nodup
+  same : ∀ j ∈ js, ∃ p ∈ ps, p.name = j.name ∧ p.stmts = j.stmts
+  order : ∀ j ∈ js, ∀ m ∈ js, m.name ∈ j.deps → Earlier (waits ps) m.name j.name
+  others : ∀ p ∈ ps, p.name ∉ js.map (·.name) → ∀ u ∈ p.stmts, ∀ t ∈ u.writes, ¬touches js t
+
+/-- 意味: 全体の実行の状態 `c` と、一部の実行の状態 `c'` が、一部のノードの進み具合と、一部の文が読み書きするテーブルの内容で、同じこと。 -/
+structure Agrees (js : List (Job V)) (c c' : State V) : Prop where
+  ended : ∀ j ∈ js, c'.ended j.name = c.ended j.name
+  running : ∀ j ∈ js, (c.running j.name = none ∧ c'.running j.name = none) ∨
+    ∃ r r', c.running j.name = some r ∧ c'.running j.name = some r' ∧ ∀ t, touches js t → r t = r' t
+  now : ∀ t, touches js t → c.now t = c'.now t
+
+/-- **A run of the project is, on the nodes of the closure, a run of the closure.**
+
+題名: プロジェクトの全体の、並行に動く実行は、ほかのノードが読み書きするテーブルに書かない一部のノードについて見れば、その一部だけの、並行に動く実行である
+
+変数:
+* `ps` — プロジェクトのすべてのノード。アサーションを含む
+* `js` — その一部。例: 対象の依存閉包
+* `s` — 実行の前の内容
+* `c` — 全体の実行のどこかの状態 -/
+theorem part_reaches {ps js : List (Job V)} (hp : Part ps js) {s : Contents V} {c : State V} (h : Reaches ps s c) : ∃ c', Reaches js s c' ∧ Agrees js c c' := by
+  induction h with
+  | start => exact ⟨.start s, .start, fun _ _ => rfl, fun _ _ => .inl ⟨rfl, rfl⟩, fun _ _ => rfl⟩
+  | @step c d h hstep ih =>
+    obtain ⟨c', h', a⟩ := ih
+    have hd := Reaches.step h hstep
+    cases hstep with
+    | @begins p hpm hr hlt hdeps =>
+      by_cases hin : p.name ∈ js.map (·.name)
+      · obtain ⟨j, hj, e⟩ := List.mem_map.1 hin
+        obtain ⟨p', hp', e1, e2⟩ := hp.same j hj
+        obtain rfl := job_unique hp.names hp' hpm (e1.trans e)
+        have hr' : c'.running j.name = none := by
+          rcases a.running j hj with h | ⟨r, r', h, -⟩
+          · exact h.2
+          · rw [e, hr] at h; cases h
+        refine ⟨_, .step h' (.begins hj hr' (by rw [a.ended j hj, e, ← e2]; exact hlt) fun m hm hmd => ?_), a.ended, fun x hx => ?_, a.now⟩
+        · obtain ⟨q, hq, e3, e4⟩ := hp.same m hm
+          rw [a.ended m hm, ← e4, ← e3]
+          exact ended_before (x := p'.name) hp.names hd hq (e3 ▸ e ▸ hp.order j hj m hm hmd) (.inr (by simp [put]))
+        · by_cases ex : x.name = j.name
+          · refine .inr ⟨c.now, c'.now, by simp [put, ex, e], by simp [put, ex], a.now⟩
+          · simpa [put, ex, ← e] using a.running x hx
+      · refine ⟨c', h', a.ended, fun x hx => ?_, a.now⟩
+        have ex : x.name ≠ p.name := fun ex => hin (ex ▸ List.mem_map_of_mem hx)
+        simpa [put, ex] using a.running x hx
+    | @finishes p r o u hpm hr hu hrun =>
+      by_cases hin : p.name ∈ js.map (·.name)
+      · obtain ⟨j, hj, e⟩ := List.mem_map.1 hin
+        obtain ⟨p', hp', e1, e2⟩ := hp.same j hj
+        obtain rfl := job_unique hp.names hp' hpm (e1.trans e)
+        obtain ⟨r', hr', hs⟩ : ∃ r', c'.running j.name = some r' ∧ ∀ t, touches js t → r t = r' t := by
+          rcases a.running j hj with h | ⟨r0, r', h1, h2, h3⟩
+          · rw [e, hr] at h; cases h.1
+          · rw [e, hr] at h1; cases h1; exact ⟨r', h2, h3⟩
+        have hu' : j.stmts[c'.ended j.name]? = some u := by rw [a.ended j hj, ← e2, e]; exact hu
+        have hmem := List.mem_of_getElem? hu'
+        refine ⟨_, .step h' (.finishes hj hr' hu' (u.run_reads (fun t ht => hs t ⟨j, hj, u, hmem, .inl ht⟩) hrun)), fun x hx => ?_, fun x hx => ?_, fun t ht => ?_⟩
+        · by_cases ex : x.name = j.name
+          · have := a.ended j hj
+            rw [e] at this
+            simp [put, ex, e, this]
+          · simpa [put, ex, ← e] using a.ended x hx
+        · by_cases ex : x.name = j.name
+          · exact .inl ⟨by simp [put, ex, e], by simp [put, ex]⟩
+          · simpa [put, ex, ← e] using a.running x hx
+        · by_cases hw : t ∈ u.writes
+          · simp [Stmt.write, hw]
+          · simpa [Stmt.write, hw] using a.now t ht
+      · refine ⟨c', h', fun x hx => ?_, fun x hx => ?_, fun t ht => ?_⟩
+        · have ex : x.name ≠ p.name := fun ex => hin (ex ▸ List.mem_map_of_mem hx)
+          simpa [put, ex] using a.ended x hx
+        · have ex : x.name ≠ p.name := fun ex => hin (ex ▸ List.mem_map_of_mem hx)
+          simpa [put, ex] using a.running x hx
+        · exact (write_other fun hw => hp.others p hpm hin u (List.mem_of_getElem? hu) t hw ht).trans (a.now t ht)
+
 end Flowtract.Parallel
