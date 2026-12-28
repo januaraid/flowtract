@@ -84,6 +84,7 @@ import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
+import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
@@ -219,7 +220,7 @@ import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Convert
 import Flowtract.GoogleSql.Tree.Clean
-import Flowtract.GoogleSql.Tree.Vary
+import Flowtract.GoogleSql.Core.Vary
 import Flowtract.GoogleSql.Tree.Doc
 import Flowtract.GoogleSql.Tree.CleanRows
 import Flowtract.GoogleSql.Tree.Realize
