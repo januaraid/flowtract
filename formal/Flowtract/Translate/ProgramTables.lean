@@ -4,7 +4,7 @@ import Flowtract.Translate.StepSound
 # Flowtract.Translate.ProgramTables — what a delivered translation hands to the contract of a program
 
 `step_hands`: for every table a program makes, in every delivered translation, the statement that is verified hands every row of every declared dependency to the contract,
-as often as it is there, with the values of its columns in the types of the contract, and its rows are the answer of the contract.
+unchanged and as often as it is there, and its rows are the answer of the contract.
 -/
 
 namespace Flowtract.Translate
@@ -14,9 +14,9 @@ open Flowtract.GoogleSql.Tree (HandedRows)
 
 variable {sha : ByteArray → String} {i : StepInput}
 
-/-- 題名: 渡された変換では、プログラムが作るどのテーブルでも、宣言された依存先のすべての行が、契約の述べる入力の列にそろえて、同じ数だけ契約に渡り、テーブルの行は、契約の答えの行そのものである
+/-- 題名: 渡された変換では、プログラムが作るどのテーブルでも、宣言された依存先のすべての行が、変わらずに同じ数だけ契約に渡り、テーブルの行は、契約の答えの行そのものである
 
-`ps` は、渡る行の、依存先ごとの出どころである。初めの列は依存先の名前、契約の入力の列のうちその依存先のものは、宣言された列の値そのもの（契約の型が列の型と違えば、それを契約の型へ変換した値）、ほかの依存先のものは NULL になる（`handedParts`）。
+`ps` は、渡る行の、依存先ごとの出どころである。初めの列は依存先の名前、契約の入力の列のうちその依存先のものは、宣言された列の値そのもの（契約の型は、列の型と同じ。`takenFrom_same`）、ほかの依存先のものは NULL になる（`handedParts`）。
 実行の前の状態を持つ依存先は、実行の後の内容（`now`）が渡る。
 
 述べていないこと: プログラムが契約を満たすこと。依存先の読み取りが失敗した実行。渡る行の順序。依存先の行かこのテーブルの行が期限で消えうるとき（`loses`）の、消えうる行を書き加えた後の文について。そのときは、
@@ -47,7 +47,7 @@ theorem step_hands {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
           (loses raw tables = true → ∃ q, r = reading moved q (losing raw tables s)) ∧
           ∀ x, x = (if loses raw tables then (s, id) else (r, now moved)) → ∃ ps, handedParts x.2 c raw.declaredDeps tables = some ps ∧
             ∀ (D : GoogleSql.Tree.Decls) (E : GoogleSql.Core.RunWorld) T t, D.externs = externs cs → GoogleSql.Tree.Stmt.Ev (GoogleSql.Tree.meaning D (E.at n.name) n.name) T x.1 (.ok t) →
-              ∃ rows given site u, HandedRows (GoogleSql.Tree.meaning D (E.at n.name) n.name) T ps rows ∧ given.Perm rows ∧ E.ext site (nodeCallee n.name) ⟨[], given⟩ = .ok u ∧ t.Perm u) := by
+              ∃ rows given site u, HandedRows T ps rows ∧ given.Perm rows ∧ E.ext site (nodeCallee n.name) ⟨[], given⟩ = .ok u ∧ t.Perm u) := by
   obtain ⟨rep, ds, cs, -, h2, -, h4, hn⟩ := node_facts h
   refine ⟨rep, cs, h2, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, a3, a2, -, -, -, -, sql, tables, moved, hsql, a5, -, a6, -⟩ := hn n hn'

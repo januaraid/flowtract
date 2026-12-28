@@ -1013,8 +1013,8 @@ formal model. What it rests on and does not establish:
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a table can have is found (`Adapter.declaredKeys`) and asked for at every point where its rows, or those of the table it refers to, can have come to break it, by a query that means the key
-  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE). That the query written for a table that a program makes hands on exactly the rows of its dependencies,
-  a value converted by CAST where the contract states a wider type than the column has, is not trusted: its tree is checked, and `Translate.step_hands` says it.
+  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE). That the query written for a table that a program makes hands over every row of the dependencies, unchanged,
+  is not trusted: its tree is checked, and `Translate.step_hands` says it.
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That

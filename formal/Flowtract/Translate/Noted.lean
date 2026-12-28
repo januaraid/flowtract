@@ -817,6 +817,8 @@ theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D :
   unfold queryStep at h
   split at h
   · cases h
+  split at h
+  · cases h
   · rename_i r hr
     split at h
     · cases h

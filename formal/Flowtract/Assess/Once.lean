@@ -568,6 +568,9 @@ theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
     (responses : List Response) (p : Partial ds cs) (tables : List Schema.Table) (x : Mentioned) : M (Seen ds cs) :=
   let k := keep x.node.name
+  match Translate.typeFault? cs x.node tables with
+  | some t => Translate.stopUnsupported x.node.name "external contract" t
+  | none =>
   match request k tables x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
@@ -600,6 +603,10 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
   dsimp only [Partial.plain]
   simp only [request_eq, digest_eq]
   rw [hf]
+  cases Translate.typeFault? cs x.node tables with
+  | some t => rfl
+  | none =>
+  dsimp only
   cases Translate.request ds tables cs x.node.name x.sent with
   | error e => rfl
   | ok r =>

@@ -438,16 +438,16 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
         (alonePlaces n sql (payloadText payload)) := by
       simp only [prepared, h3, h4, hA, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
-  · have hB : nodeStep sha ds i.responses f g p x =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
-      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]; rfl
+  · -- a contract with another type than the column has is refused before the answer is looked at
+    have hB : ∃ feature say, nodeStep sha ds i.responses f g p x = stopUnsupported x.node.name feature say := by
+      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]
+      cases typeFault? f.contracts x.node (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables)) with
+      | some t => exact ⟨_, _, rfl⟩
+      | none => exact ⟨_, _, rfl⟩
+    obtain ⟨feature, say, hB⟩ := hB
     have hF : (pre ++ x :: post).foldlM
         (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
+        stopUnsupported x.node.name feature say := by
       rw [List.foldlM_append, h4, ok_bind, List.foldlM_cons, hB]; rfl
     exact ⟨_, _, by simp only [step, run, h1, h2, h3, hF]; rfl, rfl⟩
 
@@ -633,6 +633,8 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
   have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses k m → m = .error e →
       Refuses k (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
   unfold queryStep
+  split
+  · exact refuses_unsupported _ _ _
   split
   · refine pass ?_ ‹_›
     unfold request

@@ -167,7 +167,7 @@ def Scan.plainOf? (s : Scan) : Option (String × List (ColId × Fed)) := match s
   | _ => none
 
 theorem plainOf_ev {M : Meaning} {s : Scan} {t : String} {cs : List (ColId × Fed)} {l : List Asn} (h : s.plainOf? = some (t, cs)) (hl : Scan.Ev M x o s (.ok l)) :
-    ∃ rows L, x.tables t (.ok rows) ∧ l.Perm L ∧ Each (FedBy M cs) rows L := by
+    ∃ rows L, x.tables t (.ok rows) ∧ l.Perm L ∧ Each (FedBy cs) rows L := by
   unfold Scan.plainOf? at h
   split at h
   · rename_i p hp
@@ -239,14 +239,14 @@ theorem gathers_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {t : String}
       -- the values of the rows
       obtain ⟨vs', p1, p2⟩ := each_perm r2.symm a1
       have val : ∀ p, [p] ∈ vs ↔ ∃ s ∈ rows, ∃ v, s k = some v ∧ g.value w.env v = .ok p := fun p => by
-        have cell : ∀ {s : Stored} {a : Asn} {v : List Value}, FedBy (meaning D w n) cs s a → Exprs.Ev (meaning D w n) x o a [e] (.ok v) → ∃ v' p', v = [p'] ∧ s k = some v' ∧ g.value w.env v' = .ok p' :=
+        have cell : ∀ {s : Stored} {a : Asn} {v : List Value}, FedBy cs s a → Exprs.Ev (meaning D w n) x o a [e] (.ok v) → ∃ v' p', v = [p'] ∧ s k = some v' ∧ g.value w.env v' = .ok p' :=
           fun hs he => by
             obtain ⟨p', rfl, he'⟩ := exprs_one.1 he
             obtain ⟨v', b1, b2⟩ := reads_value hD h7 he'
-            exact ⟨v', p', rfl, fed_same (hs _ _ h6) b1, b2⟩
+            exact ⟨v', p', rfl, ((hs _ _ h6).symm.trans b1), b2⟩
         rw [← p2.mem_iff]
         have both : Each (fun s v => ∃ v' p', v = [p'] ∧ s k = some v' ∧ g.value w.env v' = .ok p') rows vs' :=
-          fed_trans (P := FedBy (meaning D w n) cs) (Q := fun a v => Exprs.Ev (meaning D w n) x o a [e] (.ok v)) (R := fun s v => ∃ v' p', v = [p'] ∧ s k = some v' ∧ g.value w.env v' = .ok p')
+          fed_trans (P := FedBy cs) (Q := fun a v => Exprs.Ev (meaning D w n) x o a [e] (.ok v)) (R := fun s v => ∃ v' p', v = [p'] ∧ s k = some v' ∧ g.value w.env v' = .ok p')
             (fun _ _ _ hs he => cell hs he) r3 p1
         constructor
         · intro hp
@@ -529,7 +529,7 @@ def Expr.asksHeld (cs : List (ColId × Fed)) (k : Nat) (g : Slicing) (p : String
 
 theorem asksHeld_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {cs : List (ColId × Fed)} {k : Nat} {g : Slicing} {p : String} {e : Expr}
     {pv u v : Value} {s : Stored} (h : e.asksHeld cs k g p = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
-    (hr : FedBy (meaning D w n) cs s r) (hv : Expr.Ev (meaning D w n) (.mk T []) o r e (.ok v)) :
+    (hr : ∀ i c, cs.lookup i = some c → r i = c.of s) (hv : Expr.Ev (meaning D w n) (.mk T []) o r e (.ok v)) :
     ∃ a b, s k = some a ∧ g.value w.env a = .ok b ∧ (v = some (.bool true) ↔ HoldsSlice u b) := by
   unfold Expr.asksHeld at h
   split at h
@@ -545,7 +545,8 @@ theorem asksHeld_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
   cases h6 with | cons h6 h8 =>
   obtain ⟨v2, rfl, h9⟩ := exprs_one.1 h8
   obtain ⟨a, h10, h11⟩ := reads_value hD h5 h6
-  refine ⟨a, _, fed_same (hr _ _ h4) h10, h11, ?_⟩
+  rw [hr _ _ h4] at h10
+  refine ⟨a, _, h10, h11, ?_⟩
   split at h3
   rotate_left
   · cases h3
@@ -562,10 +563,10 @@ theorem asksHeld_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
     · obtain ⟨rows, L, q3, q4, q5⟩ := plainOf_ev hp q1
       cases hT _ q3
       cases List.perm_singleton.1 q4.symm
-      obtain ⟨u, this, hu⟩ := q5.1 _ _ h3
+      have := q5.1 _ _ h3
       rw [hi] at q2
       simp only [Asn.vals, List.mapM_cons, List.mapM_nil, this] at q2
-      exact (List.cons.inj (Option.some.inj q2)).1.symm.trans (Option.some.inj hu).symm
+      exact (List.cons.inj (Option.some.inj q2)).1.symm
   have arr : v2 = u := by
     cases h9 with
     | getField q1 q2 =>
@@ -611,7 +612,7 @@ theorem each_filter {α β : Type} {R : α → β → Prop} {p : α → Bool} {q
     · exact h3
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
-theorem readsWhole_vals {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {a : Asn} (ha : FedBy M cs s a) : ∀ {is : List Nat} {ids : List ColId} {vs : List Value},
+theorem readsWhole_vals {cs : List (ColId × Fed)} {s : Stored} {a : Asn} (ha : ∀ i c, cs.lookup i = some c → a i = c.of s) : ∀ {is : List Nat} {ids : List ColId} {vs : List Value},
     (ids.map fun i => cs.lookup i) = is.map (fun i => some (Fed.at i)) → a.vals ids = some vs → is.mapM s = some vs
   | [], [], _, _, h => h
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by cases h
@@ -620,9 +621,9 @@ theorem readsWhole_vals {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {a
     unfold Asn.vals at hv
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hv ⊢
     obtain ⟨v, h1, vs', h2, rfl⟩ := hv
-    exact ⟨v, fed_same (ha _ _ h.1) h1, vs', readsWhole_vals ha h.2 h2, rfl⟩
+    exact ⟨v, (ha _ _ h.1).symm.trans h1, vs', readsWhole_vals ha h.2 h2, rfl⟩
 
-theorem readsWhole_exprs {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {a : Asn} (ha : FedBy M cs s a) : ∀ {is : List Nat} {es : List Expr}
+theorem readsWhole_exprs {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {a : Asn} (ha : ∀ i c, cs.lookup i = some c → a i = c.of s) : ∀ {is : List Nat} {es : List Expr}
     {vs : List Value}, (es.map fun | .col d false => cs.lookup d.id | _ => none) = is.map (fun i => some (Fed.at i)) → Exprs.Ev M x o a es (.ok vs) → is.mapM s = some vs
   | [], [], _, _, h => by cases h; rfl
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by cases h
@@ -632,7 +633,7 @@ theorem readsWhole_exprs {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq]
     have h3 := h.1
     split at h3
-    · cases h1 with | col h1 => exact ⟨_, fed_same (ha _ _ h3) h1, _, readsWhole_exprs ha h.2 h2, rfl⟩
+    · cases h1 with | col h1 => exact ⟨_, (ha _ _ h3).symm.trans h1, _, readsWhole_exprs ha h.2 h2, rfl⟩
     · cases h3
 
 open Classical in
@@ -666,7 +667,7 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
   obtain ⟨old1, o4, o5⟩ := each_perm o2 (Each.flip o3)
   have o4 := Each.flip o4
   obtain ⟨new1, n4, n5⟩ := each_perm n2 (Each.flip n3)
-  have n4 : Each (fun (b : Asn) (s : Stored) => FedBy (meaning D w n) ss' s ((nullRow t.scan.head).with b)) (sl.map (Asn.only s.head.ids)) new1 := by
+  have n4 : Each (fun (b : Asn) (s : Stored) => ∀ i c, ss'.lookup i = some c → (nullRow t.scan.head).with b i = c.of s) (sl.map (Asn.only s.head.ids)) new1 := by
     refine Each.map_left.1 (fed_mono (fun {b s'} hb i c hi => ?_) n4)
     have hm := h5 _ (fed_found hi)
     rw [Asn.with, free hm.1, Option.or_none, Asn.only, ite_eq_left (List.contains_iff_mem.1 hm.2)]
@@ -719,11 +720,11 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
   obtain ⟨m1, m2, rfl, c1, c2⟩ := fed_append a6
   have l1 := Core.Each.length c1
   -- which clause applies to a row of the table
-  have cond : ∀ {a : Asn × Nat} {q : Nat} {s' : Stored}, FedBy (meaning D w n) cs s' a.1 → Chosen.Ev (meaning D w n) (.mk T []) (left a).row
+  have cond : ∀ {a : Asn × Nat} {q : Nat} {s' : Stored}, FedBy cs s' a.1 → Chosen.Ev (meaning D w n) (.mk T []) (left a).row
       (clausesFor .target [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q) → (q = 0 ∨ q = 1) ∧ (q = 0 ↔ ¬ Struck w.env g k u s') := by
     intro a q s' ha hq
-    have row : FedBy (meaning D w n) cs s' (left a).row := fun i c hi => by
-      show ∃ v, Asn.with a.1 (nullRow s.head) i = some v ∧ _
+    have row : ∀ i c, cs.lookup i = some c → (left a).row i = c.of s' := fun i c hi => by
+      show Asn.with a.1 (nullRow s.head) i = _
       rw [Asn.with, free (h4 _ (fed_found hi)), Option.none_or]; exact ha i c hi
     have iff : ∀ {v}, Expr.Ev (meaning D w n) (.mk T []) .empty (left a).row c (.ok v) → (v = some (.bool true) ↔ Struck w.env g k u s') := fun hv => by
       obtain ⟨x1, x2, e1, e2, e3⟩ := asksHeld_ev hD h3 hT hu row hv
@@ -756,7 +757,7 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
     rcases this with rfl | rfl <;> exact hw
   have news : Each (RowAt order) new1 (w2.filterMap id) := by
     have : ∀ {ss : List Asn} {new1 : List Stored} {m2 : List Nat} {w2 : List (Option (List Value))},
-        Each (fun (b : Asn) (s : Stored) => FedBy (meaning D w n) ss' s ((nullRow t.scan.head).with b)) ss new1 →
+        Each (fun (b : Asn) (s : Stored) => ∀ i c, ss'.lookup i = some c → (nullRow t.scan.head).with b i = c.of s) ss new1 →
         Each (fun j q => Chosen.Ev (meaning D w n) (.mk T []) j.row (clausesFor j.side [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q)) (ss.map right) m2 →
         Each (fun p v => Wrote (meaning D w n) (.mk T []) [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩] p.1.row p.2 v) ((ss.map right).zip m2) w2 →
         Each (RowAt order) new1 (w2.filterMap id) := by
@@ -786,10 +787,10 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
         exact ⟨readsWhole_exprs e1.1 h2 hv, ih e1.2 e2.2 e3.2⟩
     exact this n4 c2 d2
   -- the rows that stay
-  have pairs : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy (meaning D w n) cs s' a.1 ∧ a ∈ ts.zipIdx) old1 ts.zipIdx := by
-    have : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy (meaning D w n) cs s' a.1) old1 ts.zipIdx := Each.map_right.2 (by rw [List.zipIdx_map_fst]; exact o4)
+  have pairs : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1 ∧ a ∈ ts.zipIdx) old1 ts.zipIdx := by
+    have : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1) old1 ts.zipIdx := Each.map_right.2 (by rw [List.zipIdx_map_fst]; exact o4)
     exact Each.with_mem this
-  have stay : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy (meaning D w n) cs s' a.1 ∧ a ∈ ts.zipIdx) (old1.filter fun s => decide (¬ Struck w.env g k u s))
+  have stay : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1 ∧ a ∈ ts.zipIdx) (old1.filter fun s => decide (¬ Struck w.env g k u s))
       (ts.zipIdx.filter fun a => ((ts.zipIdx.map left ++ ss.map right).zip (m1 ++ m2)).all fun p => decide (p.1.target = some a.2 → p.2 = 0)) := by
     refine each_filter (fun s' a ⟨hs', ha⟩ => ?_) pairs
     rw [Bool.eq_iff_iff, List.all_eq_true]
@@ -813,7 +814,7 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
       obtain ⟨q, -, hz, hc⟩ := each_mem a6 (left a) (List.mem_append_left _ (List.mem_map_of_mem ha))
       exact (cond hs' hc).2.1 (hall _ hz rfl)
   have kept1 : Each (RowAt (List.range m)) (old1.filter fun s => decide (¬ Struck w.env g k u s)) old' := by
-    refine fed_trans (P := fun (s' : Stored) (a : Asn) => FedBy (meaning D w n) cs s' a) (Q := fun r v => r.vals t.ids = some v) (fun s' r v hs' hv => ?_) (Each.map_right.1 (fed_mono (fun h => h.1) stay)) a10
+    refine fed_trans (P := fun (s' : Stored) (a : Asn) => FedBy cs s' a) (Q := fun r v => r.vals t.ids = some v) (fun s' r v hs' hv => ?_) (Each.map_right.1 (fed_mono (fun h => h.1) stay)) a10
     exact readsWhole_vals hs' (by simpa [Function.comp_def] using h1) hv
   obtain ⟨kept, k1, k2⟩ := each_perm (o5.symm.filter fun s => decide (¬ Struck w.env g k u s)) kept1
   obtain ⟨added, k3, k4⟩ := each_perm n5.symm news

@@ -699,13 +699,16 @@ def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : 
 
 /-- 意味: プログラムが作るノード `n` のために Flowtract が書いた文が、依存先の行を契約に渡すと確かめられなかったとき（`handsOver`）の文。 -/
 def handsText (n : String) : String :=
-  "the query that Flowtract wrote for the contract node:" ++ n ++ " does not hand the rows of the declared dependencies to it as it should. No statement of the project is the cause; " ++
-    "if an input column of the contract has another type than the column of the dependency, writing the same type may avoid it"
+  "the query that Flowtract wrote for the contract node:" ++ n ++ " could not be shown to hand the rows of the declared dependencies to it. This is a failure of Flowtract; no statement or declaration of the project is the cause"
 
 /-- A node whose run is one query. The analyzer is given the declared dependencies the SQL mentions (`tables`); one that is declared
-and not read is no part of the request. For a table a program makes, the resolved statement has to hand exactly the rows of the dependencies to the contract (`handsOver`). -/
+and not read is no part of the request. For a table a program makes, the resolved statement has to hand exactly the rows of the dependencies to the contract (`handsOver`),
+and a contract that declares another type than the column has is refused (`typeFault?`). -/
 def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked :=
+  match typeFault? f.contracts x.node tables with
+  | some t => stopUnsupported x.node.name "external contract" t
+  | none =>
   match request ds tables f.contracts x.node.name x.sent with
   | .error e => .error e
   | .ok r =>

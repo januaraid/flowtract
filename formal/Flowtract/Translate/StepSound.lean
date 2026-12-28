@@ -456,6 +456,8 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
   unfold queryStep at h
   split at h
   · cases h
+  split at h
+  · cases h
   · rename_i r hr
     split at h
     · cases h
@@ -486,6 +488,8 @@ theorem external_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
   intro t ht
   rw [← externalNotes_of he] at ht
   unfold queryStep at h
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h

@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Settled
 /-!
 # Flowtract.GoogleSql.Tree.Handed — which rows a statement hands to a table function
 
-A statement that only puts whole tables together, places constants beside their columns, converts columns to another type and calls one table function with the result can be read without evaluating anything:
+A statement that only puts whole tables together, places constants beside their columns and calls one table function with the result can be read without evaluating anything:
 `Stmt.handed?` says which cell of which table every value of the argument is. `handed_rows`: in every run the function gets exactly those rows, each as often as it is in its
 table, and the statement returns exactly the rows the function answers.
 -/
@@ -15,32 +15,26 @@ open Core (Value Err Each)
 
 variable {M : Meaning}
 
-/-- 意味: 表関数に渡る値 1 つの出どころ。
-* `at` — もとのテーブルの行の、位置 `i` の列の値
-* `val` — 決まった値
-* `cast` — 出どころ `c` の、型 `a` の値を、型 `t` に変換した値。`SAFE_CAST` ではなく、暗黙の変換か `CAST` である -/
+/-- 意味: 表関数に渡る値 1 つの出どころ。もとのテーブルの行の、位置 `i` の列の値か、決まった値。 -/
 inductive Fed where
   | at (i : Nat)
   | val (v : Value)
-  | cast (a t : Ty) (c : Fed)
   deriving DecidableEq
 
-/-- 意味: もとのテーブルの行 `r` について、`v` が、出どころ `c` の値であること。変換の意味は、意味 `M` の CAST のものである。 -/
-def Fed.Of (M : Meaning) (r : Stored) : Fed → Value → Prop
-  | .at i, v => r i = some v
-  | .val w, v => v = w
-  | .cast a t c, v => ∃ u, c.Of M r u ∧ M.cast a t false u (.ok v)
+/-- 意味: もとのテーブルの行 `r` についての、出どころ `c` の値。 -/
+def Fed.of (r : Stored) : Fed → Option Value
+  | .at i => r i
+  | .val v => some v
 
 /-- 意味: テーブル `table` の行ごとに 1 行を作る部分。`cells` は、列の番号ごとの、値の出どころ。 -/
 structure PartOf where
   table : String
   cells : List (ColId × Fed)
 
-/-- 意味: 式が、定数か、行の列そのものか、それらを変換しただけのものであるときの、値の出どころ。 -/
+/-- 意味: 式が、定数か、行の列そのものであるときの、値の出どころ。 -/
 def Expr.fed? (cs : List (ColId × Fed)) : Expr → Option Fed
   | .lit _ l _ _ => l.value?.map .val
   | .col c false => cs.lookup c.id
-  | .cast t a false => (a.fed? cs).map (.cast a.type t)
   | _ => none
 
 /-- 意味: 列を足して選ぶだけの走査が、部分 `p` から作るもの。 -/
@@ -78,14 +72,14 @@ def Inputs.parts? (ids : List ColId) : List (Scan × List Col) → Option (List 
 end
 
 /-- 意味: 走査から見て、行 `a` が、もとのテーブルの行 `r` から、`cells` のとおりにできていること。 -/
-def FedBy (M : Meaning) (cells : List (ColId × Fed)) (r : Stored) (a : Asn) : Prop := ∀ i c, cells.lookup i = some c → ∃ v, a i = some v ∧ c.Of M r v
+def FedBy (cells : List (ColId × Fed)) (r : Stored) (a : Asn) : Prop := ∀ i c, cells.lookup i = some c → a i = c.of r
 
 /-- 意味: 行の並び `l` が、部分ごとに、そのテーブルのすべての行から 1 行ずつできたものを、つなげたものであること。 -/
-inductive FromParts (M : Meaning) (T : Tables) : List PartOf → List Asn → Prop
-  | nil : FromParts M T [] []
-  | cons {p ps t as l} : T p.table (.ok t) → Each (FedBy M p.cells) t as → FromParts M T ps l → FromParts M T (p :: ps) (as ++ l)
+inductive FromParts (T : Tables) : List PartOf → List Asn → Prop
+  | nil : FromParts T [] []
+  | cons {p ps t as l} : T p.table (.ok t) → Each (FedBy p.cells) t as → FromParts T ps l → FromParts T (p :: ps) (as ++ l)
 
-theorem FromParts.append {T : Tables} : ∀ {ps qs : List PartOf} {l m : List Asn}, FromParts M T ps l → FromParts M T qs m → FromParts M T (ps ++ qs) (l ++ m)
+theorem FromParts.append {T : Tables} : ∀ {ps qs : List PartOf} {l m : List Asn}, FromParts T ps l → FromParts T qs m → FromParts T (ps ++ qs) (l ++ m)
   | _, _, _, _, .nil, h => h
   | _, _, _, _, .cons h1 h2 h3, h => by
     rw [List.cons_append, List.append_assoc]
@@ -116,8 +110,8 @@ theorem fed_both {α β : Type} {P : α → Prop} {Q : α → β → Prop} : ∀
   | [], _ :: _, _, h | _ :: _, [], _, h => h.elim
 
 /-- A step that makes a row of every row. -/
-theorem FromParts.step {T : Tables} {R : Asn → Asn → Prop} {f : PartOf → Option PartOf} (hf : ∀ p q, f p = some q → q.table = p.table ∧ ∀ r a b, FedBy M p.cells r a → R a b → FedBy M q.cells r b) :
-    ∀ {ps qs : List PartOf} {l m : List Asn}, FromParts M T ps l → ps.mapM f = some qs → Each R l m → FromParts M T qs m
+theorem FromParts.step {T : Tables} {R : Asn → Asn → Prop} {f : PartOf → Option PartOf} (hf : ∀ p q, f p = some q → q.table = p.table ∧ ∀ r a b, FedBy p.cells r a → R a b → FedBy q.cells r b) :
+    ∀ {ps qs : List PartOf} {l m : List Asn}, FromParts T ps l → ps.mapM f = some qs → Each R l m → FromParts T qs m
   | [], qs, _, m, .nil, h, hr => by
     cases h
     cases m with
@@ -151,8 +145,8 @@ theorem fed_found {α : Type} {i : ColId} {a : α} : ∀ {l : List (ColId × α)
     · exact List.mem_cons_of_mem _ (fed_found h)
 
 /-- A place of `ids` that has a cell has the value of the cell. -/
-theorem fed_cells {r : Stored} : ∀ {ids : List ColId} {l : List Fed} {vs : List Value}, Each (fun c v => c.Of M r v) l vs → ∀ {i c}, (ids.zip l).lookup i = some c →
-    ∃ v, (ids.zip vs).lookup i = some v ∧ c.Of M r v
+theorem fed_cells {r : Stored} : ∀ {ids : List ColId} {l : List Fed} {vs : List Value}, Each (fun c v => c.of r = some v) l vs → ∀ {i c}, (ids.zip l).lookup i = some c →
+    (ids.zip vs).lookup i = c.of r
   | [], _, _, _, _, _, h => by simp at h
   | _ :: _, [], _, _, _, _, h => by simp at h
   | _ :: _, _ :: _, [], h, _, _, _ => h.elim
@@ -160,7 +154,7 @@ theorem fed_cells {r : Stored} : ∀ {ids : List ColId} {l : List Fed} {vs : Lis
     simp only [List.zip_cons_cons, List.lookup_cons] at h ⊢
     by_cases e : i = d
     · simp only [e, beq_self_eq_true, Option.some.injEq] at h ⊢
-      exact ⟨v, rfl, h ▸ h1⟩
+      rw [← h, h1]
     · have e' : (i == d) = false := by simpa using e
       rw [e'] at h ⊢
       exact fed_cells h2 h
@@ -191,41 +185,23 @@ theorem fed_chosen {α : Type} {f : ColId → Option α} : ∀ {ids : List ColId
       rw [e'] at h1
       exact (fed_chosen h3 h1).imp id (List.mem_cons_of_mem _)
 
-theorem Expr.fed_ev {x : Ctx} {o a : Asn} {r : Stored} {cs : List (ColId × Fed)} (ha : FedBy M cs r a) : ∀ {e : Expr} {c : Fed} {v : Value},
-    e.fed? cs = some c → Expr.Ev M x o a e (.ok v) → c.Of M r v
-  | .lit .., c, v, h, h1 => by
-    unfold Expr.fed? at h
-    obtain ⟨w, h6, rfl⟩ := Option.map_eq_some_iff.1 h
-    cases h1 with
-    | lit h7 => exact Option.some.inj (h7.symm.trans h6)
-  | .col d k, c, v, h, h1 => by
-    cases k with
-    | true => unfold Expr.fed? at h; cases h
-    | false =>
-      unfold Expr.fed? at h
-      cases h1 with
-      | col h7 =>
-        obtain ⟨w, h8, h9⟩ := ha _ _ h
-        cases h7.symm.trans h8
-        exact h9
-  | .cast t e k, c, v, h, h1 => by
-    cases k with
-    | true => unfold Expr.fed? at h; cases h
-    | false =>
-      unfold Expr.fed? at h
-      obtain ⟨d, h2, rfl⟩ := Option.map_eq_some_iff.1 h
-      cases h1 with
-      | cast h3 h4 => exact ⟨_, Expr.fed_ev ha h2 h3, h4⟩
-  | .call .., _, _, h, _ | .makeStruct .., _, _, h, _ | .getField .., _, _, h, _ | .subquery .., _, _, h, _ | .withExpr .., _, _, h, _ => by unfold Expr.fed? at h; cases h
-
-theorem Exprs.fed {x : Ctx} {o a : Asn} {r : Stored} {cs : List (ColId × Fed)} (ha : FedBy M cs r a) : ∀ {es : List Expr} {l : List Fed} {vs : List Value},
-    es.mapM (·.fed? cs) = some l → Exprs.Ev M x o a es (.ok vs) → Each (fun c v => c.Of M r v) l vs
+theorem Exprs.fed {x : Ctx} {o a : Asn} {r : Stored} {cs : List (ColId × Fed)} (ha : FedBy cs r a) : ∀ {es : List Expr} {l : List Fed} {vs : List Value},
+    es.mapM (·.fed? cs) = some l → Exprs.Ev M x o a es (.ok vs) → Each (fun c v => c.of r = some v) l vs
   | [], l, vs, h, h1 => by cases h; cases h1; trivial
   | e :: es, l, vs, h, h1 => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨c, h2, l', h3, rfl⟩ := h
     cases h1 with
-    | cons h4 h5 => exact ⟨Expr.fed_ev ha h2 h4, Exprs.fed ha h3 h5⟩
+    | cons h4 h5 =>
+      refine ⟨?_, Exprs.fed ha h3 h5⟩
+      unfold Expr.fed? at h2
+      split at h2
+      · obtain ⟨v, h6, rfl⟩ := Option.map_eq_some_iff.1 h2
+        cases h4 with
+        | lit h7 => exact congrArg some (Option.some.inj (h6.symm.trans h7))
+      · cases h4 with
+        | col h7 => exact (ha _ _ h2).symm.trans h7
+      · cases h2
 
 theorem Computed.each {x : Ctx} {o : Asn} {cs : List (Col × Expr)} : ∀ {l k : List Asn}, Computed.Ev M x o cs l (.ok k) →
     Each (fun a b => ∃ vs, Exprs.Ev M x o a (cs.map (·.2)) (.ok vs) ∧ b = a.with (.of (cs.map (·.1.id)) vs)) l k
@@ -236,8 +212,8 @@ theorem fed_snd {α β γ : Type} {f : β → Option γ} : ∀ (l : List (α × 
   | [] => rfl
   | a :: l => by simp only [List.map_cons, List.mapM_cons, fed_snd l]
 
-theorem project_shows {x : Ctx} {o : Asn} {ids : List ColId} {cs : List (Col × Expr)} (p q : PartOf) (h : p.project ids cs = some q) : q.table = p.table ∧ ∀ r a b, FedBy M p.cells r a →
-    (∃ b', (∃ vs, Exprs.Ev M x o a (cs.map (·.2)) (.ok vs) ∧ b' = a.with (.of (cs.map (·.1.id)) vs)) ∧ b = Asn.only ids b') → FedBy M q.cells r b := by
+theorem project_shows {x : Ctx} {o : Asn} {ids : List ColId} {cs : List (Col × Expr)} (p q : PartOf) (h : p.project ids cs = some q) : q.table = p.table ∧ ∀ r a b, FedBy p.cells r a →
+    (∃ b', (∃ vs, Exprs.Ev M x o a (cs.map (·.2)) (.ok vs) ∧ b' = a.with (.of (cs.map (·.1.id)) vs)) ∧ b = Asn.only ids b') → FedBy q.cells r b := by
   unfold PartOf.project at h
   obtain ⟨new, h1, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨l, h2, rfl⟩ := Option.map_eq_some_iff.1 h
@@ -250,24 +226,27 @@ theorem project_shows {x : Ctx} {o : Asn} {ids : List ColId} {cs : List (Col × 
   | some c' =>
     rw [e] at h4
     cases h4
-    obtain ⟨v, h6, h7⟩ := fed_cells h5 e
-    exact ⟨v, by rw [h6]; rfl, h7⟩
+    have h6 := fed_cells h5 e
+    obtain ⟨v, hv⟩ : ∃ v, c.of r = some v := by
+      obtain ⟨j, hj⟩ : ∃ j, new[j]? = some c := by
+        have : c ∈ new := (List.of_mem_zip (fed_found e)).2
+        exact List.getElem?_of_mem this
+      obtain ⟨v, -, h7⟩ := Each.get h5 hj
+      exact ⟨v, h7⟩
+    rw [h6, hv]; rfl
   | none =>
     rw [e, Option.none_or] at h4
     rw [fed_missing h5 e, Option.none_or]
     exact ha i c h4
 
-theorem fed_same {a : Option Value} {P : Value → Prop} {v : Value} (h : ∃ w, a = some w ∧ P w) (h1 : a = some v) : P v :=
-  let ⟨_, h2, h3⟩ := h; Option.some.inj (h2.symm.trans h1) ▸ h3
-
-theorem pass_shows {ids cols : List ColId} (p q : PartOf) (h : p.pass ids cols = some q) : q.table = p.table ∧ ∀ r a b, FedBy M p.cells r a →
-    (∃ vs, a.vals cols = some vs ∧ b = Asn.of ids vs) → FedBy M q.cells r b := by
+theorem pass_shows {ids cols : List ColId} (p q : PartOf) (h : p.pass ids cols = some q) : q.table = p.table ∧ ∀ r a b, FedBy p.cells r a →
+    (∃ vs, a.vals cols = some vs ∧ b = Asn.of ids vs) → FedBy q.cells r b := by
   unfold PartOf.pass at h
   obtain ⟨l, h1, rfl⟩ := Option.map_eq_some_iff.1 h
   refine ⟨rfl, ?_⟩
   rintro r a _ ha ⟨vs, h2, rfl⟩ i c hi
   rw [fed_of_paired]
-  exact fed_cells (fed_trans (P := fun c i => p.cells.lookup i = some c) (Q := fun i v => a i = some v) (fun c i v h3 h4 => fed_same (ha _ _ h3) h4)
+  exact fed_cells (fed_trans (P := fun c i => p.cells.lookup i = some c) (Q := fun i v => a i = some v) (fun c i v h3 h4 => (ha _ _ h3).symm.trans h4)
     (Each.flip (mapM_some.1 h1)) (mapM_some.1 h2)) hi
 
 /-- What a scan delivers of rows that were made part by part. -/
@@ -282,7 +261,7 @@ theorem fed_map {α β : Type} (f : α → β) : ∀ l : List α, Each (fun a b 
   | _ :: l => ⟨rfl, fed_map f l⟩
 
 mutual
-theorem Scan.parts_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {ps : List PartOf} {l : List Asn}, s.parts? = some ps → Scan.Ev M x o s (.ok l) → ∃ L, l.Perm L ∧ FromParts M x.tables ps L
+theorem Scan.parts_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {ps : List PartOf} {l : List Asn}, s.parts? = some ps → Scan.Ev M x o s (.ok l) → ∃ L, l.Perm L ∧ FromParts x.tables ps L
   | .table h n _ is, ps, l, hp, hl => by
     cases hp
     cases hl with
@@ -293,7 +272,7 @@ theorem Scan.parts_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {ps : List PartOf} {l
       refine FromParts.cons (p := ⟨n, h.ids.zip ((h.at is).map .at)⟩) h1 (Each.map_right.1 (fed_mono (fun {r row} hr i c hi => ?_) h2)) .nil
       rw [fed_of_paired]
       refine fed_cells (r := r) (Each.map_left.1 ?_) hi
-      exact fed_mono (fun h => h) (mapM_some.1 hr)
+      exact mapM_some.1 hr
   | .project h cs i, ps, l, hp, hl => by
     unfold Scan.parts? at hp
     obtain ⟨qs, h1, h2⟩ := Option.bind_eq_some_iff.1 hp
@@ -329,7 +308,7 @@ theorem Scan.parts_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {ps : List PartOf} {l
   | .tvf .., _, _, hp, _ | .pivot .., _, _, hp, _ | .unpivot .., _, _, hp, _ | .sample .., _, _, hp, _ | .orderBy .., _, _, hp, _ => by simp [Scan.parts?] at hp
 
 theorem Inputs.parts_ev {x : Ctx} {o : Asn} {ids : List ColId} : ∀ {is : List (Scan × List Col)} {ps : List PartOf} {vs : List (List Value)}, Inputs.parts? ids is = some ps →
-    Inputs.Ev M x o is (.ok vs) → ∃ L, (vs.map (Asn.of ids)).Perm L ∧ FromParts M x.tables ps L
+    Inputs.Ev M x o is (.ok vs) → ∃ L, (vs.map (Asn.of ids)).Perm L ∧ FromParts x.tables ps L
   | [], ps, vs, hp, hl => by cases hp; cases hl; exact ⟨[], .refl _, .nil⟩
   | (s, cs) :: rest, ps, vs, hp, hl => by
     unfold Inputs.parts? at hp
@@ -346,10 +325,10 @@ theorem Inputs.parts_ev {x : Ctx} {o : Asn} {ids : List ColId} : ∀ {is : List 
       · exact (h8.step (fun p q => pass_shows p q) h2 (fed_trans (fun a b c h h' => ⟨b, h, h'⟩) h11 (fed_map _ K))).append h10
 end
 
-/-- 意味: 表関数に渡す行の並び `rows` が、挙げた部分ごとに、テーブル `n` のすべての行から 1 行ずつ、`cells` のとおりに作ったものを、つなげたものであること。列の型を変換する所の値は、意味 `M` の CAST が許すもの。 -/
-inductive HandedRows (M : Meaning) (T : Tables) : List (String × List Fed) → List (List Value) → Prop
-  | nil : HandedRows M T [] []
-  | cons {n cells ps t rows rest} : T n (.ok t) → Each (fun r row => Each (fun c v => c.Of M r v) cells row) t rows → HandedRows M T ps rest → HandedRows M T ((n, cells) :: ps) (rows ++ rest)
+/-- 意味: 表関数に渡す行の並び `rows` が、挙げた部分ごとに、テーブル `n` のすべての行から 1 行ずつ、`cells` のとおりに作ったものを、つなげたものであること。 -/
+inductive HandedRows (T : Tables) : List (String × List Fed) → List (List Value) → Prop
+  | nil : HandedRows T [] []
+  | cons {n cells ps t rows rest} : T n (.ok t) → t.mapM (fun r => cells.mapM (·.of r)) = some rows → HandedRows T ps rest → HandedRows T ((n, cells) :: ps) (rows ++ rest)
 
 /-- 意味: 表関数の呼び出し 1 つと、その結果の列を選ぶことだけからなる走査の、読んだもの。関数の名前、シグネチャ、引数の型の記録、結果の列の数、列の番号ごとの結果の位置、引数の部分。 -/
 structure Passing where
@@ -372,8 +351,8 @@ def Scan.handed? : Scan → Option Passing
 def Stmt.handed? (s : Stmt) : Option Passing :=
   s.scan.handed?.filter fun x => (s.output.map fun c => x.places.lookup c.2.id) == (List.range x.width).map some
 
-theorem fed_rows {T : Tables} {cols : List ColId} : ∀ {ps : List PartOf} {qs : List (String × List Fed)} {L : List Asn} {rows : List (List Value)}, FromParts M T ps L →
-    (ps.mapM fun p => (cols.mapM (p.cells.lookup ·)).map fun l => (p.table, l)) = some qs → Each (fun a v => a.vals cols = some v) L rows → HandedRows M T qs rows
+theorem fed_rows {T : Tables} {cols : List ColId} : ∀ {ps : List PartOf} {qs : List (String × List Fed)} {L : List Asn} {rows : List (List Value)}, FromParts T ps L →
+    (ps.mapM fun p => (cols.mapM (p.cells.lookup ·)).map fun l => (p.table, l)) = some qs → Each (fun a v => a.vals cols = some v) L rows → HandedRows T qs rows
   | [], _, _, rows, .nil, h, hr => by
     cases h
     cases rows with
@@ -384,9 +363,9 @@ theorem fed_rows {T : Tables} {cols : List ColId} : ∀ {ps : List PartOf} {qs :
     obtain ⟨q, h4, qs', h5, rfl⟩ := h
     obtain ⟨l, h6, rfl⟩ := Option.map_eq_some_iff.1 h4
     obtain ⟨x, y, rfl, h7, h8⟩ := fed_append hr
-    refine .cons h1 (fed_trans (fun r a v ha hv => ?_) h2 h7) (fed_rows h3 h5 h8)
-    exact fed_trans (P := fun c i => p.cells.lookup i = some c) (Q := fun i v => a i = some v) (fun c i v h3 h4 => fed_same (ha _ _ h3) h4)
-      (Each.flip (mapM_some.1 h6)) (mapM_some.1 hv)
+    refine .cons h1 (mapM_some.2 (fed_trans (fun r a v ha hv => ?_) h2 h7)) (fed_rows h3 h5 h8)
+    exact mapM_some.2 (fed_trans (P := fun c i => p.cells.lookup i = some c) (Q := fun i v => a i = some v) (fun c i v h3 h4 => (ha _ _ h3).symm.trans h4)
+      (Each.flip (mapM_some.1 h6)) (mapM_some.1 hv))
 
 /-- 意味: 行 `a` が、関数の答えの行 `u` の値を、列の番号ごとの位置 `places` のとおりに持つこと。 -/
 def HasPlaces (places : List (ColId × Nat)) (u : List Value) (a : Asn) : Prop := ∀ i j, places.lookup i = some j → a i = u[j]?
@@ -427,7 +406,7 @@ theorem fed_kept {α : Type} {f : ColId → Bool} : ∀ {l : List (ColId × α)}
         exact fed_kept h
 
 theorem Scan.handed_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {y : Passing} {l : List Asn}, s.handed? = some y → Scan.Ev M x o s (.ok l) →
-    ∃ rows rows₀ u L, HandedRows M x.tables y.parts rows₀ ∧ rows.Perm rows₀ ∧ M.tvf y.fn y.sig y.resolved [.relation rows] (.ok u) ∧ (∀ r ∈ u, r.length = y.width) ∧
+    ∃ rows rows₀ u L, HandedRows x.tables y.parts rows₀ ∧ rows.Perm rows₀ ∧ M.tvf y.fn y.sig y.resolved [.relation rows] (.ok u) ∧ (∀ r ∈ u, r.length = y.width) ∧
       l.Perm L ∧ Each (HasPlaces y.places) u L
   | .tvf h n _ rs out as is sig, y, l, hy, hl => by
     unfold Scan.handed? at hy
@@ -464,9 +443,9 @@ theorem Scan.handed_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {y : Passing} {l : L
   | .table .., _, _, hy, _ | .setOp .., _, _, hy, _ | .limit .., _, _, hy, _
   | .pivot .., _, _, hy, _ | .unpivot .., _, _, hy, _ | .sample .., _, _, hy, _ | .orderBy .., _, _, hy, _ => by simp [Scan.handed?] at hy
 
-/-- 題名: 読んだとおりの形の文では、表関数は、挙げたテーブルの行のすべてを、読んだとおりの列の値で、同じ数だけ受け取り、文は、関数の答えの行をそのまま返す
+/-- 題名: 読んだとおりの形の文では、表関数は、挙げたテーブルの行のすべてを、変えずに、同じ数だけ受け取り、文は、関数の答えの行をそのまま返す
 
-渡る値は、テーブルの列の値か、それを CAST の意味で変換したものか、定数である（`Fed`）。渡る行の順序は決まらない。
+渡る行の順序は決まらない。
 
 変数:
 * `T` — 読むテーブルの内容
@@ -474,7 +453,7 @@ theorem Scan.handed_ev {x : Ctx} {o : Asn} : ∀ {s : Scan} {y : Passing} {l : L
 * `y` — 文から読んだ、関数と、渡す部分
 * `t` — 文が返した行 -/
 theorem handed_rows {T : Tables} {s : Stmt} {y : Passing} {t : List (List Value)} (h : s.handed? = some y) (ht : Stmt.Ev M T s (.ok t)) :
-    ∃ rows rows₀ u, HandedRows M T y.parts rows₀ ∧ rows.Perm rows₀ ∧ M.tvf y.fn y.sig y.resolved [.relation rows] (.ok u) ∧ t.Perm u := by
+    ∃ rows rows₀ u, HandedRows T y.parts rows₀ ∧ rows.Perm rows₀ ∧ M.tvf y.fn y.sig y.resolved [.relation rows] (.ok u) ∧ t.Perm u := by
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.1 h
   replace h2 := eq_of_beq h2
   cases ht with
