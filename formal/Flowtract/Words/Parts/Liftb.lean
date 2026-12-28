@@ -71,7 +71,7 @@ reading_phrase lbReadAt (d : Translate.Delivered) (t : String) (q : Core.Rel) (p
 reading_names Flowtract.Verify.confirmed_printed_anyway : "en" => "対象の証拠", "p" => "対象の命題", "row" => "報告の行"
 reading_names Flowtract.Verify.reasons_printed : "row" => "報告の行", "x" => "報告の項目", "l" => "理由のJSONの一覧", "w" => "理由"
 reading_phrase lbUnformalizedLabel (x : Verify.UnformalizedCondition) : "{x}の識別名" := x.label
-reading_phrase lbUnformalizedText (x : Verify.UnformalizedCondition) : "{x}の文" := x.text
+reading_phrase lbUnformalizedText (x : Verify.UnformalizedCondition) : "{x}の本文" := x.text
 reading_phrase lbUnformalizedReason (x : Verify.UnformalizedCondition) : "{x}に命題が無い理由" := x.reason
 reading_phrase lbEntryLines (i : Verify.Input) (en : Verify.Entry) : "文の報告での、証拠{en}の行の一覧（{i}で読む）" := Verify.entryLines i en
 reading_phrase lbCxScope : "反例が何を確認したものかを述べる、報告の決まった文" := Verify.counterexampleScope
