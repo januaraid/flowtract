@@ -762,7 +762,7 @@ theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (
       obtain ⟨v, hv, h8, h9⟩ := h6 c hc hc'
       exact ⟨v, hv, h8, Option.some.inj h9⟩
 
-/-- 題名: 渡された変換では、設定が絞り込みを要求するノードのテーブルを変える MERGE で、`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句があるのは、`ON FALSE` で、`WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も分割の列を読むときだけである。
+/-- 題名: 渡された変換では、設定が絞り込みを要求するノードのテーブルを変える MERGE で、`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句があるのは、`ON FALSE` で、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE であるか、分割の列を読むときだけである。
 分割の列が分かれば、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も絞り込みを持ちえ、`WHEN MATCHED` があるなら、`ON` か、INSERT の無いときの `WHEN MATCHED` のどの句の条件も、絞り込みを持ちうる。UPDATE と DELETE の条件も同じである
 
 ノードが自分で作ったテーブルを、その後の文で変えるときも入る（`step_open_inputs`）。一部の道でだけ実行する文も入る。
@@ -790,8 +790,8 @@ theorem step_merge_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, e.raw.filterOn.isSome = true → ∀ x ∈ done, x.raw.kind ≠ .view → x.raw.kind ≠ .materializedView → ∀ a ∈ x.visits, a.1 = e.raw.name →
         (∀ u s on cs, a.2.ungated = .dml u (.merge s on cs) → u.name = a.1 →
-          ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) → on.isNever = true ∧ (∀ c ∈ cs, c.side ≠ .both) ∧
-            ∀ c ∈ cs, c.side = .target → ∃ v ∈ u.cols, v.id ∈ c.cond.reads ∧ some v.name.toLower = e.raw.filterOn.map (·.toLower)) ∧
+          ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) → on.isNever = true ∧
+            ∀ c ∈ cs, c.side = .target → c.cond.isNever = true ∨ ∃ v ∈ u.cols, v.id ∈ c.cond.reads ∧ some v.name.toLower = e.raw.filterOn.map (·.toLower)) ∧
           (u.keyed e.raw.filterOn ≠ [] →
             (∀ c ∈ cs, c.side = .target → c.cond.unfiltering (u.keyed e.raw.filterOn) = false ∧ (on.isNever = true ∨ c.cond.nullOnly (u.keyed e.raw.filterOn) = false)) ∧
             ((∃ c ∈ cs, c.side = .both) → on.unfiltering (u.keyed e.raw.filterOn) = false ∨

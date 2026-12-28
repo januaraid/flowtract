@@ -59,7 +59,7 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 
 同じ日に、`ON t.d >= 定数 AND s.k = t.k` で、`INSERT` と、`t.d >= 定数` を条件に持つ `BY SOURCE` のある文を、もう 1 度試し、断られた（"Cannot query over table … without a filter over column(s) 'd'"）。
 
-そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列を読むものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、どの `BY SOURCE` の条件も、`FALSE` であるか分割の列を読むものだけである（V の部）。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
 
 **作ったのと同じスクリプトの中で変える文（U の部）。** 同じ日に、`CREATE OR REPLACE TABLE … PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT …` の後の文を、同じスクリプトで 1 回ずつ試した。
 
@@ -70,7 +70,28 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 | 同じ `MERGE` で `ON s.k = t.k AND t.d > '2000-01-01'` | 受け付けた |
 | `MERGE … ON FALSE WHEN MATCHED THEN UPDATE … WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` | 受け付けた |
 
-そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。最後の形に `INSERT` の句を加えたものは試しておらず、断る。
+そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。
+
+**`ON FALSE`、`FALSE` の条件、`ASSERT` の中の読み取り（V の部）。** 同じ日に、`d` での絞り込みを要求する表を文ごとに作り、1 回ずつ試した。
+
+| 文 | 答え |
+|---|---|
+| `DELETE FROM t WHERE FALSE` | 受け付けた |
+| `DELETE FROM t WHERE b`（`b` は、値が FALSE の BOOL の変数） | 受け付けた |
+| `MERGE … ON FALSE WHEN MATCHED THEN UPDATE` | 受け付けた |
+| 上に `WHEN NOT MATCHED THEN INSERT` を加えたもの | 受け付けた |
+| さらに `WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` を加えたもの | 受け付けた |
+| `MERGE … ON FALSE WHEN NOT MATCHED THEN INSERT` | 受け付けた |
+| 上に `WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE` を加えたもの | 受け付けた |
+| `ASSERT EXISTS(SELECT 1 FROM t)` | 断られた（"Cannot query over table … without a filter"） |
+| `ASSERT (SELECT COUNT(*) FROM t) > 0` | 断られた（同じ文面） |
+| `ASSERT 1 IN (SELECT k FROM t)` | 断られた |
+| `ASSERT ARRAY_LENGTH(ARRAY(SELECT k FROM t)) > 0` | 断られた |
+| `IF EXISTS(SELECT 1 FROM t) THEN …` | 断られた |
+| `INSERT INTO log (k) SELECT COUNT(*) FROM t` | 断られた |
+| `ASSERT EXISTS(SELECT 1 FROM t WHERE d > '2000-01-01')` | 受け付けた |
+
+そのため、要求すると分かっているテーブルについて、受け付けられた形は断らず、副問い合わせの中の読み取りは、種類と、式の位置によらず断る（`Dml.unfiltered`、`Expr.idle`、`Expr.openReads`）。値が TRUE の変数、`SET`・`DECLARE`・`WHERE` の中の `EXISTS`・`IN`・`ARRAY`、外側の行の列を使う副問い合わせは、試していない。変数だけの条件では前提を残し、副問い合わせは、外側の列を使うものも、試した形と同じに扱う。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）は、変えていない。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 

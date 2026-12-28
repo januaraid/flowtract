@@ -311,6 +311,26 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 --     MERGE ds.d20f_u t USING ... s ON s.k = t.k AND t.d > '2000-01-01' WHEN MATCHED THEN UPDATE ...
 --     MERGE ds.d20f_u t USING ... s ON FALSE WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE
 
+-- Part V: ON FALSE, conditions that are FALSE, and reads inside subqueries. Run on 2026-12-28, one run each, every statement on a table t of its own that demands a filter on d; the parts marked ... were left out in the report.
+--   accepted:
+--     DELETE FROM t WHERE FALSE
+--     DELETE FROM t WHERE b, where b is a BOOL variable with the value FALSE
+--     MERGE ... ON FALSE WHEN MATCHED THEN UPDATE
+--     the same with WHEN NOT MATCHED THEN INSERT
+--     the same with, in addition, WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE
+--     MERGE ... ON FALSE WHEN NOT MATCHED THEN INSERT
+--     the same with WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE
+--   refused ("Cannot query over table ... without a filter"):
+--     ASSERT EXISTS(SELECT 1 FROM t)
+--     ASSERT (SELECT COUNT(*) FROM t) > 0
+--   refused, in a second round of the same day:
+--     ASSERT 1 IN (SELECT k FROM t)
+--     ASSERT ARRAY_LENGTH(ARRAY(SELECT k FROM t)) > 0
+--     IF EXISTS(SELECT 1 FROM t) THEN ...
+--     INSERT INTO log (k) SELECT COUNT(*) FROM t
+--   accepted in that round:
+--     ASSERT EXISTS(SELECT 1 FROM t WHERE d > '2000-01-01')
+
 -- Cleanup
 DROP TABLE ds.d20f_d;
 DROP TABLE ds.d20f_src;
