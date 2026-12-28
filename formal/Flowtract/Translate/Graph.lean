@@ -76,7 +76,7 @@ theorem step_needed : (∀ n ∈ d.nodes, n.name = d.target ∨ ∃ m ∈ d.node
   obtain ⟨-, -, c3, c4⟩ := Adapter.targetClosure_sound _ _ _ hcl
   have deps : ∀ n ∈ d.nodes, f.static.content.depsOf n.name = n.dependencies := by
     intro n hn'
-    obtain ⟨x, hx, e, _, -, hN, e1, -, -, -, e8, -⟩ := hn n hn'
+    obtain ⟨x, hx, e, _, -, ⟨_, -, -, hN⟩, e1, -, -, -, e8, -⟩ := hn n hn'
     obtain ⟨m1, -, -⟩ := hf.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
     have hfind := Adapter.find_by_name _ hcons.unique x.node m1
     rw [e8, e1, hN.raw]

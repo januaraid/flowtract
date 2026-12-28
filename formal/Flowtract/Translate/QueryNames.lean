@@ -37,28 +37,28 @@ def WellNamed (names : GoogleSql.Tree.Spellings) (text : String) (m : Proto.Msg)
 * `tables` — 解析のときに宣言した表
 * `r`、`m` — 解析器への要求と、その答え
 * `blind` — 値の意味を持たない列の一覧
-* `moved`、`q` — 更新した後の内容を読むノードと、その印のためのもの
+* `q` — 更新した後の内容を読む印を決めるための計画
 * `snap` — ノードが、読んだ時点の結果を写し取ったテーブルとしてモデルに載るかどうか
 * `stmt` — 答えを読んだ木
 * `c` — 関数の呼び出し -/
 theorem step_query_names {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = true → raw.incremental = none →
-        ∃ sql tables r m blind moved q snap stmt, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+        ∃ sql tables r m blind q snap stmt, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧
           request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
           GoogleSql.Tree.read (d.treeDecls cs).env (raw.wholeText sql) (GoogleSql.Tree.stated blind (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
-          n.source = stageOf snap raw.kind (reading moved q (losing raw tables stmt)) ∧
+          n.source = stageOf snap raw.kind (reading (movedBefore (d.trees.before n.name)) q (losing raw tables stmt)) ∧
           WellNamed (d.treeDecls cs).env.spelling (raw.wholeText sql) (GoogleSql.Tree.stated blind (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m))) := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_origin h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hm => ?_⟩
-  obtain ⟨raw, hr, e, snap, -, -, sql, tables, moved, hs, hd, ho⟩ := hn n hm
+  obtain ⟨raw, hr, e, snap, -, -, sql, tables, hs, hd, hw, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hi => ?_⟩
   generalize n.source = src at ho ⊢
   cases ho with
   | query _ ha =>
     obtain ⟨r, resp, payload, m, blind, a1, a2, a3, a4, h5, -⟩ := ha
     have h6 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h5).1).2).1
-    exact ⟨sql, tables, r, m, blind, _, _, _, _, hs, hd, a1, ⟨resp, payload, a2, a3, by rw [(request_entry a1).2]; exact a4⟩, h5, rfl, GoogleSql.Tree.names_ok h6, GoogleSql.Tree.order_ok h6⟩
+    exact ⟨sql, tables, r, m, blind, _, _, _, hs, hd, hw, a1, ⟨resp, payload, a2, a3, by rw [(request_entry a1).2]; exact a4⟩, h5, rfl, GoogleSql.Tree.names_ok h6, GoogleSql.Tree.order_ok h6⟩
   | view hc | script hc | only hc | operation hc | keeps hc => rw [hq] at hc; cases hc
   | update hc => rw [hi] at hc; cases hc
 

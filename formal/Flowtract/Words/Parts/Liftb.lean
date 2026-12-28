@@ -47,6 +47,7 @@ reading_names Flowtract.Verify.restsElsewhere : "f" => "組み込み関数"
 reading_names Flowtract.Verify.run_unique_sameTime : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.Verify.run_unique_sameFunctions : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.Translate.step_outside : "sha" => "SHA-256の計算", "w" => "断った結果", "t" => "理由の文", "ds" => "理由の一覧", "d" => "理由"
+reading_names Flowtract.Translate.step_unused_uncalled : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "c" => "契約", "p" => "場合", "x" => "形式モデルのノード", "q" => "問い合わせの計画"
 reading_names Flowtract.Translate.step_contracted : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "p" => "場合", "x" => "形式モデルのノード",
   "q" => "問い合わせの計画", "f" => "外部の処理", "c" => "契約の宣言"
 reading_names Flowtract.Adapter.setting_shown : "table" => "設定の表", "pre" => "接頭辞", "obj" => "設定の入れ物", "kv" => "書かれた項目", "f" => "表の項目"
