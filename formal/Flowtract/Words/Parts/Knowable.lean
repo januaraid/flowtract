@@ -301,7 +301,6 @@ reading_phrase knTypesStated (c : Translate.ContractDecl) (t : String) : "契約
 reading_phrase knSignature (t : String) : "関数を作る文{t}の書いた、引数と結果の型" note "読めなければ値なし。" := Translate.signature? t
 reading_phrase knWrittenTables (s : Translate.WrittenTypes) : "引数{s}のうち表であるものの、列の名前と型の一覧" := Translate.WrittenTypes.tables s
 reading_phrase knMayUse (d e : Translate.Done) (f : String) : "ノード{e}の作る関数か手続き{f}を、ノード{d}が呼びうるか、自分でも作るかどうか" := Translate.Done.mayUse d e f
-reading_phrase knSameMaking (d e : Adapter.RawNode) (f : String) : "ノード{d}とノード{e}の両方が、関数{f}を、同じ文で作るかどうか" := Translate.sameMaking d e f
 reading_names Flowtract.Translate.step_ordered : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "使うノード", "m" => "作るノード", "n" => "関数の名前"
 reading_names Flowtract.Translate.typesStated_scalar : c => "契約", text => "作る文", ps => "引数の型", r => "結果の型", s => "書かれた型", i => "引数の位置", n => "引数の名前", t => "値の型"
 reading_names Flowtract.Translate.typesStated_table : c => "契約", text => "作る文", iss => "渡す表の列の型", out => "結果の列", s => "書かれた型", cols => "書かれた列"

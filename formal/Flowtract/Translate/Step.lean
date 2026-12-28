@@ -3710,40 +3710,33 @@ def unorderedText (f maker : String) : String :=
   "this node calls or makes the function or procedure " ++ f ++ ", which " ++ maker ++ " makes, and it does not wait for that node, so that " ++ maker ++
     " can run after it: this node would then use the definition that an earlier run left, and not the one that was read. Declare " ++ maker ++ " as a dependency of this node (dependencies, ref, in dbt function()), and let one node only make the function"
 
-/-- 意味: ノードの SQL の中の、関数か手続き `f` でありうるものを作る文（空白と注釈を除いた部分の並び）。文の初めの語から分からない書き方（`BEGIN` の中など）か、手続きがあれば「なし」。 -/
-def makingOf? (n : RawNode) (f : String) : Option (List (List String)) :=
-  let found := (n.callers.flatMap (Adapter.keyStatements 0)).filter fun s => (((Adapter.afterCreateFunction ["table", "aggregate"] ((GoogleSql.Lex.solid s.1).filterMap Adapter.wordOf)).bind Adapter.pathAt).any (GoogleSql.mayName ·.1 f))
-  let all := (n.callers.flatMap fun t => Adapter.definedFunctions t ++ Adapter.definedProcedures t).filter (GoogleSql.mayName · f)
-  if found.length = all.length then some (found.map fun s => (GoogleSql.Lex.solid s.1).map fun p => String.ofList p.chars) else none
+/-- The statements of the functions that a node waits for are read before its own, so that `unread` has them, too.
 
-/-- A hook that several models share makes the same function again before each of them. Whichever runs last, the function is the same.
-
-意味: `d` も `e` も関数 `f` を作り、作る文が、どれも同じであること。 -/
-def sameMaking (d e : RawNode) (f : String) : Bool :=
-  match makingOf? d f, makingOf? e f with
-  | some (x :: xs), some (y :: ys) => (xs ++ y :: ys).all (· == x)
-  | _, _ => false
+意味: ノードが自分で作る関数と手続きの名前。待つノードの作るもの（前に置いて読む SQL が作るもの）は除く。 -/
+def Done.ownMade (d : Done) : List String :=
+  let before := ((d.raw.runs.sqls.filter fun x => x.1 == .library).map (·.2)).flatMap Adapter.definedFunctions
+  d.raw.routines ++ (d.unread.map (·.1)).filter fun f => !before.any (GoogleSql.mayName · f)
 
 /-- The dependency closure of a target can hold two nodes that do not wait for each other. A table that is read makes a dependency; the call of a function makes none.
 
 意味: 閉包のノード `d` が呼びうるか作る関数か手続き `f` が、閉包の別のノード `e` の作るものでありうること。呼び出しは、`d` の SQL の字面と、契約が答えたものから見る。 -/
 def Done.mayUse (d e : Done) (f : String) : Bool :=
-  (e.raw.routines ++ e.unread.map (·.1)).contains f &&
-    (Adapter.reaches (Adapter.calledIn d.raw.callers) f || (d.calls.map (·.fn) ++ d.answered ++ d.raw.routines ++ d.unread.map (·.1)).any (GoogleSql.mayName · f))
+  e.ownMade.contains f &&
+    (Adapter.reaches (Adapter.calledIn d.raw.callers) f || (d.calls.map (·.fn) ++ d.answered ++ d.ownMade).any (GoogleSql.mayName · f))
 
-/-- 意味: 閉包のノードのうち、使う関数か手続きを作るノードを、待つと宣言していないもの。両方が同じ文で作る関数（`sameMaking`）は除く。呼ぶノード、見出し、断る文。無ければ「なし」。 -/
+/-- 意味: 閉包のノードのうち、使う関数か手続きを作るノードを、待つと宣言していないもの。呼ぶノード、見出し、断る文。無ければ「なし」。 -/
 def unorderedFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
-  let makers := done.filter fun e => !(e.raw.routines ++ e.unread.map (·.1)).isEmpty
+  let makers := done.filter fun e => !e.ownMade.isEmpty
   if makers.isEmpty then none else
   let waits := Adapter.waitsOf nodes
   done.findSome? fun d =>
     let before := waits.before d.raw.declaredDeps
     makers.findSome? fun e => if e.raw.name == d.raw.name || before.contains e.raw.name then none else
-      ((e.raw.routines ++ e.unread.map (·.1)).find? fun f => d.mayUse e f && !sameMaking d.raw e.raw f).map fun f => (d.raw.name, "SQL", unorderedText f e.raw.name)
+      (e.ownMade.find? (d.mayUse e)).map fun f => (d.raw.name, "SQL", unorderedText f e.raw.name)
 
 /-- **The definition that a node uses was made before it runs.**
 
-題名: 閉包のノードの使う関数か手続きを、閉包の別のノードが作るなら、使うノードは、作るノードを、直接か間接に待つ。例外は、使うノードも同じ文で同じ関数を作るときだけである
+題名: 閉包のノードの使う関数か手続きを、閉包の別のノードが作るなら、使うノードは、作るノードを、直接か間接に待つ
 
 変数:
 * `nodes` — プロジェクトのノード
@@ -3752,12 +3745,11 @@ def unorderedFault? (nodes : List RawNode) (done : List Done) : Option (String �
 * `e` — 作るノード
 * `f` — 関数か手続きの名前 -/
 theorem unordered_waits {nodes : List RawNode} {done : List Done} (h : unorderedFault? nodes done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) (hn : e.raw.name ≠ d.raw.name)
-    {f : String} (hf : d.mayUse e f = true) :
-    (Adapter.waitsFor nodes nodes.length d.raw.declaredDeps.eraseDups).contains e.raw.name = true ∨ sameMaking d.raw e.raw f = true := by
-  have hm : f ∈ e.raw.routines ++ e.unread.map (·.1) := by
+    {f : String} (hf : d.mayUse e f = true) : (Adapter.waitsFor nodes nodes.length d.raw.declaredDeps.eraseDups).contains e.raw.name = true := by
+  have hm : f ∈ e.ownMade := by
     unfold Done.mayUse at hf; exact List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hf).1
-  have hk : e ∈ done.filter fun e => !(e.raw.routines ++ e.unread.map (·.1)).isEmpty :=
-    List.mem_filter.2 ⟨he, by cases hx : e.raw.routines ++ e.unread.map (·.1) with | nil => rw [hx] at hm; cases hm | cons => rfl⟩
+  have hk : e ∈ done.filter fun e => !e.ownMade.isEmpty :=
+    List.mem_filter.2 ⟨he, by cases hx : e.ownMade with | nil => rw [hx] at hm; cases hm | cons => rfl⟩
   unfold unorderedFault? at h
   dsimp only at h
   split at h
@@ -3767,10 +3759,8 @@ theorem unordered_waits {nodes : List RawNode} {done : List Done} (h : unordered
   · rename_i h3
     simp only [Bool.or_eq_true, beq_iff_eq] at h3
     rw [← Adapter.before_eq]
-    exact .inl (h3.resolve_left hn)
-  · have h4 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h2) f hm
-    rw [hf] at h4
-    exact .inr (by simpa using h4)
+    exact h3.resolve_left hn
+  · exact absurd hf (List.find?_eq_none.1 (Option.map_eq_none_iff.1 h2) f hm)
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`ws` は、成果物の要素が送る SQL、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/

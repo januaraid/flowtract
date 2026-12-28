@@ -1379,7 +1379,7 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **No node uses a function that another node of the closure may make after it.**
 
-題名: 渡された変換で、変換を作ったノードの使う関数か手続きを、変換を作った別のノードが作るなら、使うノードは、作るノードを、直接か間接に待つ。例外は、使うノードも同じ文で同じ関数を作るときだけである
+題名: 渡された変換で、変換を作ったノードの使う関数か手続きを、変換を作った別のノードが作るなら、使うノードは、作るノードを、直接か間接に待つ
 
 述べていないこと: 呼び出しも作る文も、SQL の字面と契約の相手から見る（`Done.mayUse`）。実行の中で組み立てる文字列の中の呼び出しと文は、見つけない。
 
@@ -1397,7 +1397,7 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 theorem step_ordered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ m ∈ done, m.raw.name ≠ e.raw.name → ∀ n, e.mayUse m n = true →
-        (Adapter.waitsFor f.static.content.nodes f.static.content.nodes.length e.raw.declaredDeps.eraseDups).contains m.raw.name = true ∨ sameMaking e.raw m.raw n = true := by
+        (Adapter.waitsFor f.static.content.nodes f.static.content.nodes.length e.raw.declaredDeps.eraseDups).contains m.raw.name = true := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
