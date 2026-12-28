@@ -288,10 +288,12 @@ theorem startOf_congr (hm : SameMoved tables moved moved') (n : Adapter.RawNode)
   rw [startNames_congr hm]
 
 theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
-    (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
+    (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hc : ps.flatMap (·.1.contracts) = ps.flatMap (·.2.1.contracts)) (hm : SameMoved tables moved moved') :
     Keeps (scripted sha moved tables x source ps.first notes ex plain fading scopes) (scripted sha moved' tables x source ps.second notes ex plain fading scopes) := by
   have hf : ps.first.flatMap (·.2) = ps.second.flatMap (·.2) := by
     simp only [Paired.first, Paired.second, List.flatMap_map]
+  have hc : ps.first.flatMap (·.1.contracts) = ps.second.flatMap (·.1.contracts) := by
+    simpa only [Paired.first, Paired.second, List.flatMap_map] using hc
   have hd : ∀ read past : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d) =
       (tables.map (·.table)).filter fun d => read.contains (now moved' d) || past.contains d := fun read past =>
     List.filter_congr fun t ht => by
@@ -301,7 +303,7 @@ theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {
   unfold scripted
   refine .bind (parts_within ps hp) fun conv => ?_
   dsimp only
-  rw [hf]
+  rw [hf, hc]
   simp only [hd]
   exact .refl _
 
@@ -336,7 +338,7 @@ variable {D D' : Decls} {x : Mentioned} {start : Start} {d : Done} {cols : List 
 
 theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
     (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) (ht : (desk "").tables = tables)
-    (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
+    (hk : Desks desk desk' rs') (hw : D.Within D') (hcs : D'.contracts = D.contracts) (hm : SameMoved tables moved moved') :
     updateStep sha desk' D' moved' x start creation inc = .ok (.done d cols ex) := by
   have ht' : (desk' "").tables = tables := by rw [hk.same]; exact ht
   unfold updateStep at h ⊢
@@ -374,7 +376,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
             rcases hp with rfl | rfl
             · exact hw
-            · exact hs) hm _ h
+            · exact hs) (by simp [hcs]) hm _ h
         · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
@@ -385,7 +387,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
             rcases hp with rfl | rfl | rfl
             · exact hw
             · exact hs
-            · exact hw) hm _ h
+            · exact hw) (by simp [hcs]) hm _ h
         · cases h
 
 theorem one_part (hw : D.Within D') (ns : List Node) : ∀ p ∈ ([(D, D', ns)] : Paired), p.1.Within p.2.1 := by
@@ -412,7 +414,7 @@ theorem lastingPlan_keeps {n : Adapter.RawNode} {start : Start} {texts : List St
   · cases h
 
 theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.done d cols ex))
-    (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
+    (hk : Desks desk desk' rs') (hw : D.Within D') (hcs : D'.contracts = D.contracts) (hm : SameMoved tables moved moved') :
     viewStep sha desk' D' moved' tables x start = .ok (.done d cols ex) := by
   unfold viewStep at h ⊢
   obtain ⟨texts, h1, h⟩ := bind_ok h
@@ -437,10 +439,10 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
             obtain ⟨_, h4, h⟩ := bind_ok h
             split at h
             · cases h
-            · exact bind_ok_iff.2 ⟨_, lastingPlan_keeps h4 hk hw, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩
+            · exact bind_ok_iff.2 ⟨_, lastingPlan_keeps h4 hk hw, scripted_within [(D, D', _)] (one_part hw _) (by simp [hcs]) hm _ h⟩
           · rename_i hl
             rw [ite_eq_right hl]
-            exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
+            exact scripted_within [(D, D', _)] (one_part hw _) (by simp [hcs]) hm _ h
         · cases h
 
 /-- 題名: 読み終えたスクリプトのノードは、答えと宣言が増えても、同じ結果になる
@@ -448,10 +450,10 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
 **A script that was read is read the same with more answers and more declarations.**
 
 意味: スクリプトのノードを読み終えたなら、答えと、見えるテーブルを増やし、プロジェクトのテーブルの名前と、実行の前の状態を持つほかの
-ノードを替えても、結果は同じである。条件は、読んだ答えと、宣言されていたテーブルが同じ内容で残ること、依存先のそれぞれが、実行の前の状態を
+ノードを替えても、結果は同じである。条件は、契約が同じこと、読んだ答えと、宣言されていたテーブルが同じ内容で残ること、依存先のそれぞれが、実行の前の状態を
 持つかどうかが同じこと、操作でないこと（書いてよいテーブルが、まわりのノードによる）、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと。 -/
 theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a' : Around}
-    (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
+    (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (hcs : D'.contracts = D.contracts) (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
   have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) rs' :=
@@ -464,20 +466,20 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
   obtain ⟨creation, h1, h⟩ := bind_ok h
   refine bind_ok_iff.2 ⟨(), namesFree_of h0 hn, bind_ok_iff.2 ⟨_, hb, bind_ok_iff.2 ⟨creation, h1, ?_⟩⟩⟩
   split at h
-  · exact updateStep_keeps h rfl hk hw hm
+  · exact updateStep_keeps h rfl hk hw hcs hm
   · have hop : (x.node.kind == .operation) = false := beq_eq_false_iff_ne.2 hop
     simp only [hop, Bool.false_eq_true, ite_false] at h ⊢
     split at h
     · rename_i hv
       rw [ite_eq_left hv]
-      exact viewStep_keeps h hk hw hm
+      exact viewStep_keeps h hk hw hcs hm
     · rename_i hv
       rw [ite_eq_right hv]
       obtain ⟨a, h2, h⟩ := bind_ok h
       split at h
       · cases h
       · obtain ⟨_, h3, h⟩ := bind_ok h
-        exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩⟩
+        exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) (by simp [hcs]) hm _ h⟩⟩
 
 end
 end Flowtract.Assess

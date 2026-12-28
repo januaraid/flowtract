@@ -41,7 +41,7 @@ def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun s _ _ => .
 theorem conforms : world.Conforms [plain] := by
   intro n c hc
   cases List.mem_singleton.1 hc
-  refine ⟨fun s a _ => ⟨⟨fun r hr => ?_, rfl⟩, trivial⟩, nofun⟩
+  refine ⟨fun s a _ => ⟨⟨fun r hr => ?_, rfl⟩, trivial⟩, nofun, nofun⟩
   rw [List.mem_singleton.1 hr]
   refine ⟨Datum.optHasType_iff.2 fun d hd => ?_, trivial⟩
   cases hd
@@ -107,7 +107,7 @@ theorem first_refuted (post : RunWorld → Database → Table → Prop) :
     (fun _ _ _ i hi => nomatch hi) rfl (by decide) (.inl (by decide))
   · intro n c hc
     cases List.mem_singleton.1 hc
-    refine ⟨fun s a _ => ?_, nofun⟩
+    refine ⟨fun s a _ => ?_, nofun, nofun⟩
     simp only [RunWorld.at, strict]
     split
     · exact ⟨rfl, ‹_›⟩

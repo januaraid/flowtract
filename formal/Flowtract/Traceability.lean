@@ -132,6 +132,7 @@ import Flowtract.Verify.Render
 import Flowtract.Proto.Faithful
 import Flowtract.Proto.WireSound
 import Flowtract.GoogleSql.Core.Cases.Undeclared
+import Flowtract.GoogleSql.Core.Cases.KnownFunction
 import Flowtract.GoogleSql.Core.Cases.Premises
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.Verify.InputPremises
@@ -1517,7 +1518,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Adapter.Dataform.jit_table_read, ``Flowtract.Adapter.Dbt.program_table_read, ``Flowtract.Adapter.Dataform.jit_key_unsupported, ``Flowtract.Adapter.Dbt.program_key_unsupported, ``Flowtract.Adapter.definition_external, ``Flowtract.Translate.queryOf_sql, ``Flowtract.Translate.queryOf_contract, ``Flowtract.Translate.queryOf_missing, ``Flowtract.Translate.queryOf_code, ``Flowtract.Translate.step_external, ``Flowtract.Translate.step_hands, ``Flowtract.Translate.takenFrom_same] },
       { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、Flowtract が意味を与えている GoogleSQL の関数や、別の宣言と取り違えられない",
         description := {
-          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。1 つの表関数に契約がいくつあっても、使うのは、渡した列の名前と型、定数の引数の型、契約が決めている値まで呼び出しと合う、ただ 1 つの契約である。2 つ以上が合う呼び出しは断る。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
+          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は、呼び出しの意味に代わらない。いつも値が決まる関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。1 つの表関数に契約がいくつあっても、使うのは、渡した列の名前と型、定数の引数の型、契約が決めている値まで呼び出しと合う、ただ 1 つの契約である。2 つ以上が合う呼び出しは断る。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
           scene := some {
             who := "機械学習の予測を使う SQL を検証するデータ開発者"
             situation := "2 つのモデルについて、別々の契約を宣言した"
@@ -6340,6 +6341,19 @@ def requirements : List Entry := [
             wants := "書いていない思い込みが、証明の中で使われないと知る" }
           technical := "agree_refuted と agree は、契約の違いだけで結論が変わる具体例である。どの性質についても同じであることは、証明目標が、契約に従うすべての世界にわたり、どの答えも、契約が許す別の答えに置き換えられること（every_answer）による。" },
         statements := [``Flowtract.GoogleSql.Core.RunWorld.every_answer, ``Flowtract.GoogleSql.Core.Cases.Undeclared.agree_refuted, ``Flowtract.GoogleSql.Core.Cases.Undeclared.agree] },
+      { title := "Flowtract がいくつかの性質だけを知っている組み込み関数の契約は、その性質に加わる。性質は契約があってもすべて成り立ち、両方に合う結果が無い契約から検証が成立することは無い",
+        description := {
+          summary := "LOWER は、ASCII でない文字を含む文字列では、値が決まっておらず、NULL でない文字列を失敗せずに返すことだけが分かっている。プロジェクトは、そのような関数にも契約を書ける。証明目標は、分かっていることと契約の両方に合うどの関数についても成り立つことを求める。契約が、分かっている性質を弱めたり、取り替えたりすることは無い。どの引数でも値が決まる関数の契約は、これまでどおり断る。"
+          scene := some {
+            who := "国名の表記をそろえるパイプラインの開発者"
+            situation := "LOWER で小文字にした国名に大文字が残らないことを証明したいが、日本語や独語の名前では、Flowtract は LOWER の値を知らない"
+            wants := "関数の全体を契約に書き直さずに、足りない性質だけを、確認する前提として加える" }
+          technical := [.list [
+            "契約に従う世界の関数の値は、分かっていることと契約の両方に合う（Contract.Holds.value）。",
+            "契約を満たせることの証明（Realizable）は、分かっている値が契約に合い、ほかのどの引数にも、両方に合う結果があることを求める。すべての契約がそうなら、両方に合う関数がある（exists_suiting）。",
+            "LOWER の例では、結果に大文字が残らないことが、契約と、分かっていることから証明され、検証が成立する（established）。SAFE. を付けた呼び出しも含む。"]]
+          limits := "契約がどの関数についてのものかは、変換が、名前と引数の型から、呼び出しに使うのと同じ表で決める。そのことを述べる命題は無い。扱うのは、値を 1 つ返し、引数がすべて値である関数だけである。未完了のもの: 日付の部分や正規化の形式のように、値でない引数を取る関数、集約関数、窓関数、同じ関数についての、引数の型の違う 2 つの契約は断る。" },
+        statements := [``Flowtract.GoogleSql.Core.Contract.Holds.value, ``Flowtract.GoogleSql.Core.Fns.exists_suiting, ``Flowtract.GoogleSql.Core.Cases.KnownFunction.no_capitals, ``Flowtract.GoogleSql.Core.Cases.KnownFunction.established] },
       { title := "許される結果の無い契約や、同じ処理についての 2 つの契約から、検証が成立することは無い",
         description := {
           summary := "守れない契約のもとでは、どんな要件も形の上では証明できてしまう。検証の成立には、すべての契約に従う世界と、前提を満たす入力と、そのときに許される結果が、実際にあることの証明を求める。"
@@ -6449,7 +6463,7 @@ def requirements : List Entry := [
           limits := "関数の宣言そのものは調べない。契約が 1 つの関数では、変換する呼び出しがあるかどうかによらず、前提を示す。2 つ以上の契約があるときは、SQL に書いた CAST も、解析器の変換と見分けられないので断る。値を副問い合わせの列にすれば渡せる。型のある値は、STRUCT とほかの型との間で変換されないので、STRUCT の契約とほかの型の契約があるだけなら、NULL と書いた引数のほかは断らない。引数の数の違う契約どうしは、比べない。比べるのは契約どうしで、呼び出しに合う契約だけを見るのではないので、契約が 3 つ以上あると、要らないのに断ることがある。名前の違う引数どうしも、先頭のものを除いて比べない。前提を示さないのは、解析器が初めから持つ関数（型は解析器の宣言で決まる）、スクリプトの作る一時的な JavaScript の関数（書かれている型を契約と比べる）、表関数（表の列は変換されない）である。"
           trust := "解析器が引数を変換するときに、CAST で囲むか、定数を書き換えるか、STRUCT(…) の中を変えるかのどれかであること。" },
         statements := [``Flowtract.Translate.contractAsks_told, ``Flowtract.GoogleSql.Tree.several_told, ``Flowtract.GoogleSql.Tree.unconverted_ok, ``Flowtract.Translate.step_claims] }],
-    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] },
+    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Contract.realizable_of_known, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] },
   { id := "REQ-54",
     title := "Lean が入っていない計算機でも、Flowtract を展開した後の 1 つの操作で、必要な Lean のツールチェーンがそろい、既にあるものは変わらない",
     category := "安全性と運用",

@@ -64,6 +64,7 @@ theorem World.Conforms.answerAlike {w : World} {cs : List Contract} (h : w.Confo
         exact (h c hc').same k hk s1 s2 a1 a2 t u hs h1 h2 hab ht hu
     · rw [ite_eq_right fun x => hg x.1] at ht hu
       exact (h c' hc').same k' hk' s1 s2 a1 a2 t u hs h1 h2 hab ht hu
+  · exact (h c' hc').known
 
 /-- 題名: 実行の全体についても、契約が許すどの答えも起こりうる。約束の無い契約では 1 回の呼び出しごとに、約束のある契約では同じとみなす呼び出しをまとめて、答えを選び直せる
 

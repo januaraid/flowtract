@@ -369,7 +369,7 @@ a world still conforms.
 theorem World.Conforms.renumber {w : World} {cs : List Contract} (h : w.Conforms cs) {ρ : Site → Site}
     (hρ : ∀ s, (ρ s).node = s.node) : (w.renumber ρ).Conforms cs := by
   intro c hc
-  refine ⟨fun s a ha => (h c hc).permits (ρ s) a ha, fun k hk s s' a b t u hs ha hb hab ht hu => ?_⟩
+  refine ⟨fun s a ha => (h c hc).permits (ρ s) a ha, fun k hk s s' a b t u hs ha hb hab ht hu => ?_, (h c hc).known⟩
   exact (h c hc).same k hk (ρ s) (ρ s') a b t u (hs.of_node (hρ s) (hρ s')) ha hb hab ht hu
 
 /-- Another numbering of the calls of one operator. -/

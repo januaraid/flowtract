@@ -40,6 +40,10 @@ def declared (cs : List ContractDecl) (tables : String → Option Layout) (uses 
 def notesOf (cs : List ContractDecl) (sql : String) (m : Proto.Msg) : List String :=
   GoogleSql.Tree.environmentNotes sql (GoogleSql.Tree.createdQuery m) ++ (Translate.treeDecls [] cs).env.claims (GoogleSql.Tree.createdQuery m)
 
+theorem declared_contracts (cs : List ContractDecl) (tables : String → Option Layout) : (declared cs tables fun _ => true).contracts = cs.map (·.contract) := by
+  show (cs.filter fun _ => true).map ContractDecl.contract = _
+  rw [List.filter_eq_self.2 fun _ _ => rfl]
+
 theorem declared_contract (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) (f : Callee) :
     (declared cs tables uses).core.contract? f = if uses f then (cs.map (·.contract)).find? (·.callee = f) else none := by
   unfold declared GoogleSql.Tree.Decls.core GoogleSql.Core.Decls.contract?
@@ -296,7 +300,7 @@ theorem step_eq {o : OnceStep sha ds cs} {look : String → Option Response} {re
   have h2 := of_decide_eq_true h2
   subst h1
   subst h2
-  refine scriptStep_keeps o.read (bne_iff_ne.1 h7) ?_ ?_ rfl ?_ ?_
+  refine scriptStep_keeps o.read (bne_iff_ne.1 h7) ?_ ?_ rfl rfl ?_ ?_
   · intro id r hf
     have hi : r.id = id := by simpa using List.find?_some hf
     subst hi
@@ -592,7 +596,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         else .ok (.done
             { done := { raw := x.node, sql := x.sql, tables
                         source := a.stage x.node tables p.moved (a.kept x.node tables p.moved)
-                        calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
+                        calls := GoogleSql.Core.called (cs.map (·.contract)) [a.plan], reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
                         made := [], answered := [], unread := [], keys := []
                         visits := a.stmt.scan.mentions.eraseDups.map (·, .query false a.stmt)
                         plain := if Translate.rewrites x.node tables a.stmt then some a.plan else none }
@@ -633,7 +637,7 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
         · rfl
         · split
           · rfl
-          · simp only [Except.map, Seen.plain, a.stage_eq]; rfl
+          · simp only [Except.map, Seen.plain, a.stage_eq, declared_contracts]; rfl
 
 /-- `Translate.scriptStep`, with the scripts that were read once. -/
 def scriptStep {sha : ByteArray → String} (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)

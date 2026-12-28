@@ -406,7 +406,7 @@ def readingAsk (run : Bool) : Ask :=
 /-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。スクリプトの
 作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。作る文を述べる契約では、その文の書いた型と比べる（`WrittenTypes.Agrees`）。表を受け取る形の列は、変換されない。 -/
 def ContractDecl.takesTyped (c : ContractDecl) : Bool :=
-  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn && (definitionOf? c.callee.variant).isNone
+  c.form.inExpression && !c.form.input.isEmpty && c.knows.isNone && !isOwn c.callee.fn && !isTempFunction c.callee.fn && (definitionOf? c.callee.variant).isNone
 
 /-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言した型か、渡される型そのものであること。宣言した型なら、型の違う値は、変換してから渡される。 -/
 def typesAsk (types : String) : Ask :=
@@ -469,6 +469,11 @@ def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
 /-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、関数を作る文を `variant` に述べていないこと。BigQuery の関数とモデルは入らない。 -/
 def ContractDecl.byName (c : ContractDecl) : Bool := (definitionOf? c.callee.variant).isNone && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
 
+/-- 意味: 契約の相手が、値を定めきっていない組み込み関数であるときに、加えて確認すること。`types` は、契約の引数の型の並び。 -/
+def knownAsk (types : String) : Ask :=
+  { en := "This is a built-in function of which Flowtract itself knows some facts, not the value for every argument. These facts hold in every goal, and the contract adds to them for arguments of exactly these types: [" ++ types ++ "]. Confirm that the function of BigQuery gives only what the contract allows, and fails only where the contract allows a failure, for every argument the SQL can pass, also where the SQL calls it with SAFE."
+    ja := "これは、Flowtract 自身が、いくつかの性質だけを知っていて、どの引数での値も知っているわけではない組み込み関数である。その性質は、どの証明目標でも成り立つ。契約は、ちょうど次の型の引数について、それに加えて約束する：[" ++ types ++ "]。SQL の渡しうるどの引数でも、BigQuery の関数が、契約の許す結果だけを返し、契約が失敗を許す所でだけ失敗することを確認する。SAFE. を付けて呼ぶ所も含む。" }
+
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
   (if c.made then madeAsk c.callee.variant else
@@ -478,7 +483,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.knows.isSome then [knownAsk (", ".intercalate (c.form.input.map (·.text)))] else if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
 /-- 題名: 契約についての前提は、式の中で呼ぶ関数か、引数の値を表の 1 行として受け取る表関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
@@ -496,7 +501,8 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     ((∃ t ∈ c.form.output, t.hasText = true) → collationAsk ∈ contractAsks h r c) ∧
     (c.form.whole?.isSome = true → c.effect = none → resultColumnsAsk ∈ contractAsks h r c) ∧
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
-    (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
+    (c.same = none → c.effect = none → c.knows = none → onceAsk ∈ contractAsks h r c) ∧
+    (c.same = none → c.knows.isSome = true → knownAsk (", ".intercalate (c.form.input.map (·.text))) ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
     (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
@@ -504,13 +510,13 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun ht hr => by simp [contractAsks, ht, hr], fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun ht hr => by simp [contractAsks, ht, hr], fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he hk => ?_, fun hs hk => by simp [contractAsks, hs, hk], fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
   · simp [contractAsks, hw, he]
   · simp [contractAsks, hs]
-  · simp [contractAsks, hs, he]
+  · simp [contractAsks, hs, he, hk]
   · simp [contractAsks, hf]
   · simp [contractAsks, hc]
 

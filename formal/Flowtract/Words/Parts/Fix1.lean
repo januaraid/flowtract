@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Cases.KnownFunction
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Conversion
 
@@ -40,5 +41,18 @@ reading_names Flowtract.GoogleSql.Core.RunWorld.shared : "n" => "一つ目のノ
 reading_names Flowtract.GoogleSql.Core.BuiltinFn.lasting_iff : "f" => "関数", "vs" => "引数", "r" => "依るもの"
 reading_names Flowtract.Translate.meant_no_contract : "tables" => "宣言されたテーブル", "cs" => "契約の一覧", "f" => "呼び出された関数"
 reading_names Flowtract.GoogleSql.Tree.Fn.Meant.known : "f" => "呼び出された関数"
+
+reading_phrase fxKnows (c : Core.Contract) : "契約{c}の相手である、性質だけが分かっている組み込み関数（相手が外部の処理なら値なし）" := c.knows
+reading_phrase fxSuits (c : Core.Contract) (vs : Row) (r : Except Err Value) : "引数{vs}に対する結果{r}が、契約{c}に合う"
+  note "契約の引数の型に合わない引数については、何も述べない。" := c.Suits vs r
+reading_phrase fxAnswered (r : Except Err Value) : "値か失敗{r}を、契約の述べる形（1 行 1 列の表か、失敗）にしたもの" := answered r
+reading_phrase fxCalled (cs : List Core.Contract) (qs : List Rel) : "計画{qs}のどれかが使う、契約{cs}の相手と外部の処理の一覧" := called cs qs
+reading_phrase fxKnownFn (c : Translate.ContractDecl) : "契約のデータ{c}の相手である、性質だけが分かっている組み込み関数（そうでなければ値なし）" := Translate.knownFn? c
+reading_phrase fxWithKnown (cs : List Translate.ContractDecl) : "契約のデータ{cs}に、相手である、性質だけが分かっている組み込み関数を書き加えたもの" := Translate.withKnown cs
+reading_phrase fxNoCapitals (w : RunWorld) (db : Database) (t : Table) : "{w}と入力{db}について、{t}のどの行も 2 つの値を持ち、どちらの文字列にも A から Z の大文字が無い" := Cases.KnownFunction.NoCapitals w db t
+reading_noun fxKnownDecls : "国名の列だけを持つ顧客テーブルと、LOWER の契約" := Cases.KnownFunction.decls
+reading_noun fxKnownNodes : "国名を LOWER と SAFE.LOWER で小文字にした表だけのパイプライン" := Cases.KnownFunction.nodes
+reading_names Flowtract.GoogleSql.Core.Fns.exists_suiting : "F" => "元の関数の値", "cs" => "契約の一覧", "c" => "契約の1つ", "f" => "契約の相手の関数", "vs" => "引数", "G" => "契約適合の関数値"
+reading_names Flowtract.GoogleSql.Core.Contract.Holds.value : "w" => "世界", "c" => "契約", "f" => "契約の相手の関数", "ps" => "引数の型", "u" => "結果の型", "vs" => "引数"
 
 end Flowtract.Words

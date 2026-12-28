@@ -672,13 +672,38 @@ def askWorld : RunWorld :=
 theorem conforms_nil {E : RunWorld} (h : m.contracts = []) : E.Conforms (m.contractsOf all) := by
   intro n c hc; simp [Model.contractsOf, h] at hc
 
+/-- 意味: 反例に書いた、組み込み関数の値のどれもが契約 `c` に合うなら、反例の世界での、その関数のどの値も `c` に合う。 -/
+theorem Counterexample.world_known {cs : List GoogleSql.Core.Contract} {base : RunWorld} {n : String} (hb : (base.at n).Conforms cs) {c : GoogleSql.Core.Contract} (hc : c ∈ cs)
+    (h : ∀ x ∈ cx.builtins, c.knows = some x.fn → c.Suits x.args x.result) :
+    ∀ f, c.knows = some f → ∀ vs, c.Suits vs (((cx.world base).at n).env.fns.value f vs) := by
+  intro f hf vs
+  have hv := (hb c hc).known f hf vs
+  have put : ∀ (F : GoogleSql.Core.Fns) (l : List GoogleSql.Core.BuiltinValue), (∀ x ∈ l, x ∈ cx.builtins) → c.Suits vs (F.value f vs) → c.Suits vs ((F.with l).value f vs) := by
+    intro F l hl hF
+    unfold GoogleSql.Core.Fns.value at hF ⊢
+    split at hF <;> rename_i hk
+    · exact hF
+    · simp only [GoogleSql.Core.Fns.with]
+      split
+      · rename_i x hx
+        have he := List.find?_some hx
+        simp only [decide_eq_true_eq] at he
+        obtain ⟨rfl, rfl, -⟩ := he
+        exact h x (hl x (List.mem_of_find?_eq_some hx)) hf
+      · exact hF
+  simp only [GoogleSql.Core.RunWorld.at, GoogleSql.Core.RunWorld.env, GoogleSql.Core.Fns.mix_value, Counterexample.world] at hv ⊢
+  split at hv <;> rename_i hl <;> simp only [hl, ↓reduceIte, Bool.false_eq_true]
+  · exact put _ _ (fun _ h => h) hv
+  · exact put _ _ (fun _ h => (List.mem_filter.1 h).1) hv
+
 /-- 題名: 同じ答えを返す約束の無い契約では、契約が許す答えを並べれば、その世界は契約に従う
 
 **Listed answers conform one by one**, where no contract promises equal results for equal arguments:
-it is enough that each is permitted, over any conforming world for the rest. -/
+it is enough that each is permitted, over any conforming world for the rest. So for the listed values of the functions left open (`hk`). -/
 theorem Counterexample.world_conforms {cs : List GoogleSql.Core.Contract} {base : RunWorld} (hb : base.Conforms cs)
     (h : ∀ x ∈ cx.answers, ∀ c ∈ cs, c.callee = x.callee → c.same = none ∧
-      (c.TypedArgs ⟨x.consts, x.rows⟩ → c.Permits ⟨x.consts, x.rows⟩ x.result)) : (cx.world base).Conforms cs := by
+      (c.TypedArgs ⟨x.consts, x.rows⟩ → c.Permits ⟨x.consts, x.rows⟩ x.result))
+    (hk' : ∀ x ∈ cx.builtins, ∀ c ∈ cs, c.knows = some x.fn → c.Suits x.args x.result := by intro x hx; cases hx) : (cx.world base).Conforms cs := by
   intro n c hc
   have look : ∀ s a, (∃ x ∈ cx.answers, x.key = ((s.node, s.place), c.callee, a) ∧ (cx.world base).ext s c.callee a = x.result) ∨
       (cx.world base).ext s c.callee a = base.ext s c.callee a := by
@@ -698,14 +723,15 @@ theorem Counterexample.world_conforms {cs : List GoogleSql.Core.Contract} {base 
   · intro k hk s s' a b t u hs h1 h2 hab ht hu
     change (cx.world base).ext s c.callee a = _ at ht
     change (cx.world base).ext s' c.callee b = _ at hu
-    rcases look s a with ⟨x, hx, hk', -⟩ | he
-    · simp only [ExternalAnswer.key, Prod.mk.injEq] at hk'
-      rw [(h x hx c hc hk'.2.1.symm).1] at hk; cases hk
-    · rcases look s' b with ⟨x, hx, hk', -⟩ | he'
-      · simp only [ExternalAnswer.key, Prod.mk.injEq] at hk'
-        rw [(h x hx c hc hk'.2.1.symm).1] at hk; cases hk
+    rcases look s a with ⟨x, hx, hx', -⟩ | he
+    · simp only [ExternalAnswer.key, Prod.mk.injEq] at hx'
+      rw [(h x hx c hc hx'.2.1.symm).1] at hk; cases hk
+    · rcases look s' b with ⟨x, hx, hx', -⟩ | he'
+      · simp only [ExternalAnswer.key, Prod.mk.injEq] at hx'
+        rw [(h x hx c hc hx'.2.1.symm).1] at hk; cases hk
       · rw [he] at ht; rw [he'] at hu
         exact (hb n c hc).same k hk s s' a b t u hs h1 h2 hab ht hu
+  · exact cx.world_known (hb n) hc fun x hx => hk' x hx c hc
 
 /-- 題名: 並べた答えが、契約に従う世界の答えそのものなら、反例の世界も契約に従う
 
@@ -716,7 +742,8 @@ target is a view that is read after the run, that world may answer one thing in 
 * `base` — 契約に従う世界。例: 実行の中では 1、対象のビューを読むときは 2 を返すもの
 * `h` — 並べた答えが、どれも `base` の答えであること。具体的なデータでは計算で確かめられる -/
 theorem Counterexample.world_conforms_of_base {cs : List GoogleSql.Core.Contract} {base : RunWorld} (hb : base.Conforms cs)
-    (h : ∀ x ∈ cx.answers, ∀ b, base.ext ⟨x.node, x.place, b⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) : (cx.world base).Conforms cs := by
+    (h : ∀ x ∈ cx.answers, ∀ b, base.ext ⟨x.node, x.place, b⟩ x.callee ⟨x.consts, x.rows⟩ = x.result)
+    (hk : ∀ x ∈ cx.builtins, ∀ c ∈ cs, c.knows = some x.fn → c.Suits x.args x.result := by intro x hx; cases hx) : (cx.world base).Conforms cs := by
   have e : (cx.world base).ext = base.ext := by
     funext s g a
     simp only [Counterexample.world]
@@ -736,6 +763,7 @@ theorem Counterexample.world_conforms_of_base {cs : List GoogleSql.Core.Contract
     rw [e]; exact this.permits
   · show ∀ k, _ → ∀ s s' a b t u, _ → _ → _ → _ → (cx.world base).ext s c.callee a = _ → (cx.world base).ext s' c.callee b = _ → _
     rw [e]; exact this.same
+  · exact cx.world_known (hb n) hc fun x hx => hk x hx c hc
 
 end
 

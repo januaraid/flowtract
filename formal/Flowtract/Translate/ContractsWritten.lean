@@ -173,13 +173,13 @@ private theorem last_inj {a b : Option OutsideEffect} {m n : Bool}
     cases a <;> cases b <;> cases m <;> cases n <;> simp_all [effectJson]
   exact ⟨effect_inj this.1, this.2⟩
 
-/-- 題名: 契約の宣言のデータは、書いた JSON の値が同じなら、宣言の並びの中の位置を除いて同じである
+/-- 題名: 契約の宣言のデータは、書いた JSON の値が同じなら、宣言の並びの中の位置と、Flowtract が名前と型から決める項目（`knows`）を除いて同じである
 
 変数:
 * `a`、`b` — 契約の宣言のデータ -/
-theorem ContractDecl.toJson_injective {a b : ContractDecl} (h : a.toJson = b.toJson) : { a with index := b.index } = b := by
-  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect, fixed, made⟩ := a
-  obtain ⟨j, ⟨fn', model', variant'⟩, form', inputs', placement', consts', options', ⟨min', max'⟩, same', digest', effect', fixed', made'⟩ := b
+theorem ContractDecl.toJson_injective {a b : ContractDecl} (h : a.toJson = b.toJson) : { a with index := b.index, knows := b.knows } = b := by
+  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect, fixed, made, knows⟩ := a
+  obtain ⟨j, ⟨fn', model', variant'⟩, form', inputs', placement', consts', options', ⟨min', max'⟩, same', digest', effect', fixed', made', knows'⟩ := b
   simp only [ContractDecl.toJson, List.cons_append, List.nil_append, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.str.injEq, Json.arr.injEq] at h
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h17, ⟨h12, h13⟩, h14, h15, h16⟩ := h
   have e2 : model = model' := by cases model <;> cases model' <;> simp_all
@@ -233,16 +233,16 @@ private theorem decl_counts (c : ContractDecl) : Json.Counts c.toJson := by
 
 /-- 題名: 契約の宣言を書いた文書の文字列が同じなら、宣言のデータは、個数も順序も内容も同じである
 
-宣言の並びの中の位置（`index`）は、文書に書かず、読むときに順番から付ける。そのため、位置は比べない。
+宣言の並びの中の位置（`index`）と、相手が値を定めきっていない組み込み関数であること（`knows`）は、文書に書かず、読むときに順番と名前から付ける。そのため、比べない。
 
 変数:
 * `cs`、`ds` — 契約の宣言のデータの並び -/
 theorem contracts_text_injective {cs ds : List ContractDecl} (h : (contractsJson cs).render ++ "\n" = (contractsJson ds).render ++ "\n") :
-    cs.map (fun c => { c with index := 0 }) = ds.map (fun c => { c with index := 0 }) := by
+    cs.map (fun c => { c with index := 0, knows := none }) = ds.map (fun c => { c with index := 0, knows := none }) := by
   have counts (l : List ContractDecl) : Json.Counts (contractsJson l) := ⟨trivial, items_counts decl_counts l, trivial⟩
   have h := Json.render_injective (counts cs) (counts ds) (String.append_left_inj _ |>.1 h)
   simp only [contractsJson, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.arr.injEq] at h
-  have go : ∀ {l m : List ContractDecl}, l.map (·.toJson) = m.map (·.toJson) → l.map (fun c => { c with index := 0 }) = m.map (fun c => { c with index := 0 }) := by
+  have go : ∀ {l m : List ContractDecl}, l.map (·.toJson) = m.map (·.toJson) → l.map (fun c => { c with index := 0, knows := none }) = m.map (fun c => { c with index := 0, knows := none }) := by
     intro l
     induction l with
     | nil => intro m h; cases m <;> simp at h ⊢

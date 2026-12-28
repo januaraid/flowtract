@@ -125,6 +125,13 @@ def Rel.callees : Rel → List Callee
   | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
   | .recur _ b st => b.callees ++ st.callees
 
+/-- 意味: 計画 `qs` のどれかが使う契約の相手。外部の処理と、契約が値について述べる組み込み関数（`Contract.knows`）。 -/
+def called (cs : List Contract) (qs : List Rel) : List Callee :=
+  (qs.flatMap (·.callees) ++ (cs.filter fun c => c.knows.any fun f => qs.any (·.uses (· == .builtin f))).map (·.callee)).eraseDups
+
+theorem mem_called {cs : List Contract} {qs : List Rel} {q : Rel} (hq : q ∈ qs) {f : Callee} (hf : f ∈ q.callees) : f ∈ called cs qs :=
+  List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_flatMap.2 ⟨q, hq, hf⟩))
+
 /-- 題名: ビューをその場所に置いた計画が外部の処理を呼び出すのは、問い合わせ自身か、読むビューが呼び出すときである -/
 theorem Rel.callees_inline : ∀ (q : Rel) (v : String → Option Rel),
     (q.inline v).callees ≠ [] ↔ q.callees ≠ [] ∨ ∃ n ∈ q.tables, ∃ r, v n = some r ∧ r.callees ≠ []
@@ -166,7 +173,7 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       else stopFailed ("the document of the contracts cannot be read: " ++ e)
     | .ok cs =>
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
-      else .ok (withSearches cs i.made)
+      else .ok (withSearches (withKnown cs) i.made)
 
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/
@@ -774,7 +781,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         else if handsOver f.contracts x.node tables (now moved) (loses x.node tables) s (reading moved q (losing x.node tables s)) = false then
           stopFailed (handsText x.node.name)
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
-                          calls := q.callees.eraseDups, reads, versions := versionsIn named
+                          calls := GoogleSql.Core.called D.contracts [q], reads, versions := versionsIn named
                           made := [], answered := [], unread := [], keys := []
                           visits := s.scan.mentions.eraseDups.map (·, .query false s)
                           notes := GoogleSql.Tree.environmentNotes x.sent (GoogleSql.Tree.createdQuery m) ++ D.env.claims (GoogleSql.Tree.createdQuery m) ++ externalNotes x.node
@@ -1375,7 +1382,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let versions := versionsIn read
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
-    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
+    .ok (.done ⟨x.node, x.sql, tables, source, GoogleSql.Core.called (parts.flatMap (·.1.contracts)) plans, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
       (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands), scopes.map (·.visits.length)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
@@ -1666,7 +1673,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
     | some d =>
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
-      .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
+      .ok (.done ⟨x.node, x.sql, tables, .script ns outs, GoogleSql.Core.called D.contracts (conv.map (·.2)), deps, versions, (operationPremise :: notes).eraseDups, none, fading,
           scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands), scopes.map (·.visits.length)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 

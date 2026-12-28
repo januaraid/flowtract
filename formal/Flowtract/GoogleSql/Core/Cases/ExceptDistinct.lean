@@ -82,13 +82,13 @@ theorem open_orders : Closure.Goal decls (fun _ => []) nodes "open_orders" (fun 
 /-- **An established verification**: the types, the contract, a run that meets every premise, and
 the proof. -/
 theorem established : Closure.Established decls (fun _ => []) nodes "open_orders" (fun _ _ => True) OpenOrders :=
-  have sound : decls.Sound := ⟨by simp [decls], fun c hc => by cases List.mem_singleton.1 hc; exact realizable⟩
+  have sound : decls.Sound := ⟨by simp [decls], fun c hc => by cases List.mem_singleton.1 hc; exact realizable, by decide⟩
   ⟨by decide, sound.distinct, .of_empty sound (by decide) fun _ _ => trivial, open_orders⟩
 
 /-- The premises, the contract included, hold together. -/
 theorem together : ∃ E : RunWorld, E.Conforms decls.contracts ∧ Closure.Holds E nodes "open_orders"
     (Closure.emptyInputs decls) (OpenOrders E (Closure.emptyInputs decls)) :=
   open_orders.bites ⟨.ofDay 0 (by decide), .plain⟩ (by simp [decls]) (fun c hc => by cases List.mem_singleton.1 hc; exact realizable)
-    (by decide) fun _ => trivial
+    (by decide) (by decide) fun _ => trivial
 
 end Flowtract.GoogleSql.Core.Cases.ExceptDistinct

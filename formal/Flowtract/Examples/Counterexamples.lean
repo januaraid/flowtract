@@ -140,7 +140,7 @@ theorem null_score_refutes : postRefutes scores [weak] everyScore [] noScore := 
   refine Counterexample.world_conforms ?_ ?_
   · intro n c hc
     cases List.mem_singleton.1 (show c ∈ [weak] from hc)
-    exact ⟨fun _ a _ => ok a, nofun⟩
+    exact ⟨fun _ a _ => ok a, nofun, nofun⟩
   · intro x hx c hc _
     cases List.mem_singleton.1 hx
     cases List.mem_singleton.1 (show c ∈ [weak] from hc)

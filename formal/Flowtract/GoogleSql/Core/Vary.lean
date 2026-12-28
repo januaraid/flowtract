@@ -26,7 +26,7 @@ theorem World.Varies.refl (w : World) : w.Varies w := ⟨rfl, fun s _ _ => ⟨s,
 theorem World.Varies.conforms {w w' : World} (h : w.Varies w') {cs : List Contract} (hw : w.Conforms cs) :
     w'.Conforms cs := by
   intro c hc
-  refine ⟨fun s a ha => ?_, fun k hk s s' a b t u hs ha hb hab ht hu => ?_⟩
+  refine ⟨fun s a ha => ?_, fun k hk s s' a b t u hs ha hb hab ht hu => ?_, h.env ▸ (hw c hc).known⟩
   · obtain ⟨s', _, e⟩ := h.ext s c.callee a
     rw [e]; exact (hw c hc).permits s' a ha
   · obtain ⟨r, hr, e⟩ := h.ext s c.callee a

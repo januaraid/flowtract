@@ -110,7 +110,7 @@ def RunWorld.withOwn (E : RunWorld) (n : String) (F : Fns) : RunWorld := { E wit
 
 **What two nodes do not share.** For every world and every node there is a world that differs in that node only, in which each function whose
 result rests on more than its arguments and the default time zone has there any value its facts permit. A goal is about all these worlds, so no proof can use that
-such a value is the same in two nodes: not `SESSION_USER` of the one who built a table and of the one who reads a view over it.
+such a value is the same in two nodes, unless a contract about the function says so of its values: not `SESSION_USER` of the one who built a table and of the one who reads a view over it.
 
 述べていないこと: 実際の BigQuery で、これらの値がノードの間で違うこと。
 
@@ -118,11 +118,20 @@ such a value is the same in two nodes: not `SESSION_USER` of the one who built a
 * `E` — 実行の世界
 * `cs` — 宣言された契約
 * `n` — 値を替えるノード。例: テーブルの後に読む、対象のビュー
-* `F` — そのノードでの、関数の値。例: SESSION_USER が別の利用者を返すもの -/
-theorem RunWorld.own_free {E : RunWorld} {cs : List Contract} (h : E.Conforms cs) (n : String) (F : Fns) :
+* `F` — そのノードでの、関数の値。例: SESSION_USER が別の利用者を返すもの
+* `hF` — その値が、組み込み関数の値についての契約に合うこと。そのような契約が無ければ、いつも成り立つ -/
+theorem RunWorld.own_free {E : RunWorld} {cs : List Contract} (h : E.Conforms cs) (n : String) (F : Fns)
+    (hF : ∀ c ∈ cs, ∀ f, c.knows = some f → ∀ vs, c.Suits vs (F.value f vs)) :
     ∃ E' : RunWorld, E'.Conforms cs ∧ E'.day = E.day ∧ E'.ext = E.ext ∧ (∀ m, m ≠ n → E'.env m = E.env m) ∧
       ∀ f vs, f.lasting vs = false → (E'.env n).fns.value f vs = F.value f vs :=
-  ⟨E.withOwn n F, fun m c hc => ⟨(h m c hc).permits, (h m c hc).same⟩, rfl, rfl,
+  ⟨E.withOwn n F, fun m c hc => ⟨(h m c hc).permits, (h m c hc).same, fun f hf vs => by
+      by_cases e : m = n
+      · have := (h m c hc).known f hf vs
+        simp only [RunWorld.at, RunWorld.env, RunWorld.withOwn, Fns.mix_value, e, ↓reduceIte] at this ⊢
+        split
+        · rename_i hl; simpa only [hl, ↓reduceIte] using this
+        · exact hF c hc f hf vs
+      · simpa only [RunWorld.at, RunWorld.env, RunWorld.withOwn, e, ↓reduceIte] using (h m c hc).known f hf vs⟩, rfl, rfl,
     fun m hm => by simp only [RunWorld.env, RunWorld.withOwn, hm, ↓reduceIte],
     fun f vs hf => by simp only [RunWorld.env, RunWorld.withOwn, Fns.mix_value, hf, ↓reduceIte, Bool.false_eq_true]⟩
 
@@ -145,7 +154,7 @@ theorem RunWorld.reading_free {E R : RunWorld} {cs : List Contract} {n : String}
   refine ⟨{ E with ext := fun s => if s.node = n then R.ext s else E.ext s }, fun m c hc => ?_, rfl, rfl, rfl, fun s hs => ite_eq_right hs, fun s hs => ite_eq_left hs⟩
   have h1 := hE m c hc
   have h2 := hR m c hc
-  refine ⟨fun s a ha => ?_, fun k hk s s' a b t u hs ha hb hab ht hu => ?_⟩
+  refine ⟨fun s a ha => ?_, fun k hk s s' a b t u hs ha hb hab ht hu => ?_, h1.known⟩
   · by_cases e : s.node = n
     · simpa only [RunWorld.at, e, ↓reduceIte] using h2.permits s a ha
     · simpa only [RunWorld.at, e, ↓reduceIte] using h1.permits s a ha

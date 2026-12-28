@@ -2771,6 +2771,7 @@ def contractLean (c : ContractDecl) : String :=
             | none => "none") ++ "⟩") ++
     (if c.fixed = [] then "" else ",\n      fixed := " ++ list (c.fixed.map fun x => "⟨" ++ toString x.arg ++ ", " ++ leanStr x.field ++ ", " ++
       (match x.value with | .bool b => ".bool " ++ toString b | .int i => ".int (" ++ toString i ++ ")" | .text s => ".text " ++ leanStr s) ++ "⟩")) ++
+    (match c.knows with | none => "" | some f => ",\n      knows := some " ++ (Translate.ctorSyn f.ctor).lean "") ++
     ",\n      digest := " ++ leanStr c.digest ++
     (match c.effect with
       | none => ""

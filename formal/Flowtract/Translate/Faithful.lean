@@ -171,14 +171,15 @@ theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {
 
 theorem ContractDecl.Describes.weaker {d : ContractDecl} {x : GoogleSql.Core.Contract} (h : d.Describes x) : d.contract.Weaker (d.seen x) := by
   obtain ⟨h1, h2, h3, -, h4, -, h5, -⟩ := h
-  obtain ⟨e1, e2, e3, e4, -⟩ := d.seen_data x
-  generalize d.seen x = c at e1 e2 e3 e4 ⊢
+  obtain ⟨e1, e2, e3, e4, -, -, e5⟩ := d.seen_data x
+  generalize d.seen x = c at e1 e2 e3 e4 e5 ⊢
   replace h1 := e1.trans h1; replace h2 := e2.trans h2; replace h4 := e3.trans h4; replace h5 := e4.trans h5
-  refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, nofun⟩
-  · simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
-  · cases o with
+  have p : ∀ a o, c.Permits a o → d.contract.Permits a o := fun a o ho => by
+    cases o with
     | ok t => exact ⟨by simpa only [GoogleSql.Core.Contract.Shape, ContractDecl.contract, h2, h5] using ho.1, trivial⟩
     | error e => exact ⟨ho.1, trivial⟩
+  refine ⟨h1.symm, fun a ha => ?_, fun a o _ => p a o, nofun, fun f hf => ⟨e5.trans hf, fun vs r hs ps u e ht => p _ _ (hs ps u (h2.trans e) ht)⟩⟩
+  simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
 
 /-- Every contract of the closure has its place among those of the goals, which promise at least its data. -/
 theorem Delivered.goal_contract {d : Delivered} {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {x : ContractDecl} (hx : x ∈ d.contracts) :

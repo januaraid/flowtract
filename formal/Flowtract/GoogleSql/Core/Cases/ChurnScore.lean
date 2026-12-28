@@ -153,7 +153,7 @@ def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ a =>
 theorem conforms : world.Conforms decls.contracts := by
   intro n c hc
   cases List.mem_singleton.1 hc
-  refine ⟨fun s a ha => ?_, nofun⟩
+  refine ⟨fun s a ha => ?_, nofun, nofun⟩
   simp only [RunWorld.at, world]
   split
   · rename_i h

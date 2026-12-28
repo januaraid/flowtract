@@ -77,7 +77,8 @@ def requiredColumns (t : Schema.Table) : List Nat :=
 * `fixed` — 契約が前提とする、定数の引数の値。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
 * `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。
-* `made` — プロジェクトの定数にはなく、Flowtract が呼び出しの形と参照文書から作った契約であること（`ContractDecl.builtin`）。そのとき `index` は何も指さない。 -/
+* `made` — プロジェクトの定数にはなく、Flowtract が呼び出しの形と参照文書から作った契約であること（`ContractDecl.builtin`）。そのとき `index` は何も指さない。
+* `knows` — 相手が、値を定めきっていない組み込み関数なら、その関数。相手の名前と引数の型から決まり（`knownFn?`）、プロジェクトの契約には書かれていない。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
@@ -92,23 +93,25 @@ structure ContractDecl where
   effect : Option Core.OutsideEffect := none
   fixed : List Core.Fixed := []
   made : Bool := false
+  knows : Option Core.BuiltinFn := none
   deriving DecidableEq
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same.map Same.declared ∧ c.effect = d.effect ∧ c.fixed = d.fixed
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same.map Same.declared ∧ c.effect = d.effect ∧ c.fixed = d.fixed ∧ c.knows = none
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, effect := d.effect, fixed := d.fixed }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, effect := d.effect, fixed := d.fixed, about := fun _ => d.knows }
 
 /-- **The contract Flowtract makes for a call of `VECTOR_SEARCH`**: the shape of the call, and what the reference page says of the rows (`Core.Clause.searched`).
 
 意味: 契約 `d` のデータの部分に、参照文書が結果の行について述べることだけを加えたもの。呼び出しは失敗しうる。同じ引数に同じ結果も約束しない。 -/
 def ContractDecl.builtin (d : ContractDecl) : Core.Contract :=
   { d.contract with
+    about := fun _ => none
     allows := match d.form with
       | .tables ts _ => Core.Clause.searched (ts.map (·.length)) d.options
       | _ => fun _ _ => True }
@@ -137,14 +140,16 @@ def ContractDecl.apart (reader : Option String) (c : ContractDecl) : ContractDec
 /-- **The contract a goal speaks about**: the one of the project, whose promise about a whole run does not reach a reading after the run.
 
 意味: プロジェクトの契約 `x` を、証明目標に置く形にしたもの。対象が、テーブルを読むビューでなければ、`x` のまま。そうであれば、1 回の実行の全体に
-ついての約束だけが、実行の後の読み取りを除いたものになる（`Scope.apart`）。 -/
+ついての約束だけが、実行の後の読み取りを除いたものになる（`Scope.apart`）。相手が、値を定めきっていない組み込み関数なら、その関数の値についての約束に
+なる（`Core.Contract.Suits`）。 -/
 def ContractDecl.seen (d : ContractDecl) (x : Core.Contract) : Core.Contract :=
+  let x := { x with about := fun _ => d.knows }
   match d.same with
   | some ⟨.apart n, _⟩ => x.apart n
   | _ => x
 
 theorem ContractDecl.seen_data (d : ContractDecl) (x : Core.Contract) : (d.seen x).callee = x.callee ∧ (d.seen x).form = x.form ∧ (d.seen x).consts = x.consts ∧
-    (d.seen x).rows = x.rows ∧ (d.seen x).allows = x.allows ∧ (d.seen x).fails = x.fails := by
-  unfold ContractDecl.seen; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (d.seen x).rows = x.rows ∧ (d.seen x).allows = x.allows ∧ (d.seen x).fails = x.fails ∧ (d.seen x).knows = d.knows := by
+  unfold ContractDecl.seen; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Flowtract.Translate

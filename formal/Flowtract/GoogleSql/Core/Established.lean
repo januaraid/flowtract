@@ -33,19 +33,27 @@ types (`runNodes_stored`, `run_stored`, `Rel.answer_typed`), and no error of the
 
 namespace Flowtract.GoogleSql.Core
 
-/-- 意味: 契約の宣言が使えること。呼び出しの相手ごとに契約は 1 つで、どの契約も満たせる。 -/
+/-- 意味: 契約の宣言が使えること。呼び出しの相手ごとに契約は 1 つで、どの契約も満たせる。値を定めきっていない組み込み関数ごとにも、
+契約は 1 つまでである。 -/
 structure Decls.Sound (D : Decls) : Prop where
   distinct : (D.contracts.map (·.callee)).Nodup
   realizable : ∀ c ∈ D.contracts, c.Realizable
+  separate : (D.contracts.filterMap (·.knows)).Nodup
 
 /-- **Contracts that are declared soundly have a conforming world for a whole run**, whatever
-the moments of the nodes and the functions left open are.
+the moments of the nodes are, and whatever the functions left open are, unless a contract is about their values.
 
 **契約の宣言が使えるなら、すべてのノードで、すべての契約に従う世界がある。** -/
 theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Clock) (fns : Fns) (own : String → Fns := fun _ => fns) :
-    ∃ E : RunWorld, E.day = day ∧ (E.fns = fns ∧ E.own = own) ∧ E.Conforms D.contracts := by
-  obtain ⟨w, -, hw⟩ := World.exists_conforming ⟨.ofDay 0 (by decide), fns⟩ h.distinct h.realizable
-  exact ⟨⟨day, fns, w.ext, own⟩, rfl, ⟨rfl, rfl⟩, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
+    ∃ E : RunWorld, E.day = day ∧ ((∀ c ∈ D.contracts, c.knows = none) → E.fns = fns ∧ E.own = own) ∧ E.Conforms D.contracts := by
+  obtain ⟨w, -, -, hw⟩ := World.exists_conforming ⟨.ofDay 0 (by decide), fns⟩ h.distinct h.realizable h.separate
+  obtain ⟨F, hF, sF⟩ := fns.exists_suiting h.separate h.realizable
+  have each := fun n => (own n).exists_suiting h.separate h.realizable
+  refine ⟨⟨day, F, w.ext, fun n => (each n).choose⟩, rfl, fun hn => ⟨hF hn, funext fun n => (each n).choose_spec.1 hn⟩, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same, fun f hf vs => ?_⟩⟩
+  simp only [RunWorld.at, RunWorld.env, Fns.mix_value]
+  split
+  · exact sF c hc f hf vs
+  · exact (each n).choose_spec.2 c hc f hf vs
 
 section
 variable {D : Decls} {q : Rel} {cols : Delivery} {db : Database} {w : World} {ch : Choice} {node : String}
@@ -536,7 +544,7 @@ theorem Witness.of_input (hD : D.Sound) (hs : sizes nodes target = []) (db : Dat
 /-- The witness of empty tables, if the author's premise allows them and `calm` is computed. -/
 theorem Witness.of_empty (hD : D.Sound) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
     (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E (emptyInputs D)) : Witness D required nodes target assume :=
-  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨.sample, .plain⟩ hD.distinct hD.realizable hc
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨.sample, .plain⟩ hD.distinct hD.realizable hD.separate hc
   ⟨E, emptyInputs D, fun _ => {}, hE, hf, hq required, ha E hE, hs _⟩
 
 end

@@ -538,7 +538,7 @@ theorem World.Conforms.fail {w : World} {cs : List Contract} (h : w.Conforms cs)
     · cases hu
     · exact hu
   refine fun c hc => ⟨fun s b hb => ?_, fun k hk s s' b b' u u' hs h1 h2 hab hu hu' =>
-    (h c hc).same k hk s s' b b' u u' hs h1 h2 hab (ok hu) (ok hu')⟩
+    (h c hc).same k hk s s' b b' u u' hs h1 h2 hab (ok hu) (ok hu'), (h c hc).known⟩
   simp only [World.answer]
   split
   · rename_i e; obtain ⟨-, e, rfl⟩ := e; exact ⟨rfl, hf c hc e hb⟩

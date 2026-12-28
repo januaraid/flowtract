@@ -46,7 +46,7 @@ theorem permits_missing (status : Value) (h : Row.Typed [none, status] [.string,
 theorem silent_conforms : silent.Conforms [replyWriter] := by
   intro n c hc
   cases List.mem_singleton.1 hc
-  exact ⟨fun _ a _ => permits_missing none ⟨trivial, trivial, trivial⟩ a, nofun⟩
+  exact ⟨fun _ a _ => permits_missing none ⟨trivial, trivial, trivial⟩ a, nofun, nofun⟩
 
 theorem noReply_refutes : postRefutes Contracts.ReviewReplies.Goals.model contracts everyReplyWritten [] noReply := by
   refine postRefutes_of silent (fun _ => {}) rfl (by decide +kernel) ?_ nofun (by same_run)

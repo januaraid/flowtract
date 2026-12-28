@@ -318,7 +318,10 @@ required. Every other clause has a default that says nothing.
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
 * `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。
-* `effect` — 契約が、スクリプトが呼び出す処理（手続き、分からない文字列）の効果を述べるなら、それがどの文の、どんな効果か。関数の契約では書かない。 -/
+* `effect` — 契約が、スクリプトが呼び出す処理（手続き、分からない文字列）の効果を述べるなら、それがどの文の、どんな効果か。関数の契約では書かない。
+* `about` — 相手が、値を定めきっていない組み込み関数（`Fns`）なら、その関数（`Contract.knows`）。Flowtract が、相手の名前と引数の型から決めて、証明目標に置く。書く人は書かない。
+  このとき契約は、外部の呼び出しでなく、その関数の値についての約束になる。分かっていることは、契約があってもすべてそのまま成り立つ。
+  値でなく関数で持つのは、契約が 1 つも無いことの証明（`nofun`）で、Lean が関数の種類ごとに場合分けするのを避けるためである。 -/
 structure Contract where
   callee : Callee
   form : Form
@@ -332,8 +335,12 @@ structure Contract where
   allows : Args → Table → Prop := fun _ _ => True
   fails : Args → Prop := fun _ => True
   effect : Option OutsideEffect := none
+  about : Unit → Option BuiltinFn := fun _ => none
 
 namespace Contract
+
+/-- 意味: 契約の相手である、値を定めきっていない組み込み関数。相手が外部の処理なら「なし」。 -/
+def knows (c : Contract) : Option BuiltinFn := c.about ()
 
 /-- 意味: 変換が、行ごとの表関数の新しい列を並べる位置。契約が述べていなければ、入力の列の後とする。そのときは、文がこの順序に依らないことを、
 変換が別に確かめる。 -/
@@ -395,25 +402,64 @@ theorem alike_trans {c : Contract} {s : Same} {a b d : Args} (h : c.Alike s a b)
 theorem sameResult_refl (c : Contract) (t : Table) : c.SameResult t t := by
   unfold SameResult; split <;> simp
 
+/-- 意味: 値を 1 つ返す組み込み関数の結果を、契約の述べる形（1 行 1 列の表か、失敗）にしたもの。どの失敗も、ただ失敗とする。 -/
+def _root_.Flowtract.GoogleSql.Core.answered : Except Err Value → Except Err Table
+  | .ok v => .ok [[v]]
+  | .error _ => .error .external
+
+/-- **What a contract adds to the facts of a function of `BuiltinFn`.** The facts are part of `Fns` and hold with every contract.
+
+意味: 引数 `vs` に対する、契約の相手の関数の結果 `r` が、契約に合うこと。契約の引数の型に合わない引数については、何も述べない。 -/
+def Suits (c : Contract) (vs : Row) (r : Except Err Value) : Prop :=
+  ∀ ps u, c.form = .scalar ps u → vs.Typed ps → c.Permits ⟨[], [vs]⟩ (answered r)
+
 /-- **What a world must do to conform to a contract.**
 
 意味: 世界が契約に従うこと。型の合うどの呼び出しの結果も契約が許すもので、`same` を宣言していれば、その範囲で
-引数が同じ 2 つの呼び出しがどちらも成功したとき、結果は同じである。 -/
+引数が同じ 2 つの呼び出しがどちらも成功したとき、結果は同じである。相手が、値を定めきっていない組み込み関数（`knows`）なら、その関数の、型の合う
+どの引数での値も、契約が許すものである。 -/
 structure Holds (c : Contract) (w : World) : Prop where
   permits : ∀ s a, c.TypedArgs a → c.Permits a (w.ext s c.callee a)
   same : ∀ k, c.same = some k → ∀ s s' a b t u, k.scope.Covers s s' → c.TypedArgs a → c.TypedArgs b →
     c.Alike k a b → w.ext s c.callee a = .ok t → w.ext s' c.callee b = .ok u → c.SameResult t u
+  known : ∀ f, c.knows = some f → ∀ vs, c.Suits vs (w.env.fns.value f vs)
 
 /-- **The contract can be satisfied**: for every well-typed argument some outcome is permitted
 — and, where equal arguments must give equal results, one outcome that is permitted for all
 arguments that count as equal.
 
 意味: 契約が満たせること。型の合うどの引数にも、許される結果（値か失敗）が少なくとも 1 つある。`same` を宣言して
-いれば、同じとみなす引数のすべてに共通して許される結果がある。 -/
+いれば、同じとみなす引数のすべてに共通して許される結果がある。相手が、値を定めきっていない組み込み関数（`knows`）なら、契約の型は、その関数の型であり、
+型の合うどの引数にも、分かっていることと契約の両方に合う結果がある。 -/
 def Realizable (c : Contract) : Prop :=
-  match c.same with
-  | none => ∀ a, c.TypedArgs a → ∃ o, c.Permits a o
-  | some k => ∀ a, c.TypedArgs a → ∃ o, ∀ b, c.TypedArgs b → c.Alike k a b → c.Permits b o
+  match c.knows with
+  | some f => c.same = none ∧ c.consts = [] ∧ ∃ ps u, c.form = .scalar ps u ∧ f.sig ps = some u ∧ ∀ vs, Row.Typed vs ps →
+      match f.entry.known vs with
+      | some r => c.Permits ⟨[], [vs]⟩ (answered r)
+      | none => ∃ r, f.entry.Allows vs r ∧ c.Permits ⟨[], [vs]⟩ (answered r)
+  | none => match c.same with
+    | none => ∀ a, c.TypedArgs a → ∃ o, c.Permits a o
+    | some k => ∀ a, c.TypedArgs a → ∃ o, ∀ b, c.TypedArgs b → c.Alike k a b → c.Permits b o
+
+/-- 意味: 満たせる契約では、型の合うどの引数にも、許される結果がある。`same` を宣言していれば、同じとみなす引数のすべてに共通して許される結果がある。 -/
+theorem Realizable.answers {c : Contract} (h : c.Realizable) :
+    match c.same with
+    | none => ∀ a, c.TypedArgs a → ∃ o, c.Permits a o
+    | some k => ∀ a, c.TypedArgs a → ∃ o, ∀ b, c.TypedArgs b → c.Alike k a b → c.Permits b o := by
+  unfold Realizable at h
+  split at h
+  · obtain ⟨h1, h2, ps, u, h3, -, h4⟩ := h
+    simp only [h1]
+    rintro ⟨cs, rows⟩ ⟨t1, t2, t3⟩
+    simp only [h2, h3, Form.input, Form.oneRow, forall_const] at t1 t2 t3
+    obtain ⟨vs, rfl⟩ := List.length_eq_one_iff.1 t3
+    have : cs = [] := by cases cs with | nil => rfl | cons => cases t1
+    subst this
+    have h := h4 vs (t2 vs (List.mem_singleton.2 rfl))
+    split at h
+    · exact ⟨_, h⟩
+    · obtain ⟨r, -, h⟩ := h; exact ⟨_, h⟩
+  · exact h
 
 /-- `c'` promises no more than `c`. -/
 structure Weaker (c' c : Contract) : Prop where
@@ -421,6 +467,7 @@ structure Weaker (c' c : Contract) : Prop where
   typed : ∀ a, c'.TypedArgs a → c.TypedArgs a
   permits : ∀ a o, c'.TypedArgs a → c.Permits a o → c'.Permits a o
   same : ∀ k, c'.same = some k → c.same = some k ∧ c'.form = c.form
+  knows : ∀ f, c'.knows = some f → c.knows = some f ∧ ∀ vs r, c.Suits vs r → c'.Suits vs r
 
 end Contract
 
@@ -432,21 +479,89 @@ def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Ho
 
 /-! ## What the declarations guarantee, and what they do not -/
 
+/-- 題名: 契約がどれも満たせ、値を定めきっていない組み込み関数ごとに 1 つまでなら、分かっていることのすべてに合い、契約のすべてにも合う関数の値がある
+
+**Facts and contracts have functions that fit both.**
+
+意味: 値を定めきっていない組み込み関数ごとに 1 つの、満たせる契約なら、分かっていることのすべてに合い、契約のすべてにも合う関数の値がある。分かっていることに合うことは、`Fns` の定義の一部である。
+
+変数:
+* `F` — 元の関数の値。そのような契約が 1 つも無ければ、これを変えない
+* `cs` — 契約
+* `c` — 契約の 1 つ
+* `f` — 契約の相手の関数
+* `vs` — 引数 -/
+theorem Fns.exists_suiting (F : Fns) {cs : List Contract} (hk : (cs.filterMap (·.knows)).Nodup) (hr : ∀ c ∈ cs, c.Realizable) :
+    ∃ G : Fns, ((∀ c ∈ cs, c.knows = none) → G = F) ∧ ∀ c ∈ cs, ∀ f, c.knows = some f → ∀ vs, c.Suits vs (G.value f vs) := by
+  classical
+  let good (f : BuiltinFn) (vs : List Value) (r : Except Err Value) : Prop :=
+    f.entry.Allows vs r ∧ ∀ c ∈ cs, c.knows = some f → c.Suits vs r
+  have one : ∀ {f : BuiltinFn} {c d : Contract}, c ∈ cs → d ∈ cs → c.knows = some f → d.knows = some f → c = d := by
+    clear hr good
+    intro f c d hc hd h1 h2
+    induction cs with
+    | nil => cases hc
+    | cons x xs ih =>
+      have there : ∀ {y : Contract}, y ∈ xs → y.knows = some f → f ∈ xs.filterMap (·.knows) := fun hy e => List.mem_filterMap.2 ⟨_, hy, e⟩
+      have rest : (xs.filterMap (·.knows)).Nodup := by
+        cases hx : x.knows with
+        | none => simpa [hx] using hk
+        | some g => simp only [List.filterMap_cons, hx, List.nodup_cons] at hk; exact hk.2
+      rcases List.mem_cons.1 hc with rfl | hc' <;> rcases List.mem_cons.1 hd with rfl | hd'
+      · rfl
+      · simp only [List.filterMap_cons, h1, List.nodup_cons] at hk; exact absurd (there hd' h2) hk.1
+      · simp only [List.filterMap_cons, h2, List.nodup_cons] at hk; exact absurd (there hc' h1) hk.1
+      · exact ih rest hc' hd'
+  let app (f : BuiltinFn) (vs : List Value) : Except Err Value := if h : ∃ r, good f vs r then (if (∀ c ∈ cs, c.knows ≠ some f) then F.app f vs else h.choose) else F.app f vs
+  refine ⟨⟨app, fun f ts u vs hs ht => ?_, fun f vs x h => ?_⟩, fun hn => ?_, fun c hc f hf vs => ?_⟩
+  · simp only [app]; repeat' split
+    · exact F.allowed f ts u vs hs ht
+    · rename_i h _; exact h.choose_spec.1
+    · exact F.allowed f ts u vs hs ht
+  · simp only [app] at h; repeat' split at h
+    · exact F.error f vs x h
+    · rename_i h' _; exact (h ▸ h'.choose_spec.1).error
+    · exact F.error f vs x h
+  · have : app = F.app := by
+      funext f vs
+      have : ∀ c ∈ cs, c.knows ≠ some f := fun c hc e => by rw [hn c hc] at e; cases e
+      simp only [app]; repeat' split
+      all_goals first | rfl | contradiction
+    cases F; simp only [Fns.mk.injEq]; exact this
+  · have h := hr c hc
+    simp only [Contract.Realizable, hf] at h
+    obtain ⟨-, -, ps, u, h1, h2, h3⟩ := h
+    intro ps' u' e ht
+    rw [h1] at e; cases e
+    have h := h3 vs ht
+    unfold Fns.value
+    split at h
+    · rename_i r hr'; simp only [hr']; exact h
+    · rename_i hr'
+      obtain ⟨r, h4, h5⟩ := h
+      have hg : ∃ r, good f vs r := ⟨r, h4, fun d hd e => by
+        cases one hc hd hf e
+        intro qs v e' _; rw [h1] at e'; cases e'; exact h5⟩
+      have : ¬ ∀ c ∈ cs, c.knows ≠ some f := fun hn => hn c hc hf
+      simp only [hr', app, hg, this, ↓reduceDIte, ↓reduceIte]
+      exact hg.choose_spec.2 c hc hf _ _ h1 ht
+
 /-- 題名: 相手ごとに 1 つの、満たせる契約だけなら、すべてに従う世界がどの実行環境にもある
 
 **Realizable contracts have a conforming world**: a goal about all conforming worlds is
 never true for want of one.
 
-**満たせる契約だけを、呼び出しの相手ごとに 1 つ宣言したなら、どの環境にも、すべての契約に従う世界がある。** -/
+**満たせる契約だけを、呼び出しの相手ごとに 1 つ宣言したなら、どの時刻にも、すべての契約に従う世界がある。**
+組み込み関数の値についての契約が無ければ、関数の値も、選んだとおりである。 -/
 theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (·.callee)).Nodup)
-    (hr : ∀ c ∈ cs, c.Realizable) : ∃ w : World, w.env = env ∧ w.Conforms cs := by
+    (hr : ∀ c ∈ cs, c.Realizable) (hk : (cs.filterMap (·.knows)).Nodup) :
+    ∃ w : World, w.env.toClock = env.toClock ∧ ((∀ c ∈ cs, c.knows = none) → w.env = env) ∧ w.Conforms cs := by
   classical
   -- one outcome per contract and class of arguments
   have pick : ∀ c ∈ cs, ∃ f : Args → Except Err Table, (∀ a, c.TypedArgs a → c.Permits a (f a)) ∧
       ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b := by
     intro c hc
-    have h := hr c hc
-    unfold Contract.Realizable at h
+    have h := (hr c hc).answers
     cases hs : c.same with
     | none =>
       simp only [hs] at h
@@ -474,11 +589,12 @@ theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (
     intro c hc
     simp only [f, hc, ↓reduceDIte]
     exact (pick c hc).choose_spec
-  refine ⟨⟨env, fun _ g a => match cs.find? (fun c => c.callee = g) with
+  obtain ⟨G, hG, hS⟩ := env.fns.exists_suiting hk hr
+  refine ⟨⟨{ env with fns := G }, fun _ g a => match cs.find? (fun c => c.callee = g) with
     | some c => f c a
-    | none => .error .external⟩, rfl, fun c hc => ?_⟩
+    | none => .error .external⟩, rfl, fun h => by rw [hG h], fun c hc => ?_⟩
   have hfind : cs.find? (fun d => d.callee = c.callee) = some c := by
-    clear hf f pick hr
+    clear hf f pick hr hS hG hk
     induction cs with
     | nil => cases hc
     | cons d ds ih =>
@@ -493,6 +609,7 @@ theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (
     simp only [hfind] at ht hu
     rw [(hf c hc).2 k hk a b ha hb hab, hu] at ht
     cases ht; exact c.sameResult_refl _
+  · exact hS c hc
 
 /-- The world with another outcome of one call. -/
 def World.answer (w : World) (s : Site) (g : Callee) (a : Args) (o : Except Err Table) : World :=
@@ -521,6 +638,7 @@ theorem World.Conforms.answer {w : World} {cs : List Contract} (h : w.Conforms c
     · rw [(ho c hc hg).1] at hk; cases hk
     · simp only [World.answer, hg, false_and, and_false] at ht hu
       exact (h c hc).same k hk s1 s2 a1 a2 t u hs h1 h2 hab ht hu
+  · exact (h c hc).known
 
 /-- **A weaker contract only makes a goal harder**: every world of the stronger contracts is a
 world of the weaker ones, so what holds in all worlds of the weaker contracts holds in all of
@@ -540,13 +658,16 @@ theorem World.Conforms.weaken {w : World} {cs cs' : List Contract} (h : w.Confor
     have := (h c hc).same k hs' s1 s2 a1 a2 t u hsc (hk.typed _ h1) (hk.typed _ h2)
       (by simpa only [Contract.Alike, hform] using hab) ht hu
     simpa only [Contract.SameResult, hform] using this
+  · intro f hf vs
+    obtain ⟨h1, h2⟩ := hk.knows f hf
+    exact h2 _ _ ((h c hc).known f h1 vs)
 
 /-- 題名: どの引数でも失敗を許す契約は、満たすことができる
 
 A contract without clauses is realizable: the declared types alone never make a goal
 vacuous. (A minimum number of rows is a clause.) -/
-theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a → c.fails a) : c.Realizable := by
-  unfold Contract.Realizable
+theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a → c.fails a) (hk : c.knows = none := by rfl) : c.Realizable := by
+  simp only [Contract.Realizable, hk]
   cases c.same with
   | none => exact fun a ha => ⟨.error .external, rfl, h a ha⟩
   | some k => exact fun a _ => ⟨.error .external, fun b hb _ => ⟨rfl, h b hb⟩⟩
@@ -559,11 +680,46 @@ that count as equal.
 **どの引数にも許される結果を 1 つ示せば、契約は満たせる。** -/
 theorem Contract.realizable_of_output {c : Contract} (f : Args → Table)
     (h : ∀ a, c.TypedArgs a → c.Shape a (f a) ∧ c.allows a (f a))
-    (hs : ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b) : c.Realizable := by
-  unfold Contract.Realizable
+    (hs : ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b)
+    (hk : c.knows = none := by rfl) : c.Realizable := by
+  simp only [Contract.Realizable, hk]
   cases hk : c.same with
   | none => exact fun a ha => ⟨.ok (f a), h a ha⟩
   | some k => exact fun a ha => ⟨.ok (f a), fun b hb hab => hs k hk a b ha hb hab ▸ h b hb⟩
+
+/-- 題名: 値を定めきっていない組み込み関数の契約は、分かっている値が契約に合い、ほかの引数で、分かっていることにも契約にも合う結果を 1 つ示せれば、満たすことができる
+
+The clauses `hk` to `hg` are closed by `rfl`.
+
+変数:
+* `c` — 契約。例: LOWER の結果に、大文字は残らない
+* `f` — 契約の相手の関数。例: LOWER
+* `ps`、`u` — 引数の型と結果の型
+* `vs` — 引数
+* `r` — 結果 -/
+theorem Contract.realizable_of_known {c : Contract} {f : BuiltinFn} {ps : List SqlType} {u : SqlType} (hk : c.knows = some f) (hs : c.same = none)
+    (hc : c.consts = []) (hf : c.form = .scalar ps u) (hg : f.sig ps = some u)
+    (h : ∀ vs, Row.Typed vs ps → (∀ r, f.entry.known vs = some r → c.Permits ⟨[], [vs]⟩ (answered r)) ∧
+      (f.entry.known vs = none → ∃ r, f.entry.Allows vs r ∧ c.Permits ⟨[], [vs]⟩ (answered r))) : c.Realizable := by
+  unfold Contract.Realizable
+  simp only [hk]
+  refine ⟨hs, hc, ps, u, hf, hg, fun vs ht => ?_⟩
+  split
+  · rename_i r hr; exact (h vs ht).1 r hr
+  · rename_i hr; exact (h vs ht).2 hr
+
+/-- 題名: 世界が契約に従うなら、契約の相手である、値を定めきっていない組み込み関数の値は、分かっていることと契約の両方に合う
+
+変数:
+* `w` — 世界
+* `c` — 契約
+* `f` — 契約の相手の関数
+* `ps`、`u` — 引数の型と結果の型
+* `vs` — 引数 -/
+theorem Contract.Holds.value {w : World} {c : Contract} (h : c.Holds w) {f : BuiltinFn} (hk : c.knows = some f) {ps : List SqlType} {u : SqlType}
+    (hf : c.form = .scalar ps u) (hg : f.sig ps = some u) {vs : Row} (ht : vs.Typed ps) :
+    f.entry.Allows vs (w.env.fns.value f vs) ∧ c.Permits ⟨[], [vs]⟩ (answered (w.env.fns.value f vs)) :=
+  ⟨w.env.fns.value_allowed hg ht, h.known f hk vs ps u hf ht⟩
 
 /-- 題名: 結果の行ごとの約束だけの契約は、許される行を 1 つ示せれば、満たすことができる
 
@@ -577,11 +733,12 @@ itself (`Clause.eachRow`), or nothing: the row is repeated as often as the form 
 * `c` — 契約。例: スコアは 0 以上 1 以下、行ごとに 1 行を返す
 * `r` — 許される結果の行。例: スコアが 0 の行 -/
 theorem Contract.realizable_of_row {c : Contract} (r : Row) (ht : r.Typed c.form.output)
-    (hn : ∀ m, c.rows.max = some m → c.rows.min ≤ m) (ha : ∀ a n, c.allows a (List.replicate n r)) : c.Realizable := by
+    (hn : ∀ m, c.rows.max = some m → c.rows.min ≤ m) (ha : ∀ a n, c.allows a (List.replicate n r))
+    (hk : c.knows = none := by rfl) : c.Realizable := by
   refine c.realizable_of_output (fun a => List.replicate (match c.form with
     | .scalar .. | .aggregate .. => 1
     | .window .. => a.rows.length
-    | .rowwise .. | .table .. | .tables .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
+    | .rowwise .. | .table .. | .tables .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) (fun k _ a b _ _ hab => ?_) hk
   · rw [(List.mem_replicate.1 hx).2]; exact ht
   · cases hf : c.form <;> simp [RowCount.has] <;> exact hn
   · have : a.rows.length = b.rows.length := by

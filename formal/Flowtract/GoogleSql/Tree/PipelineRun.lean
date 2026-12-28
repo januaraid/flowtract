@@ -64,6 +64,7 @@ theorem fitted_conforms (hn : (cs.map (·.callee)).Nodup) (hw : w.Conforms cs) :
     rw [fitted_typed hn hw hc s ha] at ht
     rw [fitted_typed hn hw hc s' hb] at hu
     exact (hw c hc).same k hk s s' a b t u hs ha hb hab ht hu
+  · exact (hw c hc).known
 
 theorem fitted_widths : Widths (fitted w cs) cs := by
   intro c hc s a t h r hr

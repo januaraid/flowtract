@@ -123,6 +123,11 @@ def effect (what : String) (e : Expr) : Except String OutsideEffect :=
     return ⟨← text what s, ← (← list what r).mapM (text what), gives⟩
   | _ => notLiteral (what ++ ": an effect") e
 
+/-- The field `about` as the default writes it: no function. -/
+def statesNothing (e : Expr) : Bool := match e with
+  | .lam _ _ b _ => (ctorApp b).any (·.1 == ``Option.none)
+  | _ => false
+
 /-- The data of the contract the constant `name` states. -/
 def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (digest : Name → Except String String) :
     Except String Flowtract.Translate.ContractDecl := do
@@ -133,7 +138,8 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
   let some value := ci.value? | throw s!"{name}: the constant has no value"
   let what := name.toString
   match ctorApp value with
-  | some (``Contract.mk, #[c, f, cs, os, fx, is, p, r, s, _, _, x]) =>
+  | some (``Contract.mk, #[c, f, cs, os, fx, is, p, r, s, _, _, x, a]) =>
+    if !statesNothing a then throw s!"{what}.about: leave this field out. Flowtract finds out from the name and the types whether the contract is about the values of a function it leaves open"
     return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
              consts := ← types (what ++ ".consts") cs, options := ← (← list (what ++ ".options") os).mapM (text (what ++ ".options"))
              fixed := ← (← list (what ++ ".fixed") fx).mapM (fixed (what ++ ".fixed"))

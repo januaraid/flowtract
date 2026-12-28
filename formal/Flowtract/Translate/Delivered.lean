@@ -1096,12 +1096,13 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, c.
 
 変数:
 * `all` — プロジェクトの契約の定数
-* `n` — 対象のビュー -/
-theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, (x ∈ all ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ c = x.apart n := by
+* `n` — 対象のビュー
+* `k` — 契約の相手が、値を定めきっていない組み込み関数なら、その関数 -/
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, (x ∈ all ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ ∃ k, c = Core.Contract.apart n { x with about := fun _ => k } := by
   intro c hc
   obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
   obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
-  refine ⟨x, (ContractDecl.of?_mem h2).imp_right fun h => ⟨z, hz, h⟩, ?_⟩
+  refine ⟨x, (ContractDecl.of?_mem h2).imp_right fun h => ⟨z, hz, h⟩, z.knows, ?_⟩
   obtain ⟨x', h3, h4⟩ := ha z hz
   obtain rfl : x = x' := Option.some.inj (h2.symm.trans h3)
   obtain ⟨y, -, rfl⟩ := List.mem_map.1 hz

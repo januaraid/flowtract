@@ -141,8 +141,9 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
     (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true)
     (ha : ∀ a ∈ as, ∀ db : Database, (∀ n t, db n = some t → t = []) → @a.pred (.all .sample) db) (hn : m.absent = [] := by rfl)
-    (hm : m.amongDeclared = true := by rfl) : satShown m all as .empty := by
-  obtain ⟨E, hv, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc h
+    (hm : m.amongDeclared = true := by rfl)
+    (hk : ((m.contractsOf all).filterMap (·.knows)).Nodup := by first | decide | decide +kernel) : satShown m all as .empty := by
+  obtain ⟨E, ⟨_, hv⟩, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc hk h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩

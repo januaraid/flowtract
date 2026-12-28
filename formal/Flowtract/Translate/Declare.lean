@@ -179,6 +179,8 @@ def notCalls : List String :=
 inductive DeclareRefusal where
   | name (fn : String)
   | builtin (fn : String)
+  | knownSame (fn : String)
+  | knownTwice (fn : String)
   | syntax (fn : String)
   | model (fn model : String)
   | modelOfScalar (fn : String)
@@ -203,7 +205,7 @@ inductive DeclareRefusal where
 
 /-- 意味: 契約の書き方の誤りではなく、対応範囲の外であること。 -/
 def DeclareRefusal.beyond : DeclareRefusal → Bool
-  | .builtin _ | .syntax _ => true
+  | .builtin _ | .syntax _ | .knownTwice _ => true
   | _ => false
 
 /-- 意味: 名前空間と同じ名前のデータセットには、プロジェクトの名前が要ることを述べた文。 -/
@@ -211,7 +213,9 @@ def namespaceNote : String := ". A dataset with the name of a namespace of BigQu
 
 def DeclareRefusal.describe : DeclareRefusal → String
   | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table, nor temp:project.dataset.table:name for the temporary JavaScript function name in the SQL of that table" ++ namespaceNote
-  | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range"
+  | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range. A contract can add to what Flowtract knows only for a function of one row whose values it leaves open, with the types of its arguments and of its result as BigQuery has them (scalar)"
+  | .knownSame f => "the contract of " ++ f ++ ": leave out the clause same: Flowtract already knows on what the value of this function rests, and the contract is about this value"
+  | .knownTwice f => "two contracts are about the values of " ++ f ++ ". Flowtract takes one contract for a function of which it knows some facts itself, also where the types of the arguments differ. What to do: keep the contract the proof needs"
   | .syntax f => "the contract of " ++ f ++ ": this is a part of the syntax of GoogleSQL, or it changes more than the value of its result, so that a contract cannot describe it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name" ++ namespaceNote
   | .modelOfScalar f => "the contract of " ++ f ++ ": only a table function has a model"
@@ -375,13 +379,26 @@ def undecided (c : ContractDecl) : List String :=
       (optionsOf c).zipIdx.filterMap fun (n, i) => if n = "top_k" ∧ !(c.fixed.any fun x => x.arg = i ∧ x.field = "") then some n else none
     else []
 
+/-- 意味: 契約の相手が、値を定めきっていない組み込み関数（分かっていることだけがある関数）で、結果を 1 つ返す形なら、その関数。引数の型と結果の型が、その関数の
+取るものであるときだけ。日付の部分のように、値でない引数を取る関数、集約関数、窓関数、呼び出しのたびに違う値を返す関数は「なし」。 -/
+def knownFn? (c : ContractDecl) : Option Core.BuiltinFn := match c.form with
+  | .scalar ps t =>
+    let arg (t : SqlType) : Tree.SigArg := ⟨"REQUIRED", some (Tree.plainTy t), 1, none⟩
+    match Tree.calledFor ⟨ownAnswered c.callee.fn, ⟨ps.map arg, arg t, 0, none⟩, false⟩ [] (some t) ps.length with
+    | some (.fn (.builtin g)) => if g.sig ps = some t then some g else none
+    | _ => none
+  | _ => none
+
+/-- 意味: 契約の並びに、相手が、値を定めきっていない組み込み関数なら、その関数を書き加えたもの。 -/
+def withKnown (cs : List ContractDecl) : List ContractDecl := cs.map fun c => { c with knows := knownFn? c }
+
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
   (match c.procedure? with
     | some p => if (GoogleSql.routineParts p).length < 2 then [.procedure f p] else []
     | none => []) ++
-  (if f ∈ notCalls then [.syntax f] else if Tree.hasMeaning (ownAnswered f) = true then [.builtin f]
+  (if f ∈ notCalls then [.syntax f] else if c.knows.isSome then (if c.same.isSome then [.knownSame f] else []) else if Tree.hasMeaning (ownAnswered f) = true then [.builtin f]
     else if (names f).isNone then [.name f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
   (if c.placement.isSome ∧ kindOf c.form ≠ .rowwise then [.placementOfOther f] else []) ++
@@ -421,6 +438,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
       (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false ∧ (tablesOf c.form = tablesOf c'.form ∨ outOf c.form ≠ outOf c'.form) else c.form.input = c'.form.input) ∧
       ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
     then [.twice c.callee.fn] else []) ++
+  (if c.knows.isSome ∧ c.knows = c'.knows then [.knownTwice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
     then [.mixed c.callee.fn] else []) ++
@@ -513,7 +531,7 @@ def groups (ds : List ContractDecl) : List (List ContractDecl) :=
 
 /-- 意味: すべての登録。関数の順に、その登録の場所の順。番号は、前から順に付ける。解析器が初めから持つ関数は含まない。 -/
 def registrations (cs : List ContractDecl) : List Registration :=
-  ((functions (cs.filter fun c => !isOwn c.callee.fn)).flatMap fun f => ((names f).getD []).flatMap fun p =>
+  ((functions (cs.filter fun c => !isOwn c.callee.fn && c.knows.isNone)).flatMap fun f => ((names f).getD []).flatMap fun p =>
     (groups (cs.filter (·.callee.fn = f))).map fun ds => (f, p, ds)).zipIdx.map fun x =>
       ⟨x.1.1, x.1.2.1, x.1.2.2, firstContext + x.2⟩
 

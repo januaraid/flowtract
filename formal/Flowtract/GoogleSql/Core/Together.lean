@@ -482,14 +482,13 @@ to all contracts, and with the empty input tables every generated premise holds,
 * `env` — どのノードにも使う実行の環境。例: 2026-12-22 に始まる実行
 * `E` — すべての前提を満たす世界。例: 契約が許す答えを 1 つずつ選んだ世界 -/
 theorem premises_together {D : Decls} {nodes : Closure} {target : String} (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
-    (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true) :
-    ∃ E : RunWorld, (∀ n, E.env n = env) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧
+    (hr : ∀ c ∈ D.contracts, c.Realizable) (hk : (D.contracts.filterMap (·.knows)).Nodup) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true) :
+    ∃ E : RunWorld, (∃ F, ∀ n, E.env n = ⟨env.toClock, F⟩) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧
       (∀ required, Required required (emptyInputs D)) ∧
       ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target (emptyInputs D) st k := by
-  obtain ⟨w, he, hw⟩ := World.exists_conforming env hn hr
-  refine ⟨⟨fun _ => env.toClock, env.fns, w.ext, fun _ => env.fns⟩, fun _ => by simp only [RunWorld.env, Fns.mix_self], fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
-  · subst he
-    rw [show RunWorld.at ⟨fun _ => w.env.toClock, w.env.fns, w.ext, fun _ => w.env.fns⟩ n = w by simp only [RunWorld.at, RunWorld.env, Fns.mix_self]]
+  obtain ⟨w, he, -, hw⟩ := World.exists_conforming env hn hr hk
+  refine ⟨⟨fun _ => env.toClock, w.env.fns, w.ext, fun _ => w.env.fns⟩, ⟨w.env.fns, fun _ => by simp only [RunWorld.env, Fns.mix_self]⟩, fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
+  · rw [← he, show RunWorld.at ⟨fun _ => w.env.toClock, w.env.fns, w.ext, fun _ => w.env.fns⟩ n = w by simp only [RunWorld.at, RunWorld.env, Fns.mix_self]]
     exact hw
   · exact sizes_enough.2 (run_calm (fun n h => by simp [emptyInputs, h]) hc st)
 
@@ -500,10 +499,10 @@ tables, there is a world in which a run on them succeeds and satisfies the state
 theorem Goal.bites {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (h : Goal D required nodes target assume post) (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
-    (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
+    (hr : ∀ c ∈ D.contracts, c.Realizable) (hk : (D.contracts.filterMap (·.knows)).Nodup) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
     (ha : ∀ E, assume E (emptyInputs D)) :
     ∃ E : RunWorld, E.Conforms D.contracts ∧ Holds E nodes target (emptyInputs D) (post E (emptyInputs D)) :=
-  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together env hn hr hc
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together env hn hr hk hc
   ⟨E, hE, h.holds hE hf (hq required) (ha E) hs⟩
 
 end Closure

@@ -23,13 +23,13 @@ def env : Env := ⟨.ofDay 0 (by decide), .plain⟩
 theorem churn : ∃ E : RunWorld, E.Conforms ChurnScore.decls.contracts ∧ Closure.Holds E ChurnScore.nodes "scores"
     (Closure.emptyInputs ChurnScore.decls) (ChurnScore.EveryCustomerScored E (Closure.emptyInputs ChurnScore.decls)) :=
   ChurnScore.every_customer_scored.bites env (by simp [ChurnScore.decls])
-    (fun c hc => by cases List.mem_singleton.1 hc; exact ChurnScore.realizable) (by decide) fun _ => trivial
+    (fun c hc => by cases List.mem_singleton.1 hc; exact ChurnScore.realizable) (by decide) (by decide) fun _ => trivial
 
 /-- The latest versions: a size, the row number. -/
 example : Closure.sizes Dedup.nodes "latest" = [.rowNumber] := by decide
 theorem dedup : ∃ E : RunWorld, E.Conforms Dedup.decls.contracts ∧ Closure.Holds E Dedup.nodes "latest"
     (Closure.emptyInputs Dedup.decls) (Dedup.OneLatest E (Closure.emptyInputs Dedup.decls)) :=
-  Dedup.one_latest.bites env (by decide) nofun (by decide) fun _ => trivial
+  Dedup.one_latest.bites env (by decide) nofun (by decide) (by decide) fun _ => trivial
 
 /-! ## Tables with rows -/
 
