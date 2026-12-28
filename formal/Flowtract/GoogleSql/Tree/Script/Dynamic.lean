@@ -381,22 +381,6 @@ def withoutEnd (ts : List Piece) : List Piece :=
 def makesRoutine (ts : List Piece) : Bool :=
   (ts.head?.map (·.upper)) == some "CREATE" && ((ts.take 6).any fun t => t.upper == "FUNCTION" || t.upper == "PROCEDURE")
 
-/-- 意味: 文字列が、一時テーブルを作る文であること。 -/
-def makesTemporary (ts : List Piece) : Bool :=
-  match (ts.take 4).map (·.upper) with
-  | "CREATE" :: "OR" :: "REPLACE" :: t :: _ | "CREATE" :: t :: _ => t == "TEMP" || t == "TEMPORARY"
-  | _ => false
-
-/-- 意味: 文字列が、部分 1 つの名前のテーブルを消す文であること。そのような名前のテーブルは、一時テーブルだけである。 -/
-def dropsTemporary (ts : List Piece) : Bool :=
-  let name : List Piece := match (ts.take 4).map (·.upper) with
-    | "DROP" :: "TABLE" :: "IF" :: "EXISTS" :: _ => ts.drop 4
-    | "DROP" :: "TABLE" :: _ => ts.drop 2
-    | _ => []
-  match name with
-  | [t] => (variable? t).any fun n => !n.toList.contains '.'
-  | _ => false
-
 /-- 意味: `.` でつないだ名前を、並びの始まりから読んだもの。引用符の無い `-` があれば、どこまでが名前か決めずに「なし」。 -/
 def pathAt : List Piece → Option String
   | t :: d :: rest =>
@@ -472,8 +456,6 @@ example : guessText [] "FORMAT('t_%02d_%03d', 7, -5)" = some "t_07_-05" ∧ gues
 example : guessText [] "(SELECT 4)" = some "4" ∧ guessText [] "(SELECT 4 FROM t)" = none ∧ uncounted false (lex "LIMIT 2 OFFSET `q`".toList) = ["q"] := by decide +kernel
 example : unknownIn [("b", "1")] ["a", "b"] "'a' || A || b || c" = ["a"] := by decide +kernel
 example : guessText [] "CONCAT('t', 7)" = some "t7" ∧ guessText [] "CONCAT('t', 007)" = none := by decide +kernel
-example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true ∧ dropsTemporary (solid (lex "DROP TABLE `p.d.t`".toList)) = false ∧
-    dropsTemporary (solid (lex "DROP TABLE d.t".toList)) = false := by decide +kernel
 example : (fill [(none, "v1"), (none, "v2")] .plain 0 (lex "SELECT '?', ? -- ?\n, @@x, ?".toList)).map String.ofList =
     some "SELECT '?',  `v1`  -- ?\n, @@x,  `v2` " := by decide +kernel
 example : fill [(none, "v1")] .plain 0 (lex "SELECT 1".toList) = none := by decide +kernel

@@ -1081,8 +1081,8 @@ formal model. What it rests on and does not establish:
   or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
   the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
-  that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
-  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
+  that BigQuery allows in a transaction the kinds of statements that are accepted there (`GoogleSql.Tree.allowedInside`; proved is that only these stand there, by the answer of the analyzer:
+  `Translate.step_only_allowed`, as it is proved that a computed text of `EXECUTE IMMEDIATE` makes no function and no procedure: `Translate.step_foreseen`); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
   That the query written for a table that a program makes hands over every row of the dependencies, unchanged,
   is not trusted: its tree is checked, and `Translate.step_hands` says it.

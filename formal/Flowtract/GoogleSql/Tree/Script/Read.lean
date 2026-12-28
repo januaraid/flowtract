@@ -4974,6 +4974,32 @@ def Script.Item.uses (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List
 def Script.Item.makes (it : Script.Item) (m : Msg) : List String :=
   if it.gate.isSome then [] else (match it.kind with | .noted _ made _ _ => made | _ => []) ++ (creationsOf m).filterMap createdName?
 
+/-- The words of a computed text are searched too (`Dynamic.problem?`), only to refuse early and to say why. Nothing rests on that search: this looks at the answer.
+
+意味: 解析器の答え `m` の中に、関数、表関数か手続きを作る文があること。 -/
+def makesRoutine (m : Msg) : Bool :=
+  tally (fun _ => false) (fun x => ["googlesql.ResolvedCreateFunctionStmtProto", "googlesql.ResolvedCreateTableFunctionStmtProto", "googlesql.ResolvedCreateProcedureStmtProto"].contains x.type) m != 0
+
+/-- The page of BigQuery on transactions allows queries, statements that change rows, and CREATE and DROP of temporary tables and temporary functions. ASSERT reads only.
+
+意味: トランザクションの中で実行できる文の答えであること。行を読むか変える文、`ASSERT`、一時的なテーブルか関数を作る文、名前の部分が 1 つのテーブルを消す文だけである。そのような名前の、消せるテーブルは、一時テーブルだけである。 -/
+def allowedInside (m : Msg) : Bool :=
+  match oneMsg m "resolved_statement" with
+  | some (.mk _ [("resolved_create_statement_node", vs)]) =>
+    tallyV (fun _ => false) (fun x => x.type == "googlesql.ResolvedCreateStatementProto" && x.get? "create_scope" != some [.enum "CREATE_TEMP"]) vs == 0
+  | some (.mk _ [("resolved_drop_stmt_node", [.msg d])]) => d.get? "object_type" == some [.str "TABLE"] && ((d.get? "name_path").getD []).length == 1
+  | some (.mk _ [(node, _)]) => ["resolved_query_stmt_node", "resolved_insert_stmt_node", "resolved_update_stmt_node", "resolved_delete_stmt_node", "resolved_merge_stmt_node",
+      "resolved_truncate_stmt_node", "resolved_assert_stmt_node"].contains node
+  | _ => false
+
+/-- 意味: 文 `it` の、解析器の答え `m` から分かる種類が、文を切り出したときに分かったことと合わないか、トランザクションの中で実行できないために断る理由。関数か手続きを作る文なのに、そのようなものとして切り出していない（`Script.Item.body`）
+文は、ほかのノードから見えないところで、ジョブの後に残るものを作る。 -/
+def Script.Item.overlooked? (it : Script.Item) (s : Scope) (m : Msg) : Option ReadRefusal :=
+  if it.body.isNone && makesRoutine m then some (.value "script" "EXECUTE IMMEDIATE" "a statement that makes a function or a procedure" "this statement in the script itself")
+  else if s.within.isSome && !allowedInside m then
+    some (.value "script" "BEGIN TRANSACTION" "a statement between it and COMMIT that BigQuery does not allow there" "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
+  else none
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -4992,7 +5018,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body; in the default value of a column: the text or the date itself, not converted from a TIMESTAMP), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
-      match ((firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended)).map fun p => ReadRefusal.written (some p.2) p.1).or (s.demandFault? (it.sent env s m x.1)) with
+      match ((firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended)).map fun p => ReadRefusal.written (some p.2) p.1).or ((s.demandFault? (it.sent env s m x.1)).or (it.overlooked? s m)) with
       | some r => refuse r
       | none =>
         let after := x.2.unzoned
@@ -5208,7 +5234,7 @@ theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : 
   · cases h2
   rename_i h3
   cases h2
-  have h3 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2) t ht
+  have h3 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2).1) t ht
   refine Bool.eq_false_iff.2 fun hu => h3 ?_
   rw [hf]
   exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, hu⟩⟩

@@ -243,4 +243,46 @@ theorem item_begins {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   | none => exact Nat.zero_le _
   | some l => rw [hm] at h1; simpa using h1
 
+/-- **What a statement is, is taken from the answer of the analyzer**, not from its words: a text that a script computes makes no function, and a transaction holds only what BigQuery allows there.
+
+題名: 読めた文が関数か手続きを作るなら、文を切り出したときに、そうと分かっている。トランザクションの中の読めた文は、そこで実行できる文である
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文。例: `EXECUTE IMMEDIATE` の文字列
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem item_expected {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    (makesRoutine m = true → it.body.isSome = true) ∧ (s.within.isSome = true → allowedInside m = true) := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, -, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  rename_i h3
+  have h3 := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2).2
+  unfold Script.Item.overlooked? at h3
+  split at h3
+  · cases h3
+  rename_i h4
+  split at h3
+  · cases h3
+  rename_i h5
+  constructor
+  · intro hm
+    cases hb : it.body with
+    | some _ => rfl
+    | none => exact absurd (by rw [hb, hm]; rfl) h4
+  · intro hw
+    cases ha : allowedInside m with
+    | true => rfl
+    | false => exact absurd (by rw [hw, ha]; rfl) h5
+
 end Flowtract.GoogleSql.Tree

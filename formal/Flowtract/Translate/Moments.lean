@@ -157,6 +157,83 @@ theorem step_one_clock {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
     EveryNode sha i d (OfScripts i d fun t before texts => ∀ zs, OneJob t 0 before texts zs → OneClock zs) :=
   step_every_script (fun _ _ _ _ _ _ _ _ hz => hz.oneClock) h
 
+/-! ## What stands in a transaction, and what a computed text makes -/
+
+/-- 意味: 文の並び `zs` で、トランザクションを始める文から、次にトランザクションを始めるか終える文までの間の、どの文も、解析器の答えによれば、トランザクションの中で実行できること。 -/
+def OnlyAllowed (zs : List ReadItem) : Prop :=
+  ∀ before begins within after, zs = before ++ begins :: (within ++ after) → (∃ u, begins.item.kind = .transaction true u) →
+    (∀ z ∈ within, ∀ b u, z.item.kind ≠ .transaction b u) → ∀ z ∈ within, GoogleSql.Tree.allowedInside z.answer = true
+
+private theorem InOrder.allowed {t : Desk} {j : Nat} : ∀ (within : List ReadItem) {k : Nat} {s : Scope} {its after} {l : List NowKind},
+    InOrder t j k s its (within ++ after) → s.within = some l → (∀ z ∈ within, ∀ b u, z.item.kind ≠ .transaction b u) →
+    ∀ z ∈ within, GoogleSql.Tree.allowedInside z.answer = true := by
+  intro within
+  induction within with
+  | nil => exact fun _ _ _ _ => nofun
+  | cons y within ih =>
+    intro k s its after l h hw hk z hz
+    cases h with
+    | cons _ _ h3 h4 =>
+      rcases List.mem_cons.1 hz with rfl | hz
+      · exact (GoogleSql.Tree.item_expected (Desk.reads_ok h3)).2 (by rw [hw]; rfl)
+      · obtain ⟨_, e, -, -⟩ := (GoogleSql.Tree.item_moments (Desk.reads_ok h3) hw).2 (hk _ List.mem_cons_self)
+        exact ih h4 e (fun z hz => hk z (List.mem_cons_of_mem _ hz)) z hz
+
+theorem InOrder.onlyAllowed {t : Desk} {j k : Nat} {s : Scope} {its zs} (h : InOrder t j k s its zs) : OnlyAllowed zs := by
+  intro before
+  induction before generalizing k s its zs with
+  | nil =>
+    rintro begins within after rfl hb hk
+    cases h with
+    | cons _ _ h3 h4 =>
+      obtain ⟨_, hl, -⟩ := GoogleSql.Tree.item_begins (Desk.reads_ok h3) hb.choose_spec
+      exact InOrder.allowed within h4 hl hk
+  | cons y before ih =>
+    rintro begins within after rfl
+    cases h with
+    | cons _ _ _ h4 => exact ih h4 begins within after rfl
+
+theorem OneJob.onlyAllowed {t : Desk} {j : Nat} {s : Scope} {texts zs} (h : OneJob t j s texts zs) : OnlyAllowed zs := by
+  induction h with
+  | here _ _ _ h => exact h.onlyAllowed
+  | later _ _ _ _ _ ih => exact ih
+
+/-- **Nothing stands in a transaction that BigQuery does not allow there.**
+
+題名: 渡された変換のどのスクリプトでも、トランザクションの始まりから終わりまでの、どの文も、解析器の答えによれば、トランザクションの中で実行できる種類の文である
+
+種類は、文に書かれた語でなく、解析器の答えの木で決める（`GoogleSql.Tree.allowedInside`）。木に、受け入れると決めた種類のほかのものがあれば、断る。
+
+述べていないこと: 受け入れる種類の一覧が、BigQuery の公式の文書のとおりであること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `before` — スクリプトの最初の文の前に見えるもの
+* `texts` — ジョブの文字列の並び
+* `zs` — ジョブの 1 つの、読んだ文の並び。例: `BEGIN TRANSACTION`、`INSERT …`、`COMMIT TRANSACTION` -/
+theorem step_only_allowed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d fun t before texts => ∀ zs, OneJob t 0 before texts zs → OnlyAllowed zs) :=
+  step_every_script (fun _ _ _ _ _ _ _ _ hz => hz.onlyAllowed) h
+
+/-- 意味: 文 `z` が、解析器の答えによれば関数か手続きを作るなら、文を切り出したときに、そのような文として、本体に書かれた名前を控えてあること。`EXECUTE IMMEDIATE` の文字列には、控えが無い（`GoogleSql.Tree.Cut.body?`）。 -/
+def Foreseen (z : ReadItem) : Prop := GoogleSql.Tree.makesRoutine z.answer = true → z.item.body.isSome = true
+
+/-- **A text that a script computes makes no function and no procedure.**
+
+題名: 渡された変換のどのスクリプトでも、解析器の答えによれば関数か手続きを作る文は、どれも、関数を作る文としてスクリプトから切り出した文であり、`EXECUTE IMMEDIATE` の文字列ではない
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_foreseen {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfStatements fun _ => Foreseen)) :=
+  step_every_script (fun _ _ _ _ _ _ _ _ hz => (GoogleSql.Tree.item_expected hz.does).1) h
+
 /-! ## Views that use the clock -/
 
 /-- 意味: ノードの並び `done` と、その変換の並び `cs` の `k` 番目がビューのとき、その問い合わせの計画で、読むビューをその計画に開いたもの。ビューでなければ「なし」。期限で行が消えることは、
