@@ -391,22 +391,7 @@ private theorem steps_variables {env : Env} {s : Scope} {it : Script.Item} {m : 
       · cases h1
     · cases h
   · cases h; exact ⟨inZone_held hs _, nofun⟩
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    unfold Scope.holdZone at h
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · cases h
-        refine ⟨inZone_held (fun v hv => ?_) _, fun c hc n hn => ?_⟩
-        · rcases List.mem_cons.1 hv with rfl | hv
-          · exact varTable_variable ..
-          · exact hs v (List.mem_filter.1 hv).1
-        · cases List.mem_singleton.1 hc
-          cases List.mem_singleton.1 (show n ∈ [s.varTable zoneVariable] from hn)
-          exact varTable_variable ..
-    · cases h
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨cs, h2, h⟩ := bind_ok.1 h

@@ -3683,18 +3683,11 @@ def Default.beforeZone : Default → Default
 def Scope.inZone (s : Scope) (z : ZoneSet) : Scope :=
   Scope.unzoned { s with zone := some z, unsettled := [], tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
 
-/-- 意味: 計算した値 `q` を既定のタイムゾーンにする文。名前でない文字列では失敗する（`TimeFact.zoneName`）。値は、変数 `zoneVariable` のテーブルに持つ。 -/
-def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
-  let text : Ty := .simple "STRING"
-  match q.output with
-  | [(_, c)] =>
-    if c.type ≠ text then notCovered "SET" ("@@time_zone to " ++ (if c.type.show = "INT64" then "NULL or to a value of type INT64" else "a value of type " ++ c.type.show)) "a STRING"
-    else
-      let v : ScopeVar := ⟨zoneVariable, text, s.varTable zoneVariable⟩
-      let a := assignOf [v.table] [zoneVariable] [text] q
-      .ok ([.set { a with values := a.values.map fun e => .call (Build.fn "GoogleSQL:$zone_name") text [e] }],
-        Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
-  | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
+/-- Refused for now: there is no theorem that the statements behind it mean what is written. `ZoneSet.held` stays for it.
+
+意味: 計算した値を既定のタイムゾーンにする文を断る理由。 -/
+def zoneComputed : ReadRefusal := .value "script" "SET" "@@time_zone to a value that is not the name of a time zone written as a constant; Flowtract has no proof yet for a time zone that is computed"
+  "SET @@time_zone = 'Asia/Tokyo' with the name written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)"
 
 /-- 意味: `SET @@time_zone` の後の文か関数で、既定のタイムゾーンによりうるまま残ったもの。`m` は、解析器の答え、`p` は、`Scope.placed` の答え。`STRUCT(…)` の中の定数は、`placed` が
 書き換える前のものを見る。書き換えると、STRUCT の型の変換が途中で変えた値（日付への切り捨てなど）が失われるからである。無ければ「なし」。 -/
@@ -4118,7 +4111,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
       | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
     .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
-  | .zone none => do s.holdZone (← (← read m).1.asQuery)
+  | .zone none => refuse zoneComputed
   | .statement _ => do
     let (r, joined) ← read m
     let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined

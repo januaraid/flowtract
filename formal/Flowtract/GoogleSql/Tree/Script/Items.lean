@@ -971,7 +971,7 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
-      "one SET @@time_zone outside the branches, with the choice in its value, such as IF(condition, 'Asia/Tokyo', @@time_zone)")
+      "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
   | _, _ => .ok ()
 
 /-! ## Cutting the text -/
@@ -1779,6 +1779,17 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
+/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so the written script permits both (`Reference.Stored`); what is read for the end of a CALL
+copies the array as it is, and no theorem says yet that this covers both.
+
+意味: OUT と INOUT の引数の型が、配列でないこと。配列なら断る。 -/
+def scalarOut (sql : String) (p : ProcParam) : V Unit := do
+  let t ← spanText sql p.type
+  if ((Lex.solid (Lex.lex t.toList)).head?.map (·.upper)) == some "ARRAY" then
+    refuse (.value "script" "CALL" ("the parameter " ++ p.name ++ ", which is OUT or INOUT and an array; Flowtract has no proof yet for an array that a procedure hands back")
+      "a parameter that is no array for each value, or a temporary table that the procedure fills")
+  else .ok ()
+
 theorem mapV_from {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
   | [], _, h, _, hb => by cases h; cases hb
   | x :: xs, m, h, b, hb => by
@@ -1820,7 +1831,7 @@ declared anew for the body, and `backPieces` declares it with the kept value. Th
 def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
   let ps ← c.pairs sql
   let outs ← outsOf ps
-  let _ ← mapV (fun o => st.target "CALL" o.2) outs
+  let _ ← mapV (fun o => scalarOut sql o.1 >>= fun _ => st.target "CALL" o.2) outs
   distinctTargets "CALL" (outs.map (·.2))
   let kept := c.kept st.known
   let d := st.frames.length
