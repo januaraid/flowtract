@@ -64,7 +64,7 @@ reading_phrase vwStateOf (h : String) (s : Adapter.Json) : "履歴の記録{s}�
 
 reading_noun vwActT : "画面の操作" := Act
 reading_phrase vwPut (ks : List String) (b : Bool) : "塊の並び{ks}を開閉する操作（開くか：{b}）" := Act.put ks b
-reading_phrase vwKeep (k : String) (b : Bool) : "概要の塊{k}を開閉する操作（開くか：{b}）" := Act.keep k b
+reading_phrase vwKeep (k : String) (b : Bool) : "概要の塊や絞り込み{k}を切り替える操作（開くか、絞るか：{b}）" := Act.keep k b
 reading_phrase vwLevelAct (l : Level) : "目的ツリーを段{l}まで開く操作" := Act.level l
 reading_phrase vwTermAct (t : Viewer.Term) : "{t}の説明を開く操作" := Act.term t
 reading_noun vwBack : "前の説明に戻る操作" := Act.back
@@ -151,7 +151,7 @@ reading_phrase vwReqPageOf (c : Ctx) (r : Req) (n : Option Nat) : "{c}で作っ�
 reading_phrase vwContent (c : Ctx) (p : Viewer.Page) : "{c}で作った{p}と、一覧での印の組" := c.content p
 reading_phrase vwProjectPage (c : Ctx) : "{c}で作った概要のページ" := c.projectPage
 reading_phrase vwHomePage (l : List Adapter.Json) : "プロジェクト{l}を並べたページ" := homePage l
-reading_phrase vwReqsPage (P : Project) : "{P}の要件一覧のページの内容" := reqsPage P
+reading_phrase vwReqsPage (P : Project) (b : Bool) : "{P}の要件一覧のページの内容（差分の印がある要件だけに絞るか：{b}）" := reqsPage P b
 reading_phrase vwUnformalized (P : Project) : "{P}の、命題の無い条件の並び" := unformalized P
 reading_phrase vwUnformalizedView (c : Ctx) (l : List (Req × Nat × Adapter.Json)) : "{c}で、命題の無い条件{l}を並べた欄" := c.unformalizedView l
 reading_phrase vwPremiseRows (c : Ctx) : "{c}の、外部で確認する前提の行と使われていない前提の行の組" := c.premiseRows
@@ -225,7 +225,7 @@ reading_phrase vwResultFor (P : Project) (t : String) : "{P}の、検証対象{t
 reading_phrase vwResOf (x : Adapter.Json) : "保存した結果{x}の内容" := resOf x
 reading_phrase vwPropBlock (c : Ctx) (k n : String) (q : PropOf) : "{c}で作った、宣言{n}の命題の本体（名前：{k}、情報：{q}）" := c.propBlock k n q
 reading_phrase vwIsOpen (c : Ctx) (k : String) (b : Bool) : "{c}で、塊{k}が開いているかの印（選ばれる前：{b}）" := c.isOpen k b
-reading_phrase vwKept (c : Ctx) (k : String) (b : Bool) : "{c}で、概要の塊{k}が開いているかの印（選ばれる前：{b}）" := c.kept k b
+reading_phrase vwKept (c : Ctx) (k : String) (b : Bool) : "{c}で、概要の塊や絞り込み{k}が選ばれているかの印（選ばれる前：{b}）" := c.kept k b
 reading_phrase vwDeclPage (c : Ctx) (n : String) : "{c}で作った、宣言{n}のページ" := c.declPage n
 reading_noun vwDelta : "比較対象との差分のデータ" := Delta
 reading_phrase vwDeltaDf (D : Delta) : "{D}の、変更の記録" := D.df
