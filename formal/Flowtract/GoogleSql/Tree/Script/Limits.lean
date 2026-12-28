@@ -143,9 +143,12 @@ def lengthOf : Value → Except Err Value
   | some (.bytes b) => Core.size? .length b.length
   | some _ => .error .typeMismatch
 
+/-- 意味: 計算するたびに、TRUE か FALSE のどちらかになる条件（`RAND() < 0.5`）。 -/
+def toss : Expr := .call (fn "GoogleSQL:$less") boolT [.call (fn "GoogleSQL:rand") (.simple "DOUBLE") [], .lit (.simple "DOUBLE") (.double 0x3FE0000000000000) false 0]
+
 /-- **The functions the translation uses mean what they mean in GoogleSQL**: ROW_NUMBER, IS NULL, LENGTH and `>`.
 
-意味: 翻訳が使う 4 つの関数が、GoogleSQL の意味を持ち、外部の処理の呼び出しではないこと。 -/
+意味: 翻訳が使う関数が、GoogleSQL の意味を持ち、外部の処理の呼び出しではないこと。`RAND() < 0.5` については、TRUE にも FALSE にもなりうること。`M` は、スクリプトの関数の意味を加える前の意味で、呼び出しの一部だけが失敗することは無い（`Meaning.Whole`）。 -/
 structure Helpers (M : Meaning) : Prop where
   rowNumber : ∀ (s : Core.Spot) res, (s.rows[s.row]?).getD [] = [] → (M.pos (fn "GoogleSQL:row_number") intT "" s res ↔
     if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber))
@@ -156,7 +159,11 @@ structure Helpers (M : Meaning) : Prop where
   length : ∀ t v res, M.scalar (fn "GoogleSQL:length") [] t [v] res ↔ res = lengthOf v
   error : ∀ t v res, M.scalar (fn "GoogleSQL:error") [] t [v] res ↔ res = .error .argument
   form : ∀ n ps rs res, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:error"] → ¬ M.form (fn n) ps rs res
-  apart : ∀ n, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error"] → ¬ M.apart (fn n)
+  apart : ∀ n, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error"] → M.Plain (fn n)
+  whole : M.Whole
+  /-- `RAND() < 0.5` can be TRUE and can be FALSE. -/
+  toss : ∀ b w, (Lit.double 0x3FE0000000000000).value? = some w →
+    ∃ u, M.scalar (fn "GoogleSQL:rand") [] (.simple "DOUBLE") [] (.ok u) ∧ M.scalar (fn "GoogleSQL:$less") [] boolT [u, w] (.ok (some (.bool b)))
 
 /-- 意味: 特別な形でない関数の呼び出しに許される結果。引数の値からの結果か、引数のエラー。 -/
 theorem callEv_iff {n : String} {t : Ty} {as : List Expr} {r : Asn} (hn : n ∉ lazyNames) (hf : ∀ ps rs res, ¬ M.form (fn n) ps rs res)

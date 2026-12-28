@@ -13,8 +13,9 @@ import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.Answered
 import Flowtract.Words.Parts.Reads
 import Flowtract.Words.Parts.Moments
+import Flowtract.Words.Parts.Meanwhile
 import Flowtract.Words.Parts.Grounds
-import Flowtract.GoogleSql.Tree.WithQuery
+import Flowtract.GoogleSql.Tree.WithRead
 import Flowtract.Words.Parts.Zone
 import Flowtract.Words.Parts.Signed
 import Flowtract.GoogleSql.Tree.WithDirect
@@ -90,7 +91,7 @@ reading_phrase nwWithTotal (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (v
 reading_phrase nwExprBack (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (w : Tree.Col × Tree.Expr) (e : Tree.Expr) (res : Except Err Value) :
     "{res}が、変数の式の値を変数に入れて{e}を計算した結果であるか、変数の式が失敗しえて、結果もエラーである（変数とその式：{w}、関数の意味：{M}、文脈：{x}、外側の行：{o}、いまの行：{r}）" := Tree.Expr.Back M x o r w e res
 
-reading_names Flowtract.GoogleSql.Tree.withExpr_arguments : "M" => "関数の意味", "x" => "文脈", "o" => "外側の行", "r" => "いまの行", "t" => "型", "vs" => "変数の並び", "e" => "結果の式", "pre" => "前の変数の並び", "a" => "失敗しうる変数", "post" => "後の変数の並び", "r'" => "変数の値つきの行", "er" => "エラー", "res" => "値かエラー"
+reading_names Flowtract.GoogleSql.Tree.withExpr_arguments : "D" => "変換用の宣言", "W" => "名前の付いた問い合わせ", "O" => "外側の問い合わせの列", "cur" => "式の置かれた行の列", "E" => "契約のある外部の処理", "y" => "変換した式", "M" => "関数の意味", "x" => "文脈", "o" => "外側の行", "r" => "いまの行", "t" => "型", "vs" => "変数の並び", "e" => "結果の式", "pre" => "前の変数の並び", "a" => "失敗しうる変数", "post" => "後の変数の並び", "r'" => "変数の値つきの行", "er" => "エラー", "res" => "値かエラー"
 
 /-! ## The default time zone -/
 
@@ -221,7 +222,13 @@ reading_phrase nwClash {ι : Type} [DecidableEq ι] (cs : List Tree.Clause) (js 
 reading_phrase nwLeaks (s own : String) (c : Tree.Command) : "{c}が、テーブル{s}を読む DML で、{own}のほかの変数も読むかどうか" := Tree.Command.leaks s own c
 reading_phrase nwLimitNotes (t : Tree.ScopeTable) : "前からあるテーブル{t}の列の制限について、外部で確認する前提の文の一覧" note "文が書いた制限より厳しい制限が無いこと。制限が無ければ空。" := t.limitNotes
 reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテーブルに持つときの型" note "配列は、欄が 1 つの STRUCT に入れる。NULL の配列を、空の配列と区別するため。" := Tree.heldIn t
-reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
+reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式"
+  note "値が NULL の配列なら、NULL のままか、空の配列になる。どちらになるかは、値を入れるたびに決まる。" := Tree.heldValue t e
+reading_phrase nwToss : "計算するたびに TRUE か FALSE のどちらにもなりうる条件（RAND() < 0.5）" := Tree.toss
+reading_phrase nwRests (t : Tree.Ty) (v w : Value) : "型{t}の変数に値{v}を入れたとき、変数が値{w}を持ちうる"
+  note "入れた値のままか、入れた値が NULL の配列なら、空の配列でもよい。" := Tree.Rests t v w
+reading_phrase nwRestAll (ts : List Tree.Ty) (vs us : List Value) : "型の並び{ts}の変数に、順に値{vs}を入れたとき、変数が、順に値{us}を持ちうる"
+  note "どの値も、入れた値のままか、入れた値が NULL の配列なら、空の配列でもよい。" := Tree.RestAll ts vs us
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
 reading_phrase nwWrittenNumber (m : Proto.Msg) : "式{m}が整数の定数なら、その値（ほかは値なし）" := Tree.writtenNumber? m
@@ -339,7 +346,7 @@ reading_phrase nwTypeRequired (t : Schema.ColType) : "型{t}の中の、REQUIRED
 /-! ## Diagnosis -/
 
 reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) (a : String → Nat → List Nat) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}、除く文の番号は{a}）" := Assess.statementTrees ds p n a
-reading_phrase nwUnreadStatements (cs : List Translate.ContractDecl) (n : Adapter.RawNode) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（契約は{cs}、そのような SQL が無ければ空）" := Assess.unreadStatements cs n
+reading_phrase nwUnreadStatements (n : Adapter.RawNode) (ds : List String) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（宣言された依存先は{ds}、そのような SQL が無ければ空）" := Assess.unreadStatements n ds
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown
@@ -455,6 +462,7 @@ reading_noun nwJaLimit : "前からあるテーブルの列の制限について
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja
 reading_noun nwJaOpenInput : "条件なしで読むか変える入力テーブルが、絞り込みを要求しないという前提の、日英の定型文" := Verify.ReportJa.openInputTemplate
+reading_noun nwJaColumnInput : "入力テーブルを絞っている列が、分割の列であるという前提の、日英の定型文" := Verify.ReportJa.columnInputTemplate
 reading_noun nwJaFilter : "スクリプトの作るテーブルが絞り込みを要求するという前提の、日英の定型文" := Verify.ReportJa.filterTemplate
 
 /-! ## Variables of the theorems on updates by key -/

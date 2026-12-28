@@ -43,7 +43,8 @@ structure Layout where
   結果の型で見分ける。
 * `given` — 表関数の、宣言した定数の引数のそれぞれを、契約の呼び出しが渡すかどうか。
 * `spelling` — SQL での書き方。書き方が 2 通りある相手は、対応も 2 つある。
-* `repeats` — プロジェクトの契約が、同じ引数に同じ結果を約束していること。`contract` は、約束を除いたものである。 -/
+* `repeats` — プロジェクトの契約が、同じ引数に同じ結果を約束していること。`contract` は、約束を除いたものである。
+* `exact` — Flowtract が 1 つの呼び出しの形から作った契約であること。その形とまったく同じ呼び出しにだけ使う（`shapeFits`）。 -/
 structure Extern where
   name : String
   context : Option Int
@@ -51,6 +52,7 @@ structure Extern where
   given : List Bool := []
   spelling : Option Spelling := some ⟨contract.callee.fn, true, true⟩
   repeats : Bool := false
+  exact : Bool := false
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where
@@ -95,6 +97,16 @@ def relationNames (resolved : List Kept) : List (Option String) :=
       | _ => none
     | _ => none
 
+/-- 意味: 渡された表のそれぞれの、列の、書かれたとおりの名前と型。名前の無い列と、値の意味を持たない型では、その所が「なし」。 -/
+def relationColumns (resolved : List Kept) : List (List (Option String × Option SqlType)) :=
+  (resolved.filterMap fun k => oneMsg k.msg "relation_argument").map fun r => ((r.get? "column").getD []).map fun
+    | .msg c => ((match c.get? "name" with
+        | some [.str n] => some n
+        | _ => none), (oneMsg c "type").bind fun t => match ty.parse t with
+        | .ok t => t.sql?
+        | .error _ => none)
+    | _ => (none, none)
+
 /-- 意味: 渡された列 `names` の中での、契約の列の位置。大文字と小文字は区別しない。無い列や、2 つある列があれば「なし」。 -/
 def positions (names : List (Option String)) : List String → Option (List Nat)
   | [] => some []
@@ -135,10 +147,66 @@ def namesFit (c : Contract) (resolved : List Kept) : Bool := match c.form with
   | .rowwise .. => (positions (relationNames resolved) c.inputs).isSome
   | _ => decide (relationNames resolved = c.inputs.map fun n => some n.toLower)
 
-/-- 意味: 答えの中の表関数の呼び出しに使う契約。名前、番号、モデルのほか、渡した定数の引数がどれか（`vs`）と、渡した列の名前も合うもの。 -/
+/-- 意味: 呼び出しが渡す列の型が、契約の述べるとおりであること。行ごとの関数では、契約が名前を挙げた列だけを比べる。 -/
+def columnsFit (c : Contract) (resolved : List Kept) : Bool :=
+  let types := (relationColumns resolved).map (·.map (·.2))
+  match c.form with
+  | .rowwise i _ => (positions (relationNames resolved) c.inputs).any fun is => decide (is.map (fun j => (types.flatten[j]?).join) = i.map some)
+  | .table i _ => decide (types.flatten = i.map some)
+  | .tables is _ => decide (types = is.map (·.map some))
+  | _ => true
+
+/-- 意味: 答えの中の表関数の呼び出しの、定数の引数の型。書かれた順で、渡していない引数の分も並ぶ。 -/
+def constTypes (sig : Sig) : List (Option SqlType) := sig.args.filterMap fun a => a.type.map Ty.sql?
+
+/-- 意味: 定数の引数の値が `vs` である呼び出しが渡した引数の型が、STRUCT の項目の名前と順序も含めて、契約のとおりであること。NULL とだけ書いた引数は、どの型とも合う。 -/
+def typesFit (c : Contract) (sig : Sig) (vs : Row) : Bool :=
+  let given := (vs.zip (constTypes sig)).filter fun x => decide (x.1 ≠ omitted)
+  decide ((constTypes sig).length = vs.length ∧ given.length = c.consts.length) && (given.zip c.consts).all fun x => decide (x.1.1 = none ∨ x.1.2 = some x.2)
+
+/-- 意味: 呼び出しの、渡した列の名前と、渡した定数の引数の型が、契約に書いてあるものとまったく同じであること。名前の大文字と小文字も、NULL とだけ書いた引数の型も比べる。1 つの呼び出しの形から作った契約だけに求める。 -/
+def shapeFits (c : Contract) (sig : Sig) (resolved : List Kept) (vs : Row) : Bool :=
+  decide ((relationColumns resolved).flatten.map (·.1) = c.inputs.map some ∧
+    ((vs.zip (constTypes sig)).filter fun x => decide (x.1 ≠ omitted)).map (·.2) = c.consts.map some)
+
+/-- 意味: 答えの中の表関数の呼び出しが、契約の述べる呼び出しであること。関数の名前、番号、モデルのほか、渡した定数の引数がどれか（`vs`）、その型、契約が値を述べる引数の値、渡した列の名前と型が、
+どれも契約のとおりである。`exact` の契約では、名前と型が、書いてあるものとまったく同じである（`shapeFits`）。 -/
+def Extern.takes (e : Extern) (name : String) (sig : Sig) (model : Option String) (resolved : List Kept) (vs : Row) : Bool :=
+  decide (e.name = name ∧ e.contract.callee.model = model ∧ e.given = vs.map fun v => decide (v ≠ omitted)) &&
+    e.answers sig && namesFit e.contract resolved && columnsFit e.contract resolved && typesFit e.contract sig vs && e.contract.meets (givenOf vs) &&
+    (!e.exact || shapeFits e.contract sig resolved vs)
+
+/-- 意味: 答えの中の表関数の呼び出しに使う契約。呼び出しが 2 つ以上の契約に合えば、どれとも決めず、「なし」とする。 -/
 def Decls.tvf? (D : Decls) (name : String) (sig : Sig) (model : Option String) (resolved : List Kept) (vs : Row) : Option Contract :=
-  (D.externs.find? fun e => decide (e.name = name ∧ e.contract.callee.model = model ∧ e.given = vs.map fun v => decide (v ≠ omitted)) &&
-    e.answers sig && namesFit e.contract resolved).map (·.contract)
+  match D.externs.filter fun e => e.takes name sig model resolved vs with
+  | [e] => some e.contract
+  | _ => none
+
+/-- 題名: 表関数の呼び出しに使う契約は、プロジェクトの契約と Flowtract が呼び出しの形から作った契約の中で、その呼び出しに合うただ 1 つのものである -/
+theorem Decls.tvf_only {D : Decls} {name : String} {sig : Sig} {model : Option String} {resolved : List Kept} {vs : Row} {c : Contract}
+    (h : D.tvf? name sig model resolved vs = some c) : ∃ e ∈ D.externs, e.contract = c ∧ e.takes name sig model resolved vs = true ∧
+      ∀ e' ∈ D.externs, e'.takes name sig model resolved vs = true → e' = e := by
+  unfold Decls.tvf? at h
+  split at h
+  · rename_i e he
+    cases h
+    have h1 := List.mem_filter.1 (he ▸ List.mem_singleton_self e)
+    exact ⟨e, h1.1, rfl, h1.2, fun e' h2 h3 => List.mem_singleton.1 (he ▸ List.mem_filter.2 ⟨h2, h3⟩)⟩
+  · cases h
+
+/-- **Another contract changes nothing for the calls it is not about.** The other calls are matched as without it.
+
+題名: 契約を 1 つ加えても、その契約に合わない表関数の呼び出しに使う契約は、変わらない
+
+変数:
+* `D` — 加える前の宣言
+* `a`、`b` — 加える場所の前と後の対応
+* `e` — 加える契約の対応
+* `name`、`sig`、`model`、`resolved`、`vs` — 呼び出し。例: `top_k => 10` を渡す呼び出しと、`top_k` が 5 の契約 -/
+theorem Decls.tvf_added {D : Decls} {a b : List Extern} {e : Extern} {name : String} {sig : Sig} {model : Option String} {resolved : List Kept} {vs : Row}
+    (hD : D.externs = a ++ b) (h : e.takes name sig model resolved vs = false) :
+    { D with externs := a ++ e :: b }.tvf? name sig model resolved vs = D.tvf? name sig model resolved vs := by
+  simp only [Decls.tvf?, hD, List.filter_append, List.filter_cons, h, Bool.false_eq_true, ↓reduceIte]
 
 /-- 意味: 渡した定数の引数の型が、STRUCT の項目の名前も含めて、契約のとおりであること。NULL とだけ書いた引数は、どの型とも合う。 -/
 def constsFit (c : Contract) (args : List TvfArg) : Bool :=
@@ -148,7 +216,7 @@ def constsFit (c : Contract) (args : List TvfArg) : Bool :=
   decide (given.length = c.consts.length) && (given.zip c.consts).all fun x => x.1.1 || decide (x.1.2 = some x.2)
 
 /-- 意味: 答えの中の結果の列の名前が、契約の出力の列のとおりであること。1 つの関数に出力の違う契約が 2 つ以上あるときに、別の契約の列の名前で
-結果を読むことを防ぐ。 -/
+結果を読むことを防ぐ。列の型は、ここではなく、計画の全体の型を調べるとき（`checked`）に確かめる。 -/
 def outputsFit (c : Contract) (out : List (String × Ty)) : Bool :=
   let names := out.map (·.1.toLower)
   match c.form with
@@ -162,22 +230,42 @@ def outputsFit (c : Contract) (out : List (String × Ty)) : Bool :=
 /-- A list of names or types in a message. -/
 def listed (l : List String) : String := if l = [] then "none" else ", ".intercalate l
 
-/-- 意味: 表関数の呼び出しが、契約 `c` とどう違うかの文。入力の列の名前と、定数の引数を、呼び出しと契約とで並べる。 -/
+def _root_.Flowtract.GoogleSql.Core.FixedValue.show : Core.FixedValue → String
+  | .bool b => if b then "TRUE" else "FALSE"
+  | .int i => toString i
+  | .text s => "'" ++ s ++ "'"
+
+/-- 意味: 契約が述べる、定数の引数の値を書いた文。例: `top_k => 5`、`argument 1 with TRUE AS flatten_json_output`。 -/
+def fixedText (c : Contract) (x : Core.Fixed) : String :=
+  let arg := match c.options[x.arg]? with
+    | some n => if n = "" then "constant argument " ++ toString (x.arg + 1) else n
+    | none => "constant argument " ++ toString (x.arg + 1)
+  if x.field = "" then arg ++ " => " ++ x.value.show else arg ++ " with " ++ x.value.show ++ " AS " ++ x.field
+
+/-- 意味: 表関数の呼び出しが、契約 `c` とどう違うかの文。入力の列の名前と、定数の引数を、呼び出しと契約とで並べる。違いが無ければ、空文字列。 -/
 def difference (c : Contract) (resolved : List Kept) (args : List TvfArg) : String :=
   let cols := (relationNames resolved).map (·.getD "(without a name)")
   let consts := args.filterMap fun | .scalar x => if constOf x = some omitted then none else some x.type.show | _ => none
   "; ".intercalate
     ((if namesFit c resolved then [] else ["the columns it hands over are " ++ listed cols ++ ", the contract names " ++ listed (c.inputs.map (·.toLower))]) ++
+     (if !namesFit c resolved || columnsFit c resolved then [] else ["the columns it hands over have the types " ++
+        listed ((relationColumns resolved).flatten.map fun x => x.1.getD "(without a name)" ++ " " ++ (x.2.map (·.text)).getD "(a type without value semantics)") ++
+        ", the contract states " ++ listed ((c.inputs.zip (match c.form with | .tables is _ => is.flatten | f => f.input)).map fun x => x.1 ++ " " ++ x.2.text)]) ++
      (if constsFit c args then [] else ["its constant arguments have the types " ++ listed consts ++ ", the contract states " ++
-        listed ((c.consts.zipIdx.map fun (t, i) => (match c.options[i]? with | some n => if n = "" then "" else n ++ " => " | none => "") ++ t.text))]))
+        listed ((c.consts.zipIdx.map fun (t, i) => (match c.options[i]? with | some n => if n = "" then "" else n ++ " => " | none => "") ++ t.text))]) ++
+     (let vs := args.filterMap fun | .scalar x => if constOf x = some omitted then none else some (constOf x).join | _ => none
+      if !constsFit c args || c.meets vs then [] else ["the contract is about calls with " ++ listed ((c.fixed.filter fun x => !x.met c.consts vs).map (fixedText c))]))
 
 /-- 意味: 表関数の呼び出しに合う契約が無いことの理由。同じ関数とモデルの契約があれば、それとの違いを述べる。 -/
 def Decls.noTvf (D : Decls) (name : String) (sig : Sig) (model : Option String) (resolved : List Kept) (args : List TvfArg) : ReadRefusal :=
   match D.externs.filter fun e => decide (e.name = name ∧ e.contract.callee.model = model) && e.answers sig with
   | [] => .external "table function" (name ++ (model.map (" with the model " ++ ·)).getD "")
-  | es => .arguments ((es.head?.map (·.contract.callee.fn)).getD name) (match (es.map fun e => difference e.contract resolved args).filter (· ≠ "") with
-    | [] => "it gives other arguments than the ones the contract names"
-    | ds => " / or: ".intercalate ds.eraseDups)
+  | es => .arguments ((es.head?.map (·.contract.callee.fn)).getD name) (match es.filter fun e => difference e.contract resolved args = "" with
+    | a :: b :: _ => "two or more contracts fit it (variants " ++ listed ([a, b].map fun e => "\"" ++ e.contract.callee.variant ++ "\"") ++
+        "), and none is preferred: state in the contracts the values that tell them apart (fixed); an argument written as NULL fits every type"
+    | _ => match (es.map fun e => difference e.contract resolved args).filter (· ≠ "") with
+      | [] => "it gives other arguments than the ones the contract names"
+      | ds => " / or: ".intercalate ds.eraseDups)
 
 /-- 意味: 外側の問い合わせから見える列と、その行での位置。`types` は、外側の行の列の型。 -/
 structure Outer where
@@ -650,6 +738,16 @@ def rowTypes (cur : Slots) : V (List SqlType) :=
     | some c => sqlType c.type
     | none => .ok .bool
 
+/-- 意味: 副問い合わせとして書く `WITH` の検査。変数と結果の型が値の意味を持ち、変数の番号が、ほかの列の番号と紛れないこと（`ownNumbers`）。 -/
+def withCheck (t : Ty) (vars : List (Col × Expr)) (result : Expr) : V Unit :=
+  match if result.type = t then Expr.direct vars result else none with
+  | some _ => .ok ()
+  | none => do
+    let _ ← sqlType t
+    let _ ← vars.mapM fun w => sqlType w.1.type
+    if !ownNumbers vars result then bad "ResolvedWithExpr" "a variable has the number of another column that is read"
+    .ok ()
+
 mutual
 
 /-- The conversions between types that have a meaning, for a diagnosis. -/
@@ -697,7 +795,9 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
-  | .withExpr _ _ _ b => b.conv D W o cur
+  | .withExpr t vs a b => do
+    withCheck t vs a
+    b.conv D W o cur
   | .subquery _ kind ps (some a) s => do
     if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
     let (e, hs) ← a.conv D W o cur
@@ -868,6 +968,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let ts ← h.cols.mapM fun c => sqlType c.type
     let p ← unionAll (← Inputs.conv D W o b)
     let q ← unionAll (← Inputs.conv (D.bind ts) W o st)
+    if q.foldsOver Core.workName then
+      refuse (.value "ResolvedRecursiveScan" "recursive_term" "an aggregate, a window function or a table function over the reference of the recursion to itself" "none, as the documentation asks")
     checked D o ⟨.recur false p q, h.cols⟩
   | .recursiveRef h => do
     let l ← orRefuse (.inconsistent "ResolvedRecursiveRefScan" "outside of a recursive term") (D.tables Core.workName)
@@ -977,7 +1079,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
 def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × List (Rel × Nat))
   | [] => .ok ([], none, [])
   | .scalar e :: as => do
-    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
+    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "a constant (BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter; for the settings of other functions its pages do not say whether a variable is allowed)") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
   | .model n i :: as => do
@@ -1113,28 +1215,28 @@ theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["Goog
 
 /-! ## What the reader accepts -/
 
-/-- 意味: ノード `node` のスクリプトが作る、本体が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。本体は、目印（`variant`）にそのまま書く。本体が変われば、
+/-- 意味: ノード `node` のスクリプトが作る、目印が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。目印（`variant`）は、読み込むファイルの場所、引数の名前、本体を続けたもので（`codeKey?`）、どれが変わっても、
 別の相手になる。例: `temp:shop.mart.orders:clean`。 -/
 def tempCallee (node name code : String) : Callee := { fn := "temp:" ++ node ++ ":" ++ name, variant := code }
 
-/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function and the code.
+/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function, and the code with its files and the names of its parameters (`codeKey?`).
 
-意味: ノード `node` の、本体が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、本体、型の
-どれかが違えば「なし」。 -/
-def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) : Option (String × Int) :=
-  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) &&
+意味: ノード `node` の、目印が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、目印、型の
+どれかが違えば「なし」。`varies` は、文が、同じ引数でも結果が変わる（`NOT DETERMINISTIC`）と述べていること。そのときは、同じ結果を約束する契約も「なし」。 -/
+def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) (varies : Bool) : Option (String × Int) :=
+  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) && !(varies && e.repeats) &&
     match e.contract.form with
     | .scalar is o => decide (ps.map Ty.sql? = is.map some ∧ r.sql? = some o)
     | _ => false).bind fun e => e.context.map (e.name, ·)
 
-theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {x : String × Int} (h : D.codeCall node name code ps r = some x) :
-    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧
+theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {v : Bool} {x : String × Int} (h : D.codeCall node name code ps r v = some x) :
+    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧ (v = true → e.repeats = false) ∧
       ∃ is o, e.contract.form = .scalar is o ∧ ps.map Ty.sql? = is.map some ∧ r.sql? = some o := by
   obtain ⟨e, h1, h2⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨c, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
   have h4 := List.find?_some h1
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
-  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1, ?_⟩
+  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1.1, fun hv => by subst hv; simpa using h4.1.2, ?_⟩
   cases hf : e.contract.form with
   | scalar is o => have h5 := h4.2; rw [hf] at h5; exact ⟨is, o, rfl, of_decide_eq_true h5⟩
   | _ => have h5 := h4.2; rw [hf] at h5; cases h5
@@ -1178,15 +1280,23 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
         else none
       | _ => none).eraseDups
 
-/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文。 -/
-def onceRule : String :=
-  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文と、その根拠。 -/
+def evaluatedOnce : Grounded String where
+  rule := "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ. An item of a join that calls such a function is computed again for every row of the other item, so its values can differ from row to row, except where another premise of this node says that it is computed once."
+  grounds := [.states "operators#comparison_operators (X BETWEEN Y AND Z: X is evaluated only once)", .source "docs/conditional_expressions.md (NULLIF evaluates expr only once; the page of BigQuery does not say it)",
+    .source "reference_impl/algebrizer.cc", .states "subqueries#evaluation_rules_subqueries (a non-correlated, volatile subquery may be re-evaluated once per row, depending on the query plan)", .seen "a value of a row, CASE and IN: with RAND and GENERATE_UUID, in a finite number of runs",
+    .states "query-syntax#with_clause (a non-recursive WITH query is executed once for each reference; the results of a recursive one are materialized)",
+    .conservative "for a recursive one more is permitted here than the page says: every reference may give other values"]
 
-/-- 意味: `onceRule` の根拠。 -/
+/-- 意味: `evaluatedOnce` の文。 -/
+def onceRule : String := evaluatedOnce.rule
+
+/-- 意味: `evaluatedOnce` の根拠のうち、報告に書く文。 -/
 def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
 
 /-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
-def onceEnding : String := "]. " ++ onceRule ++ " " ++ onceGround
+def onceEnding : String :=
+  "]. " ++ onceRule ++ " A value given to a SQL function is one value too, however often its body uses it (seen with RAND, in a finite number of runs). " ++ onceGround
 
 /-- 意味: 文が、計算のたびに新しい値を作る組み込み関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
 def onceNote (names : List String) : String := "These functions can give another value at every evaluation: [" ++ ", ".intercalate names ++ onceEnding
@@ -1273,6 +1383,7 @@ def Decls.env (D : Decls) : Env where
   claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
+  varies := some fun f => drawsAnew f.name || D.externs.any fun e => decide (e.name = f.name) && !e.repeats
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

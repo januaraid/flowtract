@@ -182,11 +182,11 @@ theorem needs_definition (t : TargetReport) (h : t.standing = .needsDefinition) 
           cases this
   · cases h
 
-/-- 意味: 範囲内の対象のうち、外部契約に頼るもの。 -/
+/-- 意味: 範囲内の対象のうち、外部の処理について、プロジェクトの契約か、BigQuery の文書から取った性質に頼るもの。 -/
 def withinUnderContract (ts : List TargetReport) : List TargetReport :=
-  ts.filter fun t => t.standing == .within && t.marks.contains .contract
+  ts.filter fun t => t.standing == .within && (t.marks.contains .contract || t.marks.contains .documented)
 
-/-- 題名: 冒頭で「外部契約に頼る」に数えられるのは、「範囲内」で、外部契約に頼る印の付いた対象のすべてであり、それだけである
+/-- 題名: 冒頭で「外部契約に頼る」に数えられるのは、「範囲内」で、外部契約に頼る印か、BigQuery の文書から取った性質に頼る印の付いた対象のすべてであり、それだけである
 
 **No table that needs a contract hides among those within the range.** That the mark stands wherever a contract is
 called is `contract_marked`.
@@ -195,9 +195,9 @@ called is `contract_marked`.
 * `ts` — 数える対象
 * `t` — その 1 つ -/
 theorem mem_withinUnderContract (ts : List TargetReport) (t : TargetReport) :
-    t ∈ withinUnderContract ts ↔ t ∈ ts ∧ .inRange ∈ t.classes ∧ .contract ∈ t.marks := by
+    t ∈ withinUnderContract ts ↔ t ∈ ts ∧ .inRange ∈ t.classes ∧ (.contract ∈ t.marks ∨ .documented ∈ t.marks) := by
   unfold withinUnderContract
-  rw [List.mem_filter, Bool.and_eq_true, beq_iff_eq, standing_within, List.contains_iff_mem]
+  rw [List.mem_filter, Bool.and_eq_true, beq_iff_eq, standing_within, Bool.or_eq_true, List.contains_iff_mem, List.contains_iff_mem]
 
 /-- The counts of some tables, each table in one of them.
 

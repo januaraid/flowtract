@@ -214,7 +214,7 @@ def name : Matter → String
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
   | .wrongDeclaration => "declared columns that differ from those an operation makes"
-  | .dependencies => "table read without a declared dependency"
+  | .dependencies => "table read, or function of the project called, without a declared dependency"
   | .previousRead => "read of a table that the project makes only after the node"
   | .unorderedRead => "read of a table of the project without a declared order"
   | .ownTableMade => "creation query that reads its own table after an earlier statement made it"

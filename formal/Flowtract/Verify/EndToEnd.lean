@@ -122,7 +122,7 @@ theorem inputs_not_variables {T : Delivered} (h : step sha si = .done format toF
       (∀ n ∈ T.trees.map (·.1), GoogleSql.Core.isVariable n = false) ∧ ∀ n ∈ T.trees.leaves, GoogleSql.Core.isVariable n = false := by
   have hs := step_separate h hc
   have key : ∀ n ∈ T.inputs.map (·.table) ++ T.trees.map (·.1) ++ T.trees.leaves ++ T.readers.added.map (·.2), GoogleSql.Core.isVariable n = false := fun n hn => by
-    simpa using List.all_eq_true.1 hs.noVariables n hn
+    simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 hs.noVariables).1 n hn
   refine ⟨fun t ht => ?_, fun n hn => key n (List.mem_append_right _ hn), fun n hn => key n (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hn))),
     fun n hn => key n (List.mem_append_left _ (List.mem_append_right _ hn))⟩
   have own : ∀ u ∈ T.inputs, GoogleSql.Core.isVariable u.table = false := fun u hu =>
@@ -710,27 +710,10 @@ def Entry.WitnessShows (i : Input) (L : Project) (en : Entry) : Prop :=
   ∀ f x as, en.fact = some f → en.expected = some x → f.witness.accepted x.witness = true → x.witness = .sat as →
     ∃ ds, (as.map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧ certShown L.contracts i.model.toTree ds f.witnessRows
 
-/-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
-
-**An established verification is not vacuous**: for every proposition, the one of normal
-execution included, some run satisfies the declared schemas, the contracts, the capacity of the environment and every assumption stated for
-the proposition. This holds for closures with logical views, too.
-
-変数:
-* `i` — 検証の入力
-* `L` — プロジェクトの実際の定義
-* `en` — 証拠と事実の組
-* `p` — 検証が判定する命題
-* `user` — その命題に、名前で挙げて明示された前提の参照
-* `as` — その前提の定義 -/
-theorem established_satisfiable (i : Input) (L : Project)
-    (hwit : ∀ en ∈ entries i, en.WitnessHolds i L)
-    (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (as : List AssumptionDef),
-      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧
-        i.model.satGoal L.contracts as := by
-  intro p hp
-  obtain ⟨-, -, -, d, en, hen, hw⟩ := established_accepted i L h p hp
+/-- 補助定理: 命題 `p` に明示された前提の両立を示す証拠が受理されていれば、そのすべてを同時に満たす実行がある。検証全体が成立したかどうかには依らない。 -/
+theorem witness_sat (i : Input) (L : Project) (hwit : ∀ en ∈ entries i, en.WitnessHolds i L) {p : PropSpec} {en : Entry} (hen : en ∈ entries i) {d : Digest}
+    (hw : en.witnesses (i.spec.statedFor p) d = true) : ∃ (user : AssumptionSet) (as : List AssumptionDef),
+      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧ i.model.satGoal L.contracts as := by
   have hW := hwit en hen
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
@@ -763,6 +746,29 @@ theorem established_satisfiable (i : Input) (L : Project)
             simp only [huw, hew, Option.map_some, Bool.and_eq_true] at hw
             obtain ⟨ds, hds, hg⟩ := h2 w (.sat e.used) huw (by simp [hew]) hw.1.2 hw.2
             exact ⟨_, ds, hu.symm, hds, (certSat_iff _ _ _).1 hg⟩
+
+/-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
+
+**An established verification is not vacuous**: for every proposition, the one of normal
+execution included, some run satisfies the declared schemas, the contracts, the capacity of the environment and every assumption stated for
+the proposition. This holds for closures with logical views, too.
+
+変数:
+* `i` — 検証の入力
+* `L` — プロジェクトの実際の定義
+* `en` — 証拠と事実の組
+* `p` — 検証が判定する命題
+* `user` — その命題に、名前で挙げて明示された前提の参照
+* `as` — その前提の定義 -/
+theorem established_satisfiable (i : Input) (L : Project)
+    (hwit : ∀ en ∈ entries i, en.WitnessHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (as : List AssumptionDef),
+      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧
+        i.model.satGoal L.contracts as := by
+  intro p hp
+  obtain ⟨-, -, -, d, en, hen, hw⟩ := established_accepted i L h p hp
+  exact witness_sat i L hwit hen hw
 
 /-- **The kernel's answers of a run are right.** This is the whole trust the theorems below put in the proof check.
 

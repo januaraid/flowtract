@@ -31,9 +31,6 @@ def Saved.held (s : Saved) : Target := { s.target with name := s.kept }
 /-- 意味: 控えた行を、テーブルに戻す文。 -/
 def Saved.back (s : Saved) : Command := s.held.copy s.target.name s.temp
 
-/-- 意味: `n` が、変数の値を持つテーブルの名前であること。`@` で始まる。条件の値も、このようなテーブルに持つ。 -/
-def ofVariable (n : String) : Bool := n.toList.head? == some '@'
-
 /-- 意味: 元に戻すテーブルの並びとして使えること。名前と控えの名前はどれも違い、どの列の型にも値の意味がある。 -/
 structure Saved.Fine (ss : List Saved) : Prop where
   names : (ss.map (·.target.name)).Nodup
@@ -42,6 +39,15 @@ structure Saved.Fine (ss : List Saved) : Prop where
   others : ∀ s ∈ ss, ofVariable s.kept = false
   typed : ∀ s ∈ ss, AllKept s.target.cols
   ids : ∀ s ∈ ss, s.target.ids.Nodup
+
+/-- 意味: トランザクションの始まりで、`k` 番目のテーブルの行を控えるテーブルの名前。スクリプトに書かれた名前がこれを含めば、断る（`maybeOwn`）。 -/
+def Saved.nameAt (k : Nat) : String := "flowtract_saved_" ++ toString k
+
+/-- 意味: `ss` が、テーブル `ts` を、書かれた順に 1 つずつ元に戻すもので、控える名前が、このトランザクションのために Flowtract が作ったもの（`Saved.nameAt`）であること。 -/
+structure Saved.Made (ts : List String) (ss : List Saved) : Prop where
+  fine : Saved.Fine ss
+  targets : ss.map (·.target.name) = ts
+  names : ss.map (·.kept) = (List.range ts.length).map Saved.nameAt
 
 /-- 意味: `Saved.Fine` の検査。 -/
 def Saved.fineB (ss : List Saved) : Bool :=

@@ -24,7 +24,9 @@ system and to be read in a review. This module defines
   own, lines end with a line feed on every system;
 * the reading of such a document (`read`), which is **untrusted input**: an unknown format
   or version, a file that was changed after Flowtract wrote it, a member this version does
-  not know and a document that contradicts itself are refused with a reason;
+  not know and a document that contradicts itself are refused with a reason. A document whose
+  notice or trust statements are those of another version of Flowtract contradicts nothing: it is
+  read, keeps its own statements, and can never correspond (`other_statements_not_corresponds`);
 * the judgement what a saved result has to do with the present object
   (`correspondence`): *corresponds*, *needs re-verification*, *cannot be confirmed*.
 
@@ -43,8 +45,10 @@ existing trust boundary of the code of the project.
 definition both sides are identified by): the framework, dialect and engine; the specification of
 the target — its requirements, conditions and propositions by identifier and place, the statements
 and assumptions by name and content (`Spec.specificationIdentity`) —; the declared schemas; the
-contracts of external processing, each by its whole content; the implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; and
-the files of the project that are not Lean sources (`otherFiles`). **Not compared**, because no
+contracts of external processing, each by its whole content; the implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; the files of the project that are not Lean
+sources (`otherFiles`); and the statements a result carries of what it trusts and how it is to be read
+(`statements`): a result whose limits are stated otherwise than this version states them is not shown
+as a result of the present object. **Not compared**, because no
 verification depends on it (`Verify.outcome_display_irrelevant`): titles, purposes, the words of
 conditions, descriptions, scenes of use, comments and the layout of the Lean sources — and the
 conditions without a proposition, of which no verification states anything. A change of those calls for a review by a person, not for a new verification, and is shown in the requirement
@@ -137,11 +141,17 @@ inductive Kind where
   | toolSemantics
   /-- 意味: 固定した GoogleSQL の解析器（モジュールと記述子集合）。 -/
   | analyzer
+  /-- 意味: 結果に添える決まった文（読み手への注意と、検証が信頼しているものの文）。保存した側は文書に書かれている文、現在の
+  側はこの版の文から計算する。文書は、この識別を別の項目としては持たない。例: 信頼境界の文が 1 つ書き直された版で読むと、値が違う。 -/
+  | statements
   deriving DecidableEq, Repr
 
 def Kind.all : List Kind :=
   [.configuration, .otherFiles, .specification, .schemas, .contracts, .implementation, .proofs, .projectSemantics,
-   .toolSemantics, .analyzer]
+   .toolSemantics, .analyzer, .statements]
+
+/-- 意味: 文書が項目 `identity` に書く識別の種類。決まった文の識別は、書かれている文から計算するので、書かない。 -/
+def Kind.recorded : List Kind := Kind.all.filter (· != .statements)
 
 theorem Kind.mem_all (k : Kind) : k ∈ Kind.all := by cases k <;> simp [Kind.all]
 
@@ -156,6 +166,7 @@ def Kind.name : Kind → String
   | .projectSemantics => "projectSemantics"
   | .toolSemantics => "toolSemantics"
   | .analyzer => "analyzer"
+  | .statements => "statements"
 
 /-- What each identification is about, in words, for the person who reads a comparison. -/
 def Kind.text : Kind → String
@@ -169,6 +180,7 @@ def Kind.text : Kind → String
   | .projectSemantics => "the formal semantics of the Flowtract package the project is built against"
   | .toolSemantics => "the formal semantics built into the Flowtract tool"
   | .analyzer => "the GoogleSQL analyzer module and its descriptor set"
+  | .statements => "the fixed statements that go with a result, about what a verification trusts and how the record is to be read: those written in the saved result, and those of this version of Flowtract"
 
 /-- 意味: 識別の種類ごとの、何を識別するかの日本語の文（カタログの画面に示す。`Kind.text` と同じ内容）。 -/
 def Kind.textJa : Kind → String
@@ -182,6 +194,7 @@ def Kind.textJa : Kind → String
   | .projectSemantics => "プロジェクトがビルドされた Flowtract パッケージの形式意味論"
   | .toolSemantics => "Flowtract のツールに組み込まれた形式意味論"
   | .analyzer => "GoogleSQL の解析器のモジュールと、その記述子の集合"
+  | .statements => "結果に添える決まった文（検証が信頼しているものと、記録の読み方の注意）。保存された結果に書かれている文と、この版の Flowtract の文"
 
 /-- The identifications of one object: per kind a text, or nothing.
 
@@ -529,7 +542,41 @@ def Current.identities (c : Current) : Identities := fun k => (c k).toOption
 def noSpecificationText : String :=
   "the content of a statement or an assumption the requirement system names could not be identified from the compiled project"
 
-/-- 意味: 対象の識別。種類ごとに、値、または、無い理由。 -/
+/-- **The fixed statements that go with a result**: the notice to the reader, and what the verification trusts.
+
+意味: 結果に添える決まった文。読み手への注意と、検証が信頼しているもの（信頼境界）。 -/
+structure Statements where
+  notice : List String
+  trustBoundary : List String
+  deriving DecidableEq, Repr
+
+/-- 意味: 決まった文の木。 -/
+def Statements.tree (x : Statements) : Tree :=
+  .node [Tree.ofList .str x.notice, Tree.ofList .str x.trustBoundary]
+
+theorem Statements.tree_inj {x y : Statements} (h : x.tree = y.tree) : x = y := by
+  have hs : ∀ a b : String, Tree.str a = Tree.str b ↔ a = b := fun a b => by simp
+  cases x; cases y
+  simp [Statements.tree, Tree.ofList_inj hs] at h
+  simp [h]
+
+/-- 意味: 決まった文の識別。文の全体（順序を含む）の要約値。 -/
+def Statements.digest (sha : ByteArray → String) (x : Statements) : String := x.tree.identity sha
+
+/-- What a reader of a saved result must know; written into every document.
+
+意味: 保存した検証結果の読み手が知っておくべきこと。どの文書にも書く。 -/
+def notice : List String :=
+  ["This is a record of one verification, written by `flowtract verify --save-result` for review. It is not a verification: whether it is about the present specification, implementation and proofs is only said by a comparison (`flowtract docs --results`), as of the moment that comparison is made.",
+   "It is never a ground of a verification: `flowtract verify` takes no saved result and proves every proposition again.",
+   "It proves nothing about who wrote it: anybody can write a file of this form. To check its claims, run `flowtract verify` again on the specification, the compiled artifacts and the proofs.",
+   "It contains the compiled SQL of the target and of its dependency closure with every literal, the names of tables and columns, the texts of the requirements, the names of the nodes of the project that were not analysed, the names of the external functions and models it calls and, if there are any, the data of counterexamples (input rows and assumed answers of external processing). These can be confidential. Whether the file is kept in a repository, shared or published is decided by whoever saves it."]
+
+/-- 意味: この版の Flowtract が結果に添える、決まった文。 -/
+def Statements.present : Statements :=
+  { notice := Saved.notice, trustBoundary := Translate.trustStatements ++ trustStatements }
+
+/-- 意味: 対象の識別。種類ごとに、値、または、無い理由。決まった文の識別は、対象によらず、この版の文から計算する。 -/
 def Object.current (sha : ByteArray → String) (o : Object) : Current
   | .configuration => o.configuration
   | .otherFiles => o.files.map (filesDigest sha)
@@ -542,6 +589,7 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
   | .projectSemantics => o.projectSemantics
   | .toolSemantics => o.toolSemantics
   | .analyzer => o.analyzer
+  | .statements => .ok (Statements.present.digest sha)
 
 /-! ### Sources that can read a file while they are compiled -/
 
@@ -751,7 +799,7 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・契約・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・契約・証明・意味論・解析器・結果に添える決まった文の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
@@ -759,14 +807,14 @@ hash collides on two of the byte strings concerned: the requirement systems are 
 their display data and their conditions without a proposition, with the same content of every statement and assumption they name; the
 implementations are the same (every node with its SQL, kind and dependencies, the input tables);
 the files that are no Lean sources are the same; and the framework, dialect and engine, the
-declared schemas, the contracts, the proofs, the semantics of the project and of the tool and the analyzer are
-equal as identified. So leaving out titles and texts opens no way by which the result of one
+declared schemas, the contracts, the proofs, the semantics of the project and of the tool, the analyzer and
+the fixed statements that go with a result are equal as identified. So leaving out titles and texts opens no way by which the result of one
 object is shown as the result of another. The verdict of a verification is the same for
 requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
 
 **「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報と、命題の無い条件を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
-スキーマ、契約、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
+スキーマ、契約、証明、プロジェクトとツールの意味論、解析器、結果に添える決まった文の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。
 
 変数:
@@ -780,7 +828,7 @@ theorem corresponds_same_object (sha : ByteArray → String) (a b : Object)
         x.2.formalized.withoutDisplay = y.2.formalized.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
       (∃ x, a.implementation = .ok x ∧ b.implementation = .ok x) ∧
       (∃ x y, a.files = .ok x ∧ b.files = .ok y ∧ otherFiles x = otherFiles y) ∧
-      ∀ k ∈ [Kind.configuration, .schemas, .contracts, .proofs, .projectSemantics, .toolSemantics, .analyzer],
+      ∀ k ∈ [Kind.configuration, .schemas, .contracts, .proofs, .projectSemantics, .toolSemantics, .analyzer, .statements],
         ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := by
   have key : ∀ k, ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := fun k => by
     obtain ⟨v, -, h1, h2⟩ := (corresponds_iff _ _).1 h k
@@ -881,31 +929,22 @@ def configurationIdentity (framework dialect engine : String) : String :=
   framework ++ ", " ++ dialect ++ ", " ++ engine
 
 def identitiesJson (x : Identities) : Json :=
-  .obj (Kind.all.map fun k => (k.name, optStr (x k)))
+  .obj (Kind.recorded.map fun k => (k.name, optStr (x k)))
 
 /-- The identifications a document states. -/
 def identitiesIn (j : Json) : Identities := fun k => j.getStr? k.name
 
 /-- **What is written is what is read back**: the identifications in the document are those
-of the result.
+of the result. That of the fixed statements is not written: it is computed from the statements in the document.
 
-**文書に書いた識別は、読み戻した識別と同じである。**
+**文書に書いた識別は、読み戻した識別と同じである。** 決まった文の識別だけは書かれず、文書にある文から計算する。
 
 変数:
 * `x` — 保存する結果の識別。例: 仕様 `sha256:7a…`、証明は「なし」
 * `k` — 識別の種類。例: 仕様 -/
-theorem identities_written (x : Identities) (k : Kind) : identitiesIn (identitiesJson x) k = x k := by
+theorem identities_written (x : Identities) (k : Kind) (hk : k ≠ .statements) : identitiesIn (identitiesJson x) k = x k := by
   have h : ∀ o : Option String, (optStr o).str? = o := by intro o; cases o <;> rfl
-  cases k <;> exact h _
-
-/-- What a reader of a saved result must know; written into every document.
-
-意味: 保存した検証結果の読み手が知っておくべきこと。どの文書にも書く。 -/
-def notice : List String :=
-  ["This is a record of one verification, written by `flowtract verify --save-result` for review. It is not a verification: whether it is about the present specification, implementation and proofs is only said by a comparison (`flowtract docs --results`), as of the moment that comparison is made.",
-   "It is never a ground of a verification: `flowtract verify` takes no saved result and proves every proposition again.",
-   "It proves nothing about who wrote it: anybody can write a file of this form. To check its claims, run `flowtract verify` again on the specification, the compiled artifacts and the proofs.",
-   "It contains the compiled SQL of the target and of its dependency closure with every literal, the names of tables and columns, the texts of the requirements, the names of the nodes of the project that were not analysed, the names of the external functions and models it calls and, if there are any, the data of counterexamples (input rows and assumed answers of external processing). These can be confidential. Whether the file is kept in a repository, shared or published is decided by whoever saves it."]
+  cases k <;> first | exact absurd rfl hk | exact h _
 
 /-- The warning printed when a result is saved.
 
@@ -1106,7 +1145,8 @@ theorem fileName_safe (hash : String → String) (target : String) :
 
 /-! ## Reading a saved result -/
 
-/-- 意味: 読み取った、保存された検証結果。対象、記録されている識別、実装、ファイルの一覧、文書の項目。 -/
+/-- 意味: 読み取った、保存された検証結果。対象、識別（記録されているものと、書かれている決まった文から計算したもの）、実装、
+ファイルの一覧、文書の項目。 -/
 structure Document where
   target : String
   identities : Identities
@@ -1261,19 +1301,25 @@ def summaryIn (j : Json) : Option Summary := do
          misread := !own.isEmpty && own.all certain }
 
 /-- **The members a document has to have, computed from the rest of it**: whether the
-verification is established, the exit code, the reason and the first line from its summary
-and its target; the notice and the trust statements are those of this version.
+verification is established, the exit code, the reason, the first line and the difference of the
+output columns, from its summary, its target and the contracts it names. The notice and the trust
+statements are not among them: they are no consequence of the rest, and another version of
+Flowtract may state them otherwise (`statementsIn`).
 
-意味: 文書の残りの内容から計算した、文書が持つべき項目の値。成立したか、終了コード、理由、最初の行は、
-要約と対象と、結果が頼る契約から計算する。読み手への注意と信頼境界の文は、この版の決まった文である。 -/
+意味: 文書の残りの内容から計算した、文書が持つべき項目の値。成立したか、終了コード、理由、最初の行、出力の列の違いは、
+要約と対象と、結果が頼る契約から計算する。読み手への注意と信頼境界の文は入らない。残りの内容から決まるものではなく、
+Flowtract の版によって違いうるので、比べる識別の 1 つとして扱う。 -/
 def expected (j : Json) : Option (List (String × Json)) := do
   let target ← j.getStr? "target"
   let s ← summaryIn j
   let contracts ← contractsIn j
   pure [("established", .bool s.established), ("exit", nat s.exitCode),
     ("reason", verifiedReason s), ("message", .str (verifiedHeadline target s (contractsHeadline contracts))),
-    ("outputColumns", outputColumnsJson (← columnsIn j "stated") (← columnsIn j "sql")),
-    ("notice", strs notice), ("trustBoundary", strs (Translate.trustStatements ++ trustStatements))]
+    ("outputColumns", outputColumnsJson (← columnsIn j "stated") (← columnsIn j "sql"))]
+
+/-- 意味: 文書に書かれている、結果に添える決まった文（文字列の並びとして読めなければ「なし」）。この版の文とは限らない。 -/
+def statementsIn (j : Json) : Option Statements := do
+  pure { notice := ← (← j.get? "notice").strs?, trustBoundary := ← (← j.get? "trustBoundary").strs? }
 
 /-- What a document that says "established" must state besides: there is at least one
 proposition, the result of every proposition and of normal execution is `proved`, and no
@@ -1315,23 +1361,40 @@ end
 /-- 意味: 2 つの JSON の値が、オブジェクトの項目の順を除いて同じ書き方になるか。 -/
 def sameJson (a b : Json) : Bool := renderJson (canonical a) == renderJson (canonical b)
 
-/-- **The document does not contradict itself**, as far as this is checked: every member of
-`expected` is written as it is computed from the rest (`sameJson`: the order of the members
-of an object apart), the contracts it says the results rest on are those among its assumptions, and a document that says
-"established" states every proposition and normal execution as proved and no
-counterexample.
+/-- What is wrong when a member of `expected` is not what the rest of the document gives. -/
+def memberFault : String → String
+  | "established" => "whether the verification is established is not what its conditions and the results of its propositions give"
+  | "exit" => "the exit code is not what its conditions and the results of its propositions give"
+  | "reason" => "the reason is not what its conditions and the results of its propositions give"
+  | "message" => "the first line is not the one its target, its results and its contracts give"
+  | "outputColumns" => "the comparison of the output columns is not what the stated columns and those of the SQL give"
+  | m => "the member " ++ m ++ " is not what the rest of the document gives"
 
-意味: 文書が自分自身と矛盾しない（確かめる範囲で）。`expected` のどの項目も、残りの内容から計算した
-とおりに書かれていて、結果が頼る契約の一覧が、前提の行のうち契約であるものと一致し、「成立」と書いた文書では、どの命題も正常実行も証明済みで、反例が無い。 -/
-def consistent (j : Json) : Bool :=
+/-- **Where a document contradicts itself**, one text for each place, as far as this is checked: a
+member of `expected` that is not written as it is computed from the rest (`sameJson`: the order of the
+members of an object apart); contracts it says the results rest on that are not those among its
+assumptions; and a document that says "established" without stating every proposition and normal
+execution as proved and no counterexample. The one source of the judgement (`consistent`) and of the
+reason `read` gives.
+
+意味: 文書が自分自身と矛盾する点の一覧（確かめる範囲で）。点ごとに、何が食い違うかを述べる。残りの内容から計算したとおりに
+書かれていない項目、前提の行と一致しない契約の一覧、「成立」と書いたのに証明されていない命題や反例があること。 -/
+def contradictions (j : Json) : List String :=
   match expected j with
-  | none => false
+  | none => ["its target, its conditions, its results, its contracts or its output columns cannot be read, so nothing it concludes from them can be compared"]
   | some fs =>
-    (fs.all fun m => ((j.get? m.1).map (sameJson m.2)) == some true) &&
-      ((contractsIn j).getD []).all (contractRowsIn j).contains && (contractRowsIn j).all ((contractsIn j).getD []).contains &&
+    (fs.filter fun m => ((j.get? m.1).map (sameJson m.2)) != some true).map (memberFault ·.1) ++
+      (if ((contractsIn j).getD []).all (contractRowsIn j).contains && (contractRowsIn j).all ((contractsIn j).getD []).contains then []
+        else ["the contracts it says its results rest on are not those among its assumptions"]) ++
       (match j.get? "established" with
-        | some (.bool true) => rowsProved j
-        | _ => true)
+        | some (.bool true) => if rowsProved j then [] else ["it says established, and it has no proposition, a proposition or normal execution that is not proved, a counterexample, or output columns that differ"]
+        | _ => [])
+
+/-- **The document does not contradict itself**, as far as this is checked: `contradictions` finds nothing.
+
+意味: 文書が自分自身と矛盾しない（確かめる範囲で）。矛盾する点の一覧 `contradictions` が空であること。読み手への注意と信頼境界の
+文がこの版のものと違うことは、矛盾に数えない。 -/
+def consistent (j : Json) : Bool := (contradictions j).isEmpty
 
 /-- **Whether a document is a saved result of another version of the format**: it names
 `flowtract-saved-result/` with another version. Such a file is listed as unusable and the others are
@@ -1343,6 +1406,11 @@ def otherVersion (j : Json) : Bool :=
   | some s => s.startsWith "flowtract-saved-result/" && s != format
   | none => false
 
+/-- 意味: 読み取った文書の識別。決まった文の識別は、文書に書かれている文から計算し、ほかは、記録されているもの。 -/
+def documentIdentities (hash : ByteArray → String) (ids : Json) (said : Statements) : Identities
+  | .statements => some (said.digest hash)
+  | k => identitiesIn ids k
+
 /-- **The reading of a saved result.** `text` is the content of the file, `j` the JSON value
 parsed from it. The document is untrusted input; everything it has to satisfy is checked,
 in this order, and the first violation is the reason of the refusal:
@@ -1353,18 +1421,24 @@ in this order, and the first violation is the reason of the refusal:
 3. it has exactly the members of the format, each with its shape;
 4. the implementation can be read, is about the target the document names, and has the
    identification the document states; the list of source files can be read and the files in it
-   that are no Lean sources have the identification the document states;
+   that are no Lean sources have the identification the document states; its notice and its trust
+   statements are lists of texts;
 5. its conditions are exactly the conditions of a verification (`conditionOrder`), each once and in the
    order every report lists them (`conditionsClosed`);
 6. the document does not contradict itself (`consistent`): whether it is established, its
-   exit code, its reason and its first line are what they are computed to be from its
-   conditions and the results of its propositions; its notice and its trust statements are
-   those of this version; and when it says "established", every proposition and normal
-   execution are stated as proved and no counterexample is listed.
+   exit code, its reason, its first line and the difference of its output columns are what they are
+   computed to be from its conditions and the results of its propositions; the contracts it names are
+   those among its assumptions; and when it says "established", every proposition and normal
+   execution are stated as proved and no counterexample is listed. The reason names each place.
+
+The notice and the trust statements need not be those of this version. They stay in the document as they
+are written, and their identification is computed from them, so that a document with other statements is
+read as a record and never corresponds (`other_statements_not_corresponds`).
 
 意味: 保存した検証結果の読み取り。文書は信頼しない入力として扱い、上の 6 つを順に確かめ、最初に
 満たさなかったものを理由として断る。受け付けた文書が本物であること（Flowtract が書いたこと）は、
-これでは分からない。ほかの版の形式は、読み替えも、足りない情報を推測で補うこともせず、理由を付けて断る。 -/
+これでは分からない。読み手への注意と信頼境界の文がこの版のものと違う文書は、記録として読み、文は書かれているまま残す。違いは、
+比べる識別の 1 つとして示すので、「一致する」にはならない。ほかの版の形式は、読み替えも、足りない情報を推測で補うこともせず、理由を付けて断る。 -/
 def read (hash : ByteArray → String) (text : String) (j : Json) : Except String Document :=
   if j.getStr? "schema" ≠ some format then
     .error (match j.getStr? "schema" with
@@ -1379,8 +1453,8 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
     .error ("a member does not have the form the format " ++ format ++ " gives it")
   else
     match (j.get? "implementation").bind implementationIn, j.getStr? "target", j.get? "identity",
-        sourcesIn j with
-    | some x, some target, some ids, some src =>
+        sourcesIn j, statementsIn j with
+    | some x, some target, some ids, some src, some said =>
       if x.target ≠ target then
         .error "its implementation is about another target than the one it names"
       else if identitiesIn ids .implementation ≠ some (x.digest hash) then
@@ -1390,11 +1464,11 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
       else if conditionsClosed j ≠ true then
         .error "its conditions are not exactly the conditions of a verification, each once and in the order a report lists them"
       else if consistent j ≠ true then
-        .error "it contradicts itself: whether the verification is established, the exit code, the reason or the first line is not what its conditions and the results of its propositions give, its notice or its trust statements are not those of this version, or it says established and lists a proposition that is not proved or a counterexample"
+        .error ("it contradicts itself: " ++ "; ".intercalate (contradictions j))
       else
-        .ok { target, identities := identitiesIn ids, implementation := x, sources := src
+        .ok { target, identities := documentIdentities hash ids said, implementation := x, sources := src
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
-    | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
+    | _, _, _, _, _ => .error "its implementation, its list of source files, its target, its identification, its notice or its trust statements cannot be read"
 
 /-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、13 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
 
@@ -1402,14 +1476,15 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
 exactly the conditions of a verification in their order (`conditionsClosed`), does not
 contradict itself (`consistent`), the SQL it shows is the SQL its identification of the
 implementation is about, and the files it lists that are no Lean sources are those its
-identification of the files is about.** Anything else is refused. Not stated: that the document is authentic,
+identification of the files is about.** Anything else is refused. Its notice and its trust statements
+may be those of another version: then it never corresponds (`other_statements_not_corresponds`). Not stated: that the document is authentic,
 and that a document `verify` writes is accepted — the agreement of the writer and this
 reading is no theorem and rests on the finite runs of `scripts/check_saved_results.py`.
 
 **受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、条件がちょうど検証の
 13 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
 （`consistent`）、表示する SQL と依存先が、記録されている実装の識別どおりのもので、並べたソースファイルが、
-Lean のソースを除いて、記録されているファイルの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
+Lean のソースを除いて、記録されているファイルの識別どおりのものだけである。** 読み手への注意と信頼境界の文は、別の版のものでもよい（そのときは「一致する」にはならない）。本物であること（Flowtract が書いたこと）は、この
 命題は述べていない。ハッシュ値は、だれでも計算して書ける。`verify` が書いた文書をこの読み取りが受け付ける
 こと（書き手と読み手の一致）も、この命題は述べていない。それは定理ではなく、`check_saved_results.py` の実行
 （有限回）で確かめているだけである。
@@ -1424,7 +1499,8 @@ theorem read_accepted (hash : ByteArray → String) (text : String) (j : Json) (
     j.getStr? "schema" = some format ∧ Effects.unchanged (fun s => hash s.toUTF8) (lineFeeds text) = true ∧
       conditionsClosed j = true ∧ consistent j = true ∧ d.identities .implementation = some (d.implementation.digest hash) ∧
       d.implementation.target = d.target ∧
-      ∃ src, sourcesIn j = some src ∧ d.sources = src ∧ d.identities .otherFiles = some (filesDigest hash src) := by
+      (∃ src, sourcesIn j = some src ∧ d.sources = src ∧ d.identities .otherFiles = some (filesDigest hash src)) ∧
+      ∃ said, statementsIn j = some said ∧ d.identities .statements = some (said.digest hash) := by
   unfold read at h
   split at h
   · cases h
@@ -1437,7 +1513,7 @@ theorem read_accepted (hash : ByteArray → String) (text : String) (j : Json) (
   split at h
   · cases h
   split at h
-  · rename_i x target ids src _ _ _ hsrc
+  · rename_i x target ids src said _ _ _ hsrc hsaid
     split at h
     · cases h
     rename_i ht
@@ -1456,18 +1532,18 @@ theorem read_accepted (hash : ByteArray → String) (text : String) (j : Json) (
     cases h
     exact ⟨Decidable.not_not.1 hf, Decidable.not_not.1 hu, Decidable.not_not.1 hcl,
       Decidable.not_not.1 hc,
-      Decidable.not_not.1 hi, Decidable.not_not.1 ht, src, hsrc, rfl, Decidable.not_not.1 hs⟩
+      Decidable.not_not.1 hi, Decidable.not_not.1 ht, ⟨src, hsrc, rfl, Decidable.not_not.1 hs⟩, said, hsaid, rfl⟩
   · cases h
 
 /-- 題名: 自分と矛盾しない保存結果では、成立したか・終了コード・理由などの項目が、残りの内容から計算したとおりに書かれている
 
 **In a document that does not contradict itself, the members `established`, `exit`,
-`reason`, `message`, `notice` and `trustBoundary` are written exactly as they are computed
+`reason`, `message` and `outputColumns` are written exactly as they are computed
 from the rest** (`expected`; the order of the members of an object apart). This is the
-unfolding of `consistent`, nothing more.
+unfolding of `consistent`, nothing more. The notice and the trust statements are not among them.
 
-**自分自身と矛盾しない文書では、成立したか、終了コード、理由、最初の行、読み手への注意、信頼境界の
-文が、残りの内容から計算したとおりに書かれている。** したがって、たとえば「成立した」と書き換えるには、
+**自分自身と矛盾しない文書では、成立したか、終了コード、理由、最初の行、出力の列の違いが、残りの内容から
+計算したとおりに書かれている。** 読み手への注意と信頼境界の文は、ここに入らない。 したがって、たとえば「成立した」と書き換えるには、
 条件と命題の結果も書き換えなければならず、そうした文書は、ほかの項目どおりに読まれる。
 
 変数:
@@ -1476,16 +1552,98 @@ unfolding of `consistent`, nothing more.
 * `m` — その項目の 1 つ。例: `message` と、要約から計算した最初の行 -/
 theorem consistent_expected (j : Json) (h : consistent j = true) :
     ∃ fs, expected j = some fs ∧ ∀ m ∈ fs, ∃ v, j.get? m.1 = some v ∧ sameJson m.2 v = true := by
-  unfold consistent at h
+  unfold consistent contradictions at h
   split at h
   · cases h
   · rename_i fs he
     refine ⟨fs, he, fun m hm => ?_⟩
-    simp only [Bool.and_eq_true, List.all_eq_true] at h
-    have hm' := h.1.1.1 m hm
+    simp only [List.isEmpty_iff, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
+    have hm' := h.1.1 m hm
     cases hv : j.get? m.1 with
     | none => simp [hv] at hm'
     | some v => exact ⟨v, rfl, by simpa [hv] using hm'⟩
+
+/-- 題名: 読み手への注意か信頼境界の文がこの版のものと違う保存結果は、要約関数が衝突しない限り、対象が何であっても「再検証が必要」と判定され、「一致する」とは判定されない
+
+**A document that carries other statements than those of this version never corresponds**: whatever the
+present object is and whatever the other identifications say, re-verification is asked for, unless the
+hash collides on the two lists of statements. So nothing it records is counted as a present state
+(`Verify.Status.presentKnown_corresponds`), although it is read and shown as a record.
+
+**読み取った保存結果に書かれている、読み手への注意か信頼境界の文が、この版の Flowtract の文と違えば、ほかの識別が
+すべて等しくても「再検証が必要」と判定される。** 結果が何を信頼し、何を保証しないかの述べ方が、この版と違うからである。記録としては
+読めるが、現在の対象についての結果としては示されない。
+
+変数:
+* `hash` — バイト列のハッシュ関数。例: SHA-256 の 16 進表記
+* `text` — ファイルの内容
+* `j` — その内容を JSON として読んだ値
+* `d` — 読み取った結果
+* `said` — 文書に書かれている決まった文。例: 信頼境界の文の 1 つが、前の版の書き方のもの
+* `o` — 現在の対象。例: 結果を保存したときと何も変わっていないプロジェクトと成果物 -/
+theorem other_statements_not_corresponds (hash : ByteArray → String) (text : String) (j : Json) (d : Document)
+    (said : Statements) (o : Object) (h : read hash text j = .ok d) (hs : statementsIn j = some said)
+    (hd : said ≠ Statements.present)
+    (hcoll : hash said.tree.bytes = hash Statements.present.tree.bytes → said.tree.bytes = Statements.present.tree.bytes) :
+    correspondence d.identities (o.current hash).identities = .needsReverification := by
+  obtain ⟨-, -, -, -, -, -, -, said', hs', hi⟩ := read_accepted hash text j d h
+  rw [hs] at hs'
+  cases hs'
+  exact (needsReverification_iff _ _).2 ⟨.statements, _, _, Tree.identity_ne _ _, Tree.identity_ne _ _,
+    fun he => hd (Statements.tree_inj (Tree.identity_inj hcoll he)), hi, rfl⟩
+
+private theorem lookup_kept {α β : Type} (ms : List (String × α)) (f : String → Option β) (n : String)
+    (hn : n ∈ ms.map (·.1)) : (ms.filterMap fun m => (f m.1).map fun v => (m.1, v)).lookup n = f n := by
+  have hnone : ∀ ms : List (String × α), f n = none →
+      (ms.filterMap fun m => (f m.1).map fun v => (m.1, v)).lookup n = none := by
+    intro ms hf
+    induction ms with
+    | nil => rfl
+    | cons m ms ih =>
+      cases hm : f m.1 with
+      | none => simpa [List.filterMap_cons, hm] using ih
+      | some v =>
+        have hb : (n == m.1) = false := by
+          simp only [beq_eq_false_iff_ne]; rintro rfl; rw [hf] at hm; cases hm
+        simpa only [List.filterMap_cons, hm, Option.map_some, List.lookup, hb] using ih
+  cases hf : f n with
+  | none => exact hnone ms hf
+  | some w =>
+    induction ms with
+    | nil => cases hn
+    | cons m ms ih =>
+      by_cases he : n = m.1
+      · subst he
+        simp [hf]
+      · have hb : (n == m.1) = false := by simpa using he
+        have ih := ih (by simpa [he] using hn)
+        cases hm : f m.1 with
+        | none => simpa only [List.filterMap_cons, hm, Option.map_none] using ih
+        | some v => simpa only [List.filterMap_cons, hm, Option.map_some, List.lookup, hb] using ih
+
+/-- 題名: 読み取った保存結果が示す項目は、読み手への注意と信頼境界の文を含めて、文書に書かれているままである
+
+**What is shown of a document is what stands in it**: every member of the format has in the content that is
+shown the value the document gives it. So a document of another version shows its own notice and its own trust
+statements, never those of this version.
+
+**読み取った結果の内容にある項目は、どれも、文書に書かれている値のままである。** 別の版が書いた読み手への注意と信頼境界の文も、
+この版の文に置き換えられない。
+
+変数:
+* `hash` — バイト列のハッシュ関数。例: SHA-256 の 16 進表記
+* `text` — ファイルの内容
+* `j` — その内容を JSON として読んだ値
+* `d` — 読み取った結果
+* `n` — 項目の名前。例: `trustBoundary` -/
+theorem read_shows_own (hash : ByteArray → String) (text : String) (j : Json) (d : Document) (n : String)
+    (h : read hash text j = .ok d) (hn : n ∈ members.map (·.1)) : d.content.get? n = j.get? n := by
+  have hc : d.content = .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) := by
+    unfold read at h
+    repeat' split at h
+    all_goals first | cases h; rfl | cases h
+  rw [hc]
+  exact lookup_kept members j.get? n hn
 
 /-! ## The comparison, as it is shown -/
 
@@ -1508,13 +1666,13 @@ def comparisonsJson (saved : Identities) (c : Current) : Json :=
 意味: 対応の状態の意味。状態に必ず添えて示す。 -/
 def Correspondence.text : Correspondence → String
   | .corresponds => "Every identification listed is equal in the saved result and in the present object as docs computed it when this catalog was generated. Titles, purposes, condition texts and descriptions are not compared: they affect no proof, and a change of them is shown in the requirement difference. This is a match of what was recorded with what was found at that moment, not a verification: nothing was verified again, and it is not known whether Flowtract wrote the file."
-  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them."
+  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one, or it states what it trusts otherwise than this version of Flowtract does. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them."
   | .cannotBeConfirmed => "No identification that could be compared differs, but at least one could not be compared, for the reason given with it. Whether the saved result is about the present object is not known."
 
 /-- 意味: 対応の状態の意味を日本語で言う文（`Correspondence.text` と同じ内容。画面に示す）。 -/
 def Correspondence.textJa : Correspondence → String
   | .corresponds => "比べた識別は、保存された結果と、このカタログを生成した時点で docs が求めた現在の対象とで、すべて等しい。題名・目的・条件の文・説明は、証明に影響しないので比べていない（変更は要件の差分に示す）。これは記録されたものと、その時点で見つかったものの照合で、検証ではない。検証をやり直してはおらず、ファイルを Flowtract が書いたことも確かめていない。"
-  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果である。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。"
+  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果であるか、検証が信頼しているものを、この版の Flowtract とは違う文で述べている。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。"
   | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある（理由は識別ごとに示す）。保存された結果が現在の対象についてのものかどうかは分からない。"
 
 /-- **The columns a counterexample does not show**: per counterexample of the document (in its
@@ -1542,13 +1700,19 @@ def leftOutJson (content : Json) : Json :=
 
 /-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
 Japanese, the build stops here. -/
-#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
+#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.droppedPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
 #guard [RowsAt.beforeRun, .afterWrite, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
 #guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
   (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.tableFunctionNote "p.d.f")).isSome
+#guard (ReportJa.ja (Translate.hookNote "on-run-start-0" "p.d.f")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.bodyNote "p.d.f" "p.raw.a, p.raw.b" "")).isSome && (ReportJa.ja (GoogleSql.Tree.closedBodyNote "p.d.f" "js")).isSome
+#guard [("temp:p.d.t:f", "library gs://a/b.js\nparameter x\nreturn x;"), ("p.d.f", ""), ("d.f", ""), ("p.d.f", Translate.definitionKey "CREATE FUNCTION"), ("d.f", Translate.definitionKey "CREATE FUNCTION")].all fun x =>
+  (ReportJa.ja (Translate.contractStatement "Shop.contracts" none { index := 0, callee := { fn := x.1, variant := x.2 }, form := .scalar [.string] .string, consts := [], rows := {}, same := none, digest := "" })).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
@@ -1574,6 +1738,7 @@ Japanese, the build stops here. -/
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.onceNote ["RAND", "AEAD.ENCRYPT"])).any fun s => (s.splitOn "[RAND, AEAD.ENCRYPT]").length == 2
+#guard (ReportJa.ja (GoogleSql.Tree.columnInputNote [GoogleSql.Tree.columnInput "p.d.t" ["a", "b"], GoogleSql.Tree.columnInput "p.d.u" ["c"]])).any fun s => (s.splitOn "[p.d.t (a or b), p.d.u (c)]").length == 2
 #guard (ReportJa.ja (GoogleSql.Tree.openInputNote ["p.d.t", "p.d.u"])).any fun s => (s.splitOn "[p.d.t, p.d.u]").length == 2
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome

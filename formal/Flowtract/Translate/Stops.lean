@@ -26,18 +26,15 @@ def stopReasons {α : Type} (node : String) (r : Refusals) (more : List String :
     .error (.stopped (.unsupported (.artifact ((t :: ts).map (node, "SQL", ·))))
       ("outside the supported range: " ++ node ++ ": SQL: " ++ "; ".intercalate (t :: ts) ++ "." ++ moreText ++ GoogleSql.unsupportedAdvice))
 
-/-- 意味: 契約の無い関数 `fn` のために断ったときの、理由の見出し。 -/
-def uncontractedFeature (fn : String) : String := "a function without an external contract: " ++ fn
-
 /-- The analyzer cannot be asked. -/
 def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
   let text := "; ".intercalate (l.map (·.describe))
-  match l.findSome? fun | .uncontracted fn => some fn | _ => none with
-  | some fn => stopUnsupported node (uncontractedFeature fn) text
-  | none =>
   if l.any fun | .table (.unknownType ..) => true | .contract r => r.beyond | _ => false then
     stopUnsupported node "a declaration the analyzer does not take" text
   else stopInput text
+
+theorem stopAsk_ne {α : Type} {node : String} {l : List AskRefusal} {x : α} : stopAsk node l ≠ .ok x := by
+  unfold stopAsk; dsimp only; split <;> nofun
 
 theorem stopReasons_ne {α : Type} {node : String} {r : GoogleSql.Tree.Refusals} {l : List String} {x : α} : stopReasons node r l ≠ .ok x := by
   unfold stopReasons; dsimp only; split <;> nofun

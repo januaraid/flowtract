@@ -104,6 +104,15 @@ file disagrees with them, they win.
 - **Output columns**: every statement of a target names the same list of output columns (name,
   type, order). Decide them with the people who read the table; `flowtract translate` shows the
   columns of the present SQL for comparison.
+- **Find the requirements in business documents and column definitions**: before any Lean, write the
+  conditions in words from these documents, not from the SQL, and let the people who own the table read them.
+  `docs/verify-guide.md` of the archive, section 3.0 (Japanese), says what each field of a column definition gives
+  (key: no two rows with the same key; mandatory: not NULL; list of codes: no other value; description: which rows,
+  computed how) and what such definitions leave out: that every row that should be there is there, NULL, a divisor of 0,
+  a missing join partner, duplicates and ties, the time zone of a date, whether a FLOAT64 total has to be exact.
+  Show with each condition where it is written. What the documents leave open or contradict is a question, put together with the others; what
+  only the present SQL does is a question too. Compare with the SQL after the words are agreed on: a difference is a
+  question or a counterexample, never a reason to reword the condition.
 - **Write a new requirement system**: `flowtract instruct --task formalize --project <dir>
   --target <full table name> --out <dir>`. `flowtract read ... --target <name>` (the closure and the
   external inputs) and `flowtract translate ...` (the output columns of the present SQL, the declared

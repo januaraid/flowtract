@@ -45,7 +45,12 @@
    "file": "lean-4.36.0-darwin_aarch64.tar.zst",
    "bytes": 637952376},
   null],
- "options": [{"values": ["yes"], "name": "plan"}, {"values": null, "name": "archive"}, {"values": null, "name": "time-limit"}, {"values": ["human", "json"], "name": "format"}],
+ "options":
+ [{"values": ["yes"], "name": "plan"},
+  {"values": null, "name": "archive"},
+  {"values": null, "name": "time-limit"},
+  {"values": null, "name": "memory-limit"},
+  {"values": ["human", "json"], "name": "format"}],
  "generated": "from formal/Flowtract/Provision.lean; do not edit (formal/scripts/WriteTables.lean writes it)",
  "failures":
  {"writeFailed":
@@ -74,6 +79,10 @@
   {"remedy": "Install curl with the means of the system, or fetch {url} in another way and run flowtract setup --archive <that file>.",
    "exit": 5,
    "cause": "the program curl, which fetches the archive, was not found"},
+  "memoryLimit":
+  {"remedy": "Run flowtract setup again with a larger --memory-limit (megabytes), or without this option.",
+   "exit": 5,
+   "cause": "the memory limit was reached by {detail}; if there is a working directory, the next flowtract setup clears it"},
   "foreign":
   {"remedy":
    "Look at it and move it to another place if it is yours, or name another directory in the environment variable FLOWTRACT_HOME (for flowtract setup and for every later use); then run flowtract setup again.",

@@ -331,6 +331,8 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   have hf : flagDependence (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       flagDependence inc fr e := by
     unfold flagDependence; rw [h2, incremental_eq, incremental_eq, other_eq, other_eq]
+  have ho : operationRuns (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = operationRuns inc fr e := by
+    unfold operationRuns renderingFor; simp only [h1, h2, other_eq]
   have hr : runsOf ctx (fr.map (withVersion · v)) e = runsOf ctx fr e := by
     unfold runsOf; rw [incremental_eq, other_eq]
   have hd : modelDeps ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = modelDeps ctx inc fr e := by
@@ -340,7 +342,7 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
     unfold keptProblems replacedAlways
     simp only [other_eq]
   unfold modelNode sourceProblems
-  rw [hp, hd, hk, hi, hf, hr, other_eq, other_eq]
+  rw [hp, hd, hk, hi, hf, hr, ho, other_eq, other_eq]
 
 private theorem program_eq (ctx : Context) (inc fr : Option Json) (v : String) (e : Json) (n : RawNode) :
     programAt ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e n = programAt ctx inc fr e n := by

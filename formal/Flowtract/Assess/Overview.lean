@@ -277,6 +277,14 @@ def contractsNeeded (r : Result) : List ContractNeed :=
   r.nodes.flatMap fun n => (n.counted.filter (·.cls == .additionalDefinition)).map fun o =>
     ⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.beyondContract⟩
 
+/-- 意味: 書くことになる契約の書き出しと、それぞれを使うノードの名前。同じ契約で足りる呼び出しは、1 つにまとめる。 -/
+def contractTexts (r : Result) : List (String × List String) :=
+  let all := r.nodes.flatMap fun n => ((n.counted.filter (·.cls == .additionalDefinition)).flatMap fun o =>
+    match n.parts.flatMap fun p => if o.part == some p.part then p.codes else [] with
+    | [] => (formsFor n o).map (·.contract)
+    | codes => codes).map fun t => (t, n.name)
+  (all.map (·.1)).eraseDups.map fun t => (t, ((all.filter (·.1 = t)).map (·.2)).eraseDups)
+
 /-- 題名: 契約の候補に「契約では除けない妨げもある」と書かれるノードは、「契約があれば範囲内」に数えられる対象の依存閉包には無い
 
 **The list of contracts and the counts at the top say the same**: a table that is counted as waiting only for a contract has no node

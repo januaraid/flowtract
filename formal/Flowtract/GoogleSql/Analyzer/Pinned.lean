@@ -56,7 +56,7 @@ def pinnedIdentityLines : List String :=
    "googlesql_tag=2026.12.2",
    "googlesql_commit=2222014a4f44d99f2e2029f7fc315329ba451efd",
    "patches_sha256=f7954b7f4a4924bfe81b9d4849e2b5c873096ab5d6805733cd059f510f8f0ef2",
-   "bridge_sources_sha256=9a778402ade6844060b2cda08e5c05b653939f7c78e02e309f074000d8480e1b",
+   "bridge_sources_sha256=e0984479da1cbffe6d1c17aa39967e8fbcb6b8af67b6df32519151e2ed70834d",
    "tzdata_version=2026f",
    "tzdata_source_sha256=01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d",
    "tzcode_source_sha256=5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6",
@@ -71,7 +71,7 @@ def pinnedIdentityLines : List String :=
 
 意味: Flowtract が使う、ただ 1 つの解析器のビルド。識別値を書くのはここだけである。 -/
 def pinned : Pinned :=
-  { moduleSha256 := "30f618f40096d3839104fb9cecd6858acf3e04883d8cb0f519a4ddf8341ab01b"
+  { moduleSha256 := "f9484dbdd1c574a5d6fdd4057e04827e12bdbb39967ca56e39afa23d656d1936"
     descriptorSha256 := "80ced3f9ea0c45175f785d9e356fa305e4c65d8264d5229e3c6b5c312b53b724"
     abiVersion := 2
     identity := String.join (pinnedIdentityLines.map (· ++ "\n")) }

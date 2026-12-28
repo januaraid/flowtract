@@ -1,5 +1,6 @@
 import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
+import Flowtract.GoogleSql.Tree.Template
 
 /-!
 # Flowtract.Assess.Wanted — what is known of a call whose meaning an external contract could give
@@ -42,7 +43,8 @@ structure Param where
 * `params` — 引数の名前と型。名前は `inputs`（表関数の定数の引数では `options`）に、型は `form`（同じく `consts`）に書く。
 * `result` — 結果の型。解析器が述べたときだけ。
 * `columns` — 引数の中で読む列の名前。
-* `unknown` — 分かっていないこと。 -/
+* `unknown` — 分かっていないこと。
+* `contract` — 契約の書き出し。分からない所は `‹…›` で、何も約束しない（`Tree.Template`）。 -/
 structure Wanted where
   function : String
   form : String
@@ -50,6 +52,7 @@ structure Wanted where
   result : Option String
   columns : List String
   unknown : List String
+  contract : String
   deriving DecidableEq
 
 /-- 意味: 語の並びの初めに書かれた名前（大文字）。引用符の無い名前の中の `-` も含める。名前が無ければ空。 -/
@@ -88,13 +91,16 @@ where
     | [.quoted _] => some "STRING"
     | _ => none
 
-/-- 意味: 文の中の、名前が `fn`（大文字）の呼び出しのそれぞれの引数。`before` は、読んだ語（後ろから）。 -/
-def callsNamed (fn : String) : List Token → List Token → List (List Param)
+/-- 意味: 文の中の、名前が `fn`（大文字）の呼び出しのそれぞれの引数の語。`before` は、読んだ語（後ろから）。 -/
+def argsNamed (fn : String) : List Token → List Token → List (List (List Token))
   | _, [] => []
   | before, .sign '(' :: ts =>
     let n := GoogleSql.Tree.nameBefore before
-    (if (Feature.after? "SAFE." n).getD n = fn then [(arguments 0 [] ts).map paramOf] else []) ++ callsNamed fn (.sign '(' :: before) ts
-  | before, t :: ts => callsNamed fn (t :: before) ts
+    (if (Feature.after? "SAFE." n).getD n = fn then [arguments 0 [] ts] else []) ++ argsNamed fn (.sign '(' :: before) ts
+  | before, t :: ts => argsNamed fn (t :: before) ts
+
+/-- 意味: 文の中の、名前が `fn`（大文字）の呼び出しのそれぞれの引数。 -/
+def callsNamed (fn : String) (before ts : List Token) : List (List Param) := (argsNamed fn before ts).map (·.map paramOf)
 
 /-- 意味: 文の中の呼び出しが `MODEL` の後に挙げる、モデルの名前（大文字）。 -/
 def modelsIn : List Token → List String
@@ -139,16 +145,30 @@ def writtenIn (sql : List Char) (n : String) : String :=
       else String.ofList (r.drop (r.length - n.toList.length))
   | none => n
 
+/-- 意味: 名前が `fn` の、引数の語が `args` である呼び出しの、契約の書き出し。モデルか表を渡していなければ、式の中の呼び出しとみなす。 -/
+def contractFor (sql : List Char) (fn : String) (args : List (List Token)) : String :=
+  let ps := args.map fun a => (a, paramOf a)
+  let model := ps.findSome? fun p => p.2.type.bind (Feature.after? "MODEL ")
+  let tables := (ps.filter (·.2.type == some "a table")).length
+  let consts := ps.filter fun p => p.2.type != some "a table" && (p.2.type.bind (Feature.after? "MODEL ")).isNone
+  let value : List Token → List Token
+    | .word _ :: .sign '=' :: .sign '>' :: ts => ts
+    | ts => ts
+  if model.isNone && tables = 0 then GoogleSql.Tree.Template.scalarText fn "" (GoogleSql.Tree.Template.hole ".scalar, .aggregate or .window")
+      (ps.map (·.2.name)) (ps.map fun p => (GoogleSql.Tree.Template.constantOf (value p.1)).map (·.1)) none
+  else GoogleSql.Tree.Template.tableText (fun n => writtenIn sql n) (arguments 0 []) fn (model.map (writtenIn sql)) tables (consts.map fun p => (p.2.name, value p.1))
+
 /-- 意味: 解析できなかった文の呼び出しのうち、契約 `declared`（関数の名前）も意味も無く、契約を書けるものについて、字面だけで分かること。 -/
 def ofWords (declared : List String) (sql : String) : List Wanted :=
   let ts := GoogleSql.Tree.tokensSeen sql.toList
   let fns := (calledNames [] ts).eraseDups.filter fun n =>
     contractible n && !(declared.map Feature.upper).any fun d => d = n || d.endsWith n && (Translate.routine? d).isSome
-  (fns.flatMap fun up => (callsNamed up [] ts).map fun ps =>
+  (fns.flatMap fun up => (argsNamed up [] ts).map fun args =>
+    let ps := args.map paramOf
     let fn := writtenIn sql.toList up
     let tables := (ps.filter (·.type == some "a table")).length
     let isTable := 0 < tables || ps.any fun p => (p.type.bind (Feature.after? "MODEL ")).isSome
-    { function := fn, result := none, columns := []
+    { function := fn, result := none, columns := [], contract := contractFor sql.toList fn args
       params := ps.map fun p => match p.type.bind (Feature.after? "MODEL ") with
         | some m => { p with type := some ("MODEL " ++ writtenIn sql.toList m) }
         | none => p
@@ -158,6 +178,16 @@ def ofWords (declared : List String) (sql : String) : List Wanted :=
       unknown := ["the types of the arguments whose type is not given", if isTable then "the names and types of the columns of the tables and of every column of the result, also those the SQL does not read" else "the type of the result"] ++
         (if tables = 1 then ["for a function that works row by row, the place of the new columns among those of its table (placement); without it the SQL has to read the result by column names"] else []) ++
         [clauses] }).eraseDups
+
+/-- 意味: 契約の書き出しに、プロジェクトの文が関数を作るなら、その文（`Translate.definitionPart`）を書き足したもの。`defs` は、関数の名前と、作る文。 -/
+def withDefinition (defs : List (String × String)) (w : Wanted) : Wanted :=
+  match defs.find? fun d => GoogleSql.mayName w.function d.1 with
+  | none => w
+  | some d =>
+    let said := "fn := " ++ w.function.quote
+    match w.contract.splitOn said with
+    | a :: b :: rest => { w with contract := a ++ said ++ Translate.definitionPart d.2 ++ said.intercalate (b :: rest) }
+    | _ => w
 
 /-! ## From the answer of the analyzer -/
 
@@ -177,15 +207,18 @@ private def given (a : Msg) : Bool := match a.get? "num_occurrences" with | some
 def forms : List (String × String) :=
   [("googlesql.ResolvedFunctionCallProto", "scalar"), ("googlesql.ResolvedAggregateFunctionCallProto", "aggregate"), ("googlesql.ResolvedAnalyticFunctionCallProto", "window")]
 
-/-- 意味: 呼び出しの名前。文に書かれたとおり（引用符を除く）。場所が分からなければ、答えの中の名前。 -/
-private def writtenName (sql : String) (base : Msg) (answered : String) : String :=
-  let named := ((GoogleSql.Tree.placeOf base).bind (GoogleSql.Tree.textAt sql)).map fun t => String.ofList (GoogleSql.Tree.bareChars (t.toList.takeWhile (· ≠ '(')))
+/-- 意味: 呼び出しの名前。文に書かれた呼び出し `calls` のうち、同じ場所のものの名前（引用符を除く）。1 つに決まらなければ、答えの中の名前。 -/
+private def writtenName (calls : List GoogleSql.Tree.WrittenCall) (base : Msg) (answered : String) : String :=
+  let named := match (GoogleSql.Tree.placeOf base).map fun p => GoogleSql.Tree.outermost (calls.filter fun w => w.place.any (GoogleSql.Tree.insideOf · p)) with
+    | some [w] => w.name
+    | _ => none
   match named with
-  | some n => if n = "" then answered else if (Translate.names n.toUpper).isSome && (Translate.routine? n).isNone then n.toUpper else n
+  | some n => if (Translate.names n.toUpper).isSome && (Translate.routine? n).isNone then n.toUpper else n
   | none => answered
 
 /-- 意味: 答えの中の呼び出しのうち、契約も意味も無く、契約を書けるもの。`assumed` は、仮に宣言した関数か。その結果の型は、仮定なので述べない。 -/
-def ofAnswer (D : Decls) (sql : String) (m : Msg) : List Wanted :=
+def ofAnswer (D : Decls) (m : Msg) : List Wanted :=
+  let calls := GoogleSql.Tree.writtenCalls m
   Walk.foldMsg (fun acc x =>
     match forms.lookup x.type, Walk.firstOf "googlesql.ResolvedFunctionCallBaseProto" x with
     | some form, some base =>
@@ -194,8 +227,13 @@ def ofAnswer (D : Decls) (sql : String) (m : Msg) : List Wanted :=
         let assumed := (Feature.after? (Provisional.group ++ ":") n).isSome
         let native := (Feature.after? "GoogleSQL:" n).map Feature.upper
         if D.externs.any (·.name = n) || !(assumed || (native.map contractible).getD false) then acc else
+          let args := (msgsOf s "argument").filter given
+          let sqlType (a : Msg) : Option GoogleSql.Core.SqlType := ((msgOf a "type").bind fun t => (GoogleSql.Tree.ty.parse t).toOption).bind (·.sql?)
+          let fn := native.getD (writtenName calls base ((Feature.after? (Provisional.group ++ ":") n).getD n))
           let w : Wanted := {
-            function := native.getD (writtenName sql base ((Feature.after? (Provisional.group ++ ":") n).getD n)), form
+            function := fn, form
+            contract := GoogleSql.Tree.Template.scalarText fn "" ("." ++ form) (args.map fun a => ((msgOf a "options").bind (strOf · "argument_name")).getD "")
+              (args.map sqlType) (if assumed then none else (msgOf s "return_type").bind sqlType)
             params := ((msgsOf s "argument").filter given).map fun a => ⟨((msgOf a "options").bind (strOf · "argument_name")).getD "", argumentType a⟩
             result := if assumed then none else (msgOf s "return_type").bind argumentType
             columns := (msgsOf base "argument_list").flatMap fun a => Walk.foldMsg (fun cs y =>

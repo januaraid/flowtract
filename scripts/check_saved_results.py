@@ -38,7 +38,7 @@ from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
 SCHEMA = "flowtract-saved-result/6"
-ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer", "statements"]
 
 
 def docs(r, project, out, args=(), env=None):
@@ -106,8 +106,9 @@ def check_saving(x, framework):
     content = data.decode("utf-8")
     places = [x.tmp, r.shop, REPO, Path.home(), project]
     check(not any(s in content.replace("\\\\", "/") for p in places for s in (p.as_posix(), p.resolve().as_posix())), f"{framework}: no path of this machine is in the file")
-    # the bounds of the premise about the moment of a run are the same text in every file, and no moment of this run
-    dated = re.sub(r"\b(2000|2100)-01-01( 00:00:00)?\b", "", content)
+    # the bounds of the premise about the moment of a run, and the origin of TIMESTAMP_BUCKET in the trust statement, are
+    # the same text in every file, and no moment of this run
+    dated = re.sub(r"\b(2000|2100)-01-01( 00:00:00)?\b|\b1950-01-01 00:00:00\b", "", content)
     times = re.findall(r"\b2[01]\d\d-\d\d-\d\d|\b\d\d:\d\d:\d\d\b", dated)
     check(not times, f"{framework}: no time is in the file ({times[:3]})")
     saved = json.loads(content)
@@ -468,8 +469,9 @@ def check_refusals(x, project, data):
     r = x.r
     swap = lambda a, b: data.replace(a, b, 1)
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
-    # one of every kind of refusal; that every accepted document has the right identifications, conditions, first line, notice and
-    # trust statements is a theorem about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected)
+    # one of every kind of refusal; that every accepted document has the right identifications, conditions and first line, and
+    # that one with the statements of another version never corresponds, are theorems about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected,
+    # other_statements_not_corresponds)
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),

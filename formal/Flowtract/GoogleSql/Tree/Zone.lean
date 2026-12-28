@@ -117,28 +117,36 @@ def ZoneGround.holds (k : Nat) : ZoneGround → Bool
   | .given n => decide (n ≤ k)
   | _ => true
 
-/-- `TIMESTAMP_BUCKET` counts from 1950-01-01 00:00:00 in the default time zone if no origin is given (observed; `reference_impl/function.cc`).
+/-- `TIMESTAMP_BUCKET` counts from 1950-01-01 00:00:00 in the default time zone if no origin is given. The documentation gives this default ("If this argument isn't set, `1950-01-01 00:00:00` is used by default")
+and names no time zone for it; that it is the default time zone was observed and is so in `reference_impl/function.cc`.
 
 意味: 起点を省くと、既定のタイムゾーンでの 1950-01-01 の始まりから区切る関数。 -/
 def bucketName : String := "GoogleSQL:timestamp_bucket"
 
-/-- 意味: TIMESTAMP を扱うが、既定のタイムゾーンによらない関数と、その理由。 -/
-def zoneGrounds : List (ZoneGround × List String) :=
-  [(.sameMoment, ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
+/-- 意味: TIMESTAMP を扱うが、既定のタイムゾーンによらない関数と、その理由と、根拠。 -/
+def zoneGrounds : List (Grounded (ZoneGround × List String)) :=
+  let named (ns : List String) := ns.map ("GoogleSQL:" ++ ·)
+  [{ rule := (.sameMoment, named ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
       "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
       "count", "min", "max", "any_value", "max_by", "min_by", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
       "array_concat_agg", "array_first", "array_last", "array_slice", "approx_count_distinct", "approx_quantiles", "approx_top_count", "percentile_disc",
       "range_bucket", "array_length", "array_concat", "array_reverse", "$array_at_offset", "$array_at_ordinal", "$safe_array_at_offset",
       "$safe_array_at_ordinal", "range", "range_contains", "range_overlaps", "range_intersect", "range_start", "range_end", "range_is_start_unbounded",
       "range_is_end_unbounded"]),
-    (.fromEpoch, ["unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros", "current_timestamp"]),
-    (.fixedLength, ["timestamp_add", "timestamp_sub", "timestamp_diff", "generate_timestamp_array", "generate_range_array"]),
-    (.writtenInUtc, ["to_json", "to_json_string", "json_object", "json_array", "format"]),
-    (.fails, ["error"]),
-    (.given 3, ["timestamp_bucket"])].map fun g => (g.1, g.2.map ("GoogleSQL:" ++ ·))
+      grounds := [.states "data-types#timestamp_type (an absolute point in time, independent of any time zone)"] },
+    { rule := (.fromEpoch, named ["unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros", "current_timestamp"]),
+      grounds := [.states "timestamp_functions#unix_seconds", .states "timestamp_functions#timestamp_seconds", .states "timestamp_functions#current_timestamp"] },
+    { rule := (.fixedLength, named ["timestamp_add", "timestamp_sub", "timestamp_diff", "generate_timestamp_array", "generate_range_array"]),
+      grounds := [.states "timestamp_functions#timestamp_add (no time zone; DAY is 24 hours)", .states "timestamp_functions#timestamp_diff"] },
+    { rule := (.writtenInUtc, named ["to_json", "to_json_string", "json_object", "json_array", "format"]),
+      grounds := [.states "json_functions#json_encodings", .source "public/types/simple_type.cc"] },
+    { rule := (.fails, named ["error"]),
+      grounds := [.states "debugging_functions#error"] },
+    { rule := (.given 3, named ["timestamp_bucket"]),
+      grounds := [.source "reference_impl/function.cc", .seen "TIMESTAMP_BUCKET without an origin depends on the default zone"] }]
 
 /-- 意味: 関数 `n` の、引数が `k` 個の呼び出しに、既定のタイムゾーンによらない理由が述べてあること。 -/
-def zoneFree (n : String) (k : Nat) : Bool := zoneGrounds.any fun g => g.1.holds k && g.2.contains n
+def zoneFree (n : String) (k : Nat) : Bool := zoneGrounds.any fun g => g.rule.1.holds k && g.rule.2.contains n
 
 /-- 意味: 今の日付や時刻を、タイムゾーンに従って返す関数。引数の型に TIMESTAMP は現れない。 -/
 def zonedNow : List String := ["GoogleSQL:current_date", "GoogleSQL:current_datetime", "GoogleSQL:current_time"]
@@ -155,7 +163,7 @@ def zoneForms : List (String × Nat) :=
   [("GoogleSQL:current_date", 1), ("GoogleSQL:current_datetime", 1), ("GoogleSQL:current_time", 1), ("GoogleSQL:date", 2),
     ("GoogleSQL:datetime", 2), ("GoogleSQL:time", 2), ("GoogleSQL:timestamp", 2), ("GoogleSQL:string", 2),
     ("GoogleSQL:$extract_date", 2), ("GoogleSQL:$extract_time", 2), ("GoogleSQL:$extract_datetime", 2), ("GoogleSQL:$extract", 3),
-    ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
+    ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:date_trunc", 3), ("GoogleSQL:datetime_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
     ("GoogleSQL:parse_timestamp", 3), (zonedText, 2)]
 
 /-- An argument that a call leaves out stays in the signature of the answer, with the number of occurrences 0: `DATE(ts)` has a second
@@ -375,5 +383,9 @@ example : ["CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS TIMESTAMP)", "CAST(CAST('
     ["CAST(TIMESTAMP '2024-01-31 00:00:00' AS TIMESTAMP)", "CAST(CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS DATE) AS TIMESTAMP)",
       "CAST(CAST('2024-01-31 00:00:00+00' AS TIMESTAMP) AS DATETIME)", "CAST([TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01'] AS ARRAY<TIMESTAMP>)"].all
       (textDepends true) := by decide +kernel
+
+/-! `DATE_TRUNC` and `DATETIME_TRUNC` take a time zone behind a TIMESTAMP only; of a DATE or a DATETIME there is no TIMESTAMP in the signature, so nothing depends on the default. -/
+
+example : ["date_trunc", "datetime_trunc", "timestamp_trunc"].all (fun n => zoneForms.lookup ("GoogleSQL:" ++ n) == some 3) = true := by decide +kernel
 
 end Flowtract.GoogleSql.Tree

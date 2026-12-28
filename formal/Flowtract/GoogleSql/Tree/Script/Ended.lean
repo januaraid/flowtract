@@ -17,7 +17,7 @@ def ItemKind.declares (n : String) : ItemKind → Bool
 
 /-- 意味: 種類 `k` の文が、解析器の答えから何も読まないこと。その文字列は、いつも `SELECT 1` である。 -/
 def ItemKind.idle : ItemKind → Bool
-  | .passed _ | .noted .. | .transaction .. => true
+  | .passed _ | .noted .. | .tableFunction _ | .transaction .. => true
   | _ => false
 
 /-- 意味: 文の並びのうち、変数 `n` を宣言する最初の文までの、何かを読むどの文にも、`n` が見えないこと。 -/
@@ -278,6 +278,8 @@ theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : Strin
     intro p hp
     rcases List.mem_cons.1 hp with rfl | hp
     · rfl
+    rcases List.mem_cons.1 hp with rfl | hp
+    · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
 theorem Served.pieces_hides {s : Served} {what name q temp : String} {own : Bool} {hides : List String} {ps : List Piece × Piece} (h : s.pieces what name q temp own hides = .ok ps) :
@@ -487,6 +489,7 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
   · exact absurd ‹_› (hb _)
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
+  · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · split at h
     · cases h
     · obtain ⟨x, h1, h⟩ := bind_ok.1 h
@@ -503,7 +506,7 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact ⟨by simp [hh], .inr hg⟩
-  · rename_i s _ _ _ _ _ _ _ _ _ _
+  · rename_i s _ _ _ _ _ _ _ _ _ _ _
     by_cases h1 : (s.sets.any fun n => st.hides.contains (variableKey n)) = true
     · rw [ite_eq_left h1] at h; cases h
     · rw [ite_eq_right h1] at h

@@ -93,7 +93,7 @@ theorem reads_flag {n : String} {b : Bool} {e : Expr} (h : e.readsFlag n = true)
     obtain ⟨h1, rfl⟩ := h
     refine .call (Fn.variable_plain h1).1 .nil ?_
     simp only [Meaning.reading, h1]
-    exact ⟨trivial, _, hV, rfl⟩
+    exact .inl ⟨trivial, _, hV, rfl⟩
   · cases h
 
 theorem isBool_ev {b : Bool} {e : Expr} (h : e.isBool b = true) : Expr.Ev M x o r e (.ok (some (.bool b))) := by
@@ -242,7 +242,7 @@ theorem flag_step {a : Assign} {k : Col} {e : Expr} (h : (Original.set a).value?
           unfold Delivered
           rw [one_ids (bool_sql hb)]
           exact .refl _
-        refine .set (vs := [some (.bool v)]) (ws := [some (.bool v)]) (.rows h4 (by simp [Assign.query, Asn.vals, h3]) (.refl _)) ?_
+        refine .set (vs := [some (.bool v)]) (ws := [some (.bool v)]) (.rows h4 (by simp [Assign.query, Asn.vals, h3]) (.refl _)) (restAll_same _ _) ?_
         simp [hb, heldAs, boolTy, Assign.held, Stmt.types, heldCol, heldIn]
         rfl
       · exact .setErr (.err (.input List.mem_cons_self (one_err hd)))

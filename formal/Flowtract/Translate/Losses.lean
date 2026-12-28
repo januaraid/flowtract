@@ -5,7 +5,7 @@ import Flowtract.Translate.Sends
 
 `Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`, `Tree.Fading.scan_ok` and `Tree.Target.lose_some` ask two things: that no contract of the project has the
 name of a function the condition about the age is written with (`Tree.Aging.Free`), and that the rows of the table have values in the columns
-that have a value in the model, the partitioning column one of its type (`Tree.Fading.Full`). Both hold for the declarations of a conversion.
+that have a value in the model and in no others (`Tree.Fading.Full`). Both hold for the declarations of a conversion.
 -/
 
 namespace Flowtract.Translate
@@ -42,14 +42,13 @@ theorem answers_free {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.
 
 /-- 題名: 宣言のとおりの行を持つテーブルは、期限の規則が前提とする形をしている
 
-値の意味を持つ列のすべてに値があり、分割の列の値は、日付か時刻である。
+値の意味を持つ列のすべてに、そしてそれだけに、値がある。
 
 変数:
 * `t` — 宣言された、行が期限で消えるテーブル。例: `p.stg.events`
 * `f` — その、消えうる行の規則
 * `rows` — テーブルの行 -/
-theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} (hf : f ∈ expiring [t]) {rows : List (FullRow U)} (hr : ∀ r ∈ rows, r.Fits t.columns)
-    (ht : ∀ r ∈ rows, ∀ (i : Nat) c T v, t.columns[i]? = some c → columnType? c = some T → r.stored i = some v → v.HasType T) :
+theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} (hf : f ∈ expiring [t]) {rows : List (FullRow U)} (hr : ∀ r ∈ rows, r.Fits t.columns) :
     f.Full (rows.map FullRow.stored) := by
   let ty (c : Schema.Column) : GoogleSql.Tree.Ty := ((columnType? c).map GoogleSql.Tree.plainTy).getD (.simple "")
   let cols := t.columns.map fun c => (c.name, ty c)
@@ -59,7 +58,7 @@ theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} 
     cases columnType? c with
     | none => rfl
     | some T => exact GoogleSql.Tree.plainTy_sql T
-  have hof : GoogleSql.Tree.Fading.of t.table cols t.expires = some f := by simpa [expiring] using hf
+  have hof : GoogleSql.Tree.Fading.of t.table cols t.expires = some f := by simpa [expiring, fadingOf] using hf
   have hplaces : f.places = (cols.zipIdx.filter fun c => c.1.2.sql?.isSome).map (·.2) := by
     unfold GoogleSql.Tree.Fading.of at hof
     split at hof
@@ -78,40 +77,16 @@ theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} 
       exact ⟨fun ⟨_, _, ⟨_, e⟩, h⟩ => by rw [← hty, e]; exact h, fun h => ⟨_, _, ⟨rfl, rfl⟩, by rw [hty]; exact h⟩⟩
   intro s hs
   obtain ⟨r, hr1, rfl⟩ := List.mem_map.1 hs
-  refine ⟨fun i => ?_, fun a ha v hv => ?_⟩
-  · rw [hin]
-    cases h : t.columns[i]? with
-    | none =>
-      have hl := Each.length (hr r hr1)
-      have : r[i]? = none := List.getElem?_eq_none (hl ▸ List.getElem?_eq_none_iff.1 h)
-      simp [FullRow.stored, this]
-    | some c =>
-      obtain ⟨x, h1, h2⟩ := GoogleSql.Core.Each.get (hr r hr1) h
-      cases x <;> simp_all [FullRow.stored]
-  · obtain ⟨h1, -⟩ := GoogleSql.Tree.Fading.rule_some ha
-    have hag : f.aging = some a := (Option.filter_eq_some_iff.1 ha).1
-    have : ∃ x : (String × GoogleSql.Tree.Ty) × Nat, x ∈ cols.zipIdx ∧ a.at = x.2 ∧ a.type = x.1.2 := by
-      unfold GoogleSql.Tree.Fading.of at hof
-      split at hof
-      · cases hof
-      · cases hof; cases hag
-      · cases hof
-        obtain ⟨x, h3, h4⟩ := Option.map_eq_some_iff.1 hag
-        cases h4
-        exact ⟨x, List.mem_of_find?_eq_some h3, rfl, rfl⟩
-    obtain ⟨x, h3, h4, h5⟩ := this
-    have h6 := List.mem_zipIdx_iff_getElem?.1 h3
-    rw [hcols, ← h4] at h6
-    obtain ⟨c, h7, h8⟩ := Option.map_eq_some_iff.1 h6
-    have h9 : ty c = a.type := by rw [h5, ← h8]
-    have h10 := hty c
-    rw [h9] at h10
-    have key : ∀ T, columnType? c = some T → v.HasType T := fun T hT => ht r hr1 _ c T v h7 hT hv
-    simp only [GoogleSql.Tree.Aging.fits, Bool.and_eq_true, List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at h1
-    rcases h1.1.2 with e | e | e
-    · rw [e] at h10; exact .inl (key _ h10.symm)
-    · rw [e] at h10; exact .inr (.inl (key _ h10.symm))
-    · rw [e] at h10; exact .inr (.inr (key _ h10.symm))
+  intro i
+  rw [hin]
+  cases h : t.columns[i]? with
+  | none =>
+    have hl := Each.length (hr r hr1)
+    have : r[i]? = none := List.getElem?_eq_none (hl ▸ List.getElem?_eq_none_iff.1 h)
+    simp [FullRow.stored, this]
+  | some c =>
+    obtain ⟨x, h1, h2⟩ := GoogleSql.Core.Each.get (hr r hr1) h
+    cases x <;> simp_all [FullRow.stored]
 
 /-- **The expiration of the other declarations only adds runs.** Whatever rows a table can lose by its own declaration, it can lose by the one the model takes.
 

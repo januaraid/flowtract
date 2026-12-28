@@ -43,12 +43,6 @@ def With.Total (M : Meaning) (x : Ctx) (o : Asn) : Asn → List (Col × Expr) �
 
 /-! ## Rows that give the same values -/
 
-theorem lit_to {o' r' : Asn} (t : Ty) (l : Lit) (b : Bool) (i : Int) : Expr.To M x o r x o' r' (.lit t l b i) (.lit t l b i) := by
-  refine ⟨rfl, rfl, fun h => ?_, ?_⟩
-  · cases h with
-    | lit h => exact .lit h
-  · rintro e ⟨p, h, -⟩; cases h
-
 theorem col_to {o' r' : Asn} {c : Col} {k k' : Bool} (h : (if k then o c.id else r c.id) = if k' then o' c.id else r' c.id) :
     Expr.To M x o r x o' r' (.col c k) (.col c k') := by
   refine ⟨rfl, rfl, fun h1 => ?_, ?_⟩
@@ -577,14 +571,6 @@ theorem meaning_ordinary {D : Decls} {W : Core.World} {n : String} (f : Fn) (par
 section
 variable {bound : List ColId} {p q : Asn}
 
-theorem inward_value (hq : ∀ i ∈ bound, q i = r i) (hb : ∀ i ∈ bound, p i = o i) {c : Col} {k : Bool}
-    (h : c.id ∉ bound → p c.id = if k then o c.id else r c.id) :
-    (if (k || !bound.contains c.id) = true then p c.id else q c.id) = if k then o c.id else r c.id := by
-  by_cases hc : c.id ∈ bound
-  · cases k <;> simp [hc, hq _ hc, hb _ hc]
-  · have h1 := h hc
-    cases k <;> simpa [hc] using h1
-
 theorem Params.inward {ps : List (Col × Bool)}
     (h : ∀ c ∈ ps, (if (c.2 || !bound.contains c.1.id) = true then p c.1.id else q c.1.id) = if c.2 then o c.1.id else r c.1.id) (u : Asn) :
     Params p q (ps.map fun c => (c.1, c.2 || !bound.contains c.1.id)) u ↔ Params o r ps u := by
@@ -601,65 +587,60 @@ theorem Params.inward {ps : List (Col × Bool)}
   rw [h1, h2]
 
 mutual
-/-- **Handing an expression into the subquery captures nothing**, if no variable has the number of a column around it.
-
-題名: `WITH` の式を副問い合わせの中に移しても、変数の番号が外側の列の番号と重ならなければ、許される結果は変わらない
-
-`hq` は、中の行が変数に外と同じ値を持つこと、`hb` は、外側の問い合わせの列に変数と同じ番号のものが無いこと、最後の前提は、変数でない列の値が
-パラメータとして渡っていることである。番号が重なると、`hq` か `hb` が成り立たない。
+/-- 題名: 式を副問い合わせの中に移しても、式の読む列が、中で、外と同じ値を持つなら、許される結果は変わらない
 
 変数:
-* `bound` — 変数の番号
+* `bound` — 中の行の列として残る番号
 * `o` — 外側の問い合わせの行
 * `r` — 式の置かれた行と、変数の値
 * `p` — 副問い合わせに渡る値
 * `q` — 副問い合わせの中の行
 * `a` — 式 -/
-theorem Expr.inward_to (hq : ∀ i ∈ bound, q i = r i) (hb : ∀ i ∈ bound, p i = o i) :
-    ∀ a : Expr, (∀ c ∈ a.free bound, p c.1.id = if c.2 then o c.1.id else r c.1.id) →
+theorem Expr.inward_read :
+    ∀ a : Expr, (∀ c ∈ a.free [], (if (c.2 || !bound.contains c.1.id) = true then p c.1.id else q c.1.id) = if c.2 then o c.1.id else r c.1.id) →
       Expr.To M x o r x p q a (a.inward bound) ∧ Expr.To M x p q x o r (a.inward bound) a
   | .lit t l b i, _ => by simp only [Expr.inward]; exact ⟨lit_to t l b i, lit_to t l b i⟩
   | .col c k, h => by
     simp only [Expr.inward]
-    have hv := inward_value hq hb (c := c) (k := k) fun hc => h (c, k) (by simp [Expr.free, hc])
+    have hv := h (c, k) (by simp [Expr.free])
     exact ⟨col_to hv.symm, col_to hv⟩
   | .call f t as, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have h1 := Expr.inwardAll_to hq hb as h
+    have h1 := Expr.inwardAll_read as h
     exact ⟨call_to f t h1.1, call_to f t h1.2⟩
   | .makeStruct t as, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have h1 := Expr.inwardAll_to hq hb as h
+    have h1 := Expr.inwardAll_read as h
     exact ⟨makeStruct_to t h1.1, makeStruct_to t h1.2⟩
   | .cast t a s, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have h1 := Expr.inward_to hq hb a h
+    have h1 := Expr.inward_read a h
     exact ⟨cast_to t s h1.1, cast_to t s h1.2⟩
   | .getField t a i, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have h1 := Expr.inward_to hq hb a h
+    have h1 := Expr.inward_read a h
     exact ⟨getField_to t i h1.1, getField_to t i h1.2⟩
   | .withExpr t vs a b, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have h1 := Expr.inward_to hq hb b h
+    have h1 := Expr.inward_read b h
     exact ⟨withExpr_to t vs a h1.1, withExpr_to t vs a h1.2⟩
   | .subquery t k ps none s, h => by
     simp only [Expr.free] at h; simp only [Expr.inward]
-    have hv := Params.inward (bound := bound) (o := o) (r := r) (p := p) (q := q) (ps := ps) fun c hc => inward_value hq hb fun hn => h c (List.mem_filter.2 ⟨hc, by simpa using hn⟩)
+    have hv := Params.inward (bound := bound) (o := o) (r := r) (p := p) (q := q) (ps := ps) fun c hc => h c (List.mem_filter.2 ⟨hc, by simp⟩)
     exact ⟨subquery_to t k s (hv _).2 trivial, subquery_to t k s (hv _).1 trivial⟩
   | .subquery t k ps (some a) s, h => by
     simp only [Expr.free, List.mem_append] at h; simp only [Expr.inward]
-    have hv := Params.inward (bound := bound) (o := o) (r := r) (p := p) (q := q) (ps := ps) fun c hc => inward_value hq hb fun hn => h c (.inl (List.mem_filter.2 ⟨hc, by simpa using hn⟩))
-    have h1 := Expr.inward_to hq hb a fun c hc => h c (.inr hc)
+    have hv := Params.inward (bound := bound) (o := o) (r := r) (p := p) (q := q) (ps := ps) fun c hc => h c (.inl (List.mem_filter.2 ⟨hc, by simp⟩))
+    have h1 := Expr.inward_read a fun c hc => h c (.inr hc)
     exact ⟨subquery_to t k s (hv _).2 h1.1, subquery_to t k s (hv _).1 h1.2⟩
-theorem Expr.inwardAll_to (hq : ∀ i ∈ bound, q i = r i) (hb : ∀ i ∈ bound, p i = o i) :
-    ∀ as : List Expr, (∀ c ∈ Expr.freeAll bound as, p c.1.id = if c.2 then o c.1.id else r c.1.id) →
+theorem Expr.inwardAll_read :
+    ∀ as : List Expr, (∀ c ∈ Expr.freeAll [] as, (if (c.2 || !bound.contains c.1.id) = true then p c.1.id else q c.1.id) = if c.2 then o c.1.id else r c.1.id) →
       Each (Expr.To M x o r x p q) as (Expr.inwardAll bound as) ∧ Each (Expr.To M x p q x o r) (Expr.inwardAll bound as) as
   | [], _ => by simp only [Expr.inwardAll]; exact ⟨trivial, trivial⟩
   | a :: as, h => by
     simp only [Expr.freeAll, List.mem_append] at h
-    have h1 := Expr.inward_to hq hb a fun c hc => h c (.inl hc)
-    have h2 := Expr.inwardAll_to hq hb as fun c hc => h c (.inr hc)
+    have h1 := Expr.inward_read a fun c hc => h c (.inl hc)
+    have h2 := Expr.inwardAll_read as fun c hc => h c (.inr hc)
     simp only [Expr.inwardAll]
     exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
 end

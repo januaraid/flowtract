@@ -265,7 +265,7 @@ end
 /-- The values a row is ordered by. -/
 def itemVals (o : Asn) (is : List OrderItem) (r : Asn) : List Value := is.map fun i => (Before.get o i r).getD none
 
-theorem before_vals {o : Asn} {a b : Asn} : ∀ {is : List OrderItem} {ds : List Core.Dir}, Each (fun i d => dirOf i = .ok d) is ds →
+theorem before_vals {o : Asn} {a b : Asn} : ∀ {is : List OrderItem} {ds : List Core.Dir}, Each (fun i d => ∀ a b, OrderItem.before i a b = !Core.keyLe d b a) is ds →
     (∀ i ∈ is, ∃ v, Before.get o i a = some v) → (∀ i ∈ is, ∃ v, Before.get o i b = some v) →
     (Before o is b a ↔ Core.keysLe ds (itemVals o is a) (itemVals o is b) = false)
   | [], [], _, _, _ => by simp [Before, Core.keysLe]
@@ -273,7 +273,7 @@ theorem before_vals {o : Asn} {a b : Asn} : ∀ {is : List OrderItem} {ds : List
     obtain ⟨va, h1⟩ := ha i (.head _)
     obtain ⟨vb, h2⟩ := hb i (.head _)
     have h3 := before_vals h.2 (fun j hj => ha j (.tail _ hj)) (fun j hj => hb j (.tail _ hj))
-    simp only [Before, h1, h2, Option.some.injEq, exists_and_left, exists_eq_left', dirOf_ok h.1, h3, itemVals, List.map_cons, Core.keysLe, Option.getD_some]
+    simp only [Before, h1, h2, Option.some.injEq, exists_and_left, exists_eq_left', h.1, h3, itemVals, List.map_cons, Core.keysLe, Option.getD_some]
     cases Core.keyLe d va vb <;> cases Core.keyLe d vb va <;> simp
 
 theorem item_vals {O : Outer} {o r : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)
@@ -284,29 +284,33 @@ theorem item_vals {O : Outer} {o r : Asn} {cur : Slots} {is : List OrderItem} {o
   obtain ⟨e, _, h1, _⟩ := Each.get (orderExprs_ok h) hj
   exact ⟨_, col_val (w := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩) h1 hO hr⟩
 
-/-- Every list of rows can be put into the order of the items. -/
-theorem arranged_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)
-    (hO : FilledOuter O o) {l : List Asn} (hl : ∀ r ∈ l, Filled cur r) : ∃ k, Arranged o is l k := by
-  let le (a b : Asn) : Bool := Core.keysLe (os.map (·.2)) (itemVals o is a) (itemVals o is b)
-  have hd : Each (fun i d => dirOf i = .ok d) is (os.map (·.2)) := Each.map_right.1 (Each.mono (fun _ _ h => h.2) (orderExprs_ok h))
-  have hn : ∀ r, (itemVals o is r).length = (os.map (·.2)).length := fun r => by simp [itemVals, Each.length hd]
+/-- Every list of rows can be put into the order of the items, if the rows have the columns. -/
+theorem arranged_exists {o : Asn} {is : List OrderItem} {ds : List Core.Dir} (hd : Each (fun i d => ∀ a b, OrderItem.before i a b = !Core.keyLe d b a) is ds) {P : Asn → Prop}
+    (hP : ∀ r, P r → ∀ i ∈ is, ∃ v, Before.get o i r = some v) {l : List Asn} (hl : ∀ r ∈ l, P r) : ∃ k, Arranged o is l k := by
+  let le (a b : Asn) : Bool := Core.keysLe ds (itemVals o is a) (itemVals o is b)
+  have hn : ∀ r, (itemVals o is r).length = ds.length := fun r => by simp [itemVals, Each.length hd]
   refine ⟨Core.sortBy le l, Core.sortBy_perm le l, ?_⟩
   have hs := Core.sortBy_sorted (le := le) (fun _ => True) (fun a b => Core.keysLe_total _ _ _)
     (fun a b c _ _ _ => Core.keysLe_trans (hn a) (hn b) (hn c)) (l := l) fun _ _ => trivial
   refine hs.imp_of_mem fun {a b} ha hb hab hc => ?_
-  have hm := fun {r} (hr : r ∈ Core.sortBy le l) => item_vals h hO (hl r ((Core.sortBy_perm le l).mem_iff.1 hr))
+  have hm := fun {r} (hr : r ∈ Core.sortBy le l) => hP r (hl r ((Core.sortBy_perm le l).mem_iff.1 hr))
   rw [before_vals hd (hm ha) (hm hb)] at hc
   exact absurd hab (by simp [le, hc])
 
+theorem arranged_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)
+    (hO : FilledOuter O o) {l : List Asn} (hl : ∀ r ∈ l, Filled cur r) : ∃ k, Arranged o is l k :=
+  arranged_exists (ds := os.map (·.2)) (Each.map_right.1 (Each.mono (fun _ _ h => dirOf_ok h.2) (orderExprs_ok h))) (fun _ => item_vals h hO) hl
+
 theorem Arranged.self {o : Asn} {is : List OrderItem} {l k : List Asn} (h : Arranged o is l k) : Arranged o is k k := ⟨.refl _, h.2⟩
 
-theorem partitioned_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)
-    (hO : FilledOuter O o) (p : List (Col × Bool)) {l : List Asn} (hl : ∀ r ∈ l, Filled cur r) : ∃ parts, Partitioned o p is l parts := by
+/-- Every list of rows can be partitioned, if the rows of a partition can be put into the order. -/
+theorem partitioned_exists {o : Asn} {is : List OrderItem} {P : Asn → Prop} (h : ∀ l : List Asn, (∀ r ∈ l, P r) → ∃ k, Arranged o is l k)
+    (p : List (Col × Bool)) {l : List Asn} (hl : ∀ r ∈ l, P r) : ∃ parts, Partitioned o p is l parts := by
   let key (r : Asn) := p.map fun c => if c.2 then o c.1.id else r c.1.id
-  suffices H : ∀ gs : List (List (Option Value) × List Asn), (∀ g ∈ gs, g.2 ≠ [] ∧ (∀ a ∈ g.2, key a = g.1) ∧ ∀ r ∈ g.2, Filled cur r) → (gs.map (·.1)).Nodup →
+  suffices H : ∀ gs : List (List (Option Value) × List Asn), (∀ g ∈ gs, g.2 ≠ [] ∧ (∀ a ∈ g.2, key a = g.1) ∧ ∀ r ∈ g.2, P r) → (gs.map (·.1)).Nodup →
       ∃ parts, Each (fun (g : List (Option Value) × List Asn) q => q.Perm g.2 ∧ Arranged o is q q) gs parts ∧ parts.flatten.Perm (gs.flatMap (·.2)) ∧
         parts.Pairwise fun p q => ∀ a ∈ p, ∀ b ∈ q, key a ≠ key b by
-    have hm : ∀ g ∈ Core.Den.groups key l, g.2 ≠ [] ∧ (∀ a ∈ g.2, key a = g.1) ∧ ∀ r ∈ g.2, Filled cur r := fun g hg => by
+    have hm : ∀ g ∈ Core.Den.groups key l, g.2 ≠ [] ∧ (∀ a ∈ g.2, key a = g.1) ∧ ∀ r ∈ g.2, P r := fun g hg => by
       obtain ⟨⟨r, hr, h1⟩, h2⟩ := Core.Den.mem_groups hg
       have h3 : ∀ a, a ∈ g.2 ↔ a ∈ l ∧ key a = g.1 := fun a => by rw [h2]; simp [Core.Den.groupOf]
       exact ⟨List.ne_nil_of_mem ((h3 r).2 ⟨hr, h1⟩), fun a ha => ((h3 a).1 ha).2, fun a ha => hl a ((h3 a).1 ha).1⟩
@@ -322,11 +326,15 @@ theorem partitioned_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem
     intro hg hn
     simp only [List.map_cons, List.nodup_cons] at hn
     obtain ⟨parts, h1, h2, h3⟩ := ih (fun g hm => hg g (.tail _ hm)) hn.2
-    obtain ⟨q, hq⟩ := arranged_run h hO (hg g (.head _)).2.2
+    obtain ⟨q, hq⟩ := h g.2 (hg g (.head _)).2.2
     refine ⟨q :: parts, ⟨⟨hq.1, hq.self⟩, h1⟩, by simpa using hq.1.append h2, List.pairwise_cons.2 ⟨fun q' hq' a ha b hb e => ?_, h3⟩⟩
     obtain ⟨g', hg', h4, _⟩ := Each.of_mem h1 q' hq'
     rw [(hg g (.head _)).2.1 a (hq.1.mem_iff.1 ha), (hg g' (.tail _ hg')).2.1 b (h4.mem_iff.1 hb)] at e
     exact hn.1 (e ▸ List.mem_map.2 ⟨g', hg', rfl⟩)
+
+theorem partitioned_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)
+    (hO : FilledOuter O o) (p : List (Col × Bool)) {l : List Asn} (hl : ∀ r ∈ l, Filled cur r) : ∃ parts, Partitioned o p is l parts := 
+  partitioned_exists (fun _ => arranged_run h hO) p hl
 
 /-! ## Functions -/
 

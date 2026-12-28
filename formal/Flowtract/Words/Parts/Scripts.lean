@@ -15,7 +15,7 @@ namespace Flowtract.Words
 
 reading_noun scServed : "契約が宣言した効果"
   note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数、結果の列の名前。" := Tree.Served
-reading_phrase scServedEffect (s : Tree.Served) : "{s}の内容" := s.effect
+reading_phrase scServedEffect (s : Tree.Served) : "{s}が契約に書く効果" := s.effect
 reading_noun scCutting : "切り出しの途中の状態" note "宣言された変数、値の分かっている文字列の変数、手続きの呼び出しの前の状態。" := Tree.Cutting
 reading_noun scProcedure : "スクリプトが作る手続き" := Tree.Procedure
 reading_noun scAround : "文の周り" note "スクリプトが作る手続きの全部と、いま本体を読んでいる手続き。" := Tree.Around
@@ -70,11 +70,8 @@ reading_names Flowtract.GoogleSql.Tree.Control.loops_ok : "W" => "文の働き",
 reading_phrase nmTables (m : Proto.Msg) : "{m}の中の、テーブルを名前で挙げる所の一覧（どの深さにあるものも含む）"
   note "読むテーブルも、行を変える文が書くテーブルも、CREATE TABLE LIKE の元のテーブルも含む。" := Tree.tablesOf m
 reading_phrase nmTable (c : Proto.Msg) : "{c}で、解析器が見つけたテーブルの名前（読めなければ値なし）" := Tree.tableNamed c
-reading_phrase nmText (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所に書かれた、テーブルの名前（場所が分からなければ値なし）"
-  note "引用符と空白は除く。大文字と小文字は書かれたままである。" := Tree.tableWritten sql c
-reading_phrase nmTableNamed (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
-  := Tree.TableNamed sql c
-reading_phrase nmLike (t : String) : "新しいテーブルの名前に続く文字{t}から読んだ、LIKE の元のテーブルの名前（無ければ値なし）" := Tree.likeSource t
+reading_phrase nmTableNamed (sql : String) (m c : Proto.Msg) : "SQL：{sql}の中の、答え{m}の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
+  note "名前は、同じ文字列の構文木から取る。その場所のほかの名前は、どれも、大文字と小文字だけの違いではない。" := Tree.TableNamed sql m c
 reading_phrase nmAsWritten (sql : String) (m : Proto.Msg) : "答え{m}の挙げるどのテーブルの名前も、文{sql}に、大文字と小文字まで同じに書かれている"
   := Translate.AsWritten sql m
 reading_phrase nmDeskAsWritten (t : Translate.Desk) (ts : List String) :
@@ -95,7 +92,7 @@ reading_names Flowtract.Translate.step_names_written : "sha" => "SHA-256の計�
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析するSQL", "tables" => "宣言した表", "columns" => "作成後の列",
   "r" => "要求", "m" => "解析器の答え", "path" => "実行の種類", "texts" => "送る文字列", "key" => "実行の種類の名前"
 reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの並び", "p" => "場合", "a" => "先のノード", "b" => "残りのノード",
-  "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "エンジンの選択", "db" => "入力のデータベース"
+  "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "ノード別の選択", "db" => "実行前のデータ"
 
 /-! ## Statements that are passed over (`GoogleSql.Tree.Script.Passed`) -/
 

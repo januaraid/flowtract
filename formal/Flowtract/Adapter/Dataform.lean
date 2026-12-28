@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
+import Flowtract.Studied
 
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
@@ -95,7 +96,7 @@ open Flowtract Flowtract.Adapter Flowtract.Dependency
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた Dataform Core の版の一覧。これ以外の版の
 文書は、構造を解釈できる限り読み取り、「互換性を仮定しているが、確認していない」と警告する。 -/
-def confirmedVersions : List String := ["3.2.1"]
+def confirmedVersions : List String := [Studied.Product.dataform.version]
 
 /-- 意味: `target` の形のオブジェクト（`database`、`schema`、`name`）から作る名前。3 つとも文字列で
 あるときだけ決まる。 -/
@@ -181,6 +182,12 @@ def descriptorFields : List Field :=
       why := "the slots the job uses; that the job can start is an outside premise of every run" },
     { key := "jobLabels", cls := .noEffect
       why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
+
+/-- The keys of `actionDescriptor` of a table made by a program: its mode is no refused setting there; it says what `jitCode` says.
+
+意味: 実行時にプログラムがクエリを作るテーブルの、`actionDescriptor` のキーの表。`compilationMode` は、断る設定ではなく、テーブルをプログラムが作ることを表すものとして挙げる。 -/
+def programDescriptorFields : List Field :=
+  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, why := "the program in jitCode makes the query of the table when it runs" } else f
 
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
@@ -483,7 +490,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, programDescriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -638,25 +645,21 @@ def isRange (words : List String) : Bool :=
   | [a, ",", b, ",", i, ")", ")"] => isInteger a && isInteger b && isInteger i
   | _ => false
 
-/-- The column by which a text of `partitionBy` partitions, and the unit, if the text is one of the documented
-forms: a column, `DATE(c)`, `DATE_TRUNC(c, MONTH | YEAR)`, `DATETIME_TRUNC` / `TIMESTAMP_TRUNC(c, HOUR | DAY | MONTH | YEAR)`,
-`RANGE_BUCKET(c, GENERATE_ARRAY(start, end[, interval]))`.
-
-意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前と、時刻の単位（整数の範囲の分割では「なし」）。
+/-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形（`GoogleSql.partitionForms`）のどれかなら、分割に使う列の名前と、時刻の単位（整数の範囲の分割では「なし」）。
 そうでなければ「なし」。
 
 例: `DATE(ts)` は `ts` と日。`DATE(ts) OPTIONS(partition_expiration_days=30)` は「なし」。 -/
 def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit) :=
+  let arg (f : Option String) : Option GoogleSql.PartitionArg := (GoogleSql.partitionForm? f).map (·.arg)
   match clauseWords false [] text.toList with
-  | some [c] => (clauseColumn c).map (·, some .day)
-  | some [f, "(", c, ")"] => if f.toLower == "date" then (clauseColumn c).map (·, some .day) else none
+  | some [c] => if arg none == some .alone then (clauseColumn c).map (·, some .day) else none
+  | some [f, "(", c, ")"] => if arg (some f) == some .alone then (clauseColumn c).map (·, some .day) else none
   | some [f, "(", c, ",", u, ")"] =>
-    if (f.toLower == "date_trunc" && ["month", "year"].contains u.toLower) ||
-        (["datetime_trunc", "timestamp_trunc"].contains f.toLower && ["hour", "day", "month", "year"].contains u.toLower) then
-      (clauseColumn c).map (·, Schema.PartitionUnit.ofName? u)
-    else none
+    match arg (some f), Schema.PartitionUnit.ofName? u with
+    | some (.unit us), some u => if us.contains u then (clauseColumn c).map (·, some u) else none
+    | _, _ => none
   | some (f :: "(" :: c :: "," :: g :: "(" :: rest) =>
-    if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
+    if arg (some f) == some .range && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
 
 /-- 意味: `partitionBy` の文字列が、整数の範囲で分ける式なら、書かれた始まり、終わり、幅（書かれていなければ 1）。そうでなければ「なし」。 -/
@@ -670,24 +673,27 @@ def rangeWritten? (text : String) : Option (String × String × String) :=
     | _ => none
   | _ => none
 
-/-- The types a partition expression takes, from the description of `partition_expression` in the reference of `CREATE TABLE`.
-
-意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
+/-- 意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
 def partitionTypes (text : String) : List String :=
+  let types (f : Option String) := ((GoogleSql.partitionForm? f).map (·.types)).getD []
   match clauseWords false [] text.toList with
-  | some [_] => ["DATE"]
-  | some (f :: _) =>
-    (([("date", ["DATETIME", "TIMESTAMP"]), ("date_trunc", ["DATE"]), ("datetime_trunc", ["DATETIME"]), ("timestamp_trunc", ["TIMESTAMP"]),
-      ("range_bucket", ["INT64"])] : List (String × List String)).lookup f.toLower).getD []
+  | some [_] => types none
+  | some (f :: _) => types (some f)
   | _ => []
 
 /-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。 -/
 def partitionColumn (text : String) : Option String := (partitionBy? text).map (·.1)
 
+/-- 意味: 分割の式として読めない文字列を断る理由。取り込みの時刻の疑似列が書かれていれば、クエリから作るテーブルには使えないことを述べる。 -/
+def partitionProblem (text : String) : String :=
+  if ((clauseWords false [] text.toList).getD []).any fun w => GoogleSql.isIngestionColumn (w.replace "`" "") then
+    "bigquery.partitionBy " ++ GoogleSql.ingestedForms.rule
+  else "bigquery.partitionBy is none of the partition expressions that the documentation of BigQuery lists for a table made from a query: " ++ GoogleSql.partitionTexts
+
 /-- 意味: テーブルを作る文に書かれる句のうち、決まった形で読めないもの。 -/
 def clauseProblems (t : Json) : List (String × String) :=
   (((bigqueryOf t).getStr? "partitionBy").toList.filter fun s => s != "" && (partitionColumn s).isNone).map
-    (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
+    (fun s => (partitionProblem s, Json.quote s)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
 /-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
@@ -1354,15 +1360,14 @@ def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
   settingsIn fields "" t ++
   settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
   settingsIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
-  settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
+  settingsIn (if isJitTable t then programDescriptorFields else descriptorFields) "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (settingsIn columnFields "actionDescriptor.columns.")
 
 /-- 意味: 名前 `name` のテーブルか操作に宣言された設定の一覧。ほかの種類のアクションでは空。 -/
 def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
   match (entries j "tables").find? (nameOf · == name) with
-  -- The mode of a table made by a program is no refused setting: it says what `jitCode` says.
-  | some t => (actionSettings (fieldsOf t) t).filter fun s => !(isJitTable t && s.key == "actionDescriptor.compilationMode")
+  | some t => actionSettings (fieldsOf t) t
   | none => (((entries j "operations").find? (nameOf · == name)).map (actionSettings operationFields)).getD []
 
 /-- 意味: アクション一つの設定が伴う、外で確認する事実の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
@@ -1402,8 +1407,9 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 /-- 意味: 絞り込みが必須のテーブルに依存するテーブルと操作の、一つずつについての警告。 -/
 def filterWarnings (j : Json) : List Warning :=
   let ss := steps j
+  let filtered := filteredTables j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map (filterReader (nameOf a))
+    ((passOn ss ss.length (depsOf a)).filter filtered.contains).map (filterReader (nameOf a))
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=
@@ -1518,13 +1524,13 @@ def notes (j : Json) : List String :=
       [ "Disabled operations that declare no output are no nodes: a run sends nothing for them, and what depends on them waits for their dependencies instead. Left out: " ++
           ", ".intercalate (as.map nameOf) ++ "." ]) ++
   (if confirmedVersions.contains (version j) then [] else
-    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
+    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (" ++ Studied.Product.dataform.version ++ "). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定と、入力として読む無効なテーブルが伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
   (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
-        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
+        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (" ++ Studied.Product.dataform.version ++ "). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
   (((entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)) ++
     (((entries j "operations").flatMap fun a => settingWarnings (nameOf a) (operationPremises a)) ++
       (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++
@@ -1559,6 +1565,12 @@ def writers (j : Json) : List Writer :=
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
+/-- What is disabled runs nothing and waits for nothing, so no order is taken from it.
+
+意味: 成果物のアクションの順序。無効でないアクションのそれぞれについて、`dependencyTargets` に書かれた依存先と、それ自身の名前の組。 -/
+def order (j : Json) : List (String × String) :=
+  ["tables", "operations", "assertions", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
+
 /-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
@@ -1587,7 +1599,8 @@ def read (j : Json) : Reading :=
     notes := notes j
     warnings := warnings j
     restingTables := restingNames j
-    writers := writers j }
+    writers := writers j
+    order := order j }
 
 /-! ## What the rule guarantees -/
 

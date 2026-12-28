@@ -94,6 +94,20 @@ reading_phrase pcKeeping (ts : List Schema.Table) (t : Schema.Table) : "{ts}に�
 
 reading_phrase pcHeldBy (names : List String) (n : String) : "内容の名前{n}の、もとのテーブルの名前（{names}のうち、処理の後の内容の名前がこれであるものか、過去の版の印を除いた名前）" := Translate.heldBy names n
 reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、処理の並び{es}が作るビューとの、開いた定義" := Translate.viewsAfter vs es
+reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数か外部の表関数が、行を落としうるか、サブクエリの値か一部の行だけからの値を足す計画の上に立つか、行を除く指定か範囲の付いた呼び出しであること"
+  note "行を落としうるのは、サブクエリの中を含めて、条件、結合、DISTINCT、LIMIT、行ごとの表関数のある計画。" := Core.Rel.foldsDropped q
+reading_phrase pcMayLoseRows (q : Rel) : "{q}の演算が、入力の行か行の組を落としうるか、相手の無い側を NULL で埋めうるか、サブクエリの値か、グループか区画の一部の行だけからの値を足す"
+  note "条件、結合、UNNEST との結合、DISTINCT、LIMIT、サブクエリ、行を除く指定か範囲の付いた集約関数と窓関数、行ごとの表関数、UNION DISTINCT の再帰。" := Core.Rel.Loses q
+reading_phrase pcFailsOnSome (q : Rel) : "{q}の演算が、引数の行の並びによっては失敗する、集約関数か窓関数か外部の表関数を計算する" := Core.Rel.FailsOnSome q
+reading_phrase pcCallNarrows (q : Rel) : "{q}の演算が、行を除く指定（DISTINCT など）か範囲（ROWS、RANGE）の付いた、行の並びによっては失敗する集約関数か窓関数を計算する" := Core.Rel.CallNarrows q
+reading_phrase pcKeeps (q : Rel) (w : Core.World) (db : Core.Database) (ch : Core.Choice) (s : Core.Site) (out : Core.Cells) : "{q}の演算が、外部の答え {w}、テーブル {db}、選択 {ch}、場所 {s}、外側の行 {out} のとき、入力の行、行の組、値のすべてを上に渡す" := Core.Rel.Keeps w db ch s out q
+reading_phrase pcAggNarrows (a : Core.AggFn) : "集約関数の呼び出し {a} が、グループの行の一部だけを計算に使いうる" := Core.AggFn.Narrows a
+reading_phrase pcWinNarrows (f : Core.WinFn) : "窓関数の呼び出し {f} が、区画のどの行でも、区画の行の一部だけを計算に使いうる" := Core.WinFn.Narrows f
+reading_phrase pcWinPartial (f : Core.WinFn) : "窓関数の呼び出し {f} の値が、区画のある行について、区画の行の一部だけから計算されうる" := Core.WinFn.Partial f
+reading_phrase pcUncounted (q : Rel) : "{q}で、形式モデルの数えない、集約関数か窓関数か外部の表関数の失敗が考えられる"
+  note "行を落としうるか、サブクエリの値か一部の行だけからの値を足す演算の上に、失敗することのある関数が立つとき。または、その呼び出しに、行を除く指定（DISTINCT、HAVING MAX など）か範囲が付いているとき。" := Core.Rel.Uncounted q
+reading_phrase pcDroppedPremise : "落とす行の上での集約の失敗について、外部で確認する前提の文"
+  note "BigQuery が、関数に渡らない行、行の組、値だけから生じる、集約関数や窓関数や外部の表関数の失敗を報告しないこと。そのような実行のしかたを挙げる文書もソースも無く、起こらないと述べるページも無い。" := Translate.droppedPremise
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
@@ -111,23 +125,24 @@ reading_phrase sxUnitPart (u : Schema.PartitionUnit) : "分割の単位{u}" := T
 reading_phrase sxFadingOf (n : String) (cs : List (String × Tree.Ty)) (e : Schema.Expiry) : "列が{cs}のテーブル{n}の、期限{e}で消えうる行（消えなければ値なし）"
   note "分割の列が無いか、日付か時刻の列でなければ、どの行も消えうる。" := Tree.Fading.of n cs e
 reading_phrase sxFadingGone (f : Tree.Fading) (cs : List Tree.Col) (now : Int) (r : Tree.Asn) : "時点{now}に始まる文から見て、列{cs}の行{r}が、{f}で消えていてよい" := Tree.Fading.Gone f cs now r
-reading_phrase sxFadingShown (f : Tree.Fading) (cs : List Tree.Col) (r : Tree.Asn) : "列{cs}の行{r}が、{f}の分割の列に、日付か時刻の値（NULL でもよい）を持つ" := Tree.Fading.Shown f cs r
+reading_phrase sxFadingShown (f : Tree.Fading) (cs : List Tree.Col) (r : Tree.Asn) : "列{cs}の行{r}が、{f}の分割の列に、値（NULL でもよい）を持つ" := Tree.Fading.Shown f cs r
 reading_phrase sxFadingTest (f : Tree.Fading) (cs : List Tree.Col) (b : Bool) : "列{cs}の行が、{f}で消えてはならないとき{b}、ほかのときは TRUE か FALSE のどちらにもなりうる条件" := Tree.Fading.test f cs b
 reading_phrase sxScanLoseRows (f : Tree.Fading) (cs : List Tree.Col) (s : Tree.Scan) : "{s}の行から、{f}で消えうる行のいくつかが欠けていてもよい走査（テーブルの列：{cs}）" := Tree.Scan.loseRows f cs s
 reading_phrase sxStmtLoseRows (e : Schema.Expiry) (s : Tree.Stmt) : "{s}の結果から、期限{e}で消えうる行のいくつかが欠けていてもよい問い合わせ文" := Tree.Stmt.loseRows e s
 reading_phrase sxTargetFading (e : Schema.Expiry) (t : Tree.Target) : "{t}の、期限{e}で消えうる行（消えなければ値なし）" := Tree.Target.fading e t
 reading_phrase sxTargetLoseRows (t : Tree.Target) (f : Tree.Fading) : "{t}から、{f}で消えうる行のどれを消してもよい DELETE の文" := Tree.Target.loseRows t f
-reading_phrase sxLossNow (e : Schema.Expiry) (now : Option Tree.Target) : "テーブル{now}が在り、期限{e}で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文（そうでなければ空）" := Tree.lossNow e now
 reading_phrase sxCommandLeaves (n : String) (before : Option Tree.Target) (c : Tree.Command) : "文{c}の後のテーブル{n}とその列（文の前は{before}、無ければ値なし）" := Tree.Command.leaves n before c
-reading_phrase sxWithLoss (es : List Tree.Fading) (e : Schema.Expiry) (n : String) (now : Option Tree.Target) (cs : List Tree.Command) :
-    "文の並び{cs}に、{es}のテーブルと、期限{e}のあるテーブル{n}の行が消えることを書き加えたもの（最初の文の前のテーブル：{now}）"
-  note "テーブルを読む走査では、消えうる行が欠けていてもよい。テーブルが在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。" := Tree.withLoss es e n now cs
+reading_noun sxKnown : "スクリプトの途中で分かっていること" note "どのテーブルが、どの列で在ると分かっているか、どのテーブルをスクリプトが変えたか、前から在るか。" := Tree.Known
+reading_phrase sxAddedFirst (ns : List String) (age : String → Schema.Expiry) (T : String → Option Tree.Target) : "テーブル{ns}のうち、最初の文の前に在ると分かっているもの{T}の、期限{age}で消えうる行" := Tree.addedFirst ns age T
+reading_phrase sxPlannedOf (ws ns : List String) (age : String → Schema.Expiry) (os : List Tree.Fading) (k : Tree.Known) (cs : List Tree.Command) :
+    "文の並び{cs}で、{ws}のテーブルを変える文を写しを変える文にし、{ns}のテーブルと{os}の行が消えることを書き加えたもの（期限：{age}、最初の文の前に分かっていること：{k}）"
+  note "テーブルを読む走査では、消えうる行が欠けていてもよい。スクリプトのテーブルが在る間は、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。" := Tree.plannedOf ws ns age os k cs
 reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにもなりうる条件（RAND() < 0.5）" := Tree.coin
 
 reading_phrase pcScriptExpires (w : Translate.Script) : "{w}の対象の、期限で消えうる行" := w.expires
 reading_phrase pcScriptThere (w : Translate.Script) : "{w}の最初の文の前の対象とその列（前に在ると分かっていなければ値なし）" := w.there
 reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) (cs : List Tree.Command) : "{w}の文の並び{cs}に、初めと終わり（見える範囲：{s}）のキーの確認と、対象と{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
-  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
+  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象か、このスクリプトだけが変える宣言されたテーブルに期限があれば、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
 reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
@@ -169,7 +184,6 @@ reading_phrase dbtExpirationDays (e : Adapter.Json) : "dbt の要素{e}の設定
 reading_phrase dbtFieldsRead (c : Bool) (e : Adapter.Json) : "dbt の要素{e}の設定を照らすキーの表（知らないキーを受け入れるか：{c}）" := Adapter.Dbt.fieldsRead c e
 reading_phrase dbtExpiryOf (e : Adapter.Json) : "dbt のモデル{e}に設定する期限で、どの行が消えうるか" := Adapter.Dbt.expiryOf e
 reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "o" => "外側の行", "f" => "消えうる行の規則", "cols" => "テーブルの列", "s" => "元の走査", "rows" => "結果の行の並び", "all" => "元の行の並び", "kept" => "残った行の並び"
-reading_names Flowtract.GoogleSql.Tree.withLoss_same : "n" => "テーブル名", "cs" => "文の並び", "now" => "文の前のテーブル"
 reading_names Flowtract.Translate.ages_free : "D" => "解析木の宣言", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.expiring_full : "t" => "期限付きテーブル", "f" => "消えうる行の規則", "rows" => "テーブルの行"
 reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び"
@@ -203,7 +217,7 @@ reading_phrase fdTable (f : Tree.Fading) : "{f}の名前" := f.table
 reading_phrase fdPlaces (f : Tree.Fading) : "{f}の、値を持つ列の位置" := f.places
 reading_phrase fdAging (f : Tree.Fading) : "{f}の分割と期限（分からなければ値なし）" := f.aging
 reading_phrase fdMay (f : Tree.Fading) (now : Int) (r : Nat → Option Value) : "時点{now}に始まる文が読むときに、{f}の行{r}が、期限で消えていてよい" := f.May now r
-reading_phrase fdFull (f : Tree.Fading) (t : List (Nat → Option Value)) : "{t}のどの行も、{f}の値を持つ列のすべてに値を持ち、分割の列の値が日付か時刻である" := f.Full t
+reading_phrase fdFull (f : Tree.Fading) (t : List (Nat → Option Value)) : "{t}のどの行も、{f}の値を持つ列のすべてに、そしてそれだけに、値を持つ" := f.Full t
 reading_phrase fdLosses (es : List Tree.Fading) : "{es}のテーブルを読む走査のそれぞれを、消えうる行が欠けていてもよいものに替えること" := Tree.losses es
 reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List Tree.Fading) (now : Int) (T U : Tree.Tables) :
     "条件{p}を満たす名前の場所のそれぞれが、{U}で見つけるものが、名前を{f}で戻したテーブルの{T}での内容から、{es}の消えうる行（時点{now}）のいくつかを除いたものである"
@@ -216,7 +230,7 @@ reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" =
 reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"
 reading_names Flowtract.Translate.step_inputs_declared : "sha" => "ハッシュの計算", "i" => "渡された入力", "format" => "出力の形式", "toFile" => "ファイル出力", "d" => "渡された変換", "declared" => "宣言の一覧", "t" => "入力テーブル"
 reading_names Flowtract.Adapter.Dataform.resting_expiry_refused : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード", "x" => "理由"
-reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "依存先テーブルの一つ"
+reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "t" => "依存先テーブルの一つ"
 reading_names Flowtract.Translate.step_moments : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "pre" => "前の処理の並び", "post" => "後の処理の並び", "x" => "ノードの処理", "q" => "文の問い合わせ", "a" => "過去の版の名前", "b" => "内容の名前"
 reading_names Flowtract.Translate.step_versions : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "v" => "過去の版の名前"
 reading_names Flowtract.GoogleSql.Tree.current_version : "n" => "テーブルの名前", "e" => "時点の式"

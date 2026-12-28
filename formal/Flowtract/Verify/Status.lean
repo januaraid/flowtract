@@ -1368,6 +1368,7 @@ def kindShort : Saved.Kind → String
   | .projectSemantics => "the Flowtract semantics the project is built against"
   | .toolSemantics => "the Flowtract semantics of the tool"
   | .analyzer => "the GoogleSQL analyzer"
+  | .statements => "the statements of what a verification trusts and the notice to the reader (another version of Flowtract)"
 
 /-- 意味: 種類の一覧を、読点で区切った文にしたもの。 -/
 def kindsText (ks : List Saved.Kind) : String := ", ".intercalate (ks.map kindShort)
@@ -1410,6 +1411,7 @@ def kindShortJa : Saved.Kind → String
   | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
   | .toolSemantics => "ツールの Flowtract の意味論"
   | .analyzer => "GoogleSQL の解析器"
+  | .statements => "検証が信頼しているものと読み方の注意の文（Flowtract の版による）"
 
 /-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
 def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kindShortJa)
@@ -1563,13 +1565,14 @@ theorem goalBreakdown_unknown (known : List (String × RequirementState))
   cases f <;> simp [Mark.ofFormal]
 
 private theorem foldl_under (ms : List Mark) (b : GoalBreakdown) (h : .proved ∉ ms) :
-    (ms.foldl .add b).proved - (ms.foldl .add b).underContracts = b.proved - b.underContracts := by
+    (ms.foldl .add b).proved + b.underContracts = b.proved + (ms.foldl .add b).underContracts := by
   induction ms generalizing b with
   | nil => rfl
   | cons m ms ih =>
     simp only [List.mem_cons, not_or] at h
-    rw [List.foldl_cons, ih _ h.2]
-    cases m <;> simp_all [GoalBreakdown.add] <;> omega
+    have h1 := ih (b.add m) h.2
+    rw [List.foldl_cons]
+    cases m <;> first | exact absurd rfl h.1 | (simp only [GoalBreakdown.add] at h1 ⊢; omega)
 
 /-- 題名: 下の要件の状況がどれも外部の処理の契約を前提とするなら、証明済みと数える条件は、すべて「契約を前提とする」とも数えられる
 
@@ -1583,9 +1586,9 @@ theorem goalBreakdown_contracts (known : List (String × RequirementState))
     (formal : Catalog.ItemRef → List Bool) (refs : List Catalog.ItemRef)
     (h : ∀ r ∈ refs, ∀ x, stateOf known r = some x → x.contracts ≠ []) :
     let b := goalBreakdown (fun r => marksOf (formal r) (stateOf known r)) refs
-    b.proved - b.underContracts = 0 := by
+    b.underContracts = b.proved := by
   dsimp only; unfold goalBreakdown countMarks
-  refine (foldl_under _ {} fun hm => ?_).trans rfl
+  refine ((foldl_under _ {} fun hm => ?_).trans (Nat.zero_add _)).symm
   obtain ⟨r, hr, hm⟩ := List.mem_flatMap.1 hm
   cases hs : stateOf known r with
   | none =>

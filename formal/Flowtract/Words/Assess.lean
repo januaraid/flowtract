@@ -90,8 +90,9 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
+  note "外部契約、BigQuery の文書から取った性質、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
+reading_phrase asMarkDocumented : "BigQuery の文書から取った性質に頼ることを示す印" := Mark.documented
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
 reading_phrase asMarkSession : "結果が実行する人に依りうることを示す印" := Mark.session
@@ -122,7 +123,7 @@ reading_phrase asShortForm (p : String) : "前提の文{p}の短い形" note "�
 reading_phrase asToldElsewhere {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、共通の一覧か印が述べる前提の文の全体（始まりは{b}）" := toldElsewhere b r
 reading_phrase asOthers (told : List String) (t : TargetReport) : "{t}について変換が述べる前提の文のうち、{told}に無いもの" := t.others told
 reading_noun asTablePremise : "一部のテーブルについてだけ外で確かめる前提" note "前提の文と、それが当たるテーブルの名前の一覧を持つ。" := TablePremise
-reading_phrase asTablePremiseText (x : TablePremise) : "{x}の文" := x.text
+reading_phrase asTablePremiseText (x : TablePremise) : "{x}の文面" := x.text
 reading_phrase asTablePremiseTables (x : TablePremise) : "{x}が当たるテーブルの名前の一覧" := x.tables
 reading_phrase asTablePremises {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、一部のテーブルについてだけ外で確かめる前提の一覧（始まりは{b}）" := tablePremises b r
 reading_phrase asPremiseTopic (p : String) : "前提の文{p}が述べる事実" := premiseTopic p
@@ -259,7 +260,7 @@ reading_phrase asNamesId (n : String) : "{n}の SQL が挙げるテーブルを�
 reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無", "c" => "使い回す変換"
-reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "r" => "頼るもの", "p" => "生成した前提", "u" => "実行の前からあるテーブル", "q" => "文の前提"
+reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "c" => "使う契約", "r" => "頼るもの", "p" => "生成した前提", "u" => "実行の前からあるテーブル", "q" => "文の前提"
 reading_names Flowtract.Assess.blocked_not_inRange : "t" => "対象の診断", "first" => "既出の判定", "n" => "ノードの診断", "place" => "頼るものの位置", "more" => "続きの文字"
 reading_names Flowtract.Assess.targets_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "t" => "対象の診断"
 reading_names Flowtract.Assess.marks_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "block" => "続いた行", "n" => "ノードの診断", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
@@ -332,7 +333,6 @@ reading_names Flowtract.Assess.refusal_grounded : "kind" => "ノードの種別"
 reading_phrase asSafeNames (before ts : List GoogleSql.Tree.Token) : "読んだ語が{before}（後ろから）のとき、続く語{ts}の中で、直前に SAFE. の付いた、契約でしか意味を与えられない関数の名前の一覧" := Wanted.safeNames before ts
 reading_phrase asSafeObstacles (p : Part) (s : String) : "{p}の SQL {s}の中で、契約でしか意味を与えられない関数の前に SAFE. を書いた呼び出しによる妨げの一覧" := safeObstacles p s
 reading_phrase asStatementKind (t : String) : "解析器のメッセージ{t}が述べる、対応していない文の種類（述べていなければ値なし）" := Translate.statementKind? t
-reading_phrase asUncontracted (cs : List Translate.ContractDecl) (s : String) : "SQL {s}が呼ぶのに契約{cs}の中に無く、解析器に聞く前に断る関数の一覧" := Translate.uncontracted cs s
 reading_phrase asMakerOf (p : Project) (done : Std.HashMap String NodeReport) (t : String) : "{p}の、診断の済んだ操作{done}の中で、テーブル{t}を作るもの（無ければ値なし）" := makerOf? p done t
 reading_phrase asWrittenElsewhere (p : Project) (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{p}の{n}の文がほかのテーブルへ書くか、宣言の無いテーブルを読むことによるものなら、そのとおりに述べ直したもの" := writtenElsewhere p n o
 reading_phrase asReadInFunction (cs : List String) (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の呼ぶ関数の本体がほかのテーブルを読むことによるものなら、そのとおりに述べ直したもの（契約のある関数は{cs}）" := readInFunction cs n o

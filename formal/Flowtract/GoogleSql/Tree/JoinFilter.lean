@@ -107,7 +107,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     obtain ⟨_, _, _, _, h⟩ := h; exact checked_cols h
   | recursive hd b st =>
     simp only [Scan.conv, bind_ok, bad_else, refuse_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | recursiveRef hd =>
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, h⟩ := h; exact checked_cols h

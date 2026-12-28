@@ -20,26 +20,46 @@ open Build
 
 variable {M : Meaning} {V : Values} {τ τ' : VarTypes} {x : Ctx} {o r : Asn}
 
-/-- 意味: 式 `e` の値を、変数のテーブルに持つ形にした式。NULL の配列は、NULL の STRUCT にする。 -/
+/-- 意味: 式 `e` の値を、変数のテーブルに持つ形にした式。NULL の配列は、NULL の STRUCT にするか、空の配列を持つ STRUCT にする。どちらになるかは決まらない（`Rests`）。 -/
 def heldValue (t : Ty) (e : Expr) : Expr := match t with
-  | .array _ => Build.ifE (heldIn t) (.call (Build.fn "GoogleSQL:$is_null") Build.boolT [e]) (.lit (heldIn t) .null false 0) (.makeStruct (heldIn t) [e])
+  | .array _ => Build.ifE (heldIn t) (.call (Build.fn "GoogleSQL:$is_null") Build.boolT [e])
+      (Build.ifE (heldIn t) toss (.lit (heldIn t) .null false 0) (.makeStruct (heldIn t) [.lit t (.array []) false 0])) (.makeStruct (heldIn t) [e])
   | _ => e
 
-/-- 題名: 変数のテーブルに入れる式は、元の式に許される値を、変数のテーブルでの形で許す -/
-theorem heldValue_ok (hP : Helpers M) {t : Ty} {e : Expr} {v : Value} (hp : partOf e = none) (h : Expr.Ev M x o r e (.ok v)) :
-    Expr.Ev M x o r (heldValue t e) (.ok (heldAs t v)) := by
+theorem toss_ev (hP : Helpers M) (b : Bool) : Expr.Ev M x o r toss (.ok (some (.bool b))) := by
+  obtain ⟨w, hw⟩ : ∃ w, (Lit.double 0x3FE0000000000000).value? = some w := ⟨_, rfl⟩
+  obtain ⟨u, h1, h2⟩ := hP.toss b _ hw
+  exact .call (by decide) (.cons (.call (by decide) .nil h1) (.cons (.lit hw) .nil)) h2
+
+/-- 題名: 変数のテーブルに入れる式は、元の式に許される値から変数が持ちうるどの値も、変数のテーブルでの形で許す
+
+変数:
+* `M` — 関数の意味
+* `t` — 変数の型
+* `e` — 値の式
+* `v` — 式の値
+* `w` — 変数が持つ値 -/
+theorem heldValue_ok (hP : Helpers M) {t : Ty} {e : Expr} {v w : Value} (hp : partOf e = none) (h : Expr.Ev M x o r e (.ok v)) (hw : Rests t v w) :
+    Expr.Ev M x o r (heldValue t e) (.ok (heldAs t w)) := by
   have hc : Expr.Ev M x o r (.call (fn "GoogleSQL:$is_null") boolT [e]) (.ok (some (.bool v.isNone))) :=
     (callEv_iff (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (by simp [hp])).2
       (.inl ⟨[v], .cons h .nil, (hP.isNull _ _ _).2 rfl⟩)
   cases t with
   | array u =>
     cases v with
-    | none => exact if_iff.2 (.inl ⟨hc, (is_lit rfl _).2 rfl⟩)
-    | some d => exact if_iff.2 (.inr (.inl ⟨_, hc, by simp, .makeStruct (.cons h .nil)⟩))
-  | simple _ => exact h
-  | range _ => exact h
-  | struct _ => exact h
-  | enum _ _ => exact h
+    | none =>
+      refine if_iff.2 (.inl ⟨hc, ?_⟩)
+      rcases hw with rfl | ⟨-, -, rfl⟩
+      · exact if_iff.2 (.inl ⟨toss_ev hP true, (is_lit rfl _).2 rfl⟩)
+      · exact if_iff.2 (.inr (.inl ⟨_, toss_ev hP false, by simp, .makeStruct (.cons (.lit rfl) .nil)⟩))
+    | some d =>
+      rcases hw with rfl | ⟨-, h1, -⟩
+      · exact if_iff.2 (.inr (.inl ⟨_, hc, by simp, .makeStruct (.cons h .nil)⟩))
+      · cases h1
+  | _ =>
+    rcases hw with rfl | ⟨⟨_, h1⟩, -⟩
+    · exact h
+    · cases h1
 
 theorem heldValue_err (hP : Helpers M) {t : Ty} {e : Expr} {err : Err} (hp : partOf e = none) (h : Expr.Ev M x o r e (.error err)) :
     Expr.Ev M x o r (heldValue t e) (.error err) := by
@@ -100,15 +120,20 @@ private theorem held_ids {cols : List Col} (h : ∀ c ∈ cols, c.type.sql?.isSo
   simp [heldCol]
 
 private theorem held_all (hP : Helpers M) : ∀ {cs : List Col} {es : List Expr} {vs : List Value}, es.length = cs.length → (∀ e ∈ es, partOf e = none) →
-    Exprs.Ev M x o r es (.ok vs) →
-    Exprs.Ev M x o r (List.zipWith (fun c e => heldValue c.type e) cs es) (.ok (List.zipWith heldAs (cs.map (·.type)) vs))
-  | [], [], _, _, _, h => by cases h; exact .nil
-  | c :: cs, e :: es, _, hl, hp, h => by
+    Exprs.Ev M x o r es (.ok vs) → ∀ {us : List Value}, RestAll (cs.map (·.type)) vs us →
+    Exprs.Ev M x o r (List.zipWith (fun c e => heldValue c.type e) cs es) (.ok (List.zipWith heldAs (cs.map (·.type)) us))
+  | [], [], _, _, _, h, _, _ => by cases h; exact .nil
+  | c :: cs, e :: es, _, hl, hp, h, us, hu => by
     cases h with
     | cons h1 h2 =>
-      have h3 := held_all hP (cs := cs) (by simpa using hl) (fun a ha => hp a (List.mem_cons_of_mem _ ha)) h2
-      exact .cons (heldValue_ok hP (hp e List.mem_cons_self) h1) h3
-  | [], _ :: _, _, hl, _, _ | _ :: _, [], _, hl, _, _ => by simp at hl
+      obtain ⟨hn, hu⟩ := hu
+      cases us with
+      | nil => simp at hn
+      | cons u us =>
+        have h3 := held_all hP (cs := cs) (by simpa using hl) (fun a ha => hp a (List.mem_cons_of_mem _ ha)) h2 (us := us)
+          ⟨by simpa using hn, fun x hx => hu x (by simp only [List.map_cons, List.zip_cons_cons]; exact List.mem_cons_of_mem _ hx)⟩
+        exact .cons (heldValue_ok hP (hp e List.mem_cons_self) h1 (hu (c.type, _, u) (by simp))) h3
+  | [], _ :: _, _, hl, _, _, _, _ | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
 
 private theorem held_err (hP : Helpers M) : ∀ {cs : List Col} {es : List Expr} {e : Err}, es.length = cs.length → (∀ e ∈ es, partOf e = none) →
     (∃ a ∈ es, Expr.Ev M x o r a (.error e)) →
@@ -181,10 +206,10 @@ theorem Assign.query_iff {T : Tables} {cols : List Col} {es : List Expr} {s : Sc
     · simp [Delivered, hids, ids_of_zip hl]
     · simp only [List.map_map, Function.comp_def, List.mapM_cons, List.mapM_nil, hval _ _ (hlen h2)]; rfl
 
-theorem Assign.held_ok (hP : Helpers M) {a : Assign} (ha : a.Fine) {T : Tables} {vs : List Value} (h : Stmt.Ev M T a.query (.ok [vs])) :
-    Stmt.Ev M T a.held (.ok [List.zipWith heldAs (a.cols.map (·.type)) vs]) := by
+theorem Assign.held_ok (hP : Helpers M) {a : Assign} (ha : a.Fine) {T : Tables} {vs us : List Value} (h : Stmt.Ev M T a.query (.ok [vs])) (hu : RestAll (a.cols.map (·.type)) vs us) :
+    Stmt.Ev M T a.held (.ok [List.zipWith heldAs (a.cols.map (·.type)) us]) := by
   obtain ⟨r, h1, h2⟩ := (query_iff ha.ids ha.count ha.types).1 h
-  refine (query_iff (by simpa [heldCol, Function.comp_def] using ha.ids) (by simp [ha.count]) ?_).2 ⟨r, h1, held_all hP ha.count ha.plain h2⟩
+  refine (query_iff (by simpa [heldCol, Function.comp_def] using ha.ids) (by simp [ha.count]) ?_).2 ⟨r, h1, held_all hP ha.count ha.plain h2 hu⟩
   intro c hc
   obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hc
   exact heldIn_sql (ha.types d hd)
@@ -463,11 +488,11 @@ def Original.gates : Original → Bool
 意味: 変数を置き換える前の文 1 つの後の状態か、エラー。変数を読む式の値は、そのときの変数の値である。変数に入れる値は、テーブルに書き込むときと同じ形になる
 （配列に NULL の要素があれば、エラー）。ただし NULL の配列は NULL のままである。条件の付いた代入は、条件の変数が TRUE でなければ、何も計算せず、変数の値を変えない。 -/
 inductive Original.Step (M : Meaning) (τ : VarTypes) (E : String → Option Bool) (T : Tables) (st : State) : Original → Except Err State → Prop
-  | set {a vs ws} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) →
-      Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = some ws →
+  | set {a vs us ws} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) → RestAll (a.cols.map (·.type)) vs us →
+      Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) us) a.held.types = some ws →
       Original.Step M τ E T st (.set a) (.ok (a.tables.zip (ws.map fun v => some [[v]]) ++ st))
-  | unfit {a vs} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) →
-      Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = none → Original.Step M τ E T st (.set a) (.error .nullElement)
+  | unfit {a vs us} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) → RestAll (a.cols.map (·.type)) vs us →
+      Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) us) a.held.types = none → Original.Step M τ E T st (.set a) (.error .nullElement)
   | setErr {a e} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.error e) → Original.Step M τ E T st (.set a) (.error e)
   | setOpen {f a l res} : st.tables T f (.ok l) → Opened l → Original.Step M τ E T st (.set a) res → Original.Step M τ E T st (.setIf f a) res
   | setShut {f a l vs} : st.tables T f (.ok l) → ¬ Opened l → a.tables.mapM (fun n => st.lookup n) = some vs → Original.Step M τ E T st (.setIf f a) (.ok (a.tables.zip vs ++ st))
@@ -550,16 +575,12 @@ theorem Script.Stuck.next {E S st st' M c cs} (h1 : Step.Ev M E (S M) st c (.ok 
   obtain ⟨b, a, M', q, st'', rfl, h0, h2, h3⟩ := h
   exact ⟨(M, c) :: b, a, M', q, st'', rfl, h0, .next h1 h2, h3⟩
 
-theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
+theorem stmt_reads [M.Whole] {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
     (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩ res) :
     Stmt.Ev M (st.tables T) ⟨out, s', false⟩ res := by
   cases he with
   | rows h1 h2 h3 => exact .rows (h1.reads (h.keeps hw T) (hr _ h.typed)) h2 h3
   | err h1 => exact .err (h1.reads (h.keeps hw T) (hr _ h.typed))
-
-/-- 意味: 元の文が、`Dml.Idle` が述べるエラーで終わること。 -/
-def Original.Idle (M : Meaning) (τ : VarTypes) (T : Tables) (st : State) (w : Original) (e : Err) : Prop :=
-  ∃ t d, (w = .other (.dml t d) ∨ ∃ f, w = .other (.gated f (.dml t d))) ∧ Dml.Idle (M.reading (st.values τ)) (.mk (st.tables T) []) d e
 
 theorem kept_runs {E : String → Option Bool} {st : State} : ∀ {c : Command}, c.kept.isSome = true → c.runs E st
   | .dml .., _ | .set .., _ | .assert _, _ | .query .., _ => trivial
@@ -650,9 +671,9 @@ theorem Original.Reads.writes {w : Original} {c' : Command} (h : Original.Reads 
   | _ => rfl
 
 /-- One statement. -/
-theorem Original.Step.reads {st : State} {σ : VarTypes} {E T w c res} (hP : Helpers M) (hσ : st.Settled σ) (h : st.Held τ) (hw : τ Core.workName = none)
+theorem Original.Step.reads [M.Whole] {st : State} {σ : VarTypes} {E T w c res} (hP : Helpers M) (hσ : st.Settled σ) (h : st.Held τ) (hw : τ Core.workName = none)
     (hr : Original.Reads τ w c) (hk : w.Known σ) (he : Original.Step M τ E T st w res) :
-    Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ ∃ e, res = .error e ∧ Original.Idle M τ T st w e := by
+    Step.Ev M E T st c res ∨ ∃ e, Step.Ev M E T st c (.error e) := by
   have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩) res) :
       Put ts (Stmt.Ev M (st.tables T) ⟨out, s', false⟩) res := by
     obtain ⟨r, h1, h2⟩ := hp; exact ⟨r, stmt_reads h hw hs h1, h2⟩
@@ -664,17 +685,17 @@ theorem Original.Step.reads {st : State} {σ : VarTypes} {E T w c res} (hP : Hel
       rw [this]; exact stmt_reads h hw hs h1
     have ht : a.held.types = b.held.types := by unfold Assign.held Stmt.types; dsimp only; rw [e2]
     cases he with
-    | @set _ vs ws h1 h2 =>
+    | @set _ vs us ws h1 h0 h2 =>
       left
-      have h3 := Assign.held_ok hP hf (hq h1)
+      have h3 := Assign.held_ok hP hf (hq h1) (e2 ▸ h0)
       rw [← e1]
       rw [ht, ← e2] at h2
       have := Step.Ev.run (M := M) (E := E) (T := T) (st := st) (c := .set b.tables b.held) (rs := ws.map fun v => [[v]]) trivial
         (.set ⟨_, h3, by show _ = stored _ _; simp [stored, writeAll, h2]⟩)
       simpa [Command.writes, Function.comp_def] using this
-    | @unfit _ vs h1 h2 =>
+    | @unfit _ vs us h1 h0 h2 =>
       left
-      have h3 := Assign.held_ok hP hf (hq h1)
+      have h3 := Assign.held_ok hP hf (hq h1) (e2 ▸ h0)
       rw [ht, ← e2] at h2
       exact .fail trivial (.setErr ⟨_, h3, by show _ = stored _ _; simp [stored, writeAll, h2]⟩)
     | setErr h1 => exact .inl (.fail trivial (.setErr ⟨_, Assign.held_err hP hf (hq h1), rfl⟩))
@@ -688,28 +709,24 @@ theorem Original.Step.reads {st : State} {σ : VarTypes} {E T w c res} (hP : Hel
         cases h3 with
         | dml h3 =>
           obtain ⟨r, h3, h4⟩ := h3
-          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, _⟩
+          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | ⟨e, h5⟩
           · exact .inl (.run trivial (.dml ⟨_, h5, h4⟩))
-          · exact .inr (.inl ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩)
-          · cases h4
+          · exact .inr ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩
       | fail _ h3 =>
         cases h3 with
         | dmlErr h3 =>
           obtain ⟨r, h3, h4⟩ := h3
-          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, h5⟩
+          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | ⟨e, h5⟩
           · exact .inl (.fail trivial (.dmlErr ⟨_, h5, h4⟩))
-          · exact .inr (.inl ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩)
-          · cases h4; exact .inr (.inr ⟨_, rfl, _, _, .inl rfl, h5⟩)
+          · exact .inr ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩
       | there h3 | keep h3 => cases h3
   | @setIf f a c hr ih =>
     have hc : c.kept.isSome = true := by cases hr; rfl
     cases he with
     | setOpen h1 h2 he =>
-      rcases ih trivial he with h3 | ⟨e, h3⟩ | ⟨e, _, t, d, h3 | ⟨_, h3⟩, _⟩
+      rcases ih trivial he with h3 | ⟨e, h3⟩
       · exact .inl (step_open hc h1 h2 h3)
-      · exact .inr (.inl ⟨e, step_open hc h1 h2 h3⟩)
-      · cases h3
-      · cases h3
+      · exact .inr ⟨e, step_open hc h1 h2 h3⟩
     | setFlagErr h1 => exact .inl (.fail trivial (.flagErr h1))
     | @setShut _ _ l vs h1 h2 h3 =>
       left
@@ -730,12 +747,10 @@ theorem Original.Step.reads {st : State} {σ : VarTypes} {E T w c res} (hP : Hel
     cases he with
     | other he =>
       have take {l r} (h1 : st.tables T f (.ok l)) (h2 : Opened l) (he : Step.Ev (M.reading (st.values τ)) E T st c r) :
-          Step.Ev M E T st (.gated f c') r ∨ (∃ e, Step.Ev M E T st (.gated f c') (.error e)) ∨ ∃ e, r = .error e ∧ Original.Idle M τ T st (.other (.gated f c)) e := by
-        rcases ih trivial (.other he) with h3 | ⟨e, h3⟩ | ⟨e, rfl, t, d, h3 | ⟨_, h3⟩, h4⟩
+          Step.Ev M E T st (.gated f c') r ∨ ∃ e, Step.Ev M E T st (.gated f c') (.error e) := by
+        rcases ih trivial (.other he) with h3 | ⟨e, h3⟩
         · exact .inl (step_open hc' h1 h2 h3)
-        · exact .inr (.inl ⟨e, step_open hc' h1 h2 h3⟩)
-        · cases h3; exact .inr (.inr ⟨e, rfl, t, d, .inr ⟨f, rfl⟩, h4⟩)
-        · cases h3; cases hc
+        · exact .inr ⟨e, step_open hc' h1 h2 h3⟩
       cases he with
       | run _ h3 =>
         cases h3 with
@@ -834,8 +849,8 @@ theorem Original.Step.set_settled {st st' : State} {σ : VarTypes} {E T a} (h : 
   intro n t ht
   have hk := hk n t ht
   cases he with
-  | @set _ vs ws h1 h2 =>
-    have hlen : vs.length = (a.cols.map (·.type)).length := by
+  | @set _ vs vs' ws h1 h0 h2 =>
+    have hlen : vs'.length = (a.cols.map (·.type)).length := h0.1.symm.trans <| by
       cases h1 with
       | rows h3 h4 h5 =>
         obtain ⟨r, _, h7⟩ := Tree.Each.of_mem (each_mapM.1 h4) _ (h5.mem_iff.1 List.mem_cons_self)
@@ -875,7 +890,7 @@ theorem Original.Step.set_settled {st st' : State} {σ : VarTypes} {E T a} (h : 
 theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.Settled σ) (hr : w.Holds) (hn : w.Known σ)
     (he : Original.Step M τ E T st w (.ok st')) (hk : w.Leaves σ τ') : st'.Settled τ' := by
   cases he with
-  | set h1 h2 => exact Original.Step.set_settled (E := E) h hr (.set h1 h2) hk
+  | set h1 h0 h2 => exact Original.Step.set_settled (E := E) h hr (.set h1 h0 h2) hk
   | setOpen _ _ h1 => exact Original.Step.set_settled (a := _) h hr h1 hk
   | setShut _ _ h1 =>
     intro n t ht
@@ -896,7 +911,9 @@ theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.S
 
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error.
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせか分岐の条件を付けた文に許される結果が無いときは除く
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた問い合わせか、分岐の条件を付けた文に、許される結果が無いときは除く
+
+「か」の後の 2 つが成り立つには、変数をテーブルに置き換えたスクリプト自身が失敗しうるか、結果の無い文に着く必要がある。どちらも、検証が成立したパイプラインには無い
 
 変数:
 * `E` — スクリプトの前にテーブルがあるか
@@ -906,45 +923,38 @@ theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.S
 * `σ` — 最初の文の前に値を持つ変数
 * `st` — 始まりの状態
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
-* `M` — 関数の意味
-* `τ` — 変数の型
-* `w` — 文
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
-    {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Settled σ → Original.Ev E S st ws res →
-    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
-      ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
-  | _, _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, he => by
+    {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res →
+    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs
+  | _, _, _, st, res, .nil, _, _, he => by cases he; exact .inl .done
+  | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, hM, he => by
     by_cases hq : ∃ r, Step.Ev M E (S M) st c r
-    case neg => exact .inr (.inr (.inl ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩))
+    case neg => exact .inr (.inr ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩)
     obtain ⟨r, h1⟩ := hq
     cases r with
     | error e => exact .inr (.inl ⟨_, _, .stop h1⟩)
     | ok st' =>
       obtain rfl := hc.stays h1
-      rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4 | h4
+      rcases Original.Ev.reads hr hh hM he with h4 | ⟨st', e, h4⟩ | h4
       · exact .inl (.next h1 h4)
       · exact .inr (.inl ⟨_, _, .next h1 h4⟩)
-      · exact .inr (.inr (.inl (h4.next h1)))
-      · exact .inr (.inr (.inr h4))
-  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, he => by
+      · exact .inr (.inr (h4.next h1))
+  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, he => by
+    haveI := hM _ List.mem_cons_self
     have h0 := hh.held.within hs
     cases he with
     | next h2 h3 =>
-      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
-      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
+      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
+      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3 with h5 | ⟨st', e, h5⟩ | h5
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
-        · exact .inr (.inr (.inl (h5.next h4)))
-        · exact .inr (.inr (.inr ⟨M, τ, w, st', e, List.mem_cons_of_mem _ h5, h6⟩))
+        · exact .inr (.inr (h5.next h4))
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
-      · cases h4
     | stop h2 =>
-      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩ | ⟨e, h4, h5⟩
+      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
       · exact .inl (.stop h4)
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
-      · cases h4; exact .inr (.inr (.inr ⟨_, _, _, _, _, List.mem_cons_self, rfl, h5⟩))
 
 end Flowtract.GoogleSql.Tree

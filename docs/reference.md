@@ -26,9 +26,10 @@ Windows (PowerShell):
 ```powershell
 # Windows only, for this session: lets Git use long paths; see "Things to know" for why
 $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
-cd "<unpacked release>\examples\shop\dataform\flowtract"
+cd "<unpacked release>\examples\shop"
+flowtract upgrade --project dataform\flowtract --apply yes   # places the compiled modules of the package
+cd dataform\flowtract
 lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
-lake build       # compiles what the sample uses of it
 cd ..\..
 flowtract verify --framework dataform --dialect googlesql --engine bigquery `
   --project dataform\flowtract --compiled artifacts\dataform\compile.json `
@@ -40,7 +41,8 @@ Linux and macOS:
 
 ```sh
 cd "<unpacked release>/examples/shop"
-(cd dataform/flowtract && lake update && lake build)
+flowtract upgrade --project dataform/flowtract --apply yes   # places the compiled modules of the package
+(cd dataform/flowtract && lake update)
 flowtract verify --framework dataform --dialect googlesql --engine bigquery \
   --project dataform/flowtract --compiled artifacts/dataform/compile.json \
   --target flowtract-fixture.mart.valid_orders
@@ -51,15 +53,15 @@ Expected: exit code 0 and a report that begins `VERIFICATION ESTABLISHED: every 
 proposition of the requirement system of flowtract-fixture.mart.valid_orders (3) is
 proved, and so is the normal execution of the pipeline under the stated assumptions.`
 What exit code 0 means, and what it does not, is under
-[Verifying a final table](#verifying-a-final-table). On one Linux machine (4 cores, 16 GB) the first
-`lake build` took about 3 minutes (it compiles the about 140 modules of the Flowtract package the
-sample imports, not the whole package) and one `verify` 40 to 60 seconds.
+[Verifying a final table](#verifying-a-final-table). One `verify` takes some tens of
+seconds. Without the first command it works too: the first run then compiles the package from its source, which takes some minutes, once.
 
 The same table from the three dbt compile results, and the translation alone (which is
 not a verification):
 
 ```sh
-(cd dbt/flowtract && lake update && lake build)
+flowtract upgrade --project dbt/flowtract --apply yes
+(cd dbt/flowtract && lake update)
 flowtract verify --framework dbt --dialect googlesql --engine bigquery \
   --project dbt/flowtract --compiled artifacts/dbt/creation \
   --compiled-incremental artifacts/dbt/incremental --compiled-full-refresh artifacts/dbt/full-refresh \
@@ -365,8 +367,8 @@ itself is valid.
 | `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and changes nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. What works before it stands under "Things to know" [above](#a-first-run-verify-the-sample). | implemented |
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
-| `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |
-| `upgrade` | Reports what to change in an existing Lean project for the release in use, and the changes of how specifications are written since; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, nothing else. Connects to nothing. | implemented |
+| `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules) and places the compiled modules of the package that the release carries. Overwrites nothing; connects to nothing. | implemented |
+| `upgrade` | Reports what to change in an existing Lean project for the release in use, and the changes of how specifications are written since; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, and places the compiled modules of the package that the release carries (what was compiled for the earlier release is moved aside, never deleted); nothing else. Connects to nothing. | implemented |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
@@ -503,7 +505,8 @@ Limits, all refused or reported, never guessed around:
   dbt Cloud.
 - **Update methods.** Append, merge by key and replacement of partitions, with conditions on the
   update; dbt `microbatch` and snapshots. `copy_partitions` is read as one statement that replaces the
-  partitions together, on the premise that every copy job succeeds. Other methods (`delete+insert`) are outside
+  partitions together, on the premise that every copy job succeeds; a run that starts from a table in which only
+  some partitions were replaced is covered, what readers outside the pipeline see meanwhile is not. Other methods (`delete+insert`) are outside
   the supported range. A dbt `unique_key` written as a string is read; whether two NULL keys match is
   recorded in no artifact, so both are treated as possible. Hooks and operations before and
   after a query are read here and translated by `translate`, which refuses a statement it does not know.
@@ -1136,7 +1139,7 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   that is inside or contains a place they read, replace an earlier catalog only with
   `--overwrite yes`, change no file that is not in the record of that catalog, and open
   no network connection; they fetch nothing.
-- **Resource limits.** `read`, `assess`, `translate`, `docs`, `verify`, `check`, `instruct` (and `setup`, for the time only) accept `--time-limit <seconds>`
+- **Resource limits.** `read`, `assess`, `translate`, `docs`, `verify`, `check`, `instruct`, `describe`, `init`, `upgrade` and `setup` accept `--time-limit <seconds>`
   (default 3,600; one deadline for the whole run, at which a started program is killed
   and the work of `flowtract` itself is abandoned) and `--memory-limit <megabytes>`
   (default 8,192; for each program the command starts). `docs-site` has no limit. The

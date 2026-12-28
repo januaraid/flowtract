@@ -365,18 +365,22 @@ structure RawNode where
   sentFor : Option String := none
   /-- 意味: プロジェクトのどれかの要素の文か、強制される契約が、テーブルに宣言するキー（`declaredKeys`）。そのテーブルとの組。実行の前から在るかもしれないものとして、変換が、文の後に行を確かめる。 -/
   known : List (String × GoogleSql.TableKey) := []
-  /-- 意味: このノードの外部キーの指すテーブルのうち、このノードの依存先で、それを作るノードがどの実行でも作り直すもの。このノードの始まりには、そのテーブルへの外部キーはもう無い（`GoogleSql.endedText`）。 -/
-  renewed : List String := []
-  /-- 意味: プロジェクトの宣言する外部キーのどれかの指すテーブルのうち、このノードの依存先で、プロジェクトのノードが作るもの。前から在る行の外部キーを、最初の文の前に確かめるのに使う（`GoogleSql.Tree.Scope.firstChecks`）。 -/
-  refilled : List String := []
+  /-- 意味: このノードのテーブルの外部キーのうち、このノードの始まりには、もう無いと扱うもの（`GoogleSql.endedText`）。指すテーブルが、この実行で先に作り直され、それからこのノードの最初の文までの間に、ほかのどの要素も、同じキーを宣言し直さないと、順序から分かるもの（`Adapter.renews`）。 -/
+  gone : List GoogleSql.TableKey := []
+  /-- 意味: `keyedBy` のうち、このノードの前に動くとも、後に動くとも、成果物の述べる順序から分からないほかの要素が、宣言するキー。そのテーブルとの組。このノードの文のどの間にも、現れうる（`Adapter.anytime_entries`）。 -/
+  anytime : List (String × GoogleSql.TableKey) := []
+  /-- 意味: 宣言されたキー（`known`）のある、このノードが書くテーブルのうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）。主キーも、最初の文の前に確かめる（`GoogleSql.Tree.Scope.firstChecks`）。 -/
+  rewritten : List String := []
+  /-- 意味: `known` の外部キーのうち、このノードが読むだけのテーブルのもので、プロジェクトのノードが作るか書くテーブルを指すもの。どちらのテーブルも、このノードの依存先である。どのノードも、キーのあるテーブルを書かないので、読むこのノードが、最初の文の前に確かめる。 -/
+  readKeys : List (String × GoogleSql.TableKey) := []
   /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
   keyedBy : List (String × String × GoogleSql.TableKey) := []
   /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。 -/
   keysUnread : List UnreadStatement := []
   deriving DecidableEq, Repr
 
-/-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
-def RawNode.knownFirst (n : RawNode) : List (String × GoogleSql.TableKey) := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
+/-- 意味: `known` のうち、最初の文の前にもう無いと扱うもの（`gone`）を除いたもの。 -/
+def RawNode.knownFirst (n : RawNode) : List (String × GoogleSql.TableKey) := n.known.filter fun x => !(x.1 == n.name && n.gone.contains x.2)
 
 /-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。`others` は、自分のテーブルのほかに、文が書くもの。ビューと、プログラムが作るテーブルでは、空とする。 -/
 def RawNode.lateOn (n : RawNode) (others : List String) : List (String × GoogleSql.TableKey) :=
@@ -402,6 +406,10 @@ structure Writer where
   last : Bool := false
   /-- 意味: `hidden` の理由のうち、実行するものが `texts` に無いもの。`GoogleSql.unreadListText` の「what those run that」の後に続く英語。書き出されていない文が `texts` に在るだけなら、空。 -/
   unseen : List String := []
+  /-- 意味: ツールの作る文が、`texts` に無いまま定義する、残る関数の名前（dbt の `functions` の要素）。例: `p.mart.js_len`。 -/
+  defines : List String := []
+  /-- 意味: `defines` の関数の本体の SQL。それが使うものを知るためにだけ読む。 -/
+  bodies : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
@@ -1253,20 +1261,21 @@ def closureUnsupported (e : Content) (C : List String) : List (String × String 
 /-- What a node outside a closure may do besides writing its own table from its query.
 
 意味: 閉包の外のノードについて、読み取りが中身を確かめていないもの（理由の名前、内容）。対応範囲の外にある
-理由と、クエリの前後に実行する SQL、操作の SQL。
+理由と、クエリの前後に実行する SQL、操作の SQL、テーブルを作るプログラム（SQL でないもの）。
 
 例: `pre_hook` を持つ dbt のモデルでは、（`SQL run beside the query (before)`、その SQL）。 -/
 def RawNode.unanalysed (n : RawNode) : List (String × String) :=
   n.unsupported ++ (n.runs.sqls.map fun p =>
-    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
+    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups ++
+    n.external.toList.map (("program that makes the table", ·))
 
 /-- The nodes of the extraction outside a closure that may do more than write their own table, each with
 the reasons: its kind (a hook, a test, …), a declared feature without
-formal meaning, SQL run before or after its query, or the SQL of an operation. That SQL is not analysed by
+formal meaning, SQL run before or after its query, the SQL of an operation, or the program that makes its table. That is not analysed by
 the reading, so whether one of them writes a table of the closure is **not known**.
 
 意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
-または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作の一覧（ノードの名前、理由の名前、内容）。こうした
+または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作、テーブルをプログラムが作るものの一覧（ノードの名前、理由の名前、内容）。こうした
 ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
 ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
 あり、「書き込む」ものの一覧ではない。
@@ -1277,25 +1286,28 @@ def outsideUnanalysed (e : Content) (C : List String) : List (String × String �
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
     n.unanalysed.map fun f => (n.name, f.1, f.2)
 
-/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）は、どれも、解析していないものの一覧に挙がる
+/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）と、テーブルを作るプログラムは、どれも、解析していないものの一覧に挙がる
 
-**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作は、理由とともに、すべて
-一覧に挙がる。**
+**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作、プログラムがテーブルを作るものは、
+理由とともに、すべて一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
 * `C` — 対象の依存閉包。例: `staging.order_events_log`
 * `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
 * `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`seed`）
-* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文 -/
+* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文
+* `x` — そのノードのテーブルを作るプログラムを表す文字列。例: dbt の Python のモデルの本文 -/
 theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
     (hn : n ∈ e.nodes) (hC : n.name ∉ C) :
     (∀ f ∈ n.unsupported, (n.name, f.1, f.2) ∈ outsideUnanalysed e C) ∧
-    ∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
+    (∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C) ∧
+    ∀ x ∈ n.external, ∃ why, (n.name, why, x) ∈ outsideUnanalysed e C := by
   have hin : ∀ f ∈ n.unanalysed, (n.name, f.1, f.2) ∈ outsideUnanalysed e C := fun f hf =>
     List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, by simpa using hC⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
-  exact ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_right _
-    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩)))⟩⟩
+  exact ⟨fun f hf => hin f (List.mem_append_left _ (List.mem_append_left _ hf)), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_left _
+    (List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩))))⟩, fun x hx => ⟨_, hin (_, x) (List.mem_append_right _
+    (List.mem_map.2 ⟨x, by simpa using hx, rfl⟩))⟩⟩
 
 /-! ## The verifications see the common graph only -/
 

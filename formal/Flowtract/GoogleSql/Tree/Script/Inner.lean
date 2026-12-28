@@ -44,11 +44,11 @@ def ScopeFun.innerB (env kenv : Env) (n : Nat) (f : ScopeFun) (kept : Msg) (site
     | _, _ => false
 
 /-- 意味: 関数 `f` の、書かれた本体 `kept` に許される結果が、どれも、中の呼び出しを置き換えた本体にも許されること。`kept` の中の呼び出しは、引数を計算してから、その値の上で、呼ばれる関数の
-本体（`sites`）を計算する。置き換えた本体が読めない関数については、何も述べない。 -/
+本体（`sites`）を計算する。`M` は、組み込みの関数と外部の処理の意味で、呼び出しの一部だけが失敗することは無い（`Meaning.Whole`）。置き換えた本体が読めない関数については、何も述べない。 -/
 def ScopeFun.Follows (env kenv : Env) (f : ScopeFun) (kept : Msg) (sites : List CallSite) : Prop :=
   ∀ d, f.stated env (freeAfter kept f.body) f.body = .ok d →
     ∃ k ds, f.stated kenv (freeAfter kept f.body) kept = .ok k ∧ mapV (·.definition env) sites = .ok ds ∧
-      ∀ (M : Meaning) (vs : List Value) (res : Except Err Value), k.Ev (M.reading ⟨fun _ => none, ds⟩) vs res → d.Ev M vs res
+      ∀ (M : Meaning) [M.Whole] (vs : List Value) (res : Except Err Value), k.Ev (M.reading ⟨fun _ => none, ds⟩) vs res → d.Ev M vs res
 
 /-- **Nothing that the body as it is written permits is lost when the calls in it are replaced.** A call in the body computes its arguments first and then the body of the function it calls.
 
@@ -70,7 +70,7 @@ theorem ScopeFun.inner_permits {env kenv : Env} {n : Nat} {f : ScopeFun} {kept :
   split at h
   · rename_i k ds h1 h2
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    refine ⟨k, ds, h1, h2, fun M vs res hv => ⟨h.1 ▸ hv.1, ?_⟩⟩
+    refine ⟨k, ds, h1, h2, fun M _ vs res hv => ⟨h.1 ▸ hv.1, ?_⟩⟩
     have hk : Ctx.Keeps ⟨fun _ => none, ds⟩ (.mk (fun _ _ => False) []) (.mk (fun _ _ => False) []) :=
       .mk (fun _ => .mk (fun _ _ => False) []) rfl (fun _ _ _ h => h) (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
     exact h.1 ▸ hv.2.reads hk (Expr.readsB_sound (τ := ⟨fun _ => none, ds⟩) ⟨fun _ => rfl, rfl⟩ n h.2) ⟨fun _ => ⟨rfl, fun _ _ => rfl⟩, fun _ _ _ h => by cases h⟩

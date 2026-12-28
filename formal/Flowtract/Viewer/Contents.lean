@@ -30,7 +30,7 @@ theorem address_shows (c : Ctx) (n : Nat) (r : Req) (cond : Option Nat) (D : Del
     (c.P.reqs[n]? = some r → c.P.delta = some D → (c.content (.change n)).2 = reqDiffPage c D r) ∧
     (c.P.delta = some D → (c.content .diff).2 = diffPage c D) ∧
     (c.content (.decl name)).2 = c.declPage name ∧ (c.content (.overview s)).2 = c.projectPage ∧
-    (c.content .reqs).2 = reqsPage c.P := by
+    (c.content .reqs).2 = reqsPage c.P (c.kept ONLY) := by
   refine ⟨fun h => ?_, fun h hd => ?_, fun hd => ?_, rfl, rfl, rfl⟩
   · simp only [Ctx.content, h]
   · simp only [Ctx.content, h, hd]
@@ -62,18 +62,17 @@ theorem requirements_numbered (id : String) (cat : Json) (readings results diff 
 * `c` — ページを作る内容
 * `r` — 要件
 * `chosen` — アドレスが指す条件の番号
+* `ks` — 見出しの中身
 * `y` — 題名の文の一部 -/
 theorem own_title (c : Ctx) (r : Req) (chosen : Option Nat) :
-    (isCommon r.item = false → Says (c.reqPage r chosen) (J.s r.item "id")) ∧
-    ∀ y ∈ tx (J.s r.item "title"), Has (c.reqPage r chosen) y := by
-  have hh : ∀ {x : Node} {ks : H}, Has (el .h1 (when (!isCommon r.item) [el .span [.text (J.s r.item "id")] "rid"]
-      ++ orNone (tx (J.s r.item "title")) "題名が書かれていない" ++ commonMark r.item)) x → Has (c.reqPage r chosen) x := by
-    intro x _ hx
-    unfold Ctx.reqPage; dsimp only
-    refine has_el ?_ hx
+    ∃ ks, Has (c.reqPage r chosen) (el .h1 ks) ∧ (isCommon r.item = false → Says (el .h1 ks) (J.s r.item "id")) ∧
+      ∀ y ∈ tx (J.s r.item "title"), Has (el .h1 ks) y := by
+  refine ⟨when (!isCommon r.item) [el .span [.text (J.s r.item "id")] "rid"] ++ orNone (tx (J.s r.item "title")) "題名が書かれていない" ++ commonMark r.item,
+    ?_, fun hc => ?_, fun y hy => ?_⟩
+  · unfold Ctx.reqPage; dsimp only
+    refine has_el ?_ has_self
     iterate 11 refine List.mem_append_left _ ?_
     exact .tail _ (.head _)
-  refine ⟨fun hc => hh (ks := []) ?_, fun y hy => hh (ks := []) ?_⟩
   · refine has_el (k := el .span [.text (J.s r.item "id")] "rid") (List.mem_append_left _ (List.mem_append_left _ ?_)) (has_el (.head _) (has_text _))
     simp only [when, hc, Bool.not_false, ite_true]; exact .head _
   · refine has_el (List.mem_append_left _ (List.mem_append_right _ ?_)) (tx_seen _ y hy)

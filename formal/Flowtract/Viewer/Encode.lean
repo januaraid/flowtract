@@ -74,7 +74,7 @@ def Cmd.json : Cmd → Json
 
 /-- What an answer says beside the change of the page. -/
 def Answer.rest (r : Answer) (cls : String) (side : Nat) (title : String) : Json :=
-  .obj [("c", .arr (r.cmds.map Cmd.json)), ("d", .bool r.prevent), ("h", (r.hold.map pathJson).getD .null), ("m", .bool r.measure),
+  .obj [("c", .arr (r.cmds.map Cmd.json)), ("d", .bool r.prevent), ("h", (r.hold.map pathJson).getD .null), ("m", .bool r.measure), ("r", (r.reading.map pathJson).getD .null),
     ("b", .str cls), ("w", num side), ("t", .str title)]
 
 /-- The answer to one message: the change, the commands, and what the browser shows beside the page. -/
@@ -108,6 +108,7 @@ def Msg.read (j : Json) (bytes : ByteArray) : Option Msg :=
   | "hand" => some .hand
   | "address" => some (.address (J.s j "hash") (J.get j "state") (J.n j "y"))
   | "held" => some (.held (J.int j "before") (J.int j "top") (J.int j "bottom") (if J.null? j "sheet" then none else some (J.int j "sheet")))
+  | "moved" => some (.moved (J.int j "before") (J.int j "top"))
   | _ => none
 
 end Flowtract.Viewer

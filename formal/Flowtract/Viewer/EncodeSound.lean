@@ -193,12 +193,14 @@ theorem whole_cmd (c : Cmd) : Whole c.json := by
     | exact ⟨trivial, trivial⟩ | exact ⟨trivial, trivial, trivial⟩ | exact ⟨trivial, ⟨_, rfl⟩, trivial⟩
     | exact ⟨trivial, whole_path _, trivial⟩ | exact ⟨trivial, whole_path _, trivial, trivial⟩ | exact ⟨trivial, trivial, trivial, trivial, trivial⟩
 
+theorem whole_place (p : Option Path) : Whole ((p.map pathJson).getD .null) := by
+  cases p with
+  | none => trivial
+  | some p => exact whole_path p
+
 theorem whole_answer (a : App) (r : Answer) : Whole (r.json a) := by
-  refine ⟨whole_patch _, ⟨whole_items fun x h => ?_, trivial, ?_, trivial, trivial, ⟨_, rfl⟩, trivial, trivial⟩, trivial⟩
-  · simp only [List.mem_map] at h; obtain ⟨c, _, rfl⟩ := h; exact whole_cmd c
-  · cases r.hold with
-    | none => trivial
-    | some p => exact whole_path p
+  refine ⟨whole_patch _, ⟨whole_items fun x h => ?_, trivial, whole_place _, trivial, whole_place _, trivial, ⟨_, rfl⟩, trivial, trivial⟩, trivial⟩
+  simp only [List.mem_map] at h; obtain ⟨c, _, rfl⟩ := h; exact whole_cmd c
 
 /-- 題名: 画面のプログラムの答えは、どんな文字を含むデータでも正しい JSON で、画面の変更と指示を 1 通りに表す
 

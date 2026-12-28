@@ -31,7 +31,8 @@ leaves out a result without saying that an error is possible; so a proof that no
   These errors are not among the outcomes below: the reader puts a query beside the statement that permits them (`Target.beside`).
 * More rows in the table of a MERGE than INT64 can count are an error: a limit of the environment, as for ROW_NUMBER.
 * A variable is a table with one row. That a table holds an empty array for a NULL one does not hold for a variable: the reader puts
-  an array into a STRUCT with one field (`heldIn`), so that a NULL array stays NULL.
+  an array into a STRUCT with one field (`heldIn`). The reference does not say what a variable holds that is given a NULL array: it may stay NULL or
+  be an empty array, and which of them is settled when the value is given (`Rests`).
 * An array with a NULL element is an error in a variable as in a table. The reference states this for tables, and BigQuery can keep such
   an array inside a query; so a script may succeed where only the error is permitted here. Nothing is established wrongly by this, because
   a proof has to exclude the error; a counterexample that rests on it need not happen in BigQuery.

@@ -171,7 +171,7 @@ reading_phrase nameKeyOf (s : String) : "{s}を、大文字・小文字を区別
 reading_phrase itemsJsonOf (i : Verify.Input) (r : Report) (k : Verify.ItemKind) : "{i}の検証の報告{r}に{k}として並ぶ項目（JSON の値）"
   := Verify.itemsJson i r k
 reading_phrase inputSchemaPremise (t : Schema.Table) : "実際のテーブルが宣言{t}のとおりであるという前提" := OutsidePremise.inputSchema t
-reading_phrase premiseJsonOf (p : OutsidePremise) : "報告に書いた前提{p}" := Verify.premiseJson p
+reading_phrase premiseJsonOf (p : OutsidePremise) : "前提{p}を報告に書いた JSON の値" := Verify.premiseJson p
 
 /-! ## Names of variables -/
 

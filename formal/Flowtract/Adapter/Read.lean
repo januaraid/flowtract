@@ -1,8 +1,8 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
-import Flowtract.Adapter.Logs
 import Flowtract.Adapter.Order
+import Flowtract.Adapter.OneName
 import Flowtract.Ask
 
 /-!
@@ -170,16 +170,21 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map fun n =>
-    (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
+  let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+  let beside := ns.flatMap (·.beside)
+  let down := edges r.order
+  ns.map fun m =>
+    let n := m.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes ((ns.filter (·.remakes)).map (·.name)) down
+    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
-警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
+警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。
 SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
-           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
+  let nodes := r.linkedNodes
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
+           warnings := r.warnings ++ makerWarnings r.writers r.extraction.content.sources nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 
 /-- 題名: ツールがノードのほかに書くビューと同じ名前のテーブルを作るノードは、対応範囲の外とされる
@@ -194,8 +199,8 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
     (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
-  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
-  rw [h1]; rfl
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
+  simp only [RawNode.withKeys, h1, Bool.true_or]
 
 /-- **A node whose name can stand for a table is taken for a writer of it.** Whether it is in the dependency closure makes no difference.
 
@@ -210,7 +215,7 @@ theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w �
     (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
-  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
     (List.mem_flatMap.2 ⟨w, List.mem_filter.2 ⟨hw, hu⟩, List.mem_map.2 ⟨d, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, rfl⟩⟩)))))
   · exact List.mem_cons.2 (hd.imp_right List.mem_append.2)
   · simpa [hne] using h
@@ -308,8 +313,8 @@ def noInterferenceAsks : List Ask :=
   [
     { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
       ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
-      more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions, procedures or models."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数、手続き、モデルを作るかどうかを、Flowtract は調べていない。" } ]
+      more := "With a masking, a later statement would read other values than were written. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks
@@ -323,8 +328,8 @@ def standardStatementsAsks : List Ask :=
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "A table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none. This matters where Dataform replaces the table, and where a statement around the query of an incremental run drops, renames or converts one of its columns."
       ja := "依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。関係するのは、Dataform がテーブルを置き換えるときと、増分の実行の、クエリの前後の文が、そのテーブルの列を消すか、名前を変えるか、別の型にするときである。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version " ++ Studied.Product.dbtBigquery.version ++ "). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
@@ -359,8 +364,8 @@ def emptyTableAsks : List Ask :=
   [
     { en := "Dataform, with onSchemaChange other than IGNORE: an incremental run creates for a moment, in the dataset of the table, an empty table <table>_df_temp_<16 random hexadecimal digits>_empty and reads INFORMATION_SCHEMA.COLUMNS there. The account may create, read and drop such a table, and nothing else uses a table of this name."
       ja := "Dataform で、onSchemaChange が IGNORE でないとき、増分の実行は、テーブルのデータセットに、空のテーブル <テーブル>_df_temp_<16 桁の不規則な十六進数>_empty を一時的に作り、そこの INFORMATION_SCHEMA.COLUMNS を読む。実行するアカウントは、そのようなテーブルを作り、読み、消すことができ、ほかの何もこの名前のテーブルを使わない。"
-      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform 3.2.1; Flowtract does not write these steps into the statements it verifies."
-      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform 3.2.1 で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
+      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform " ++ Studied.Product.dataform.version ++ "; Flowtract does not write these steps into the statements it verifies."
+      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform " ++ Studied.Product.dataform.version ++ " で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
 
 /-- 意味: Dataform が、列を比べるために空のテーブルを一時的に作ることについて、外部で確認する前提として述べる文。列を比べないノードには、当たらない。 -/
 def emptyTablePremise : String := Ask.full emptyTableAsks
@@ -370,8 +375,8 @@ def completeRunAsks : List Ask :=
   [
     { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. Where a node waits for another only through an assertion, the run executes the assertion too."
       ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。ノードが、アサーションを通してだけほかのノードを待つなら、そのアサーションも実行される。"
-      more := "After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model."
-      moreJa := "失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。" } ]
+      more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
 
 /-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
 def completeRunPremise : String := Ask.full completeRunAsks
@@ -424,7 +429,11 @@ def expirationAsks : List Ask :=
       more := "Every new partitioned table takes that default. Such settings are not in the compiled artifacts."
       moreJa := "新しいパーティション分割テーブルは、どれもその既定を引き継ぐ。こうした設定は、コンパイル済み成果物には無い。" },
     { en := "Where a declared partition expiration is used to tell which rows can be gone: the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began."
-      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" } ]
+      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" },
+    { en := "No row leaves the target of a statement with a declared expiration while that statement runs: Flowtract lets such rows go between the statements, not from the target while a statement changes it."
+      ja := "期限が宣言された表の行を変える文の実行の間に、その期限でその表の行が消えることは無い。Flowtract は、行が文と文の間で消えるものとし、文が変えている間は、その表からは消えないものとする。"
+      more := "No page of the documentation says it. If it is not so, a MERGE could insert a row where it would have updated the one that is gone, and no proof covers that run."
+      moreJa := "これを述べる公式の文書は無い。成り立たなければ、MERGE が、消えた行を更新するはずのところで新しい行を挿入しうる。その実行は、どの証明の範囲にも無い。" } ]
 
 /-- 意味: 閉包の表が古さによって消えないという前提の文。宣言された分割の期限に頼る事項（3）を含む。 -/
 def expirationPremise : String := Ask.full expirationAsks

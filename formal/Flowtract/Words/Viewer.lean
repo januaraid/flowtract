@@ -64,7 +64,7 @@ reading_phrase vwStateOf (h : String) (s : Adapter.Json) : "履歴の記録{s}�
 
 reading_noun vwActT : "画面の操作" := Act
 reading_phrase vwPut (ks : List String) (b : Bool) : "塊の並び{ks}を開閉する操作（開くか：{b}）" := Act.put ks b
-reading_phrase vwKeep (k : String) (b : Bool) : "概要の塊{k}を開閉する操作（開くか：{b}）" := Act.keep k b
+reading_phrase vwKeep (k : String) (b : Bool) : "概要の塊や絞り込み{k}を切り替える操作（開くか、絞るか：{b}）" := Act.keep k b
 reading_phrase vwLevelAct (l : Level) : "目的ツリーを段{l}まで開く操作" := Act.level l
 reading_phrase vwTermAct (t : Viewer.Term) : "{t}の説明を開く操作" := Act.term t
 reading_noun vwBack : "前の説明に戻る操作" := Act.back
@@ -151,7 +151,7 @@ reading_phrase vwReqPageOf (c : Ctx) (r : Req) (n : Option Nat) : "{c}で作っ�
 reading_phrase vwContent (c : Ctx) (p : Viewer.Page) : "{c}で作った{p}と、一覧での印の組" := c.content p
 reading_phrase vwProjectPage (c : Ctx) : "{c}で作った概要のページ" := c.projectPage
 reading_phrase vwHomePage (l : List Adapter.Json) : "プロジェクト{l}を並べたページ" := homePage l
-reading_phrase vwReqsPage (P : Project) : "{P}の要件一覧のページの内容" := reqsPage P
+reading_phrase vwReqsPage (P : Project) (b : Bool) : "{P}の要件一覧のページの内容（差分の印がある要件だけに絞るか：{b}）" := reqsPage P b
 reading_phrase vwUnformalized (P : Project) : "{P}の、命題の無い条件の並び" := unformalized P
 reading_phrase vwUnformalizedView (c : Ctx) (l : List (Req × Nat × Adapter.Json)) : "{c}で、命題の無い条件{l}を並べた欄" := c.unformalizedView l
 reading_phrase vwPremiseRows (c : Ctx) : "{c}の、外部で確認する前提の行と使われていない前提の行の組" := c.premiseRows
@@ -225,7 +225,7 @@ reading_phrase vwResultFor (P : Project) (t : String) : "{P}の、検証対象{t
 reading_phrase vwResOf (x : Adapter.Json) : "保存した結果{x}の内容" := resOf x
 reading_phrase vwPropBlock (c : Ctx) (k n : String) (q : PropOf) : "{c}で作った、宣言{n}の命題の本体（名前：{k}、情報：{q}）" := c.propBlock k n q
 reading_phrase vwIsOpen (c : Ctx) (k : String) (b : Bool) : "{c}で、塊{k}が開いているかの印（選ばれる前：{b}）" := c.isOpen k b
-reading_phrase vwKept (c : Ctx) (k : String) (b : Bool) : "{c}で、概要の塊{k}が開いているかの印（選ばれる前：{b}）" := c.kept k b
+reading_phrase vwKept (c : Ctx) (k : String) (b : Bool) : "{c}で、概要の塊や絞り込み{k}が選ばれているかの印（選ばれる前：{b}）" := c.kept k b
 reading_phrase vwDeclPage (c : Ctx) (n : String) : "{c}で作った、宣言{n}のページ" := c.declPage n
 reading_noun vwDelta : "比較対象との差分のデータ" := Delta
 reading_phrase vwDeltaDf (D : Delta) : "{D}の、変更の記録" := D.df
@@ -547,23 +547,23 @@ reading_names Flowtract.Viewer.parts_taken : path => "部品の名前", bytes =>
 reading_names Flowtract.Viewer.requirements_numbered : id => "プロジェクトの識別子", cat => "目録", readings => "読み下しの部品", results => "結果の部品", diff => "差分の部品"
 reading_names Flowtract.Viewer.states_present : id => "プロジェクトの識別子", cat => "目録", readings => "読み下しの部品", results => "結果の部品", diff => "差分の部品", k => "要件の索引名", s => "要件の状況", t => "検証対象の状況"
 reading_names Flowtract.Viewer.condition_named : chosen => "指した条件", x => "条件のデータ"
-reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x => "条件のデータ"
-reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前", p => "命題の結果"
-reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
+reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x => "条件のデータ", n => "条件の部分"
+reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前", p => "命題の結果", x => "契約の注意書き"
+reading_names Flowtract.Viewer.own_title : chosen => "指した条件", ks => "見出しの中身", y => "題名の一部"
 reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
 reading_names Flowtract.Viewer.cause_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.broken_key_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
-reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号"
-reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"
+reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号", n => "反例の表示"
+reading_names Flowtract.Viewer.contracts_declared : list => "契約の一覧", x => "宣言した契約", t => "検証対象の項目"
 reading_names Flowtract.Viewer.contract_change_said : x => "違いのある契約"
 reading_names Flowtract.Viewer.unconfirmed_said : sr => "検証結果", v => "条件の文"
-reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", t => "入力テーブルのデータ", p => "位置つきの行"
+reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", t => "入力テーブルのデータ", p => "位置つきの行", T => "テーブルの表"
 reading_names Flowtract.Viewer.past_condition : chosen => "指した条件", ts => "検証対象の状況", rec => "要件の記録", x => "反例のデータ", m => "反例の番号", sr => "検証結果", n => "反例の表示"
 reading_names Flowtract.Viewer.premise_warned : s => "変更の種類"
-reading_names Flowtract.Viewer.premises_counted : s => "変更の種類", x => "要件の項目", n => "件数"
-reading_names Flowtract.Viewer.rows_said : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
-reading_names Flowtract.Viewer.normal_said : chosen => "指した条件", ts => "検証対象の状況"
+reading_names Flowtract.Viewer.premises_counted : key => "要件の鍵", y => "任意の要件の項目", ch => "変更の記録", im => "影響の記録", z => "違いのある宣言", s => "変更の種類", x => "要件の項目", related => "前提の変わった要件"
+reading_names Flowtract.Viewer.rows_said : facts => "事実の一覧", name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況", ids => "命題の識別子一覧", q => "命題の結果", e => "証明の記録", sr => "検証結果"
+reading_names Flowtract.Viewer.normal_said : chosen => "指した条件", ts => "検証対象の状況", x => "正常実行の注意書き"
 reading_names Flowtract.Viewer.unproved_why : name => "命題名", st => "状況記録"
 reading_names Flowtract.Viewer.reasons_a_step_away : chosen => "指した条件"
 reading_names Flowtract.Viewer.propositions_open : chosen => "指した条件", keys => "開く塊の名前", dg => "宣言識別子"
@@ -583,8 +583,8 @@ reading_names Flowtract.Viewer.counterexample_there : name => "宣言の名前",
 reading_names Flowtract.Viewer.headline_there : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.reason_said : ns => "待つデータの一覧", b => "失敗理由の一覧", why => "失敗理由"
 reading_names Flowtract.Viewer.use_said : name => "前提の名前", shared => "共通の指定", u => "使われ方の記録", k => "塊の名前"
-reading_names Flowtract.Viewer.assumed_said : v => "条件の文", sr => "検証結果", x => "反例のデータ", a => "仮定した答え", k => "塊の名前"
-reading_names Flowtract.Viewer.counterexample_input : v => "条件の文", sr => "検証結果", x => "反例のデータ", t => "入力テーブルのデータ", k => "塊の名前", m => "強調行の番号"
+reading_names Flowtract.Viewer.assumed_said : answers => "仮定した答えの全部", v => "条件の文", sr => "検証結果", x => "反例のデータ", a => "仮定した答え", k => "塊の名前", n => "表示の部分"
+reading_names Flowtract.Viewer.counterexample_input : v => "条件の文", sr => "検証結果", x => "反例のデータ", t => "入力テーブルのデータ", k => "塊の名前", rows => "行の表"
 reading_names Flowtract.Viewer.premise_there : sr => "検証結果", p => "前提のデータ"
 reading_names Flowtract.Viewer.unused_apart : sr => "検証結果", p => "前提のデータ"
 reading_names Flowtract.Viewer.shown_as_present : ts => "検証対象の状況"
@@ -592,9 +592,9 @@ reading_names Flowtract.Viewer.reasons_there : chosen => "指した条件", x =>
 reading_names Flowtract.Viewer.projects_there : list => "プロジェクトの並び", p => "プロジェクトの項目"
 reading_names Flowtract.Viewer.tree_children : g => "目的ツリーの項目", x => "下の項目"
 reading_names Flowtract.Viewer.goal_counts : g => "目的ツリーの項目"
-reading_names Flowtract.Viewer.removed_there : x => "削除された要件"
+reading_names Flowtract.Viewer.removed_there : x => "削除された要件", n => "要件の一覧", line => "要件の行"
 reading_names Flowtract.Viewer.contract_sign : x => "状況の記録", o => "印の対象"
-reading_names Flowtract.Viewer.operand_said : v => "条件の文", k => "塊の名前", x => "反例のデータ", sr => "検証結果", i => "番号", a => "原因の記録", o => "オペランドの記録"
+reading_names Flowtract.Viewer.operand_said : v => "条件の文", k => "塊の名前", x => "反例のデータ", sr => "検証結果", i => "番号", a => "原因の記録", o => "オペランドの記録", n => "原因の部分", ks => "文の中身"
 reading_names Flowtract.Viewer.contract_headline : ts => "検証対象の状況", s => "結論の印"
 reading_names Flowtract.Viewer.contract_counts : b => "件数のデータ", n => "無条件の印の件数"
 reading_names Flowtract.Viewer.contracts_carried : target => "検証対象の名前", n => "正常実行の結果", uses => "前提の分類の求め方", x => "要件のデータ", c => "条件のデータ", p => "命題の行"

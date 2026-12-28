@@ -29,8 +29,8 @@ def loose (k : Nat) : Core.Expr := .call .lt [.col k, .lit .float64 (some (.floa
 
 例: 日ごとの分割で期限が 30 日なら、文を始めた日の 28 日前の行では TRUE。 -/
 def asked (a : Aging) (i k : Nat) : Core.Expr :=
-  .ite (.call .le [.lit .date (some (.date firstDay)), .call (.lib (.time .dateOf)) [.col i]])
-    (.ite (.call .le [.call (.lib (.time .dateOf)) [.col i], .lit .date (some (.date lastDay))])
+  .ite (.call .le [.lit .date (some (.date firstDay)), .safe (.lib (.time .dateOf)) [.col i]])
+    (.ite (.call .le [.safe (.lib (.time .dateOf)) [.col i], .lit .date (some (.date lastDay))])
       (.ite (.call .lt [.call (.lib (.time .datetimeOf)) [.safe (.lib (.time (.shift .microsecond))) [.call .now [], .lit .int64 (some (.int (slack - a.kept)))]],
           .call (.lib (.time (.trunc a.unit))) [.call (.lib (.time .datetimeOf)) [.col i]]])
         (.lit .bool (some (.bool true))) (loose k)) (loose (k + 1))) (loose (k + 2))
@@ -75,10 +75,10 @@ theorem asked_true {a : Aging} (hu : [TimePart.hour, .day, .month, .year].contai
   let m := w.env.now + (slack - a.kept)
   have hu : a.unit = .hour ∨ a.unit = .day ∨ a.unit = .month ∨ a.unit = .year := by simpa using hu
   have hc : (Core.Expr.col i).eval w.env o.full r.full = .pure v := Core.cellAt_full hi
-  have hday : (Core.Expr.call (.lib (.time .dateOf)) [.col i]).eval w.env o.full r.full = .pure (some (.date (t / Core.dayMicros))) := by
+  have hday : (Core.Expr.safe (.lib (.time .dateOf)) [.col i]).eval w.env o.full r.full = .pure (some (.date (t / Core.dayMicros))) := by
     simp only [Core.Expr.eval, Core.Expr.evalList] at hc ⊢
     rw [hc]
-    refine call_pure (vs := [v]) ?_
+    refine safe_pure (vs := [v]) ?_
     rcases hv with hv | hv | hv
     all_goals
       refine one_value (w := w) rfl rfl ?_ hv
@@ -122,12 +122,12 @@ theorem asked_true {a : Aging} (hu : [TimePart.hour, .day, .month, .year].contai
     · rintro _ ⟨⟩; rfl
     · show Core.timestampMin ≤ t ∧ t ≤ Core.timestampMax
       simp only [firstDay, lastDay, Core.dayMicros, Core.timestampMin, Core.timestampMax, Core.dateMin, Core.dateMax] at *; omega
-  have c1 : (Core.Expr.call .le [.lit .date (some (.date firstDay)), .call (.lib (.time .dateOf)) [.col i]]).eval w.env o.full r.full = .pure (some (.bool true)) := by
+  have c1 : (Core.Expr.call .le [.lit .date (some (.date firstDay)), .safe (.lib (.time .dateOf)) [.col i]]).eval w.env o.full r.full = .pure (some (.bool true)) := by
     rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, Core.Expr.evalList, hday]
     refine call_pure (vs := [some (.date firstDay), some (.date (t / Core.dayMicros))]) ?_
     show Except.ok (some (Datum.bool (decide (firstDay ≤ t / Core.dayMicros)))) = _
     rw [decide_eq_true (by simp only [Core.dayMicros] at *; omega)]
-  have c2 : (Core.Expr.call .le [.call (.lib (.time .dateOf)) [.col i], .lit .date (some (.date lastDay))]).eval w.env o.full r.full = .pure (some (.bool true)) := by
+  have c2 : (Core.Expr.call .le [.safe (.lib (.time .dateOf)) [.col i], .lit .date (some (.date lastDay))]).eval w.env o.full r.full = .pure (some (.bool true)) := by
     rw [Core.Expr.eval, Core.Expr.evalList, Core.Expr.evalList, Core.Expr.evalList, hday]
     refine call_pure (vs := [some (.date (t / Core.dayMicros)), some (.date lastDay)]) ?_
     show Except.ok (some (Datum.bool (decide (t / Core.dayMicros ≤ lastDay)))) = _

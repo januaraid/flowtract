@@ -84,7 +84,9 @@ def Command.types : Command → List (List Core.SqlType)
   | .gated _ c => c.types
   | .drop .. | .assert _ | .query .. => []
 
-/-- 意味: ASSERT と RAISE の条件の値を入れる列の名前。`$` は、作者の列の名前に使えない。 -/
+/-- An author can give a column of a query this name (BigQuery ran ``SELECT x AS `$key` `` on 2026-12-28, once), so such a name alone never says where a statement comes from: `Node.asksIn` and `Node.keyedIn` do.
+
+意味: ASSERT と RAISE の条件の値を入れる列の名前。作者も、問い合わせの列に、この名前を付けられる。 -/
 def holdsColumn : String := "$holds"
 
 /-- 意味: Flowtract が計算したことを確かめる ASSERT（`guessed`）の、条件の値を入れる列の名前。 -/
@@ -96,8 +98,8 @@ def keyColumn : String := "$key"
 /-- 意味: 条件の値を確かめるノードの列の名前。 -/
 def guardColumn : String := "$guard"
 
-/-- 意味: ASSERT か RAISE か、Flowtract が確かめるために書いた ASSERT の、2 つのノードのどちらかであること。 -/
-def Node.asserts (x : Node) : Bool := match x.stmt.output with
+/-- 意味: ノードの問い合わせの出力が、`holdsColumn`、`guessColumn`、`keyColumn`、`guardColumn` のどれかの名前の列 1 つであること。ASSERT のノードは、どれもそうである。作者の問い合わせにも、そのようなものがありうる（`Node.asksIn`）。 -/
+def Node.namesCheck (x : Node) : Bool := match x.stmt.output with
   | [(n, _)] => n == holdsColumn || n == guessColumn || n == keyColumn || n == guardColumn
   | _ => false
 
@@ -124,6 +126,18 @@ def isKeyed (n : String) : Bool := keyMark.toList.isSuffixOf n.toList
 
 /-- 意味: ノード `h` の、列 `c` の条件の値を確かめるノードの名前。Flowtract が計算したことを確かめるなら `Core.isGuess`、宣言されたキーを確かめるなら `isKeyed` の成り立つ名前。 -/
 def checkName (h c : String) : String := h ++ if c = guessColumn then Core.guessMark else if c = keyColumn then keyMark else "#check"
+
+/-- 意味: 条件の値を確かめるノードの名前の、終わりのすべて（`checkName`）。どれも 6 文字である。 -/
+def checkMarks : List String := [Core.guessMark, keyMark, "#check"]
+
+/-- 意味: ノードの名前が、条件の値を確かめるノードの名前の終わり（`checkMarks`）で終わること。 -/
+def isMarked (n : String) : Bool := checkMarks.any fun m => m.toList.isSuffixOf n.toList
+
+/-- **A node of an ASSERT is told by the node beside it, not by its column.** `Command.nodes` makes a check for an ASSERT and for nothing else, under the name of the condition with a mark, and `Command.write` refuses every other name with
+such a mark; so no text of an author makes a statement look like one (`steps_marked`).
+
+意味: 文の並び `xs` の中で、`x` が、ASSERT か RAISE か、Flowtract が確かめるために書いた ASSERT の、2 つのノードのどちらかであること。 -/
+def Node.asksIn (xs : List Node) (x : Node) : Bool := x.namesCheck && (isMarked x.name || checkMarks.any fun m => xs.any (·.name == x.name ++ m))
 
 theorem ends_mark {h : String} {m k : String} (hk : k.toList.length = 6) (hm : m.toList.length = 6) :
     k.toList.isSuffixOf (h ++ m).toList = decide (k.toList = m.toList) := by
@@ -246,7 +260,7 @@ def Command.write (may : List String) (s : Names) (version : String → String) 
   if !c.fits s then noScript "statement" ("changes " ++ ", ".intercalate c.writes) "a table whose columns are known, with their types"
   if !c'.sound then noScript "statement" "has a shape that is not known" "one expression for every column, on the columns of the statement"
   if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table that is there"
-  if !(decide new.Nodup && decide vers.Nodup && decide c.writes.Nodup && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names"
+  if !(decide new.Nodup && decide vers.Nodup && (decide c.writes.Nodup && ((h :: vers).all (!isMarked ·) && c.writes.all (!·.toList.contains '#'))) && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names without #"
   .ok (ns.1, ns.2, s.after c vers new)
 
 /-- 意味: 文 1 つの翻訳。ノード、文の式を計算するノードの名前、文の後に知っていること。 -/
@@ -298,10 +312,12 @@ def Script.numbers : Nat → List Command → List Nat
 /-- 意味: 並びの最後が、次の文の一部である計算でないこと。書かれた文 1 つの `Command` の並びは、そうである。 -/
 def Script.closed (cs : List Command) : Bool := cs.getLast?.all (!·.isBeside)
 
-/-- 意味: 文の式を計算するノードの名前 `ms` のうち、`statementOf` が同じものは、書かれた同じ文のものであること。 -/
+/-- The names are distinct because `Script.steps` puts the number of the statement into those that are no table's last version, and `Command.write` takes only unused ones; the check says so once for all.
+
+意味: 文の式を計算するノードの名前 `ms` が、どれも違い、`statementOf` が同じものは、書かれた同じ文のものであること。 -/
 def Script.together (cs : List Command) (ms : List String) : Bool :=
   let l := (ms.map statementOf).zip (Script.numbers 0 cs)
-  l.all fun a => l.all fun b => a.1 != b.1 || a.2 == b.2
+  decide ms.Nodup && l.all fun a => l.all fun b => a.1 != b.1 || a.2 == b.2
 
 /-- 題名: 書かれた文の番号は、並びの途中で文が終わるなら、その前と後で違う
 
@@ -346,6 +362,18 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
     let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 
+/-- 意味: `n` が、変数の値を持つテーブルの名前であること。`@` で始まる。条件の値も、このようなテーブルに持つ。 -/
+def ofVariable (n : String) : Bool := n.toList.head? == some '@'
+
+/-- 意味: 文が値を入れる変数の名前。SET でなければ「なし」。 -/
+def Command.sets : Command → Option (List String)
+  | .set ns _ => some ns
+  | .gated _ c => c.sets
+  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ | .query .. => none
+
+/-- 意味: スクリプトの前に読む名前が `start` のとき、文の並び `cs` が値を入れる変数の、スクリプトの前の内容を読む名前が、どれも変数の名前（`ofVariable`）であること。そうでなければ、変数とテーブルを取り違えうる。 -/
+def Script.variablesApart (start : Names) (cs : List Command) : Bool := cs.all fun c => (c.sets.getD []).all fun n => ofVariable (start.now n)
+
 /-- **A script, as nodes.**
 
 意味: スクリプトを、パイプラインのノードにしたもの。
@@ -358,6 +386,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
 
 ノードと、文ごとの、式を計算するノードの名前を返す。 -/
 def Script.nodes (helpers : List String) (start : Names) (target final : String) (cs : List Command) : V (List Node × List String) := do
+  if !Script.variablesApart start cs then noScript "name" "a variable whose table has a name without @" "one name for every table and variable"
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2 && c.2 != final) &&
       (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty) then noScript "name" "a table twice" "one name for every table"
   let (ns, ms, s) ← Script.steps (target :: helpers) [] target final 0 start cs
@@ -411,6 +440,7 @@ def Names.kept (s : Names) (outs : List (String × String)) : List (String × St
 
 ノード、文ごとの、式を計算するノードの名前、スクリプトの後に分かっていることを返す。後に残るテーブルは `Names.kept` で分かる。 -/
 def Script.tables (others : List (String × String)) (start : Names) (target : String) (cs : List Command) : V (List Node × List String × Names) := do
+  if !Script.variablesApart start cs then noScript "name" "a variable whose table has a name without @" "one name for every table and variable"
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2) &&
       (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty &&
       ((target, target) :: others).all fun o => (start.cur.lookup o.1).isNone) then noScript "name" "a table twice" "one name for every table"

@@ -148,17 +148,16 @@ structure VarTypes.More (τ τ' : VarTypes) : Prop where
 theorem State.More.reading {τ τ' : VarTypes} (h : st.More P E S st') (ht : τ.More τ') (M : Meaning) :
     (M.reading (st.values τ)).Wider (M.reading (st'.values τ')) := by
   have e : definition (st'.values τ').defs = definition (st.values τ).defs := by show definition τ'.defs = definition τ.defs; rw [ht.defs]
-  refine ⟨fun f ps t vs r hr => ?_, by simp only [Meaning.reading, e], rfl, rfl, rfl, rfl, rfl, by simp only [Meaning.reading, e]⟩
+  refine ⟨fun f ps t vs r hr => ?_, by simp only [Meaning.reading, e], rfl, rfl, rfl, rfl, rfl, by simp only [Meaning.reading, e], by simp only [Meaning.reading, e]; exact fun _ _ h => h⟩
   simp only [Meaning.reading, e] at hr ⊢
   split at hr
-  · obtain ⟨h1, v, h2, h3⟩ := hr
-    refine ⟨h1, v, ?_, h3⟩
+  · refine hr.imp_left fun ⟨h1, v, h2, h3⟩ => ⟨h1, v, ?_, h3⟩
     simp only [State.values] at h2 ⊢
     split at h2
-    · rename_i n _ _ _ u w h4 h5
+    · rename_i k _ _ _ _ u w h4 h5
       cases h2
       rw [ht.type _ _ h4]
-      rcases h n with e | ⟨e, _⟩ | ⟨e, _⟩
+      rcases h k with e | ⟨e, _⟩ | ⟨e, _⟩
       · rw [e, h5]
       · rw [h5] at e; cases e
       · rw [h5] at e; cases e
@@ -191,7 +190,7 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
   constructor
   · intro u hu
     cases hu with
-    | set h1 h2 => exact ⟨_, rfl, .set (h1.wider hM hT) h2, fun _ e => by cases e; exact ⟨_, rfl⟩, nofun⟩
+    | set h1 h0 h2 => exact ⟨_, rfl, .set (h1.wider hM hT) h0 h2, fun _ e => by cases e; exact ⟨_, rfl⟩, nofun⟩
     | setOpen | setShut => exact hw.elim
     | @other c _ hu =>
       cases hu with
@@ -215,7 +214,7 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
         · exact absurd rfl hm
   · intro e hu
     cases hu with
-    | unfit h1 h2 => exact .unfit (h1.wider hM hT) h2
+    | unfit h1 h0 h2 => exact .unfit (h1.wider hM hT) h0 h2
     | setErr h1 => exact .setErr (h1.wider hM hT)
     | setOpen | setFlagErr => exact hw.elim
     | @other c _ hu =>

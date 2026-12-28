@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Rel
+import Flowtract.GoogleSql.Ground
 
 /-!
 # Flowtract.GoogleSql.Core.Grounds — why a function is taken not to fail
@@ -19,23 +20,7 @@ Limits on the size of texts, arrays and results are not failures of a function h
 A new function has to be given its grounds here: the lists go through all constructors.
 -/
 
-namespace Flowtract.GoogleSql.Core
-
-/-- 意味: 関数が失敗しないとみなす根拠の 1 つ。どれも、合理的な根拠に基づいて信頼するものであり、証明ではない。
-* `states` — 公式文書のページが、仕様の述べることをそのまま書いている。
-* `never` — 公式文書のページが、失敗しないと述べている。
-* `named` — 公式文書のページが、失敗する場合を挙げている。挙げていない場合は失敗しないとみなす。ページが、すべての場合を挙げているとは限らない。
-* `source` — 公開されている GoogleSQL の実装のファイルに、モデルが挙げた場合のほかに失敗する経路が無い。BigQuery の実装と同じとは限らない。
-* `seen` — BigQuery が結果を返すのを観測した。有限回の観測である。 -/
-inductive Ground where
-  | states (page : String)
-  | never (page : String)
-  | named (page : String)
-  | source (file : String)
-  | seen (what : String)
-  deriving DecidableEq, Repr
-
-namespace Ground
+namespace Flowtract.Ground
 
 abbrev textSource : Ground := .source "public/functions/string.cc"
 abbrev strings : Ground := .named "string_functions"
@@ -48,7 +33,11 @@ abbrev jsonSource : Ground := .source "public/functions/json.cc"
 abbrev engine : Ground := .source "reference_impl/function.cc"
 abbrev casts : Ground := .named "conversion_functions"
 
-end Ground
+abbrev callRule : Ground := .states "functions-reference"
+
+end Flowtract.Ground
+
+namespace Flowtract.GoogleSql.Core
 
 open Ground
 
@@ -185,6 +174,12 @@ def OtherFact.grounds : OtherFact → List Ground
   | .safeIpFromString => [.never "net_functions", .source "public/functions/net.cc"]
   | .ipFromString | .ipToString => [.named "net_functions", .source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.named "compression-functions", .source "public/functions/compression.cc"]
+  -- the page names two failures and no condition of success; where the published distances fail beside them, it may fail too (`DistanceKind.fits`)
+  | .mlDistance => [.named "bigqueryml-syntax-distance",
+      .seen "no failure for INT64 (the largest and the smallest value), NUMERIC (9e28 and -9e28) and BIGNUMERIC (5e38 and -5e38), with each kind of distance",
+      .seen "single runs of 2026-12-28 with FLOAT64, no failure with each kind of distance: [1e140] and [-1e140], eight components of 1e140 and of -1e140, [1e140, 1.0] and [1.0, -1e140], [1e-140] with itself (COSINE 0), and sizes of 1e150",
+      .seen "single runs of 2026-12-28 with FLOAT64 at 1e160: EUCLIDEAN and COSINE fail with \"double overflow\", MANHATTAN does not; [1e-200] with itself fails with COSINE (a zero vector); NaN and +inf give NaN or an infinite value, no failure",
+      .conservative "the page states no condition of success. For sizes above those of the rule, for NaN and infinite values, and for an identifier that only one vector has, a call may fail in the model, also where single runs did not"]
 
 /-- 意味: 引数の型ごとに分けた関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。 -/
 def TypedKind.grounds : TypedKind → List Ground
@@ -363,6 +358,8 @@ def OtherFact.strictGrounds : OtherFact → List Ground
   | .sessionUser | .host | .publicSuffix | .regDomain | .safeIpFromString => [callRule]
   | .ipFromString | .ipToString => [.states "net_functions"]
   | .compress | .decompressToBytes | .decompressToString => [callRule, .states "compression-functions"]
+  -- of the two vectors only: of a NULL as the kind of distance the page says nothing, and the entry neither
+  | .mlDistance => [.states "bigqueryml-syntax-distance"]
 
 /-- 意味: ほかの、値を定めきっていない関数が、NULL でない引数に NULL を返さないとみなす根拠。`ERROR` は値を返さない。 -/
 def OtherFact.nonNullGrounds : OtherFact → List Ground
@@ -370,6 +367,9 @@ def OtherFact.nonNullGrounds : OtherFact → List Ground
   | .sessionUser => [.states "security_functions"]
   | .ipFromString | .ipToString => [.source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.source "public/functions/compression.cc"]
+  -- "Returns NULL if either vector1 or vector2 is NULL"; the page does not say that nothing else gives NULL
+  | .mlDistance => [.named "bigqueryml-syntax-distance",
+      .seen "no NULL for vectors that are not NULL: an error for different lengths, a NULL element and an empty or a zero vector with COSINE; 0 for two empty vectors with EUCLIDEAN"]
   | .host | .publicSuffix | .regDomain | .safeIpFromString => []
 
 /-- 意味: 引数の型ごとに分けた関数が、NULL の引数に NULL を返すとみなす根拠。 -/

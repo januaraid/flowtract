@@ -1,3 +1,4 @@
+import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Tree.Zone
@@ -20,7 +21,7 @@ def knownAsks : List (List Ask) :=
     Adapter.compileStateAsks, Adapter.compileSameAsks, Adapter.versionAsks, Adapter.expirationAsks, Adapter.undeclaredExpirationAsks,
     Adapter.fullRefreshAsks, Adapter.ownMacrosAsks, GoogleSql.Tree.zoneAsks, GoogleSql.Tree.datetimeAsks, GoogleSql.Tree.keyAsks,
     Translate.inputsUnchangedAsks, Translate.rowsVisibleAsks, Translate.viewReadingAsks, Translate.materializedReadingAsks,
-    Translate.staleReadingAsks, Translate.zoneReadingAsks, Translate.operationAsks, Translate.versionAsks, Translate.defaultCollationAsks,
+    Translate.staleReadingAsks, Translate.zoneReadingAsks, Translate.operationAsks, Translate.versionAsks, Translate.droppedAsks, Translate.defaultCollationAsks,
     Translate.sqlValidityAsks, Translate.clockAsks, [Translate.sizeAsk .count], [Translate.sizeAsk .rowNumber], [Translate.sizeAsk .length] ]
 
 /-- 意味: 前提の文 `t` が、確認するよう求めること。知らない文は、それ全体を 1 つとする（日本語は無い）。 -/
@@ -82,7 +83,7 @@ def brokenKeyText : String := "the rows of a table break a key that the pipeline
 
 /-- What normal execution says more where a node declares a key. -/
 def keyedText : String :=
-  "Flowtract also puts checks of the declared keys between the statements of these nodes, and normal execution says that these checks pass: a primary key is unique and without a NULL in its columns, and the values of a foreign key occur in the table it refers to. BigQuery does not check a declared key, but may rely on it and then return other rows, so that no other proposition holds of a run in which one is broken. Flowtract puts a check after the statements that add rows to the table or change them while the key is declared or can be there from an earlier run, for a foreign key also after the statements of the script that change the table it refers to and before the first statement where another node has changed that table in this run, after the statement that declares the key, and after the last statement where another entry of the project declares the key. That no place is missed is not proved. The reason: later statements, and others who read the table at that time, may rely on it."
+  "Flowtract also puts checks of the declared keys between the statements of these nodes, and normal execution says that these checks pass: a primary key is unique and without a NULL in its columns, and the values of a foreign key occur in the table it refers to. BigQuery does not check a declared key, but may rely on it and then return other rows, so that no other proposition holds of a run in which one is broken. Flowtract puts a check after the statements that add rows to the table or change them while the key is declared or can be there from an earlier run, for a foreign key also after the statements of the script that change the table it refers to and before the first statement of every run that finds the table there, after the statement that declares the key, and after the last statement where another entry of the project declares the key. Proved for the statements as they were read: from the first check to the last statement the keys hold (Flowtract.Translate.step_keys_hold, which also names the keys it does not count). A key of a table that the pipeline writes is checked before it can be relied on, or the translation is refused. Not proved, and open: that BigQuery returns what the formal model permits where rows that a foreign key refers to reach an expiration after a check and before a later reading. The outside premises name such keys only between tables that no SQL of the pipeline writes. The reason: later statements, and others who read the table at that time, may rely on it."
 
 /-- 意味: 宣言されたキーが破られると分かっている反例に、理由として書く文。 -/
 def reasonKeyCheck : String := "on the input below the formal model permits a run whose rows break a key that the pipeline declares: BigQuery does not notice it, and may return other rows from queries that read the table"

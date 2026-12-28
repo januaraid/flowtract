@@ -253,6 +253,12 @@ def dataformStatement (strategy : Option String) (key : DeclaredKey) (partitionB
       | .columns (k :: ks) => .dataform { rest with method := .merge (k :: ks) }
       | _ => .dataform { rest with method := .insert }
 
+/-- 意味: `copy_partitions` で、整数の範囲で分割したモデルを断る理由と、その根拠。 -/
+def copyOfNumbers : Grounded String where
+  rule := "copy_partitions with an int64 column: which partition a number names is not established"
+  grounds := [.source "macros/materializations/incremental_strategy/insert_overwrite.sql (bq_copy_partitions)" Studied.Product.dbtBigquery.text,
+    .conservative "dbt names the partition by the value, and what a name that is no start of a range means was not established, so that the model is refused"]
+
 /-- The statement declaration of a dbt incremental model.
 
 意味: dbt の宣言から、更新の文を書くもとになる宣言を作る。`rest` は方法のほかの宣言、`partitions` は
@@ -273,7 +279,7 @@ def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : Li
         if rest.copied ∧ ¬ partitions.isEmpty then
           .unknown "copy_partitions together with partitions: the rows of the query outside the listed partitions are not written"
         else if rest.copied ∧ p.dataType = "int64" then
-          .unknown "copy_partitions with an int64 column: which partition a number names is not established"
+          .unknown copyOfNumbers.rule
         else .dbt { rest with method := if partitions.isEmpty then .overwriteDynamic p else .overwriteStatic p partitions }
     else if rest.copied then .unknown "copy_partitions with a strategy other than insert_overwrite and microbatch: dbt stops"
     else .dbt { rest with method := .merge (match key with

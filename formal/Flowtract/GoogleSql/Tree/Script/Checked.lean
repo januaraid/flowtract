@@ -961,12 +961,14 @@ def endsAll {σ : Type} (W : World α σ) : List (Flow α) → σ → Out σ →
 /-- **What the jobs can do, the statements written for them can do.** `P`: the names that only the list uses. `start`: what is known of the tables before the first job.
 
 意味: 文と条件がすること `W` が、読んだものの結果であり、`P` の名前のテーブルが前に無く、テーブルについて `start` の言うとおり（`KnownTables.Hold`）なら、スクリプトの並び `rs` が成功して終わる結果は、
-読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。 -/
+読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。どちらでも、文の後、次の文までに、
+`G` の許す行が消えていてよい。`ws` が値を入れる変数の値は、`G` の許す行ではない（`SteadyValues`）。 -/
 def JobsPermit (P : String → Bool) (start : KnownTables) (rs : List (Flow (Reading α))) (ws : List (Meaning × VarTypes × Original)) : Prop :=
-  ∀ (E : String → Option Bool) (S : Meaning → Tables) (W : World (Reading α) State) (s : State), (readings α).Does E S W → (∀ M n r, P n = true → ¬ S M n r) →
+  ∀ (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Core.Value → Prop) (W : World (Reading α) State) (s : State), (readings α).Does E S G W →
+    SteadyValues G ws → (∀ M n r, P n = true → ¬ S M n r) →
     (∀ n, P n = true → s.lookup n = none) → start.Hold E S s →
-    (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Ev E S s ws (t', none) ∧ t.More P E S t') ∧
-      ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s ws (t', some e)
+    (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Wears E S G s ws (t', none) ∧ t.More P E S t') ∧
+      ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Wears E S G s ws (t', some e)
 
 /-- 意味: ジョブごとの、並びと、その要素ごとに読んだ文。 -/
 abbrev ReadJob (α : Type) := List (Control.Op α) × List (List ReadStmt)
@@ -1021,15 +1023,15 @@ theorem checkJobs_ok {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) 
     ∀ {js : List (ReadJob α)} {j : Nat} {p : Stand} {ps : List (Flow α)} {Ms : List Meaning}, checkJobs names tables j p js = true →
       Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js → Ms.length = (stmtsOf js).length → (∀ M ∈ Ms, Truths M) →
       ∃ rs, JobsRead M0 Ms ps js rs ∧
-        ∀ {name : Nat → String} {E : String → Option Bool} {S : Meaning → Tables} {W : World (Reading α) State} {s s' : State} {f : Flags}, (readings α).Does E S W →
-          (∀ M n r, P n = true → ¬ S M n r) → p.place.Now name P E S s s' f →
-          (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Ev E S s' (entries Ms (stmtsOf js)) (t', none) ∧ t.More P E S t') ∧
-            ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s' (entries Ms (stmtsOf js)) (t', some e)
+        ∀ {name : Nat → String} {E : String → Option Bool} {S : Meaning → Tables} {G : Meaning → String → List Core.Value → Prop} {W : World (Reading α) State} {s s' : State} {f : Flags}, (readings α).Does E S G W →
+          SteadyValues G (entries Ms (stmtsOf js)) → (∀ M n r, P n = true → ¬ S M n r) → p.place.Now name P E S s s' f →
+          (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Wears E S G s' (entries Ms (stmtsOf js)) (t', none) ∧ t.More P E S t') ∧
+            ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Wears E S G s' (entries Ms (stmtsOf js)) (t', some e)
   | [], j, p, ps, Ms, _, hp, _, _ => by
     cases ps with
     | cons => exact hp.elim
     | nil =>
-      refine ⟨[], rfl, fun _ _ hi => ⟨fun t h => ?_, fun t h => nomatch h⟩⟩
+      refine ⟨[], rfl, fun _ _ _ hi => ⟨fun t h => ?_, fun t h => nomatch h⟩⟩
       cases h
       exact ⟨_, by cases Ms <;> exact .done, hi.more⟩
   | x :: js, j, p, ps, Ms, h, hp, hl, hT => by
@@ -1048,24 +1050,28 @@ theorem checkJobs_ok {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) 
         obtain ⟨r, a3, a4⟩ := flat_reads M0 h0 (withMeanings_length.trans (checkOps_length hq))
         obtain ⟨rs, b1, b2⟩ := checkJobs_ok hN hA M0 h hp (Ms := Ms.drop x.2.flatten.length) (by rw [List.length_drop]; omega) fun M h => hT M (List.mem_of_mem_drop h)
         have hF : ∀ i, P ((names j).name i) = true := fun i => by rw [← hA j, Added.Names.added, (hN j).flag i]; rfl
-        refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {name E S W s s' f} hR hP hi => ?_⟩
+        refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {name E S G W s s' f} hR hv hP hi => ?_⟩
         have hi := place_next hi hF fun i hn => by have := hm _ hn; rw [(hN j).flag i] at this; cases this
         unfold AllOf at a2; rw [hA j] at a2
-        obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
-        rw [e0, entries_app]
+        obtain ⟨c1, c2⟩ := Control.flat_permits (W := W) a4 s fun _ => false
+        rw [e0, entries_app] at hv ⊢
+        rw [SteadyValues, List.map_append] at hv
+        have v0 : Place.vars (Stand.place { p with flags := [], vars := [] }) |>.Steady G := fun _ _ h => by cases h
+        have v1 : SteadyValues G _ := fun w hw => hv w (List.mem_append_left _ hw)
+        have v2 : SteadyValues G _ := fun w hw => hv w (List.mem_append_right _ hw)
         refine ⟨fun t ht => ?_, fun t ht => ?_⟩
         · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
-          obtain ⟨f', h1⟩ := (c1 u).2 h1
-          obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
-          obtain ⟨t', d3, d4⟩ := (b2 hR hP d2).1 t h2
-          exact ⟨t', ev_app d1 d3, d4⟩
+          obtain ⟨f', h1⟩ := c1 u h1
+          obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj v0 v1 hi h1
+          obtain ⟨t', d3, d4⟩ := (b2 hR v2 hP d2).1 t h2
+          exact ⟨t', wears_app d1 d3, d4⟩
         · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
-          · obtain ⟨t', e, d1⟩ := a2.ok hP hF hR (hN j).inj hi (c2.2 ⟨u, h1⟩)
-            exact ⟨t', e, ev_stop d1⟩
-          · obtain ⟨f', h1⟩ := (c1 u).2 h1
-            obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
-            obtain ⟨t', e, d3⟩ := (b2 hR hP d2).2 t h2
-            exact ⟨t', e, ev_app d1 d3⟩
+          · obtain ⟨t', e, d1⟩ := a2.ok hP hF hR (hN j).inj v0 v1 hi (c2 ⟨u, h1⟩)
+            exact ⟨t', e, wears_stop d1⟩
+          · obtain ⟨f', h1⟩ := c1 u h1
+            obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj v0 v1 hi h1
+            obtain ⟨t', e, d3⟩ := (b2 hR v2 hP d2).2 t h2
+            exact ⟨t', e, wears_app d1 d3⟩
       · cases h
 
 /-- **What the scripts of the jobs become is determined.**
@@ -1087,24 +1093,24 @@ theorem jobsRead_unique {M0 : Meaning} : ∀ {ps : List (Flow α)} {js : List (R
 /-! ### Without a branch the list is the script -/
 
 /-- 意味: 分岐の無い並びの結果 `o` で、読んだ文が、同じ状態で終わりうること。 -/
-def Same (E : String → Option Bool) (S : Meaning → Tables) (s : State) (ws : List (Meaning × VarTypes × Original)) : Option (State × Flags) → Prop
-  | some (t, _) => Original.Ev E S s ws (t, none)
-  | none => ∃ t e, Original.Ev E S s ws (t, some e)
+def Same (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Core.Value → Prop) (s : State) (ws : List (Meaning × VarTypes × Original)) : Option (State × Flags) → Prop
+  | some (t, _) => Original.Wears E S G s ws (t, none)
+  | none => ∃ t e, Original.Wears E S G s ws (t, some e)
 
-variable {E : String → Option Bool} {S : Meaning → Tables} {W : World (Reading α) State}
+variable {E : String → Option Bool} {S : Meaning → Tables} {G : Meaning → String → List Core.Value → Prop} {W : World (Reading α) State}
 
 theorem same_app {s : State} {ws us : List (Meaning × VarTypes × Original)} {R : Option (State × Flags) → Prop} {Q : State × Flags → Option (State × Flags) → Prop}
-    (h1 : ∀ o, R o → Same E S s ws o) (h2 : ∀ x o, Q x o → Same E S x.1 us o) {o} (h : Control.follow R Q o) : Same E S s (ws ++ us) o := by
+    (h1 : ∀ o, R o → Same E S G s ws o) (h2 : ∀ x o, Q x o → Same E S G x.1 us o) {o} (h : Control.follow R Q o) : Same E S G s (ws ++ us) o := by
   rcases h with ⟨rfl, h⟩ | ⟨x, h, h3⟩
-  · obtain ⟨t, e, h⟩ := h1 _ h; exact ⟨t, e, ev_stop h⟩
+  · obtain ⟨t, e, h⟩ := h1 _ h; exact ⟨t, e, wears_stop h⟩
   · have h4 := h2 _ _ h3
     cases o with
-    | none => obtain ⟨t, e, h4⟩ := h4; exact ⟨t, e, ev_app (h1 _ h) h4⟩
-    | some => exact ev_app (h1 _ h) h4
+    | none => obtain ⟨t, e, h4⟩ := h4; exact ⟨t, e, wears_app (h1 _ h) h4⟩
+    | some => exact wears_app (h1 _ h) h4
 
 theorem straight_stmts (a : α) (k : List (Control.Op (Reading α))) (us : List (Meaning × VarTypes × Original)) : ∀ (es : List ReadStmt) (Ms : List Meaning), Ms.length = es.length →
-      ∀ {E S} {W : World (Reading α) State}, (readings α).Does E S W → (∀ x o, Control.Op.Run W k x o → Same E S x.1 us o) →
-        ∀ x o, Control.Op.Run W ((partsRead false a (Ms.zip es)).map (.run none) ++ k) x o → Same E S x.1 (entries Ms es ++ us) o
+      ∀ {E S G} {W : World (Reading α) State}, (readings α).Does E S G W → (∀ x o, Control.Op.Run W k x o → Same E S G x.1 us o) →
+        ∀ x o, Control.Op.Run W ((partsRead false a (Ms.zip es)).map (.run none) ++ k) x o → Same E S G x.1 (entries Ms es ++ us) o
   | [], Ms, _ => fun _ hk => by cases Ms <;> exact hk
   | e :: es, [], hl => by cases hl
   | e :: es, M :: Ms, hl => by
@@ -1115,7 +1121,7 @@ theorem straight_stmts (a : α) (k : List (Control.Op (Reading α))) (us : List 
     simp only [Control.Op.Ends, Control.opened] at ho
     obtain ⟨t, ⟨y, h3, rfl⟩, rfl⟩ := ho
     cases y with
-    | on t => exact one_step (hR.on _ _ _ one h3)
+    | on t => obtain ⟨u, h4, h5⟩ := hR.on _ _ _ one h3; exact .next h4 h5 .done
     | fail t => obtain ⟨d, h4⟩ := hR.fail _ _ _ one h3; exact ⟨_, d, .stop h4⟩
 
 theorem straight_length {β : Type} : ∀ {ops : List (Control.Op α)} {gs : List (List β)}, straight ops gs = true → gs.length = ops.length
@@ -1131,7 +1137,7 @@ theorem straight_length {β : Type} : ∀ {ops : List (Control.Op α)} {gs : Lis
   | .flag .. :: _, _, h => by cases h
 
 theorem straight_ok (M0 : Meaning) : ∀ {ops : List (Control.Op α)} {gs : List (List ReadStmt)} {Ms : List Meaning}, straight ops gs = true → Ms.length = gs.flatten.length →
-    ∀ {E S} {W : World (Reading α) State}, (readings α).Does E S W → ∀ x o, Control.Op.Run W (allReads M0 ops (withMeanings Ms gs)) x o → Same E S x.1 (entries Ms gs.flatten) o
+    ∀ {E S G} {W : World (Reading α) State}, (readings α).Does E S G W → ∀ x o, Control.Op.Run W (allReads M0 ops (withMeanings Ms gs)) x o → Same E S G x.1 (entries Ms gs.flatten) o
   | [], [], Ms, _, _ => fun _ x o h => by cases h; cases Ms <;> exact .done
   | [], _ :: _, _, h, _ => by cases h
   | .run none a :: ops, es :: gs, Ms, h, hl => by
@@ -1157,9 +1163,9 @@ theorem straight_ok (M0 : Meaning) : ∀ {ops : List (Control.Op α)} {gs : List
 
 theorem straightJobs_ok (M0 : Meaning) : ∀ {js : List (ReadJob α)} {ps : List (Flow α)} {Ms : List Meaning}, (js.all fun x => straight x.1 x.2) = true →
     Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js → Ms.length = (stmtsOf js).length →
-    ∃ rs, JobsRead M0 Ms ps js rs ∧ ∀ {E S} {W : World (Reading α) State} {s : State}, (readings α).Does E S W →
-      (∀ t, endsAll W rs s (.on t) → Original.Ev E S s (entries Ms (stmtsOf js)) (t, none)) ∧
-        ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s (entries Ms (stmtsOf js)) (t', some e)
+    ∃ rs, JobsRead M0 Ms ps js rs ∧ ∀ {E S G} {W : World (Reading α) State} {s : State}, (readings α).Does E S G W →
+      (∀ t, endsAll W rs s (.on t) → Original.Wears E S G s (entries Ms (stmtsOf js)) (t, none)) ∧
+        ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Wears E S G s (entries Ms (stmtsOf js)) (t', some e)
   | [], ps, Ms, _, hp, _ => by
     cases ps with
     | cons => exact hp.elim
@@ -1172,22 +1178,22 @@ theorem straightJobs_ok (M0 : Meaning) : ∀ {js : List (ReadJob α)} {ps : List
       obtain ⟨h1, h⟩ := Bool.and_eq_true_iff.1 (List.all_cons ▸ h)
       have e0 : stmtsOf (x :: js) = x.2.flatten ++ stmtsOf js := rfl
       rw [e0, List.length_append] at hl
-      have a2 := fun {E S W} => @straight_ok _ M0 _ _ (Ms.take x.2.flatten.length) h1 (by rw [List.length_take]; omega) E S W
+      have a2 := fun {E S G W} => @straight_ok _ M0 _ _ (Ms.take x.2.flatten.length) h1 (by rw [List.length_take]; omega) E S G W
       obtain ⟨r, a3, a4⟩ := flat_reads M0 h0 (withMeanings_length.trans (straight_length h1))
       obtain ⟨rs, b1, b2⟩ := straightJobs_ok M0 h hp (Ms := Ms.drop x.2.flatten.length) (by rw [List.length_drop]; omega)
-      refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {E S W s} hR => ?_⟩
-      obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
+      refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {E S G W s} hR => ?_⟩
+      obtain ⟨c1, c2⟩ := Control.flat_permits (W := W) a4 s fun _ => false
       rw [e0, entries_app]
       refine ⟨fun t ht => ?_, fun t ht => ?_⟩
       · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
-        obtain ⟨f', h1⟩ := (c1 u).2 h1
-        exact ev_app (a2 hR _ _ h1) ((b2 hR).1 t h2)
+        obtain ⟨f', h1⟩ := c1 u h1
+        exact wears_app (a2 hR _ _ h1) ((b2 hR).1 t h2)
       · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
-        · obtain ⟨t', e, d1⟩ := a2 hR _ _ (c2.2 ⟨u, h1⟩)
-          exact ⟨t', e, ev_stop d1⟩
-        · obtain ⟨f', h1⟩ := (c1 u).2 h1
+        · obtain ⟨t', e, d1⟩ := a2 hR _ _ (c2 ⟨u, h1⟩)
+          exact ⟨t', e, wears_stop d1⟩
+        · obtain ⟨f', h1⟩ := c1 u h1
           obtain ⟨t', e, d3⟩ := (b2 hR).2 t h2
-          exact ⟨t', e, ev_app (a2 hR _ _ h1) d3⟩
+          exact ⟨t', e, wears_app (a2 hR _ _ h1) d3⟩
 
 /-! ### Both -/
 
@@ -1210,9 +1216,9 @@ theorem jobs_permit {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) {
     ∃ rs, JobsRead M0 Ms ps js rs ∧ JobsPermit P start rs (entries Ms (stmtsOf js)) := by
   rcases h with h | h
   · obtain ⟨rs, h1, h2⟩ := straightJobs_ok M0 h hp hl
-    exact ⟨rs, h1, fun E S W s hR _ _ _ => ⟨fun t ht => ⟨t, (h2 hR).1 t ht, fun _ => .inl rfl⟩, (h2 hR).2⟩⟩
+    exact ⟨rs, h1, fun E S G W s hR _ _ _ _ => ⟨fun t ht => ⟨t, (h2 hR).1 t ht, fun _ => .inl rfl⟩, (h2 hR).2⟩⟩
   · obtain ⟨rs, h1, h2⟩ := checkJobs_ok hN hA M0 h hp hl hT
-    refine ⟨rs, h1, fun E S W s hR hP hs ht => h2 (name := (names 0).name) (f := fun _ => false) hR hP ⟨fun _ => .inl rfl, fun i => hs _ ?_, fun n hn _ => hs n hn, nofun, .empty fun _ => rfl, ht⟩⟩
+    refine ⟨rs, h1, fun E S G W s hR hv hP hs ht => h2 (name := (names 0).name) (f := fun _ => false) hR hv hP ⟨fun _ => .inl rfl, fun i => hs _ ?_, fun n hn _ => hs n hn, nofun, .empty fun _ => rfl, ht⟩⟩
     rw [← hA 0, Added.Names.added, (hN 0).flag i]; rfl
 
 end Flowtract.GoogleSql.Tree

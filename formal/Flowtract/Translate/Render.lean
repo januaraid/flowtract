@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
+import Flowtract.Translate.Signature
 
 /-!
 # Flowtract.Translate.Render — how a translation is written
@@ -318,6 +319,13 @@ def contractAsk (callee index constant : String) : Ask :=
     more := "The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed."
     moreJa := "契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" }
 
+/-- 意味: プロジェクトが契約を述べていない `VECTOR_SEARCH` について、BigQuery の文書から取った性質（`ContractDecl.builtin`）について確認すること。`callee` は契約の名前。 -/
+def madeAsk (callee : String) : Ask :=
+  { en := "The project states no contract for VECTOR_SEARCH, so Flowtract takes two properties of the calls of one shape (" ++ callee ++ ") from the BigQuery documentation (reference page \"Search functions\", VECTOR_SEARCH), and no further one. Every row of its result pairs one row of the query table (query) with one row of the base table (base), with all their columns unchanged, and has a FLOAT64 distance. One row of the query table is in at most top_k rows: 10 where the call does not give it; where its value is no constant of 1 or more, no limit is taken. Below, \"the contract\" means these properties and the shape of the call."
+    ja := "プロジェクトは VECTOR_SEARCH の契約を述べていないので、1 つの形の呼び出し（" ++ callee ++ "）について、BigQuery の文書（検索関数のページの VECTOR_SEARCH）から取った 2 つの性質だけを仮定する。結果のどの行も、検索の表の 1 行（query）と、探される表の 1 行（base）とを、すべての列が変わらないまま組にしたもので、FLOAT64 の distance を持つ。検索の表の 1 行が現れるのは、多くても top_k 行である。呼び出しに書いていなければ 10 行とし、値が 1 以上の定数でなければ、上限を仮定しない。以下で「契約」というのは、これらの性質と、呼び出しの形のことである。"
+    more := "The project declared nothing here. Not taken: that the rows are the nearest ones (a search that uses a vector index is approximate, and only one by brute force is exact), how many rows there are at least, what the distance is and of which kind (where the call does not give distance_type and an index is used, that of the index counts), which column of the query table is searched with where the call does not give query_column_to_search, that BigQuery accepts the base table (the page limits what a query given as the base may do), that equal calls give equal rows, and that a call succeeds. The limit used is the top_k that the conversion reads in the call; no theorem of Flowtract states this from the text of the statement to the result. A verification needs that a call succeeds for normal execution, so it is established only with an external contract that the project states for VECTOR_SEARCH."
+    moreJa := "ここについて、プロジェクトは何も宣言していない。次のことは仮定していない：最も近い行であること（ベクトル索引を使う検索は近似であり、正確なのは総当たりの検索だけである）、行数の下限、distance の値と種類（distance_type を渡さず、索引が使われるときは、索引の種類になる）、query_column_to_search を渡さないときに検索の表のどの列が使われるか、探される表を BigQuery が受け付けること（文書は、探される表として書く問い合わせに制限を設けている）、同じ呼び出しが同じ行を返すこと、呼び出しが成功すること。使う上限は、変換が呼び出しから読み取った top_k の値であり、これを SQL の文から結果まで通して述べた定理は無い。正常実行の証明には、呼び出しが成功することが要るので、検証が成立するのは、プロジェクトが VECTOR_SEARCH の外部契約を述べたときだけである。" }
+
 /-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果にほかの列が無いこと、列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
   { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with exactly these names, upper and lower case included, and no other column, " ++
@@ -368,7 +376,7 @@ def sameAsk (run : Bool) (names : Option String) : Ask :=
 
 /-- 意味: `GoogleSql.Tree.onceRule` の日本語。 -/
 def onceRuleJa : String :=
-  "FROM の項目、MERGE の元の表、SELECT の一覧の別名のどれかで、1 つの行について一度計算した値は、文のどこで読んでも同じである。NULLIF、CASE、IN、BETWEEN が 2 回以上使う値も、1 つである。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。"
+  "FROM の項目、MERGE の元の表、SELECT の一覧の別名のどれかで、1 つの行について一度計算した値は、文のどこで読んでも同じである。NULLIF、CASE、IN、BETWEEN が 2 回以上使う値も、1 つである。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。そのような関数を呼ぶ項目を結合すると、相手の行ごとに計算し直すので、値は行ごとに違いうる。ただし、1 回だけ計算することを、このノードの別の前提が述べているときを除く。"
 
 /-- 意味: `GoogleSql.Tree.onceGround` の日本語。 -/
 def onceGroundJa : String := "一度計算した値が同じであることを、このとおりに述べる BigQuery の文書は無い。RAND と GENERATE_UUID について、有限回の実行で見た。"
@@ -396,9 +404,9 @@ def readingAsk (run : Bool) : Ask :=
     moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
 
 /-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。スクリプトの
-作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。表を受け取る形の列は、変換されない。 -/
+作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。作る文を述べる契約では、その文の書いた型と比べる（`WrittenTypes.Agrees`）。表を受け取る形の列は、変換されない。 -/
 def ContractDecl.takesTyped (c : ContractDecl) : Bool :=
-  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn
+  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn && (definitionOf? c.callee.variant).isNone
 
 /-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言した型か、渡される型そのものであること。宣言した型なら、型の違う値は、変換してから渡される。 -/
 def typesAsk (types : String) : Ask :=
@@ -407,14 +415,44 @@ def typesAsk (types : String) : Ask :=
     more := "Where the SQL passes a value of another type, for example an INT64 for a FLOAT64, the model hands over the converted value, as BigQuery does for a declared type. A parameter of ANY TYPE gets the value as the SQL passes it, and the function can answer otherwise. If this is the only contract for the function, a CAST around the argument makes sure of the type."
     moreJa := "SQL が別の型の値を渡す所では（例えば FLOAT64 に INT64）、モデルは、変換した値を渡す。宣言した型についての BigQuery と同じである。ANY TYPE の引数は、SQL が渡したままの値を受け取るので、関数は違う結果を返しうる。関数の契約がこの 1 つだけなら、引数を CAST で囲めば、型は確かになる。" }
 
-/-- 意味: 契約の定数の引数を書いたもの。名前があれば `名前 => 型`、無ければ型。 -/
+/-- 意味: 契約の定数の引数を書いたもの。名前があれば `名前 => 型`、無ければ型。契約が値も述べていれば、型の後に、その値を続ける。例: `top_k => INT64 = 5`、
+`STRUCT<flatten_json_output BOOL> (flatten_json_output = TRUE)`。 -/
 def ContractDecl.constantTexts (c : ContractDecl) : String :=
-  ", ".intercalate (c.consts.zipIdx.map fun (t, i) => (match c.options.getD i "" with | "" => "" | n => n ++ " => ") ++ t.text)
+  ", ".intercalate (c.consts.zipIdx.map fun (t, i) => (match c.options.getD i "" with | "" => "" | n => n ++ " => ") ++ t.text ++
+    String.join ((c.fixed.filter (·.arg = i)).map fun x =>
+      if x.field = "" then " = " ++ x.value.show else " (" ++ x.field ++ " = " ++ x.value.show ++ ")"))
 
-/-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型だけを述べ、値は見ないこと。 -/
+/-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型と、書いてある値のほかは決めないこと。 -/
 def constantsAsk (constants : String) : Ask :=
-  { en := "The contract fixes only the types of the constant arguments, not their values: [" ++ constants ++ "]. What it says has to hold for the values that the SQL gives: with another value, the function can return other rows, columns or types."
-    ja := "契約が決めているのは、定数の引数の型だけで、値ではない：[" ++ constants ++ "]。契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
+  { en := "The contract fixes the types of the constant arguments, and a value only where one is written after the type: [" ++ constants ++ "]. What it says has to hold for all the values that the SQL gives where no value is written: with another value, the function can return other rows, columns or types."
+    ja := "契約が決めているのは、定数の引数の型と、型の後に書いてある値だけである：[" ++ constants ++ "]。値を書いていない引数については、契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
+
+/-- 意味: ファイルを読み込む JavaScript の関数の契約について、加えて確認すること。 -/
+def libraryAsk : Ask :=
+  { en := "The function loads files (OPTIONS (library = …)), of which only the addresses are known. In every run each address holds the file the contract was written for: whoever can write there can change what the function does, and neither the SQL nor the contract changes then."
+    ja := "この関数はファイルを読み込む（OPTIONS (library = …)）。分かっているのは、その場所だけである。どの実行でも、それぞれの場所に、契約を書いたときと同じ内容のファイルがある。そこに書き込める人は、関数のすることを変えられ、そのとき SQL も契約も変わらない。" }
+
+/-- 意味: 契約の相手が、ファイルを読み込む JavaScript の一時的な関数であること。 -/
+def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn && "library ".toList.isPrefixOf c.callee.variant.toList
+
+/-- 意味: 関数や手続きの名前だけに結び付く契約について、加えて確認すること。 -/
+def namedAsk : Ask :=
+  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and Flowtract sees no statement in the project that makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says. If it is a function, confirm also that it, and every function it calls, reads no table or view that this pipeline writes: no external contract may be stated about data that the pipeline makes itself."
+    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、それを作る文は、プロジェクトに見つからない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。関数であれば、その関数も、それが呼ぶどの関数も、このパイプラインが書くテーブルやビューを読まないことも確認する。パイプラインが自分で作るデータについて、契約を述べることはできないためである。" }
+
+/-- 意味: 関数を作る文を述べる契約について、加えて確認すること。文が同じままでも、関数のすることは変わりうる。 -/
+def definedAsk : Ask :=
+  { en := "The contract states the statement that makes the function, and a contract with another statement is refused. The function can still change while that statement stays the same: through the functions its body calls, the content of the tables it reads, the files it loads (OPTIONS (library = …)), and the code behind a connection (a remote function). Confirm that it does what the contract says with what these hold in every run."
+    ja := "契約は、関数を作る文を述べており、文の違う契約は断られる。それでも、文が同じまま、関数のすることは変わりうる。本体が呼ぶ関数、読むテーブルの内容、読み込むファイル（OPTIONS (library = …)）、接続の先のコード（リモート関数）が変わるときである。どの実行でも、それらがそのときに持つものについて、関数が契約のとおりであることを確認する。" }
+
+/-- 意味: 契約 `c` が述べる、関数を作る文が、型を書いていないところと、契約の述べる型（`WrittenTypes.open`）。文を述べていないか、文が型をすべて書いていれば、空。 -/
+def ContractDecl.openTypes (c : ContractDecl) : List String :=
+  (((definitionOf? c.callee.variant).bind signature?).map (·.open c)).getD []
+
+/-- 意味: 関数を作る文が型を書いていないところ `places` について、加えて確認すること。ほかの型は、変換が文と比べた。 -/
+def openTypesAsk (places : String) : Ask :=
+  { en := "The statement does not write every type, and Flowtract cannot compare what it leaves out. The function has these types there: [" ++ places ++ "]. For a parameter of ANY TYPE, every call in the SQL to which Flowtract applies this contract passes exactly this type, the names of the fields of a STRUCT included, and no value that would have to be converted; for a result, the function gives exactly this type, or exactly these columns with their names and order."
+    ja := "文は、型のすべてを書いてはおらず、書いていないところを Flowtract は比べられない。関数の型は、そこでは次のとおりである：[" ++ places ++ "]。ANY TYPE の引数には、SQL の中の、Flowtract がこの契約を使うどの呼び出しも、ちょうどこの型の値（STRUCT の項目の名前も含む）を渡し、変換の要る値を渡さない。結果については、関数が、ちょうどこの型か、ちょうどこの名前と順序の列を返す。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -425,18 +463,22 @@ def projectAsk : Ask :=
 def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
   (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
 
+/-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、関数を作る文を `variant` に述べていないこと。BigQuery の関数とモデルは入らない。 -/
+def ContractDecl.byName (c : ContractDecl) : Bool := (definitionOf? c.callee.variant).isNone && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
+
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
-  contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
-      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
+  (if c.made then madeAsk c.callee.variant else
+    contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
+      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant) ::
     ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば値を見ないことを、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -452,8 +494,13 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
     (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
-    (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_⟩
+    (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
+    (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
+    ((definitionOf? c.callee.variant).isSome = true → definedAsk ∈ contractAsks h r c) ∧
+    (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
+    (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
+    (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
@@ -570,7 +617,7 @@ def readingJson (x : InputNames) : Json :=
   .obj [("table", .str x.table), ("text", .str x.sentence),
     ("names", .arr (x.standsFor.map fun y => .obj [("name", .str y.1), ("statement", .str y.2)]))]
 
-def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
+def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length (d.contracts.filter fun c => !c.made).length (d.contracts.filter (·.made)).length
 
 /-- 意味: 契約の定数の名前。無ければ空。 -/
 def Delivered.contractsConstant (d : Delivered) : String := d.constants.contracts.getD ""
@@ -589,7 +636,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("sources", .arr (d.inputs.map sourceJson)),
     ("states", .arr (d.states.map sourceJson)),
     ("contracts", .arr (d.contracts.map (·.toJson))),
-    ("unusedContracts", .arr (d.unusedContracts.map (·.toJson))),
+    ("unusedContracts", .arr ((d.unusedContracts.filter (!·.made)).map (·.toJson))),
     ("generatedPremises", .arr <| (d.premises.map fun p =>
       .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
       if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),

@@ -176,9 +176,11 @@ theorem Counterexample.world_day {n : String} (hn : (cx.clock n).isSome) (b b' :
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hn
   simp only [Counterexample.world, hc, Option.getD_some]
 
-/-- What a stated cause with an expression is, in either evaluation. -/
+/-- What a stated cause with an expression is, in either evaluation. In the evaluation at the written places the choices `st'` are those of the run that shows what the data say. -/
 theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : (m.nodes.map (·.1)).Nodup) (hc : cx.cause = some c)
     (hx : c.at_.expr ≠ none) (other : RunWorld) : ∃ (op : Rel) (e : Expr) (db' : Database),
+      (cx.reference = .early → Closure.RunReaches (cx.world other) m.nodes st cx.db c.node db') ∧
+      (cx.reference = .written → ∃ st', (∀ w, cx.WrittenShows m (cx.world w) st') ∧ Closure.Reached (cx.world other) m.nodes st' cx.db c.node db') ∧
       Closure.placeIn (cx.planOf m c.node) c.at_ = some (op, e) ∧
       (c.at_.sub, c.at_.err) ∈ e.raised ((cx.world other).env c.node) [] c.at_.row ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
@@ -186,14 +188,15 @@ theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : 
   cases hr : cx.reference with
   | early =>
     simp only [Counterexample.planOf, hr]
-    exact Closure.causes_place _ _ _ _ _ hd c (((hp.shows other).2 c hc).2 hr) hx
+    obtain ⟨op, e, db', h1, h2⟩ := Closure.causes_place _ _ _ _ _ hd c (((hp.shows other).2 c hc).2 hr) hx
+    exact ⟨op, e, db', fun _ => h1, nofun, h2⟩
   | written =>
     simp only [Counterexample.planOf, hr]
     obtain ⟨st', hw⟩ := hp.written hr
     have h1 := hw other
     simp only [Counterexample.WrittenShows, ((hp.shows other).2 c hc).1] at h1
-    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2.1 c hc) hx
-    exact ⟨op, e, db', h2, h3, h4, h5⟩
+    obtain ⟨p, op, e, db', h0, hp1, h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2.1 c hc) hx
+    exact ⟨op, e, db', nofun, fun _ => ⟨st', hw, h0⟩, hp1 ▸ h2, h3, h4, h5⟩
 
 /-- 題名: 確認された反例が示す失敗する呼び出しは、書いていない実行日や答えが何であっても、示した値のオペランドで呼ばれ、示した種類のエラーになる
 
@@ -216,7 +219,7 @@ theorem callOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some c)
   simp only [Counterexample.callOf, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hk
   obtain ⟨⟨hd, ht⟩, ⟨f, es⟩, ⟨⟨op, e⟩, hpl, hcall⟩, hday, vs, hvs, rfl⟩ := hk
   have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeIn, h] at hpl
-  obtain ⟨op', e', _, h1, h2, -⟩ := hp.place hd hc hx other
+  obtain ⟨op', e', _, -, -, h1, h2, -⟩ := hp.place hd hc hx other
   rw [hpl] at h1; cases h1
   have hv : Expr.valuesOn ((cx.world other).env c.node) [] c.at_.row es = some vs := by
     rw [← hvs]
@@ -238,7 +241,7 @@ theorem sourceOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some 
     decide_eq_true_eq] at hn
   obtain ⟨hd, ⟨⟨op, e⟩, hpl, hs⟩, hout⟩ := hn
   have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeIn, h] at hpl
-  obtain ⟨op', e', db', h1, -, h3, h4⟩ := hp.place hd hc hx base
+  obtain ⟨op', e', db', -, -, h1, -, h3, h4⟩ := hp.place hd hc hx base
   rw [hpl] at h1; cases h1
   obtain ⟨t, ht, r⟩ := h3 n hs
   exact ⟨t, (h4 n hout).symm.trans ht, r⟩

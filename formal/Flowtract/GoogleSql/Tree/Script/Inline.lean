@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
+import Flowtract.GoogleSql.Tree.Script.Body
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Inline — the calls of functions a script defines
@@ -157,9 +158,6 @@ structure ScopeFun where
 /-- 意味: ジョブの後にも残る関数の、名前の 3 つの部分。一時的な関数では「なし」。例: `p.d.f` では `p`、`d`、`f`。 -/
 def lastingParts? (name : String) : Option (String × String × String) := if ':' ∈ name.toList then none else GoogleSql.Analyzer.nameParts? name
 
-/-- 意味: 残る関数を、パスの形（`p.d.f`）で引ける場所に登録するときのグループ名。 -/
-def routineGroup (project dataset : String) : String := "FlowtractRoutine:" ++ project ++ "." ++ dataset
-
 /-- 意味: 解析器の答えの中での、関数の名前。残る関数には、1 つの引用符で囲んだ形の呼び出しと、パスの形の呼び出しの 2 つがある。 -/
 def ScopeFun.answered (f : ScopeFun) : List String :=
   (scriptGroup ++ ":" ++ f.name) :: ((lastingParts? f.name).map fun (p, d, n) => routineGroup p d ++ ":" ++ n).toList
@@ -194,6 +192,14 @@ def templateNote (name : String) : String :=
 def namedIn (fs : List ScopeTemplate) (sql : String) : List ScopeTemplate :=
   let ts := tokensSeen sql.toList
   fs.filter fun f => [f.name, (lastingParts? f.name).elim f.name (·.2.2)].any fun n => ts.contains (.word n.toUpper)
+
+/-- 意味: 本体を読めない、残る関数 `name` を作る文について、外部で確認する前提の文。`why` は、読めない理由。 -/
+def unreadNote (name why : String) : String :=
+  "CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why ++ "), not rows or columns. Confirm outside that the statement succeeds."
+
+/-- 意味: 表関数 `name` を作る文について、外部で確認する前提の文。 -/
+def tableFunctionNote (name : String) : String :=
+  "CREATE TABLE FUNCTION on " ++ name ++ " defines a table function. Flowtract gives its query no meaning, and a call needs an external contract. Confirm outside that the statement succeeds."
 
 /-- 意味: 解析器が本体を展開する関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=

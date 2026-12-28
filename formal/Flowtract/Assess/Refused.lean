@@ -14,10 +14,12 @@ namespace Flowtract.Assess
 
 open Flowtract.Adapter (Never Refuser nevers)
 
-/-- 意味: 受け付けない相手と、その根拠を述べた文。 -/
+/-- 意味: 受け付けない相手と、その根拠を述べた文と、文の根拠。 -/
 structure Refusal where
   by_ : Refuser
   ground : String
+  grounds : List Ground
+  held : grounds ≠ []
   deriving DecidableEq
 
 /-- 意味: 種別 `kind` のノードについて、成果物の記載から分かった理由の文 `detail` が、規則 `r` の述べるものか。 -/
@@ -35,12 +37,14 @@ def setOperations : List (String × String) :=
 規則の無いものでは「なし」で、受け付けられるとは言わない。 -/
 def refusal? (kind : String) (o : Obstacle) : Option Refusal :=
   match o.basis with
-  | .artifact => (nevers.find? (·.says kind o.detail)).map fun r => ⟨r.by_, r.ground⟩
+  | .artifact => (nevers.find? (·.says kind o.detail)).map fun r => ⟨r.by_, r.ground, r.grounds, r.held⟩
   | .analysis =>
     if o.feature = .matter .outputColumn ∧ o.part = some .create then
-      some ⟨.bigQuery, "a table or a view cannot have such a column, and the statement that creates it fails"⟩
+      some ⟨.bigQuery, "a table or a view cannot have such a column, and the statement that creates it fails",
+        [.states "data-definition-language#column_name_and_column_schema"], List.cons_ne_nil _ _⟩
     else (setOperations.find? (·.1.toList.isPrefixOf o.detail.toList)).map fun p =>
-      ⟨.bigQuery, "the documented syntax of BigQuery has INTERSECT and EXCEPT with DISTINCT only, and no " ++ p.2⟩
+      ⟨.bigQuery, "the documented syntax of BigQuery has INTERSECT and EXCEPT with DISTINCT only, and no " ++ p.2,
+        [.states "query-syntax#set_operators"], List.cons_ne_nil _ _⟩
   | _ => none
 
 /-- 題名: 読み取りが、受け付けられない設定の規則によって断ったノードには、その理由の妨げが挙がり、受け付けない相手が必ず示される

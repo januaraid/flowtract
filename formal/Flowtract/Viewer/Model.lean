@@ -119,6 +119,14 @@ structure Delta where
   textChange : Table
   sameSource : HashMap String Unit
   text : Table
+  /-- The readings of the baseline: of what changed, and of propositions whose words alone read differently. -/
+  oldReading : Table
+  /-- The sides whose readings could not be made at all, so that no reading was compared. -/
+  unmade : List String
+  /-- What each of the unchanged propositions that read differently rests on and differs or could not be compared (`ReadingBasis.json`). -/
+  basis : Table
+  /-- The unchanged propositions of which one side only has a reading. -/
+  oneSided : HashMap String String
 
 def groupMark : String → String
   | "guarantee" => "changed" | "target" => "changed" | "unconfirmed" => "unconfirmed" | "affected" => "affected"
@@ -139,7 +147,35 @@ def Delta.of (d : Json) : Delta :=
     declMark := marks (marks (marks ∅ "added" "added") "changed" "changed") "removed" "removed"
     textChange := table (J.l d "textChanges") (J.s · "name") id
     sameSource := (J.strs (J.get df "sameSource")).foldl (fun m n => m.insert n ()) ∅
-    text := (J.get d "text").fields.foldl (fun m x => m.insert x.1 x.2) ∅ }
+    text := (J.get d "text").fields.foldl (fun m x => m.insert x.1 x.2) ∅
+    oldReading := (J.get df "oldReadings").fields.foldl (fun m x => m.insert x.1 x.2) ∅
+    unmade := J.strs (J.get df "readingsUnmade")
+    basis := (J.get df "readingsUnder").fields.foldl (fun m x => m.insert x.1 x.2) ∅
+    oneSided := (J.get df "readingsOneSided").fields.foldl (fun m x => m.insert x.1 (J.text x.2)) ∅ }
+
+/-- What the reading of an unchanged proposition rests on and differs or could not be compared; `none`: the data do not say. -/
+def Delta.under (D : Delta) (name : String) : Option (List Json) := match D.basis[name]? with | some (.arr us) => some us | _ => none
+
+/-- Whether a different reading of an unchanged proposition differs in its words only: the data say that nothing it rests on differs. What
+they do not say never counts as that. -/
+def onlyWords : Option (List Json) → Bool | some [] => true | _ => false
+
+/-- Whether a proposition is the same and reads differently. -/
+def Delta.rereads (D : Delta) (name : String) : Bool := D.declMark[name]? != some "changed" && D.oldReading.contains name
+
+/-- Whether of such a proposition only the words of the reading differ. -/
+def Delta.reworded (D : Delta) (name : String) : Bool := D.rereads name && onlyWords (D.under name)
+
+/-- Whether something else it rests on differs too, or may. -/
+def Delta.reread (D : Delta) (name : String) : Bool := D.rereads name && !onlyWords (D.under name)
+
+/-- Whether a proposition is the same and a difference of its readings cannot be called one of words: something under it differs, or
+only one side has a reading. -/
+def Delta.unsettled (D : Delta) (name : String) : Bool := D.reread name || D.oneSided.contains name
+
+/-- Whether a declaration is the same and only what is written of it for people differs: its title or description, or the words of
+its reading. -/
+def Delta.texts (D : Delta) (name : String) : Bool := D.textChange.contains name && !D.declMark.contains name || D.reworded name
 
 /-- The vocabulary of the readings of a project. -/
 structure Vocabulary where
@@ -242,6 +278,8 @@ structure Ui where
   /-- The reader is moving the edge: where it was taken, the width then, and whether it moved. -/
   drag : Option (Int × Nat × Bool) := none
   drawer : Bool := false
+  /-- The navigation is folded away on a wide screen. -/
+  folded : Bool := false
   /-- The blocks the reader turned from their first display on this page. -/
   opens : List (String × Bool) := []
   /-- The blocks of the overview, by project; they last while the tab is open. -/
@@ -322,6 +360,9 @@ abbrev H := List Node
 
 def el (t : Tag) (kids : H) (cls : String := "") (as : List Attr := []) (on : On := {}) : Node :=
   .el t (if cls = "" then as else .cls cls false false :: as) on kids
+
+/-- The heading of a section. It can take the keyboard when the table of contents leads to it, and is no stop of the tabulator key. -/
+abbrev sect (kids : H) (cls : String := "") (as : List Attr := []) : Node := el .h2 kids cls (.tab false :: as)
 
 /-- A text, where the kind of the list around it does not say that it is one. -/
 def tn (s : String) : Node := .text s

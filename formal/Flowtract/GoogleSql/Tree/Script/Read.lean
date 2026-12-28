@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
+import Flowtract.GoogleSql.Tree.Template
 import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Script.Kept
 import Flowtract.GoogleSql.Tree.Script.Items
@@ -14,9 +15,11 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
+import Flowtract.GoogleSql.Tree.Script.Placed
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Added
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -26,9 +29,9 @@ import Flowtract.GoogleSql.Added
 1. **A variable is a table.** The analyzer is told the variables as constants without a value (`Scope.extend`) and answers a
    `ResolvedConstant` where one is read. This is replaced by a scalar subquery over the variable's table, which has one row and one
    column. An array is held there as the only field of a STRUCT (`heldIn`): writing a table makes an empty array of a NULL one, and a
-   variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
-   conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
-   (`Scope.addReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
+   variable may hold a NULL array. Whether it holds it or an empty one the pages do not say, so either is permitted, settled when the value is given (`Rests`, `heldValue`). In an expression that reads two variables, or a variable beside a subquery, and in the conditions of joins and the ON of a MERGE
+   the variable's table is instead joined to the rows that the expression is computed for
+   (`Scope.addReads`, `Scope.ownRow`, `stmtFields`), not in the clauses of a MERGE, whose expressions may meet a row without a source; it has exactly one row, so that those rows stay what they are.
    Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
@@ -118,7 +121,7 @@ abbrev SplitForm := (List Kept × List Kept) × Option String
 
 /-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
 分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。
-`filtered` は、パーティションの列で絞らない問い合わせを断る設定で作られたこと（スクリプトの外のテーブルから引き継ぎ、文に書かれていなければ「なし」）、`expires` は、期限を付けて作られたこと。
+`filtered` は、パーティションの列で絞らない問い合わせを断る設定を、作る文が付けたこと（スクリプトの外のテーブルから引き継ぎ、文に書かれていなければ「なし」）、`expires` は、期限を付けて作られたこと。
 `laid` は、分割とクラスタ化のうち分かっているもの（`SplitForm`）で、句が実行ごとに違う値を使うものも入る。`steady` は、それがどの実行でも同じであること。 -/
 structure ScopeTable where
   name : String
@@ -407,6 +410,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
+* `codes` — 作った関数の名前と、それを作った、書かれたままの文と、本体に書かれた名前（`Script.Item.body`）
 * `kinds` — GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
@@ -416,9 +420,12 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
-* `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
+* `seen`、`owed`、`known`、`anytime` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキーと、文のどの間にも現れうるキー（`Surroundings`）
 * `stands` — ほかのノードが先に作り終えていて、必ず在るテーブル（`Surroundings.stands`）
-* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
+* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
+* `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
+* `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
+* `commands` — ここまでの文のすること。順に並ぶ -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -435,6 +442,7 @@ structure Scope where
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
+  codes : List (String × String × Option BodyNames) := []
   assumed : List Taken := []
   kinds : List (String × String) := []
   replaced : List (String × Option SplitForm) := []
@@ -447,10 +455,14 @@ structure Scope where
   given : List String := []
   wrote : List String := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
   stands : List String := []
+  anytime : List (String × TableKey) := []
   visits : List (String × Command) := []
+  sure : List String := []
+  met : List (Needed × List String) := []
+  commands : List Command := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -461,8 +473,15 @@ def Scope.readables (s : Scope) : List (ScopeFun ⊕ ScopeTemplate) := s.funs.ma
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
-/-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読めないものの名前。 -/
-def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読まないものの名前と、それを作った文。 -/
+def Scope.unread (s : Scope) : List (String × Option String) :=
+  (s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)).flatMap fun f =>
+    match s.codes.filter (·.1 == f) with
+    | [] => [(f, none)]
+    | l => l.map fun x => (x.1, some x.2.1)
+
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数のすべて（本体を読めるものも）の名前と、本体に書かれた名前。 -/
+def Scope.bodies (s : Scope) : List (String × Option BodyNames) := (s.codes.filter fun x => (lastingParts? x.1).isSome).map fun x => (x.1, x.2.2)
 
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -556,20 +575,21 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
 
 * `writes` — 文が書いてよい、前からあるテーブル
 * `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
-* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指す先（`KeyFact.refers`）
+* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指すテーブル、その列の番号、キーの列の型、指すテーブルの列（`KeyFact.refers`）
 * `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの
 * `stands` — このノードより必ず先に終わるほかのノードが作り、残すテーブル -/
 structure Surroundings where
   writes : List ScopeTable := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
   stands : List String := []
+  anytime : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
 書いてよいものが宣言のとおりに在ることは、外で確かめる。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) (others : Surroundings := {}) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, stands := others.stands }
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, stands := others.stands, anytime := others.anytime }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -866,18 +886,17 @@ def Scope.ownRows (s : Scope) (fields : Bool) (n : Nat) (stmt : Msg) : Msg × Na
   if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan (s.ownRow fields) stmt n
   else (onValues (swapV isScan (s.ownRow fields)) stmt n).getD (stmt, n)
 
-/-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数の値をソースの行に足す。MERGE の
-`NOT MATCHED BY SOURCE` の句は、ソースの行を持たないので、含まない。 -/
+/-- An engine may compute a part of the clauses of a MERGE, and of the new values of an UPDATE with FROM, on a row of the table without a row of the source
+(`Dml.Ev.mergeCondEarly`). A joined variable would be NULL there, so those expressions read each variable by a subquery.
+
+意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式のうち、変数の値をソースの行に足して読むもの。MERGE では `ON` だけ、FROM のある UPDATE では WHERE だけで、
+句と新しい値は、変数をサブクエリで読む。 -/
 def stmtFields (stmt : Msg) : String × List Val → Bool :=
-  if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr" || x.1 == "when_clause_list"
-  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" then fun x => x.1 == "where_expr" || x.1 == "update_item_list"
+  if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr"
+  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" then fun x => x.1 == "where_expr" || (x.1 == "update_item_list" && (stmt.get? "from_scan").isNone)
   else if stmt.type = "googlesql.ResolvedDeleteStmtProto" then fun x => x.1 == "where_expr"
   else if stmt.type = "googlesql.ResolvedInsertStmtProto" then fun x => x.1 == "row_list"
   else fun _ => false
-
-/-- A clause of a MERGE that has no row of the source. -/
-def noSource (m : Msg) : Bool := isScan m || (m.type == "googlesql.ResolvedMergeWhenProto" && m.get? "match_type" != some [.enum "NOT_MATCHED_BY_TARGET"] &&
-  m.get? "match_type" != some [.enum "MATCHED"])
 
 /-- **An answer without variables**, and the variables whose values the rows of the statement's source get.
 
@@ -893,10 +912,10 @@ def Scope.withoutConstants (s : Scope) (apart fields : Bool) (stmt : Msg) : Msg 
     | .mk t fs =>
       let own := stmtFields x.1
       let joins := t == "googlesql.ResolvedMergeStmtProto" || (x.1.get? "from_scan").isSome || 2 ≤ s.load ((fs.filter own).flatMap (·.2))
-      let seen := if joins then s.vars.filter fun v => tallyF noSource (fun m => (s.constant? m).any (·.table == v.table)) (fs.filter own) != 0 else []
+      let seen := if joins then s.vars.filter fun v => tallyF isScan (fun m => (s.constant? m).any (·.table == v.table)) (fs.filter own) != 0 else []
       let vars := seen.zipIdx x.2
       let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun y => y.1.ref y.2
-      let fs' := fs.map fun y => if own y then (y.1, (swapV noSource ref y.2 0).1) else y
+      let fs' := fs.map fun y => if own y then (y.1, (swapV isScan ref y.2 0).1) else y
       ((swap (fun _ => false) (fun n m => (s.constant? m).map (·.subquery n)) (.mk t fs') (x.2 + 2 * vars.length)).1, vars.map fun y => (y.1.col y.2, y.1.table))
 
 /-! ## The rules -/
@@ -1271,19 +1290,21 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     (Rule.build (fun (c, l, o, p, k) => .ok (c, (l, o), p, k, none)) (fun (c, (l, o), p, k, _) => (c, l, o, p, k))
       (by intro ⟨c, l, o, p, k⟩ b h; cases h; rfl))
 
-/-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
-abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × List RawOption × Option Unit × Option Unit × Option Unit
+/-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. The sixth part says that the function is an aggregate function; the ninth has the
+aggregates of its body, which are not read: such a function is known by its statement only. -/
+abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Bool × String × Option String ×
+  List Kept × Option Kept × List RawOption × Option Unit × Option String × Option Unit
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" **
         fEnum _ "create_scope" ** fEnum _ "create_mode")) **
       (fOpt _ "has_explicit_return_type").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "has_explicit_return_type")) **
-      fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
+      fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll **
+      (fOpt _ "is_aggregate").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "is_aggregate")) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
-      fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
-      fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
+      fMsgs _ "aggregate_expression_list" keepAll ** fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
+      (fOpt _ "determinism_level").andThen (Rule.opt (vEnum "ResolvedCreateFunctionStmtProto" "determinism_level")) ** fIdle _ "is_remote" (.bool false))
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
@@ -1355,7 +1376,9 @@ where
 
 /-- 意味: スクリプトの文の答え（`AnalyzeResponse`）の規則。 -/
 @[irreducible] def rawRule (env : Env) : Rule Msg RawStmt :=
-  let (e, s) := rules env Proto.maxDepth
+  let (e₀, s₀) := rules env Proto.maxDepth
+  let e := e₀.comp (againExprRule env.varies)
+  let s := s₀.comp (againScanRule env.varies)
   message "local_service.AnalyzeResponse" (fMsg _ "resolved_statement"
     (choice "AnyResolvedStatementProto"
       [arm "resolved_query_stmt_node"
@@ -1407,7 +1430,7 @@ where
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
           (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterTableSetOptionsStmtProto" "is_if_exists"))))
         (fun (p, o, q) => .options p o q) (fun | .options p o q => some (p, o, q) | _ => none) (fun _ => rfl)]
-      rawTag (inside (reasonsOf env e s))))
+      rawTag (inside (reasonsOf env e₀ s₀))))
 
 /-! ## The commands -/
 
@@ -1951,6 +1974,22 @@ def openInputStart : String :=
 def openInputEnding : String :=
   "]. Confirm outside that none of them demands one (require_partition_filter), or that each such place has the condition on the partitioning column: BigQuery refuses a statement without it. If this node is a view, the places are the queries that read it."
 
+/-- 意味: `columnInputNote` の、テーブルの一覧の前の文。 -/
+def columnInputStart : String :=
+  "This node reads or changes these tables, which the pipeline does not make, under a condition on the column named after each, and their declarations do not say how they are partitioned: ["
+
+/-- 意味: `columnInputNote` の、テーブルの一覧の後の文。 -/
+def columnInputEnding : String :=
+  "]. Confirm outside that each of them that demands a partition filter (require_partition_filter) is partitioned by the column named, or by one of them where there are several: BigQuery refuses a statement whose conditions are on other columns only."
+
+/-- 意味: テーブル `t` と、それを絞っている列 `cs` を並べた、`columnInputNote` の一覧の 1 項目。 -/
+def columnInput (t : String) (cs : List String) : String := t ++ " (" ++ " or ".intercalate cs ++ ")"
+
+/-- A business condition on another date than the partitioning one, `cancelled_on IS NULL`, looks like a filter where the declaration does not name the partitioning column. So the column is named, and not taken silently.
+
+意味: 宣言から分割の列が分からない入力テーブルを、日付か時刻の列で絞ってだけ読むか変えるとき、外で確かめること。`ts` は、テーブルとその列（`columnInput`）の一覧。 -/
+def columnInputNote (ts : List String) : String := columnInputStart ++ ", ".intercalate ts ++ columnInputEnding
+
 /-- The declaration of an input table cannot say that the table demands a partition filter.
 
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
@@ -2119,21 +2158,22 @@ def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
 def namedType? (m : Msg) : Option Ty := do
   ((ty.parse (← oneMsg (← oneMsg (← oneMsg m "resolved_column_ref_node") "column") "type")).toOption)
 
-/-- The description of `partition_expression` in the reference of `CREATE TABLE`, as `Adapter.Dataform.partitionBy?` has it for a text. A unit is a number of
-`DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
+/-- The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
-意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。解析器の答えのままの式について言う（`partitionReasons`）。 -/
+意味: 分割の式が、`partitionForms` の形（BigQuery の文書にある形のうち、取り込みの時刻のものを除いたもの）のどれかで、列の型もそのとおりであること。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
-  let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
-  match namedType? m, hoursFromNow.call? m with
-  | some t, _ => t == .simple "DATE"
-  | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
-  | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
-  | _, some ("GoogleSQL:datetime_trunc", [c, p]) => namedType? c == some (.simple "DATETIME") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:timestamp_trunc", [c, p]) => namedType? c == some (.simple "TIMESTAMP") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:range_bucket", [c, _]) => namedType? c == some (.simple "INT64")
-  | _, _ => false
+  let typed (x : PartitionForm) (c : Msg) : Bool := x.types.any fun t => namedType? c == some (.simple t)
+  let unit (p : Msg) (us : List Schema.PartitionUnit) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with
+    | some [.int i] => us.any fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name
+    | _ => false
+  partitionForms.rule.any fun x => match x.fn with
+    | none => typed x m
+    | some f => match hoursFromNow.call? m with
+      | some (g, c :: rest) => g == "GoogleSQL:" ++ f.toLower && typed x c && (match x.arg, rest with
+        | .alone, [] | .range, [_] => true
+        | .unit us, [p] => unit p us
+        | _, _ => false)
+      | _ => false
 
 /-- 意味: `CLUSTER BY` に書ける型（`Adapter.clusterTypes` と同じ、BigQuery の文書の一覧）。 -/
 def clusterable : Ty → Bool
@@ -2214,7 +2254,7 @@ def createMode : String → V CreateMode
 /-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
 def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
   match asks, (s.table? name).bind (splitReason · new) with
-  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
   | _, _ => .ok ()
 
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
@@ -2322,18 +2362,107 @@ def codeBody (call : String × Int) (names : List String) (types : List Ty) (r :
   let ts := types.map ty.write
   callMsg call.1 ts ((names.zip ts).map fun p => argumentRead p.1 p.2) (ty.write r) false call.2
 
+/-- 意味: `library` に書いた値の、ファイルの場所。文字列か、文字列の配列で書かれていなければ「なし」。 -/
+def places? (m : Msg) : Option (List String) := do
+  let v ← oneMsg (← oneMsg (← oneMsg m "resolved_literal_node") "value") "value"
+  match v.get? "string_value", oneMsg v "array_value" with
+  | some [.str s], none => some [s]
+  | none, some a => ((a.get? "element").getD []).mapM fun
+    | .msg e => match e.get? "string_value" with
+      | some [.str s] => some s
+      | _ => none
+    | _ => none
+  | _, _ => none
+
+/-- 意味: JavaScript の関数が読み込むファイルの場所。書かれた順。`library` と `description` のほかの項目があれば「なし」。 -/
+def libraries? (options : List RawOption) : Option (List String) :=
+  match options.filter fun o => o.2.1 != "description" with
+  | [] => some []
+  | [(_, "library", v, _)] => places? v.msg
+  | _ => none
+
+/-- 意味: `rest` の前に、`xs` のそれぞれについて 1 行、語 `word` とその文字列を置いたもの。 -/
+def headed (word : List Char) (xs : List String) (rest : List Char) : List Char := xs.flatMap (fun x => word ++ x.toList ++ ['\n']) ++ rest
+
+/-- Lines that begin with a word are read back, when none of them has a line break and what follows does not begin with the word. -/
+theorem headed_inj {word : List Char} : ∀ {xs ys : List String} {c d : List Char}, (∀ x ∈ xs, '\n' ∉ x.toList) → (∀ y ∈ ys, '\n' ∉ y.toList) →
+    ¬word <+: c → ¬word <+: d → headed word xs c = headed word ys d → xs = ys ∧ c = d
+  | [], [], _, _, _, _, _, _, h => ⟨rfl, h⟩
+  | [], y :: ys, c, d, _, _, hc, _, h => absurd ⟨y.toList ++ ['\n'] ++ headed word ys d, by rw [show c = _ from h]; simp [headed]⟩ hc
+  | x :: xs, [], c, d, _, _, _, hd, h => absurd ⟨x.toList ++ ['\n'] ++ headed word xs c, by rw [show d = _ from h.symm]; simp [headed]⟩ hd
+  | x :: xs, y :: ys, c, d, hx, hy, hc, hd, h => by
+    have e : x.toList ++ '\n' :: headed word xs c = y.toList ++ '\n' :: headed word ys d := by
+      refine List.append_cancel_left (as := word) ?_
+      simpa [headed] using h
+    have first : ∀ {a b x y : List Char}, '\n' ∉ a → '\n' ∉ b → a ++ '\n' :: x = b ++ '\n' :: y → a = b ∧ x = y := by
+      intro a
+      induction a with
+      | nil => intro b x y _ hb h; cases b with
+        | nil => exact ⟨rfl, (List.cons.inj h).2⟩
+        | cons z b => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) hb
+      | cons w a ih => intro b x y ha hb h; cases b with
+        | nil => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) ha
+        | cons z b =>
+          obtain ⟨h1, h2⟩ := List.cons.inj h
+          obtain ⟨h3, h4⟩ := ih (fun h => ha (.tail _ h)) (fun h => hb (.tail _ h)) h2
+          exact ⟨by rw [h1, h3], h4⟩
+    obtain ⟨h1, h2⟩ := first (hx x (.head _)) (hy y (.head _)) e
+    obtain ⟨h3, h4⟩ := headed_inj (fun p h => hx p (.tail _ h)) (fun p h => hy p (.tail _ h)) hc hd h2
+    exact ⟨by rw [String.toList_inj.1 h1, h3], h4⟩
+
+/-- 意味: 読み込むファイルが `places`、引数の名前が `names`、コードが `code` の関数の、契約の目印。ファイルごとに 1 行 `library 場所`、引数ごとに 1 行 `parameter 名前` を、
+それぞれ書かれた順に置き、その後にコードをそのまま続ける。コードは引数を名前で読むので、名前か順序が変われば別の関数である。 -/
+def codeKey (places names : List String) (code : List Char) : List Char := headed "library ".toList places (headed "parameter ".toList names code)
+
+/-- 意味: 目印から、ファイル、引数の名前、コードが 1 通りに分かること。場所と名前に改行が無く、コードが `library ` でも `parameter ` でも始まらない。 -/
+def Keyed (places names : List String) (code : List Char) : Prop :=
+  (∀ p ∈ places, '\n' ∉ p.toList) ∧ (∀ n ∈ names, '\n' ∉ n.toList) ∧ ¬"library ".toList <+: code ∧ ¬"parameter ".toList <+: code
+
+instance (places names : List String) (code : List Char) : Decidable (Keyed places names code) := by unfold Keyed; infer_instance
+
+/-- The lines of the parameters are not taken for those of files. -/
+theorem keyed_rest {ps ns : List String} {c : List Char} (h : Keyed ps ns c) : ¬"library ".toList <+: headed "parameter ".toList ns c := by
+  cases ns with
+  | nil => exact h.2.2.1
+  | cons n ns =>
+    rintro ⟨t, e⟩
+    have := congrArg List.head? e
+    simp [headed] at this
+
+/-- **A contract about one code with its files and the names of its parameters is never used for another.**
+
+題名: 読み込むファイルか、引数の名前か、その順序か、コードが違えば、契約の目印も違う
+
+変数:
+* `ps`、`qs` — 2 つの関数が読み込むファイルの場所
+* `ns`、`ms` — 2 つの関数の引数の名前
+* `c`、`d` — 2 つの関数のコード -/
+theorem codeKey_inj {ps qs ns ms : List String} {c d : List Char} (hc : Keyed ps ns c) (hd : Keyed qs ms d) (h : codeKey ps ns c = codeKey qs ms d) :
+    ps = qs ∧ ns = ms ∧ c = d :=
+  have ⟨h1, h2⟩ := headed_inj hc.1 hd.1 (keyed_rest hc) (keyed_rest hd) h
+  have ⟨h3, h4⟩ := headed_inj hc.2.1 hd.2.1 hc.2.2.2 hd.2.2.2 h2
+  ⟨h1, h3, h4⟩
+
+/-- 意味: JavaScript の一時的な関数の、契約の目印。読めない項目があるか、目印からファイルと引数の名前とコードが 1 通りに分からなければ「なし」。 -/
+def codeKey? (names : List String) (options : List RawOption) (code : String) : Option String :=
+  (libraries? options).bind fun ps => if Keyed ps names code.toList then some (String.ofList (codeKey ps names code.toList)) else none
+
+/-- 意味: 関数を作る文の、`determinism_level` の値が、同じ引数でも結果が変わりうると述べていること。書いていないか、`DETERMINISTIC` なら、そうでない。 -/
+def saysVaries (determinism : Option String) : Bool :=
+  determinism.any fun d => !["DETERMINISM_UNSPECIFIED", "DETERMINISM_DETERMINISTIC"].contains d
+
 /-- **A temporary function in JavaScript with a contract is read as a function whose body calls what the contract is about.** So everything that holds for the body of a function in SQL
 (how often an argument is computed, which columns it reads) holds here, too, and the contract says what the call returns and when it fails.
 
-意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前と本体と型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
+意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前、本体、引数の名前、読み込むファイル、型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
 def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
-  | .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest) =>
-    match (if isJavaScript language && scope == "CREATE_TEMP" then code else none), parameterTypes? signature.msg with
+  | .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, parts, body, rest) =>
+    match (if isJavaScript language && scope == "CREATE_TEMP" then code.bind (codeKey? names rest.1) else none), parameterTypes? signature.msg with
     | some c, some ts =>
-      match env.codes node (pathName path) c ts type with
-      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, rest)
-      | none => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
-    | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
+      match env.codes node (pathName path) c ts type (saysVaries rest.2.2.1) with
+      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, parts, some ⟨codeBody call names ts type⟩, [], rest.2.1, none, rest.2.2.2)
+      | none => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, parts, body, rest)
+    | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, parts, body, rest)
   | st => st
 
 /-- **The words of an ASSERT say nothing about who wrote it.** Behind this only a statement of Flowtract's own has a description.
@@ -2369,8 +2498,11 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, aggregate, language, code, parts, body, options, _, determinism, _) := f
   let name := pathName path
+  -- BigQuery has DETERMINISTIC for functions in JavaScript only; it promises nothing here, a contract does
+  if language = "SQL" && determinism.any (· != "DETERMINISM_UNSPECIFIED") then
+    notCovered "CREATE FUNCTION" ("DETERMINISTIC or NOT DETERMINISTIC of the function " ++ name ++ " in SQL") "the function without these words"
   if language = "SQL" && code.isNone then notCovered "CREATE FUNCTION" ("the function " ++ name ++ " without the text of its body in the analyzer's answer") "an SQL function with its body"
   if language = "SQL" && code.any readsSystem then
     notCovered "CREATE FUNCTION" ("a system variable (@@…) in the body of " ++ name ++ "; BigQuery does not allow it either") "the value as an argument of the function"
@@ -2397,16 +2529,22 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
+  -- the statement is what a contract states; no body of an aggregate is read here
+  if aggregate = some true || !parts.isEmpty then
+    if !lasting then notCovered "CREATE FUNCTION" ("the temporary aggregate function " ++ name) "the aggregation in the query itself, or a function named project.dataset.name with an external contract"
+    return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
+                         notes := s.notes ++ [unreadNote name "an aggregate function"] })
   if let some t := template? name language names signature.msg (if stated = some true then some type else none) code (body.map (·.msg)) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          templates := t :: s.templates.filter (fun g => !sameName g.name name) })
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
-                         notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
-  if let some o := options.find? (fun o => isJavaScript language && o.2.1 != "description") then
-    notCovered "CREATE FUNCTION" ("the option " ++ o.2.1 ++ " of the temporary JavaScript function " ++ name ++ "; an external contract does not help here, because it is about the code in the statement only")
-      "the option description (instead of library, put the code of the library into the function)"
-  if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
+                         notes := s.notes ++ [unreadNote name why.1] })
+  if isJavaScript language && (code.bind (codeKey? names options)).isNone then
+    notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", its code, or the name of a parameter, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, a code that begins neither with the word library nor with the word parameter, and names without a line break"
+  if isJavaScript language then
+    let callee := tempCallee s.target name ((code.bind (codeKey? names options)).getD "")
+    refuse (.code callee.fn (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -2555,9 +2693,11 @@ def ScopeTable.altered (t : ScopeTable) : List AlteredColumn :=
   t.cols.zipIdx.map fun (c, i) => ⟨c.1, c.2, (t.limits[i]?).getD {}, t.initial i, .kept i⟩
 
 /-- 意味: 名前が `n` の列だけを `f` で変える。名前は、大文字と小文字を区別しない。無ければ、`quiet`（IF EXISTS）なら何もせず、そうでなければ
-断る。 -/
+断る。A から Z のほかの文字の大文字と小文字だけが違う列があれば、同じ列かどうかを公式文書は述べないので、断る。 -/
 def onColumn (quiet : Option Bool) (n : String) (cs : List AlteredColumn) (f : AlteredColumn → V AlteredColumn) : V (List AlteredColumn) :=
-  if cs.any fun c => sameName c.name n then mapV (fun c => if sameName c.name n then f c else .ok c) cs
+  if cs.any fun c => sameColumn c.name n && !sameName c.name n then
+    notCovered "ALTER TABLE" ("the column " ++ n ++ ", which differs from a column of the table in the case of letters other than A to Z") "the name as the table has it"
+  else if cs.any fun c => sameName c.name n then mapV (fun c => if sameName c.name n then f c else .ok c) cs
   else if quiet.getD false then .ok cs
   else notCovered "ALTER TABLE" ("the column " ++ n ++ ", which the table does not have") "a column of the table"
 
@@ -2696,20 +2836,31 @@ def RawAction.onColumn? (a : RawAction) : Option (String × List Char) :=
     | .columnOptions _ n _ | .drop _ n | .rename _ n _ | .retype _ n .. | .dropRequired _ n | .setDefault _ n _ | .dropDefault _ n => some n).map fun n =>
       (if a.givesDefault then "a default value" else if columnActionTag a = "" then actionTag a else columnActionTag a, LetterCase.letterKey n)
 
-/-- The documents repeat ADD COLUMN, DROP COLUMN, RENAME COLUMN and ALTER COLUMN in one statement and let RENAME COLUMN stand beside no other action. BigQuery refuses at every
+/-- 意味: 操作が、列を足すものであること。 -/
+def RawAction.isAdd : RawAction → Bool
+  | .add .. => true
+  | _ => false
+
+/-- 意味: 操作が、列を消すものであること。 -/
+def RawAction.isDrop : RawAction → Bool
+  | .drop .. => true
+  | _ => false
+
+/-- The documents repeat ADD COLUMN, DROP COLUMN and RENAME COLUMN in one statement and let RENAME COLUMN stand beside no other action. They show no statement with ADD, DROP and SET DATA TYPE beside
+each other and none with two SET DATA TYPE, so whether it succeeds is not known, and it is refused. BigQuery refuses at every
 run a statement with an action of `RawAction.reshapes` and one of `RawAction.annotates` ("does not support mixing"), and one with two SET OPTIONS of the table ("supports only one
 SET OPTIONS action"), and one with an action on a key and SET OPTIONS (all observed 2026-12-26). Several actions on keys are accepted (documented for ADD, observed for DROP with ADD).
 SET OPTIONS of the table or an action on a key beside an action on a column is refused too, and so are two SET DEFAULT for one column ("only one ... for each column"; observed 2026-12-26).
 That the same holds for every other action given twice for one column is not observed; it is refused here.
 
-意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すか、消すか、型を変えるものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。同じ列への同じ操作は、2 度書けない。 -/
+意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すものか、すべてが列を消すものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。同じ列への同じ操作は、2 度書けない。 -/
 def combined (actions : List RawAction) : Bool :=
-  decide (actions.filterMap (·.onColumn?)).Nodup && (decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (fun a => a.reshapes && !a.isRename) || actions.all (·.annotates) || actions.all (·.keys))
+  decide (actions.filterMap (·.onColumn?)).Nodup && (decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (·.isAdd) || actions.all (·.isDrop) || actions.all (·.annotates) || actions.all (·.keys))
 
 /-- 意味: 並べてよくない操作を並べた ALTER について、断るときに言うことと、代わりの書き方。 -/
 def uncombined : String × String :=
   ("actions that BigQuery does not accept in one statement, or of which that is not known",
-    "one action, or only RENAME COLUMN, or only ADD COLUMN, DROP COLUMN and SET DATA TYPE, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints, and none of them twice for one column; the others in a statement of their own")
+    "one action, or only RENAME COLUMN, or only ADD COLUMN, or only DROP COLUMN, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints, and none of them twice for one column; the others in a statement of their own")
 
 /-- 意味: 設定だけを変える操作なら、その設定。 -/
 def RawAction.only? : RawAction → Option (List RawOption)
@@ -2769,11 +2920,6 @@ def constraintNotes (name : String) (actions : List RawAction) : List String :=
   actions.filterMap fun
       | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
       | _ => none
-
-/-- 意味: CREATE TABLE の文が主キーを宣言し、`ks`（文の後にキーについて分かっていること）からは、その主キーが在るかどうかが分からないとき、行が主キーを守ることを外で確かめる前提の文。分かれば、
-モデルの中で確かめる（`Scope.keyChecks`）ので、無い。 -/
-def declaredNotes (ks : List (String × KeyFact)) (c : RawTable) : List String :=
-  if c.1.2.2.2.1.isSome && (primaryOf? (pathName c.1.1.2.1) ks).isNone then ["On " ++ pathName c.1.1.2.1 ++ ": " ++ keysText] else []
 
 /-- The documentation: setting a value to NULL clears the value of that option.
 
@@ -2960,7 +3106,7 @@ def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   if s.given.contains name then (name, .unsure) :: s.keys
   else if keep && (s.table? name).isSome then s.keys ++ (if (s.table? name).any (·.made) then [] else (name, .unsure) :: written)
   else if keep && !s.lacks name then (name, .unsure) :: written ++ s.keys
-  else (if name = s.target then s.owed.flatMap fun k => [(name, k.2), (name, .key (some "") (some k.1))] else []) ++ written ++
+  else (if name = s.target then s.owed.flatMap fun k => [(name, .refers k.2.1 k.2.2.1 k.2.2.2.1 k.2.2.2.2), (name, .key (some "") (some k.1))] else []) ++ written ++
     (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else (c.source?.map KeyFact.took).getD .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
@@ -3040,7 +3186,7 @@ theorem coded_create {env : Env} {node : String} {st : RawStmt} {c : RawTable} (
 /-- 意味: 読み取りの結果が、受け付けられないこと。 -/
 def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 
-/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前と本体と型についての契約があるときだけである
+/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前、本体、読み込むファイル、型についての契約があるときだけである
 
 **Without a contract the statement is refused**, so no call of such a function gets a meaning that nobody stated.
 
@@ -3052,8 +3198,8 @@ def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 * `x` — 実行する文と、次の文の前に見えるもの -/
 theorem coded_accepted {env : Env} {s : Scope} {node : String} {f g : RawFunction} {x : List Command × Scope} (hg : (RawStmt.function f).coded env node = .function g)
     (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") (h : s.functionOf g = .ok x) :
-    ∃ c ts call, f.2.2.2.2.2.2.2.1 = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
-  obtain ⟨⟨u, path, scope, mode⟩, explicit, type, names, signature, v, language, code, body, rest⟩ := f
+    ∃ c ts call, f.2.2.2.2.2.2.2.1.bind (codeKey? f.2.2.2.1 f.2.2.2.2.2.2.2.2.2.2.1) = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 (saysVaries f.2.2.2.2.2.2.2.2.2.2.2.2.1) = some call := by
+  obtain ⟨⟨u, path, scope, mode⟩, explicit, type, names, signature, v, language, code, parts, body, rest⟩ := f
   dsimp only at hj ht ⊢
   subst ht
   have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, Refused ((refuse r : V α) >>= k) := fun _ h => by cases h
@@ -3062,7 +3208,7 @@ theorem coded_accepted {env : Env} {s : Scope} {node : String} {f g : RawFunctio
     exact hk a y h2
   have hi : ∀ {c : Prop} [Decidable c] {a b : V (List Command × Scope)}, (c → Refused a) → (¬c → Refused b) → Refused (if c then a else b) :=
     fun ha hb => by split <;> first | exact ha ‹_› | exact hb ‹_›
-  have refused : Refused (s.functionOf ((u, path, "CREATE_TEMP", mode), explicit, type, names, signature, v, language, code, body, rest)) := by
+  have refused : Refused (s.functionOf ((u, path, "CREATE_TEMP", mode), explicit, type, names, signature, v, language, code, parts, body, rest)) := by
     unfold Scope.functionOf notCovered
     dsimp only
     repeat' first
@@ -3157,7 +3303,7 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 /-- **The commands of a statement**, and what the next one sees.
 
 意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースの行に値を足す変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
-持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
+持つ MERGE にする。`ON` はいつも TRUE で、文の条件は句の条件になる。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
 def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query false q], s)
   | .insert t mode cols src out rows _ => do
@@ -3178,11 +3324,14 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, []⟩)
     match source.or single with
     | none => .ok (t.changed (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2))), s)
-    | some q => .ok (t.changed (.merge (sourceWith joined.length q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩]), s)
+    | some q =>
+      let row := newRow t sets fun c => .col c false
+      let q := sourceWith joined.length q joined
+      .ok (t.changed (if source.isSome then .merge q cond [⟨.both, trueExpr, some row⟩] else .merge q trueExpr [⟨.both, cond, some row⟩]), s)
   | .delete t _ cond => do
     let (t, _) ← s.targetOf t
     if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
-    else .ok ([.dml t (.merge (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
+    else .ok ([.dml t (.merge (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined) trueExpr [⟨.both, cond, none⟩])], s)
   | .merge t _ source on clauses => do
     let (t, x) ← s.targetOf t
     let cs ← mapV (Scope.clauseOf t x.defaults) clauses
@@ -3192,7 +3341,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
   | .create c => if s.idle c then { s with copied := s.copied ++ c.source?.toList }.passOver "CREATE TABLE" c.name [idleText c.name] "TABLE" true else (s.createOf c).map fun x => (x.1, { x.2 with
-      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
+      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
@@ -3458,8 +3607,16 @@ def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=
 /-- 意味: 2 つの変数が、同じテーブルを持つか。 -/
 def sharesTable (vars : List ScopeVar) : Bool := !decide (vars.map fun v => v.table).Nodup
 
+/-- **One name of a DECLARE.** No page says that `DECLARE a, b DEFAULT e` gives both names the same value: `e` may be computed once for each, at another time. So each name gets a statement of its own.
+
+意味: 問い合わせ `q` の出力の列 `o` だけを計算する問い合わせ。射影が計算する列なら、ほかの列の計算は除く。 -/
+def Stmt.only (q : Stmt) (o : String × Col) : Stmt := match q.scan with
+  | .project h cs i => if cs.any (·.1 == o.2) then { q with output := [o], scan := .project { h with all := [o.2] } (cs.filter (·.1 == o.2)) i } else { q with output := [o] }
+  | _ => { q with output := [o] }
+
 /-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。
-2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。 -/
+2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。
+宣言では、名前 1 つに文が 1 つで、値は名前ごとに計算する（`Stmt.only`）。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Original × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let types ← (if declared then .ok (q.output.map (·.2.type)) else mapV (fun (x : String × String × Col) => match s.var? x.1 with
@@ -3474,8 +3631,8 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.tableOf n t⟩ : ScopeVar)
   if sharesTable vars || (declared && sharesTable (s.declaring vars)) then
     notCovered (if declared then "DECLARE" else "SET") "two variables with one name, or a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
-  let set := Original.set (assignOf (vars.map (·.table)) names types q)
-  .ok ([set], if declared then { s with vars := s.declaring vars } else s)
+  .ok (if declared then (vars.zip q.output).map fun (v, o) => .set (assignOf [v.table] [v.name] [v.type] (q.only o)) else [.set (assignOf (vars.map (·.table)) names types q)],
+    if declared then { s with vars := s.declaring vars } else s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt
@@ -3529,11 +3686,12 @@ def Scope.withCalls (env : Env) (s : Scope) (m : Msg) : Msg × List CallSite :=
 def Env.withVariables (env : Env) : Env :=
   { env with call := fun k n g => if (Fn.variable? ⟨n, g, false⟩).isSome || calledPrefix.toList.isPrefixOf n.toList then [] else env.call k n g }
 
-/-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
-def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
+/-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。`how` は、結合の項目を計算し直す形で読むかどうかを決める
+（`Script.Item.readAs`）。 -/
+def Script.Item.rawBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
   withReasons ((constantReasons it.sql p ++ foldedReasons it.sql p) ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
-    (((rawRule env).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
+    (((rawRule how).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
 
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made. A field of a STRUCT gets the name of the variable that is
 written alone in it, and BigQuery gives a parameter there no name (observed), so what shows names (TO_JSON_STRING) would show another one.
@@ -3572,18 +3730,12 @@ def Default.beforeZone : Default → Default
 def Scope.inZone (s : Scope) (z : ZoneSet) : Scope :=
   Scope.unzoned { s with zone := some z, unsettled := [], tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
 
-/-- 意味: 計算した値 `q` を既定のタイムゾーンにする文。名前でない文字列では失敗する（`TimeFact.zoneName`）。値は、変数 `zoneVariable` のテーブルに持つ。 -/
-def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
-  let text : Ty := .simple "STRING"
-  match q.output with
-  | [(_, c)] =>
-    if c.type ≠ text then notCovered "SET" ("@@time_zone to " ++ (if c.type.show = "INT64" then "NULL or to a value of type INT64" else "a value of type " ++ c.type.show)) "a STRING"
-    else
-      let v : ScopeVar := ⟨zoneVariable, text, s.varTable zoneVariable⟩
-      let a := assignOf [v.table] [zoneVariable] [text] q
-      .ok ([.set { a with values := a.values.map fun e => .call (Build.fn "GoogleSQL:$zone_name") text [e] }],
-        Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
-  | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
+/-- Refused for now: there is no theorem that the statements behind it mean what is written. `ZoneSet.held` and its theorems stay for it; until then no statement
+that is read has it, so on the path of the product they say nothing.
+
+意味: 計算した値を既定のタイムゾーンにする文を断る理由。 -/
+def zoneComputed : ReadRefusal := .value "script" "SET" "@@time_zone to a value that is not the name of a time zone written as a constant; Flowtract has no proof yet for a time zone that is computed"
+  "SET @@time_zone = 'Asia/Tokyo' with the name written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)"
 
 /-- 意味: `SET @@time_zone` の後の文か関数で、既定のタイムゾーンによりうるまま残ったもの。`m` は、解析器の答え、`p` は、`Scope.placed` の答え。`STRUCT(…)` の中の定数は、`placed` が
 書き換える前のものを見る。書き換えると、STRUCT の型の変換が途中で変えた値（日付への切り捨てなど）が失われるからである。無ければ「なし」。 -/
@@ -3680,8 +3832,21 @@ def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
     | none => notCovered "ROLLBACK" ("a transaction that writes " ++ x.1) "the table of the pipeline, or a table made before in the script, by the name under which it was made"
     | some t =>
       if t.cols.any (·.2.sql?.isNone) then notCovered "ROLLBACK" ("a transaction that writes " ++ x.1 ++ ", which has a column of a type without values in the formal model") "a table without such a column"
-      else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, "flowtract_saved_" ++ toString x.2⟩) ts.zipIdx
+      else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, Saved.nameAt x.2⟩) ts.zipIdx
   if Saved.fineB ss then .ok ss else refuse (.inconsistent "script" "the tables that ROLLBACK puts back")
+
+/-- 意味: スクリプトから見えるテーブル `n` の、列の名前。見えなければ「なし」。 -/
+def Scope.columnNames (s : Scope) (n : String) : Option (List String) := (s.table? n).map fun t => t.cols.map (·.1)
+
+/-- What is known of the tables behind a ROLLBACK is what was known before it, so the columns must not have changed since BEGIN.
+
+意味: 元に戻すテーブル `ss` の列の名前が、どれも、いま見えるものであること。 -/
+def Scope.asSaved (s : Scope) (ss : List Saved) : Bool := ss.all fun x => decide (s.columnNames x.target.name = some (x.target.cols.map (·.name)))
+
+/-- 意味: `ROLLBACK` のとき、テーブル `ss` を元に戻す文。列が BEGIN の時と違うテーブルがあれば断る（`Scope.asSaved`）。 -/
+def Scope.backs (s : Scope) (ss : List Saved) : V (List Original) :=
+  if s.asSaved ss then .ok (ss.map fun x => .other x.back)
+  else notCovered "ROLLBACK" "a transaction that makes a table anew with other columns" "a transaction that leaves the columns of the tables it changes as they are"
 
 /-- 意味: 文の後の、元に戻すテーブル。トランザクションの始まりと終わりだけが変える。 -/
 def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := match it.kind with
@@ -3823,6 +3988,20 @@ def RawStmt.defaults (before : Scope) : RawStmt → V (List (String × Ty × Lim
         | _ => .ok []) actions.zipIdx).map List.flatten
   | _ => .ok []
 
+/-- Only the forms that were tried in the condition of `WHEN NOT MATCHED BY SOURCE` (2026-12-28, once each): `IS NULL`, `IS NOT NULL`, and the two joined by OR.
+
+意味: 条件が、列 `cs` のどれかが NULL かどうかだけを調べること。`IS NULL` か `IS NOT NULL` か、それらを `OR` でつないだもの。 -/
+def Expr.nullOnly (cs : List ColId) : Expr → Bool
+  | .call f _ as => if f.name = "GoogleSQL:$or" then !as.isEmpty && every as else (Expr.columnAlone? f as).any cs.contains && (f.name == "GoogleSQL:$is_null" || isNull as)
+  | _ => false
+where
+  every : List Expr → Bool
+    | [] => true
+    | a :: as => a.nullOnly cs && every as
+  isNull : List Expr → Bool
+    | [.call g _ _] => g.name == "GoogleSQL:$is_null"
+    | _ => false
+
 /-- 意味: 文が決める既定の値を、文がその場で計算すること。`before` は、文の前に見えるもの。 -/
 def RawStmt.checks (before : Scope) (r : RawStmt) : V (List Command) := do
   let css ← mapV (fun x => checkDefault x.1 x.2.1 x.2.2.1 x.2.2.2) (← r.defaults before)
@@ -3869,66 +4048,109 @@ def anyRow (t : String) (cols : List (String × Option Ty)) : Scan :=
   let xs := columnsFrom 1 cols; let cs := xs.map (·.2)
   .table ⟨cs, false, []⟩ t "" (xs.map (·.1))
 
-/-- 意味: 文 `c` が、行を加えるか、行の値を変えうるテーブル。行を消すだけの文と、空のテーブルを作る文には無い。主キーを守る行からいくつか消しても、残る行は主キーを守る。 -/
-def Command.brings : Command → Option String
-  | .create n .. => some n
-  | .dml _ (.delete _) | .dml _ .truncate => none
-  | .dml t _ => some t.name
-  | _ => none
-
-/-- 意味: 文 `c` が、作るか、行を変えるテーブル。行を消すだけの文と、空のテーブルを作る文も入る。 -/
-def Command.alters : Command → Option String
-  | .create n .. | .empty n .. => some n
-  | .dml t _ => some t.name
-  | _ => none
+/-- 意味: 名前が `ks` の列の、列が `cols` のテーブルでの番号。どれかが見つからなければ「なし」。 -/
+def keyPlaces (cols : List (String × Option Ty)) (ks : List String) : Option (List Nat) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
 
 /-- **A declared key is an obligation for the rows that the pipeline writes itself.** BigQuery does not check the key and may rely on it from the statement on that declares it: for a later
 statement of the script, and for others who read the table meanwhile. So it is asked after the statements that add or change rows, not only where a later statement reads the table.
 Where a column of the key cannot be compared the check asks more, never less: no row at all.
 
-意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
-def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command :=
-  let cols := t.cols.map fun c => (c.1, some c.2)
-  let places (cols : List (String × Option Ty)) (ks : List String) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
+意味: 名前が `n`、列が `cols` のテーブルのどの行も、キー `k` を破らないことを確かめる ASSERT。型の無い列は、値の意味を持たない。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
+def Scope.checkOf (s : Scope) (n : String) (cols : List (String × Option Ty)) (k : TableKey) : Option Command :=
   match k.refers with
-  | none => some (noneBreaks (((places cols k.columns).bind (keyBreaks t.name cols)).getD (anyRow t.name cols)))
+  | none => some (noneBreaks (((keyPlaces cols k.columns).bind (keyBreaks n cols)).getD (anyRow n cols)))
   | some (p, ps) => (s.columns? p).map fun pcols =>
-    noneBreaks (((places cols k.columns).bind fun ks => (places pcols ps).bind (refBreaks t.name cols ks p pcols)).getD (anyRow t.name cols))
+    noneBreaks (((keyPlaces cols k.columns).bind fun ks => (keyPlaces pcols ps).bind (refBreaks n cols ks p pcols)).getD (anyRow n cols))
 
-/-- **Before the first statement.** Another node of the closure may have changed the table a foreign key refers to, for example removed a row, since the rows with the key were written. What the pipeline
-makes itself is an obligation, so the key is asked before a statement of this node reads the two tables. No node reads them in between: one that reads the table with the key waits for this node.
-
-意味: 最初の文の前に在るテーブルの、在るかもしれない外部キーのうち、指すテーブルが `changed` にあるものを、行が守ることを確かめる ASSERT。 -/
-def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
-  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
-    if k.refers.any (changed.contains ·.1) then s.keyCheck t k else none
-
-/-- The keys that a statement adds or can break are asked after it.
-
-意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
-外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの文の最後のものの後に、まとめて確かめる。 -/
-def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
-  if s'.given.length < s.given.length && !s'.given.isEmpty then [] else
-  let wrote := if s.given.isEmpty then [] else s'.wrote
-  s'.tables.flatMap fun t =>
-    let brought := (wrote ++ cs.filterMap (·.brings)).contains t.name
-    let before := keysOf [] true t.name [] [] s.keys
-    let told := keysOf [] true t.name [] [] s'.keys
-    (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
-      let due := brought || (told.contains k && !before.contains k)
-      if due || k.refers.any ((wrote ++ cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+/-- 意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT（`Scope.checkOf`）。 -/
+def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command := s.checkOf t.name (t.cols.map fun c => (c.1, some c.2)) k
 
 /-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
 def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
+
+/-- **The keys that can stand on a table at this place of the script.** Besides those that the statements and the tables before them leave (`keysOf`), a key that another entry of the project can declare while the
+script runs counts at every place, whatever the statements did to the table: they can have ended it, and the entry declares it again.
+
+意味: いま見えるテーブル `t` に在るかもしれないキー。文と、最初の文の前から分かるもの（`keysOf`）と、ほかの要素が文のどの間にも宣言しうるもの（`Scope.anytime`）。後者は、キーの列がテーブルにそろっていなければ、宣言する文が失敗するので、数えない。 -/
+def Scope.mayHave (s : Scope) (t : ScopeTable) : List TableKey :=
+  keysOf s.known true t.name [] [] s.keys ++ s.anytime.filterMap fun x => if x.1 == t.name && t.hasColumns x.2.columns then some x.2 else none
+
+/-- **Before the first statement.** What the last statement of the last run left was checked, and since then anything may have happened to the table a foreign key refers to: rows go away by age, another node or another
+entry of the project changes it, somebody outside does. **A key is asked before a statement of this node reads its table, unless a listed premise covers it that the project itself does not contradict.** So every foreign key
+is asked. A primary key is broken by no row that goes away; that nobody else wrote its table is the listed premise (`GoogleSql.earlierText`), which the project contradicts where another entry of it writes the table:
+there it is asked too.
+
+意味: 最初の文の前に確かめる ASSERT。前から在るテーブルの、在るかもしれない外部キーのどれもと、`others`（プロジェクトのほかの要素も書くテーブル）の主キーを、行が守ること。`read` は、文が読むだけのテーブルとその外部キーで、同じように確かめるもの。 -/
+def Scope.firstChecks (s : Scope) (others : List String) (read : List (String × TableKey)) : List Command :=
+  (s.tables.flatMap fun t => (s.mayHave t).eraseDups.filterMap fun k =>
+    if k.refers.isSome || others.contains t.name then s.keyCheck t k else none) ++
+  read.eraseDups.filterMap fun x => (s.columns? x.1).bind fun cols => s.checkOf x.1 cols x.2
+
+/-- 意味: 文が変えるテーブル `u` が、列が `cols` のテーブルの全部の列を持ち、どの列の値にも意味があり、名前が `ks` の列の値が、書き込んでも変わらない型であること。 -/
+def Target.holdsKey (u : Target) (cols : List (String × Option Ty)) (ks : List String) : Bool :=
+  decide (u.cols.map (fun c => (c.name, some c.type)) = cols) && u.cols.all (·.type.sql?.isSome) && decide u.ids.Nodup &&
+    ((keyPlaces cols ks).getD []).all fun i => (u.types[i]?).any (·.storedAsIs)
+
+/-- **Rows that go away break no key of their own table.** Of the rows that keep a primary key or a foreign key, any part keeps it.
+
+意味: 文が、テーブル `t` のキー `k` を破りえないこと。文は、`t` に書かないか、その行をいくつか消すだけか、`t` を空で作り、キーの指すテーブルを変えない。 -/
+def Command.sparesKey (t : ScopeTable) (k : TableKey) : Command → Bool
+  | .dml u d => (u.name != t.name || match d with
+      | .truncate => true
+      | .delete _ => u.holdsKey (t.cols.map fun c => (c.1, some c.2)) k.columns
+      | _ => false) && k.refers.all (·.1 != u.name)
+  | .create n .. | .drop n _ => n != t.name && k.refers.all (·.1 != n)
+  | .empty n .. => k.refers.all (·.1 != n)
+  | .set ns _ => !ns.contains t.name && k.refers.all (!ns.contains ·.1)
+  | .assert _ | .query .. => true
+  | .gated _ c => !(c.writes ++ c.dropped).contains t.name && k.refers.all (!(c.writes ++ c.dropped).contains ·.1)
+
+/-- 意味: 文に付いた条件が成り立たないとき、文が、テーブル `t` のキー `k` を破りえないこと。行を変えない文も、いまの行を読んで書き戻す（`Unmoved`）。 -/
+def Command.staysKey (s : Scope) (t : ScopeTable) (k : TableKey) : Command → Bool
+  | .gated _ (.dml u _) => (u.name != t.name || u.holdsKey (t.cols.map fun c => (c.1, some c.2)) k.columns) &&
+      k.refers.all fun r => r.1 != u.name || (s.columns? r.1).any (u.holdsKey · r.2)
+  | .gated _ (.set ns _) => !ns.contains t.name && k.refers.all (!ns.contains ·.1)
+  | .gated .. => true
+  | c => c.sparesKey t k
+
+/-- **One processing, several statements.** Outside processing that writes several tables has no state between them: its keys are asked when the last of its tables is written.
+
+意味: テーブル `t` のキー `k` が、契約の述べる 1 つの処理の、書き終わっていない途中にあること。`t` か、キーの指すテーブルを、もう書いた。 -/
+def Scope.pending (s : Scope) (t : ScopeTable) (k : TableKey) : Bool := !s.given.isEmpty && (s.wrote.contains t.name || k.refers.any (s.wrote.contains ·.1))
+
+/-- 意味: `s'` で見えるテーブル `t` のキー `k` が、`s` でも、同じ列のテーブルの、在るかもしれないキーで、書き終わっていない途中になく、指すテーブルの列も同じこと。 -/
+def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
+  s.tables.any (fun u => u.name == t.name && decide (u.cols = t.cols)) && (s.mayHave t).contains k && !s.pending t k &&
+    k.refers.all fun r => decide (s.columns? r.1 = s'.columns? r.1)
+
+/-- **The keys that a statement adds or can break are asked after it.** Every key is asked except where the statement cannot have broken it, so a new kind of statement asks too much and never too little.
+`keysFollow` checks the whole of what was made of the statement once more, and `keys_stand` is what follows of every run.
+
+意味: 文の後に見えるテーブルに在るかもしれないキーについて、行がそれを守ることを確かめる ASSERT。文の前から同じ形で在り、文が破りえないもの（`Command.sparesKey`）は、確かめない。
+指すテーブルが見えなければ、確認は作れない。破りうる文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
+書くなら、その代わりの文の最後のものの後に、まとめて確かめる（`Scope.pending`）。 -/
+def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
+  s'.tables.flatMap fun t => (s'.mayHave t).eraseDups.filterMap fun k =>
+    if s'.pending t k || (s.carriesKey s' t k && cs.all (·.sparesKey t k)) then none else s'.keyCheck t k
+
+/-- **A key that cannot be asked is refused, not listed.** That the rows of a table the pipeline writes satisfy a key is an obligation of the pipeline, and no premise can stand for it.
+
+意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）と、`spared` の答えが真のものは除く。 -/
+def Scope.unseenRefs (s : Scope) (spared : ScopeTable → TableKey → Bool := fun _ _ => false) : List (String × String) :=
+  s.tables.flatMap fun t => (s.mayHave t).eraseDups.filterMap fun k =>
+    if s.pending t k || spared t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
+
+/-- 意味: `Scope.unseenRefs` の `x` のために断る文の、見つけたものと、代わりの書き方。 -/
+def unseenRefText (x : String × String) : String × String :=
+  ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", a table that the statements cannot see there (it is no declared dependency of the node, or it is the table of the node before it is made), so that the rows they write cannot be checked against the key",
+    x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; where it is the table of the node itself, write the rows after it is made; or no such key")
 
 /-- A key that another entry of the project declares on a table that this script makes anew ends with the old table and is there again once that entry has run. The rows are those the script leaves, so
 they are asked at its end.
 
 意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーと、キーの列がテーブルに無いもの（宣言する文が失敗するので、キーは在りえない。`Translate.strayKeys` が挙げる）は除く。`s` は、最後の文の後に見えるもの。 -/
 def Scope.lastChecks (s : Scope) (late : List (String × TableKey)) : List Command :=
-  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else
-    ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind (s.keyCheck · x.2)
+  late.filterMap fun x => ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind fun t => if (s.mayHave t).contains x.2 then none else s.keyCheck t x.2
 
 /-- **Outside processing that changes only rows.** The rows that the contract gives take the place of the present ones by an INSERT, so everything that holds for a value written to the table (NOT NULL, a length, a
 precision, how it is rounded) holds here, and nothing else of the table changes (`refilled_keeps`). The two commands belong to one statement: no key is asked between them.
@@ -3948,6 +4170,17 @@ def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (Li
       | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
   | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
 
+/-- 意味: 問い合わせ `q` の列が、変数 `names` と同じ数だけあり、順に、変数の型と同じ型であること。 -/
+def Scope.sameTypes (s : Scope) (names : List String) (q : Stmt) : Bool :=
+  q.output.length == names.length && (names.zip q.output).all fun x => (s.var? x.1).any (·.type == x.2.2.type)
+
+/-- The page asks that "the INTO clause must contain values of the same type" ([PL] EXECUTE IMMEDIATE). BigQuery was seen to convert INT64 into FLOAT64 and to fail for the other pairs that were tried
+(2026-12-28); which pairs it converts is not documented, so none is accepted.
+
+意味: `INTO` の問い合わせの列の型が、変数の型と違うという理由。 -/
+def castInText : ReadRefusal := .value "script" "EXECUTE IMMEDIATE" "INTO with a value of another type than the variable; the documentation asks for the same type"
+  "a CAST to the type of the variable in the text of the query"
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
 def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -3960,16 +4193,17 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, unsettled := s.unsettled ++ answered, given := s.given ++ gives, wrote := [] })
+  | .tableFunction name => .ok ([], { s with functions := name :: s.functions, notes := s.notes ++ [tableFunctionNote name] })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []
       | true, some ts, none => (s.toUndo ts).map fun ss => ss.map fun x => .other x.save
-      | false, some _, some ss => .ok (ss.map fun x => .other x.back)
+      | false, some _, some ss => (s.backs ss).map (· ++ (s.keyChecks s (ss.map (·.back))).map .other)
       | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
     .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
-  | .zone none => do s.holdZone (← (← read m).1.asQuery)
+  | .zone none => refuse zoneComputed
   | .statement _ => do
     let (r, joined) ← read m
     let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined
@@ -3980,12 +4214,16 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))
   | .into name place => do
     let q ← (← read m).1.asQuery
-    if q.picks place then s.setOf false [name] q else
+    if !s.sameTypes [name] q then refuse castInText
+    else if q.picks place then s.setOf false [name] q else
       notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
   | .refill columns => do
     let (r, joined) ← read m
     let x ← s.refilled columns r (r.commands s it.place joined)
     .ok ((x.1 ++ s.keyChecks x.2 x.1).map .other, x.2)
+  | .fits names => do
+    let q ← (← read m).1.asQuery
+    if s.sameTypes names q then .ok ([], s) else refuse castInText
 
 /-- 意味: 代入 `a` の変数のどれにも NULL を入れる代入。 -/
 def Assign.blank (a : Assign) : Assign := ⟨a.tables, a.cols, a.cols.map (nullOf ·.type), .singleRow ⟨[], false, []⟩⟩
@@ -4026,9 +4264,10 @@ def withoutBeside (os : List Original) : List Original :=
 /-- **The statement as it is written, with its variables.**
 
 意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
-は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。 -/
-def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
-  let x ← it.steps env s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
+は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。`how` は、結合の項目を計算し直す形で読むかどうかを決める
+（`Script.Item.readAs`）。 -/
+def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
+  let x ← it.steps env s m fun m => ((rawRule how.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
   let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
   let os := withoutBeside x.1
   if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
@@ -4064,6 +4303,30 @@ def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × F
   ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
     Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
+/-- 意味: 解析器の答え `m` に、計算し直すと結果が変わりうるもの（`vol` の関数の呼び出しか、TABLESAMPLE）があること。 -/
+def drawsIn (vol : Fn → Bool) (m : Msg) : Bool :=
+  (callsOf m).any (fun c => (calledName c).any fun n => vol ⟨n.1, ⟨[], ⟨"", none, 0, none⟩, n.2, none⟩, false⟩) ||
+    tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedSampleScanProto") m != 0
+
+/-- The join with an item that is computed again is written from the columns and the condition of the join. A variable in the condition, or a call of a function of the script, makes these
+differ between the two readings, so that they cannot be compared. Then both readings take the join as it stands, and the premise `Translate.evaluationsPremise` says what that rests on.
+
+意味: 文を読むとき、結合の項目を計算し直す形で読むか（`Env.varies`）。その形で読んだ文について、書き直しの検査（`Scope.rewritten`）が通らないなら、書かれたとおりの結合として
+読む。 -/
+def Script.Item.readAs (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : Env :=
+  let compared : Bool := match it.steps env s m (it.rawBy env env s), it.originalBy env env s m with
+    | .ok x, .ok os => match it.behind s x.1, it.behind s os.1 with
+      | .ok bs, .ok ws => s.rewritten x.2 it.hides os.2 ws bs
+      | _, _ => true
+    | _, _ => true
+  if env.varies.all fun vol => drawsIn vol m && compared then env else { env with varies := none }
+
+/-- 意味: 文の答えを、`Script.Item.readAs` の決めた読み方で、書かれたことを失わずに読む。 -/
+def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) := it.rawBy env (it.readAs env s m) s m
+
+/-- 意味: 変数を読む式と、スクリプトの関数の呼び出しを残したままの文（`Script.Item.originalBy`）を、`Script.Item.readAs` の決めた読み方で読んだもの。 -/
+def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := it.originalBy env (it.readAs env s m) s m
+
 /-- 意味: 文 `it` が、Flowtract が条件のために書いたものなら、変数を残したまま読んだ文の並び `os` が、その役目のとおりの形の 1 文であること。 -/
 def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
   it.aim.all fun a => (a.named fun n => (s.var? n).map (·.table)).any fun a => match os with
@@ -4088,6 +4351,14 @@ def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
   s'.funs.all fun f => decide (f ∈ s.funs) || match functionBody? (s.withCalls env m).1 with
     | some b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
     | none => f.handsOver
+
+/-- **Every call that is replaced, against its function** (`Script.Placed`).
+
+意味: 文の答え `m` の、置き換える関数の呼び出しのどれでも、置いた本体が、呼ばれる関数の本体の列の番号を付け替え、スクリプトが決めたタイムゾーンを書き入れただけのものであることの検査。文が
+作る関数では、書かれた本体に、置き換えた本体より大きい番号の列が無いことも見る。`s` は文の前に、`s'` は後に見えるもの。 -/
+def Scope.calledB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
+  sitesB env checkDepth (s.withCalls env m).2 &&
+    s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).all fun b => decide (lastColumn b ≤ lastColumn f.body)
 
 /-! ## What a statement that may not run can change -/
 
@@ -4126,7 +4397,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むテーブル（`visits`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`commands`）、どの道でも作った関数と手続き（`sure`。条件の付いた文は、加えない）、使うもの（`met`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4158,6 +4429,50 @@ theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩ := h
   exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
 
+/-! ## Every key is asked where it can be broken -/
+
+/-- 意味: 文に付いた条件の変数。 -/
+def Command.flag? : Command → Option String
+  | .gated f _ => some f
+  | _ => none
+
+/-- 意味: 文から条件を除いたもの。 -/
+def Command.unguarded : Command → Command
+  | .gated _ c => c
+  | c => c
+
+/-- 意味: 2 つの文が、同じ ASSERT であること。 -/
+def Command.sameAsk : Command → Command → Bool
+  | .assert q, .assert r => decide (q.output = r.output) && q.asRead == r.asRead && Scan.same 64 q.scan r.scan
+  | _, _ => false
+
+theorem Command.sameAsk_eq {a b : Command} (h : a.sameAsk b = true) : a = b := by
+  unfold Command.sameAsk at h
+  split at h
+  · rename_i q r
+    obtain ⟨o, s, f⟩ := q; obtain ⟨o', s', f'⟩ := r
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    rw [h.1.1, h.1.2, Scan.same_eq _ _ _ h.2]
+  · cases h
+
+/-- 意味: 文の並び `cs` のどこかに確認 `ask` があり、その後の文がどれも、テーブル `t` のキー `k` を破りえないこと。 -/
+def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command → Bool
+  | [] => false
+  | c :: cs => endsAsked ask t k cs || (c.sameAsk ask && cs.all (·.sparesKey t k))
+
+/-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
+
+意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。最初の文の前から在るかもしれないキー（`Scope.known`）と、文のどの間にも現れうるキー（`Scope.anytime`）は、文によって変わらない。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
+def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
+  decide (s'.known = s.known ∧ s'.anytime = s.anytime) && s'.tables.all fun t => (s'.mayHave t).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
+    | none => s.carriesKey s' t k && cs.all (·.sparesKey t k)
+    | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
+      ((s.carriesKey s' t k && (cs.map (·.unguarded)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.unguarded))) &&
+      match cs.findSome? (·.flag?) with
+      | none => true
+      | some f => ofVariable f && cs.all (fun c => c.flag?.all (· == f) && !(c.writes ++ c.dropped).contains f) && s.carriesKey s' t k && cs.all (·.staysKey s' t k)
+
 /-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
 def countsComputed (m : Msg) : Bool :=
   tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedLimitOffsetScanProto" &&
@@ -4169,6 +4484,12 @@ def unconfirmed (m : Msg) : String × String :=
     ("a variable or an expression behind LIMIT or OFFSET; written there directly, BigQuery refuses it (\"LIMIT expects an integer literal or parameter\")",
       "an integer literal there; or EXECUTE IMMEDIATE with a parameter there whose value the script itself determines")
   else ("a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly", "values computed into variables of their own before the statement")
+
+/-- 意味: 関数の呼び出しに置いた本体を確かめられないときの、理由と、代わりの書き方。`zone` は、文の呼び出しに書き入れるタイムゾーンである。スクリプトが決めていないときと、関数を作る文では、書き入れるものは無く、番号の付け替えだけが確かめられていない。 -/
+def bodyUnclear (zone : Option ZoneSet) : String × String :=
+  match zone with
+  | none => ("a body in which Flowtract cannot confirm that it changed nothing but the numbers of the columns", "the expression of the body written in the place of the call")
+  | some _ => ("a body in which Flowtract cannot confirm that it wrote the time zone of SET @@time_zone into it correctly", "the time zone written in the body")
 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。そのような文が、後の文の読み方を決めるもの（`Scope.Holds`）を変えるなら断る。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
@@ -4185,10 +4506,17 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
   if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
     notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
+  if s.calledB env x.2 (unplaced (s.placed it.sql m)) = false then
+    notCovered "a call of a function of the script" (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).1
+      (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).2
   if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
     refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
+  let unseen := x.2.unseenRefs fun t k => s.carriesKey x.2 t k && cs.all (·.sparesKey t k)
+  if unseen.isEmpty = false then
+    notCovered "FOREIGN KEY" (unseenRefText (unseen.headD ("", ""))).1 (unseenRefText (unseen.headD ("", ""))).2
+  if s.keysFollow x.2 cs = false then refuse (.inconsistent "script" "a declared key that is not asked after a statement that can break it")
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -4221,55 +4549,40 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
 cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
 key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
+On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants; each of them had an INSERT clause. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. With a row of constants
+and no INSERT clause a filter in ON, in WHEN MATCHED and in WHEN NOT MATCHED BY SOURCE was accepted (2026-12-28, once each). So a filter in ON beside an INSERT counts only where the rows of the source come from tables, and ON FALSE only where the source reads some table.
+On the same day a MERGE that has both an INSERT clause and WHEN NOT MATCHED BY SOURCE was refused wherever its filters stood, unless ON was FALSE; and in the condition of WHEN NOT MATCHED BY SOURCE the
+conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again unless ON was FALSE.
 
-意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
-MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
-`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
+A condition that is FALSE needs no filter, also `WHEN MATCHED AND FALSE` and `WHEN NOT MATCHED BY SOURCE AND FALSE` beside an ON without one (2026-12-28, once each).
+
+意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。どの条件も、FALSE（`Expr.isNever`）なら、絞らなくてよい。UPDATE と DELETE では、条件が絞る。
+MERGE では、次の 1 か 2 のどちらかのとき。
+
+1. INSERT の句が無く、かつ、どの句も自分の条件が絞る（変数を読む UPDATE と DELETE を書き直した形は、これに当たる）。
+2. 次の (a) と (b) が、両方とも成り立つ。
+   (a) `ON` が FALSE なら、ソースがテーブルを読む。FALSE でなければ、`ON` が絞っている。
+   (b) `WHEN NOT MATCHED BY SOURCE` のどの句も、自分の条件が絞り、かつ、`WHEN NOT MATCHED [BY TARGET]` の句があるなら、`ON` が FALSE であるか、次の 3 つがすべて成り立つ。
+       `WHEN NOT MATCHED BY SOURCE` の句が無い。`ON` が読むソースの列（変数の値を足した列を除く）が、どれもテーブルの列から計算したものである（`Scan.tableColumns`）。`ON` の `AND` でつないだ条件に、その列の 1 つと `t` の列が等しいというものがある（`Expr.joined`）。
+
+`WHEN NOT MATCHED BY SOURCE` の句の条件は、`ON` が FALSE でなければ、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持つと（`Expr.nullTests`）、絞っているとは数えない。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
 def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key : Option String) (d : Dml) : Bool :=
-  let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
+  let on_ (free : Bool) (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && (free || !e.nullTests.contains c.id) && some c.name.toLower == key.map (·.toLower)
+  let by_ := on_ true
   match d with
   | .insert _ | .truncate => true
-  | .update e _ | .delete e => by_ e
+  | .update e _ | .delete e => e.isNever || by_ e
   | .merge s on cs =>
-    let never := match on with
-      | .lit _ (.bool false) .. => true
-      | _ => false
+    let never := on.isNever
     let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
-    (never || by_ on) && cs.all fun c => match c.side with
-      | .both => !never
-      | .source => never || (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
-      | .target => by_ c.cond
-
-/-- BigQuery refused a MERGE whose condition on the target was `k > 1`, for another column than the partitioning one (2026-12-27, once), and conditions by `DATETIME_TRUNC` and
-`RANGE_BUCKET` with `IN UNNEST`. Any other condition that has to do with the partitioning column is not judged here.
-
-意味: 条件が、分割の列 `cs` についての絞り込みを持たないと分かること。`AND` でつないだどの条件も、`cs` に関わらない（`Expr.idle`）か、`DATETIME_TRUNC(列, …)` か `RANGE_BUCKET(列, …)` を
-`IN UNNEST` で比べるもの。 -/
-def Expr.unfiltering (cs : List ColId) : Expr → Bool
-  | .call f ty as => if f.name = "GoogleSQL:$and" then every as else (Expr.call f ty as).idle cs || refused f.name as
-  | e => e.idle cs
-where
-  every : List Expr → Bool
-    | [] => true
-    | a :: as => a.unfiltering cs && every as
-  refused (n : String) : List Expr → Bool
-    | .call g _ _ :: rest => n == "GoogleSQL:$in_array" && ["GoogleSQL:datetime_trunc", "GoogleSQL:range_bucket"].contains g.name && (Expr.readsAll rest).all (!cs.contains ·)
-    | _ => false
-
-/-- A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
-
-意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。1 つは、`WHEN MATCHED` があり、`ON` が絞り込みを持たず
-（`Expr.unfiltering`）、`WHEN MATCHED` のどれかの句の条件も持たないか、`WHEN NOT MATCHED [BY TARGET]` の句があるとき。もう 1 つは、`WHEN NOT MATCHED BY SOURCE` の句の条件が持たないとき。
-一部の道でだけ実行する文は、見ない。 -/
-def Command.unfiltered (n : String) (key : Option String) : Command → Bool
-  | .dml t (.merge _ on cs) =>
-    let ks := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
-    t.name == n && !ks.isEmpty && ((on.unfiltering ks && (cs.any fun c => c.side matches .both) &&
-      ((cs.any fun c => c.side matches .both && c.cond.unfiltering ks) || cs.any fun c => c.side matches .source)) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
-  | _ => false
+    let tables := s.mentions.any fun n => !Core.isVariable n && vs.lookup (current n) != some none
+    let own (c : Clause) := c.cond.isNever || on_ (never || c.side matches .both) c.cond
+    (cs.all fun c => !(c.side matches .source) && own c) || (if never then tables else by_ on) && cs.all fun c => match c.side with
+      | .both => true
+      | .source => never || !(cs.any fun c => c.side matches .target) && (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
+      | .target => own c
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
 def Dml.mentions : Dml → List String
@@ -4286,6 +4599,16 @@ def Command.mentions : Command → List String
   | .gated _ c => c.mentions
   | .empty .. | .drop .. => []
 
+/-- 意味: 文 `c` が、テーブル `n` の行を読まないこと。`n` への INSERT と TRUNCATE は、書くだけである。UPDATE、DELETE、MERGE は、`n` の行を読む。過去の版を読むことも、読むことに数える。Flowtract が置いた、キーの確認（`noneBreaks`）は数えない。 -/
+def Command.leavesUnread (n : String) : Command → Bool
+  | .dml t d => (t.name != n || match d with
+      | .insert _ | .truncate => true
+      | _ => false) && d.mentions.all (current · != n)
+  | .assert q => q.output.map (·.1) == [keyColumn] || q.scan.mentions.all (current · != n)
+  | .create _ _ _ q | .set _ q | .query _ q => q.scan.mentions.all (current · != n)
+  | .gated _ c => c.leavesUnread n
+  | .empty .. | .drop .. => true
+
 /-- 意味: 文が、名前 `n` のテーブルを読むか変えるどのところでも、`n` が列 `key` で分割されているときの絞り込みの要求を、満たすと分かること。`key` が無ければ、条件が要らないと分かること。
 `COPY` と `CLONE` の元の読み取りには、条件が要らない。`vs` は、`Dml.filters` のもの。 -/
 def Command.sure (vs : List (String × Option (List String))) (n : String) (key : Option String) : Command → Bool
@@ -4294,9 +4617,264 @@ def Command.sure (vs : List (String × Option (List String))) (n : String) (key 
   | .gated _ c => c.sure vs n key
   | .empty .. | .drop .. => true
 
-/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/
+/-- 意味: 文から、それを一部の道でだけ実行する条件を除いたもの。 -/
+def Command.ungated : Command → Command
+  | .gated _ c => c.ungated
+  | c => c
+
+theorem Command.sure_ungated (vs : List (String × Option (List String))) (n : String) (key : Option String) : ∀ c : Command, c.ungated.sure vs n key = c.sure vs n key
+  | .gated _ c => by rw [ungated, sure]; exact c.sure_ungated vs n key
+  | .dml .. | .create .. | .set .. | .assert .. | .query .. | .empty .. | .drop .. => rfl
+
+/-- 意味: 絞り込みを要求するテーブルを読むか変える文の、直し方。 -/
+def filterAdvice : String :=
+  "a comparison of the partitioning column with a constant: in WHERE of a query, an UPDATE or a DELETE; in a MERGE in ON, or in every WHEN MATCHED if it inserts nothing, and in every WHEN NOT MATCHED BY SOURCE (not only IS NULL or IS NOT NULL). " ++
+    "A condition that is true for every row, one made of variables of the script and one on another column are no filter. A read inside a subquery, an EXISTS or an entry of WITH needs a filter of its own. " ++
+    "A MERGE with WHEN NOT MATCHED BY SOURCE that also inserts was refused with any filter unless ON is FALSE: write ON FALSE, and the comparison in every WHEN NOT MATCHED BY SOURCE"
+
+/-- 意味: 変えるテーブルの、名前が `key` の列（大文字と小文字は区別しない）。 -/
+def Target.keyed (t : Target) (key : Option String) : List ColId := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
+
+/-- 意味: 絞り込みを要求するテーブル `t` の分割の列の識別番号。分割の列が分からなければ（`key` が「なし」か、`t` に無い）、どの列もそうかもしれないとする。 -/
+def Target.splits (t : Target) (key : Option String) : List ColId := if (t.keyed key).isEmpty then t.cols.map (·.id) else t.keyed key
+
+/-- 意味: `t` の行を選ぶ条件 `e` が、FALSE（`Expr.isNever`）でもなく、分割の列を、絞り込みと認める形で絞ってもいない（`Expr.filtering`）こと。 -/
+def Target.lacks (t : Target) (key : Option String) (e : Expr) : Bool := !e.isNever && !e.filtering (t.splits key)
+
+/-- Refused is what Flowtract does not recognise as filtered, and not only what BigQuery was seen to refuse: a condition that is true for every row, one made of variables and one on another column were
+refused at every trial, and a filter in another form was not tried or was refused (2026-12-26 to 2026-12-28). What is let through without being recognised by `Dml.filters` has a filter that is recognised, at a place
+of which it is not known whether it is enough; its premise names the statement (`Translate.unsettledText`).
+A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
+A MERGE with both `WHEN NOT MATCHED [BY TARGET]` and `WHEN NOT MATCHED BY SOURCE` was refused wherever its filters stood, and accepted with `ON FALSE` and a filter on the partitioning column in the condition of
+`WHEN NOT MATCHED BY SOURCE` or the condition FALSE there, with and without `WHEN MATCHED` (2026-12-28, once each). A MERGE that inserts from a row of constants was refused with every filter in ON (2026-12-28).
+
+意味: 行を変える文 `d` が、列 `key` での絞り込みを要求するテーブル `t` の行を選ぶ条件に、要る絞り込みが無いとみなすこと。条件に絞り込みが無いとは、`Target.lacks` のことである。
+* UPDATE と DELETE — 条件に絞り込みが無い
+* `WHEN NOT MATCHED [BY TARGET]` のある MERGE — `ON FALSE` でなく、`ON` に絞り込みが無いか、ソースがどのテーブルも読まないか、`WHEN NOT MATCHED BY SOURCE` の句もある
+* `WHEN MATCHED` のある MERGE — `ON` にも、`WHEN MATCHED` のどれかの句の条件にも絞り込みが無く、`WHEN NOT MATCHED BY SOURCE` の句も無い
+* `WHEN NOT MATCHED BY SOURCE` のある MERGE — そのどれかの句の条件に、絞り込みが無いか、`ON FALSE` でないのに、列が NULL かどうかだけを調べる（`Expr.nullOnly`） -/
+def Dml.unfiltered (t : Target) (key : Option String) (d : Dml) : Bool :=
+  match d with
+  | .update e _ | .delete e => t.lacks key e
+  | .merge s on cs =>
+    let has (side : Side) := cs.any (·.side = side)
+    (!on.isNever && has .source && (t.lacks key on || s.mentions.all Core.isVariable || has .target)) || (t.lacks key on && !has .target && cs.any fun c => c.side = .both && t.lacks key c.cond) ||
+      cs.any fun c => c.side = .target && (t.lacks key c.cond || !on.isNever && c.cond.nullOnly (t.splits key))
+  | .insert _ | .truncate => false
+
+/-- 意味: 行を変える文が、式とソースの行の中で、名前 `n` のテーブルを、名前（小文字）が `keys` の列で絞らずに読むところ（`Scan.openReads`）。 -/
+def Dml.openReads (n : String) (keys : Option (List String)) : Dml → List OpenRead
+  | .truncate => []
+  | .insert ss => ss.flatMap fun s => s.1.openReads n keys [] ++ Expr.allOpen n keys [] s.2
+  | .update e sets => Expr.allOpen n keys [] (e :: sets.filterMap id)
+  | .delete e => e.openReads n keys []
+  | .merge s e cs => s.openReads n keys [] ++ Expr.allOpen n keys [] (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
+
+/-- 意味: 文が、名前 `n` のテーブルかビューを、名前（小文字）が `keys` の列で絞らずに読むところ（`Scan.openReads`）。`COPY` と `CLONE` の元の読み取りは、除く。 -/
+def Command.openReads (n : String) (keys : Option (List String)) : Command → List OpenRead
+  | .dml _ d => d.openReads n keys
+  | .create _ _ _ q | .set _ q | .assert q | .query _ q => if q.scan.isCopy then [] else q.scan.openReads n keys []
+  | .gated _ c => c.openReads n keys
+  | .empty .. | .drop .. => []
+
+/-- **Statements BigQuery refuses because of the demand for a partition filter, as far as this is known.** Between this and `Command.sure` lies what is not known. COPY and CLONE of a table that demands a filter were accepted (2026-12-26).
+
+意味: 文が、列 `key` での絞り込みを要求する、名前 `n` のテーブルを、絞り込みなしで読むか（`Scan.openReads`）、BigQuery が絞り込みが無いとして断るとみなす形で変える（`Dml.unfiltered`）こと。一部の道でだけ実行する文も、実行すれば断られるので、同じに見る。
+`COPY` と `CLONE` の元の読み取りは、除く。 -/
+def Command.unfiltered (n : String) (key : Option String) (c : Command) : Bool :=
+  (match c.ungated with
+    | .dml t d => t.name == n && d.unfiltered t key
+    | _ => false) || !(c.openReads n (key.map ([·.toLower]))).isEmpty
+
+/-- 意味: 文が、宣言されたキーを確かめるために Flowtract が加えた ASSERT（`noneBreaks`）であること。著者の文では、出力の列の名前が違う（`RawStmt.commands`）。 -/
+def Command.checksKey (c : Command) : Bool := match c.ungated with
+  | .assert q => q.checksKey
+  | _ => false
+
+/-- 意味: 文の種類と、文が書くテーブル。文を一部の道でだけ実行することも示す。変数を読む UPDATE と DELETE と、ソースのある UPDATE は、MERGE として読むので、どちらとも言う。ループの条件なども、ASSERT として読む。文を名指す文章に使う。例: `MERGE INTO p.mart.stock` -/
+def Command.kindText : Command → String
+  | .dml t (.insert _) => "INSERT INTO " ++ t.name
+  | .dml t (.update ..) => "UPDATE " ++ t.name
+  | .dml t (.delete _) => "DELETE FROM " ++ t.name
+  | .dml t (.merge _ _ [⟨.both, _, act⟩]) => (if act.isSome then "an UPDATE or a MERGE that updates " else "a DELETE or a MERGE that deletes from ") ++ t.name
+  | .dml t (.merge ..) => "MERGE INTO " ++ t.name
+  | .dml t .truncate => "TRUNCATE TABLE " ++ t.name
+  | .create n .. | .empty n .. => "CREATE TABLE " ++ n
+  | .drop n _ => "DROP TABLE " ++ n
+  | .set .. => "SET or DECLARE, or the condition of IF or CASE"
+  | .assert _ => "ASSERT, or the condition or the text that IF, CASE, a loop or EXECUTE IMMEDIATE computes"
+  | .query .. => "a query"
+  | .gated _ c => c.kindText ++ " under a condition"
+
+theorem Target.keyed_mem {t : Target} {key : Option String} {k : ColId} (h : k ∈ t.keyed key) : ∃ v ∈ t.cols, v.id = k ∧ some v.name.toLower = key.map (·.toLower) := by
+  obtain ⟨v, hv, rfl⟩ := List.mem_map.1 h
+  exact ⟨v, (List.mem_filter.1 hv).1, rfl, eq_of_beq (List.mem_filter.1 hv).2⟩
+
+/-- 意味: `t` の行を選ぶ条件 `e` が、FALSE（`Expr.isNever`）か、`t` の分割の列を、絞り込みと認める形で絞っていること。分割の列が分からなければ、どの列を絞っていてもよい。 -/
+def Target.Filtered (t : Target) (key : Option String) (e : Expr) : Prop :=
+  e.isNever = true ∨ ∃ v ∈ t.cols, v.id ∈ e.prunes ∧ (some v.name.toLower = key.map (·.toLower) ∨ t.keyed key = [])
+
+theorem Target.filtered_of {t : Target} {key : Option String} {e : Expr} (h : t.lacks key e = false) : t.Filtered key e := by
+  unfold lacks at h
+  cases hn : e.isNever with
+  | true => exact .inl hn
+  | false =>
+    rw [hn] at h
+    simp only [Bool.not_false, Bool.true_and, Bool.not_eq_false', Expr.filtering, List.any_eq_true, List.contains_iff_mem] at h
+    obtain ⟨k, hk, hm⟩ := h
+    unfold splits at hm
+    split at hm
+    · obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hm
+      exact .inr ⟨v, hv, hk, .inr (List.isEmpty_iff.1 ‹_›)⟩
+    · obtain ⟨v, hv, rfl, e⟩ := Target.keyed_mem hm
+      exact .inr ⟨v, hv, hk, .inl e⟩
+
+/-- 題名: 絞り込みを要求するテーブルを変える、断らない MERGE では、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句があれば、`ON FALSE` か、`ON` が絞り、ソースがテーブルを読み、`WHEN NOT MATCHED BY SOURCE` の句が無い。
+`WHEN MATCHED` があれば、`ON` が FALSE か絞っているか、INSERT の句が無くて、`WHEN MATCHED` のどの句の条件も FALSE か絞っているか、`WHEN NOT MATCHED BY SOURCE` の句もある
+
+述べていないこと: BigQuery が、断らない形を受け付けること。
+
+変数:
+* `t` — 変えるテーブル。例: 日付の列 `d` で分割した `p.raw.stock`
+* `key` — 分割の列の名前。例: `d`
+* `s` — ソース
+* `on` — `ON` の条件
+* `cs` — 句の並び -/
+theorem Dml.unfiltered_clauses {t : Target} {key : Option String} {s : Scan} {on : Expr} {cs : List Clause} (h : Dml.unfiltered t key (.merge s on cs) = false) :
+    (∀ c ∈ cs, c.side = .target → t.Filtered key c.cond ∧ (on.isNever = true ∨ c.cond.nullOnly (t.splits key) = false)) ∧
+    ((∃ c ∈ cs, c.side = .source) → on.isNever = true ∨ t.Filtered key on ∧ (∃ n ∈ s.mentions, Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target) ∧
+    ((∃ c ∈ cs, c.side = .both) → t.Filtered key on ∨ (∀ c ∈ cs, c.side ≠ .source) ∧ ((∃ c ∈ cs, c.side = .target) ∨ ∀ c ∈ cs, c.side = .both → t.Filtered key c.cond)) := by
+  unfold Dml.unfiltered at h
+  dsimp only at h
+  obtain ⟨h, h3⟩ := Bool.or_eq_false_iff.1 h
+  obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 h
+  have has {x : Side} (hx : ∃ c ∈ cs, c.side = x) : cs.any (·.side = x) = true := by
+    obtain ⟨c, hc, he⟩ := hx; exact List.any_eq_true.2 ⟨c, hc, by simp [he]⟩
+  have hasnt {x : Side} (hx : cs.any (·.side = x) = false) : ∀ c ∈ cs, c.side ≠ x := fun c hc he => by
+    rw [has ⟨c, hc, he⟩] at hx; cases hx
+  have source (hs : ∃ c ∈ cs, c.side = .source) : on.isNever = true ∨ t.Filtered key on ∧ (∃ n ∈ s.mentions, Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target := by
+    rw [has hs] at h1
+    cases hn : on.isNever with
+    | true => exact .inl rfl
+    | false =>
+      rw [hn] at h1
+      simp only [Bool.not_false, Bool.true_and] at h1
+      obtain ⟨h1, h5⟩ := Bool.or_eq_false_iff.1 h1
+      obtain ⟨h1, h4⟩ := Bool.or_eq_false_iff.1 h1
+      exact .inr ⟨t.filtered_of h1, by simpa using List.all_eq_false.1 h4, hasnt h5⟩
+  refine ⟨fun c hc he => ?_, source, fun hb => ?_⟩
+  · have := List.any_eq_false.1 h3 c hc
+    simp only [he, decide_true, Bool.true_and, Bool.not_eq_true] at this
+    obtain ⟨h5, h6⟩ := Bool.or_eq_false_iff.1 this
+    refine ⟨t.filtered_of h5, ?_⟩
+    cases hn : on.isNever with
+    | true => exact .inl rfl
+    | false => rw [hn] at h6; exact .inr (by simpa using h6)
+  · cases ho : t.lacks key on with
+    | false => exact .inl (t.filtered_of ho)
+    | true =>
+      refine .inr ⟨?_, ?_⟩
+      · cases hs : cs.any (·.side = .source) with
+        | false => exact hasnt hs
+        | true =>
+          rw [ho, hs] at h1
+          have hn : on.isNever = true := by simpa using h1
+          rw [Target.lacks, hn] at ho; cases ho
+      · cases ht : cs.any (·.side = .target) with
+        | true => obtain ⟨c, hc, he⟩ := List.any_eq_true.1 ht; exact .inl ⟨c, hc, by simpa using he⟩
+        | false =>
+          rw [ho, ht] at h2
+          simp only [Bool.not_false, Bool.true_and] at h2
+          exact .inr fun c hc he => t.filtered_of (by simpa [he] using List.any_eq_false.1 h2 c hc)
+
+/-- 意味: テーブル `t` を作る文に書かれた、分割の列の名前。書かれていないか、スクリプトの外のテーブルから引き継いだなら「なし」。 -/
+def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
+  (t.laid.1.1.flatMap (namesIn ·.msg)).find? fun n => t.cols.any fun c => sameName c.1 n
+
+/-- The demand is known here from a CREATE TABLE of the script with the option. The demand of a setting is judged by the same rule after all nodes are read (`Translate.openFault?`).
+
+意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
+def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
+  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.unfiltered t.name t.splitColumn).map fun t =>
+    .value "script" "a partition filter" ((match cs.find? fun c => c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
+
+/-- **Clause by clause: which MERGE counts as filtered.**
+
+題名: 絞り込みの要求を満たすと認める MERGE では、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句もあれば、`ON FALSE` である。`ON FALSE` でなければ、`ON` も分割の列を絞っているか、INSERT の句が無くて、どの句の条件も FALSE か絞っている
+
+述べていないこと: BigQuery が、認めた形を受け付けること。有限回の観測による（`filterForms`）。
+
+変数:
+* `vs` — ビューと、その列のうち、テーブルの列から計算したもの
+* `t` — 変えるテーブル。例: 日付の列 `d` で分割した `p.raw.stock`
+* `key` — 分割の列の名前。例: `d`
+* `s` — ソース
+* `on` — `ON` の条件
+* `cs` — 句の並び -/
+theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Target} {key : Option String} {s : Scan} {on : Expr} {cs : List Clause}
+    (h : Dml.filters vs t key (.merge s on cs) = true) :
+    (∀ c ∈ cs, c.side = .target → c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower)) ∧
+    ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) → on.isNever = true) ∧
+    (on.isNever = false → (∃ k ∈ t.cols, k.id ∈ on.prunes ∧ some k.name.toLower = key.map (·.toLower)) ∨
+      ∀ c ∈ cs, c.side ≠ .source ∧ (c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower))) := by
+  have own : ∀ {b : Bool} {e : Expr}, (e.isNever || t.cols.any fun c => e.prunes.contains c.id && (b || !e.nullTests.contains c.id) && some c.name.toLower == key.map (·.toLower)) = true →
+      e.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ e.prunes ∧ some k.name.toLower = key.map (·.toLower) := fun h => (Bool.or_eq_true_iff.1 h).imp id fun h => by
+    simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+    obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := h
+    exact ⟨k, hk, h3, h4⟩
+  simp only [filters] at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · have each : ∀ c ∈ cs, c.side ≠ .source ∧ (c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower)) := fun c hc => by
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h c hc)
+      exact ⟨(fun e => by rw [e] at h1; cases h1), own h2⟩
+    exact ⟨fun c hc _ => (each c hc).2, fun ⟨a, ha, hs⟩ _ => absurd hs (each a ha).1, fun _ => .inr each⟩
+  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+    have h2 := List.all_eq_true.1 h2
+    refine ⟨fun c hc ht => ?_, fun ⟨a, ha, hs⟩ ⟨b, hb, ht⟩ => ?_, fun hn => ?_⟩
+    · have := h2 c hc
+      simp only [ht] at this
+      exact own this
+    · have := h2 a ha
+      simp only [hs, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
+      rcases this with h | ⟨h, -⟩
+      · exact h
+      · have := List.any_eq_false.1 h b hb
+        rw [ht] at this; exact absurd rfl this
+    · simp only [hn, Bool.false_eq_true, ite_false] at h1
+      simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h1
+      obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := h1
+      exact .inl ⟨k, hk, h3, h4⟩
+
+-- Forms that BigQuery accepted: neither rule stands against them. What the rules refuse is in `Dml.filters_clauses` and `Dml.unfiltered_clauses`.
+#guard
+  let date : Ty := .simple "DATE"; let int : Ty := .simple "INT64"
+  let d : Col := ⟨1, "t", "d", date⟩; let k : Col := ⟨2, "t", "k", int⟩; let k' : Col := ⟨4, "s", "k", int⟩; let d' : Col := ⟨3, "s", "d", date⟩
+  let call (n : String) (as : List Expr) : Expr := .call (Build.fn ("GoogleSQL:" ++ n)) Build.boolT as
+  let since := call "$greater_or_equal" [.col d false, .call (Build.fn "GoogleSQL:current_date") date []]
+  let null := call "$is_null" [.col d false]
+  let insert : Clause := ⟨.source, trueExpr, some [.col d' false, .col k' false]⟩
+  let gone (e : Expr) : Clause := ⟨.target, e, none⟩
+  let same : Clause := ⟨.both, trueExpr, some [.col d false, .col k false]⟩
+  let merge (on : Expr) (cs : List Clause) : Command := .dml ⟨"p.raw.stock", [d, k], []⟩ (.merge (.table ⟨[d', k'], false, []⟩ "p.raw.news" "" [0, 1]) on cs)
+  let never : Expr := .lit Build.boolT (.bool false) false 0
+  let plain := call "$equal" [.col k' false, .col k false]; let both := call "$and" [since, plain]
+  [merge never [insert, gone since], merge never [insert, gone (call "$or" [null, call "$not" [null]])], merge both [same, gone since], merge both [same, insert]].all (fun c =>
+    c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d")) &&
+  [merge never [same], merge never [same, insert], merge never [same, insert, gone since], merge never [insert, gone never], .dml ⟨"p.raw.stock", [d, k], []⟩ (.delete never),
+    merge plain [⟨.both, never, same.act⟩], merge plain [gone never], merge plain [⟨.both, since, same.act⟩],
+    .dml ⟨"p.raw.stock", [d, k], []⟩ (.merge (.singleRow ⟨[], false, []⟩) both [same]),
+    .assert ⟨[], .project ⟨[k'], false, []⟩ [(k', .subquery Build.boolT "EXISTS" [] none (.filter ⟨[d], false, []⟩ (.table ⟨[d], false, []⟩ "p.raw.stock" "" [0]) since))]
+      (.singleRow ⟨[], false, []⟩), false⟩].all (fun c => c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d"))
+
+/-- 意味: 文 `c` が書くか、作るか、消すテーブルの名前。 -/
+def Command.touched (c : Command) : List String := c.writes ++ c.dropped
+
+/-- 意味: ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい。 -/
+def Scope.touched (s : Scope) : List String := s.commands.flatMap Command.touched
+
+/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
-  if c.isBeside then [] else (c.mentions.eraseDups.filter fun n => !(s.table? n).any (·.made)).map (·, c)
+  (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any (·.made)).map (·, c)
 
 /-- 意味: 解析した文 `m` のどこかの `OPTIONS` の一覧に、同じ設定（大文字と小文字を区別しない）が 2 度書かれていれば、断る理由。 -/
 def twiceReasons (m : Msg) : List ReadRefusal :=
@@ -4330,8 +4908,8 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 意味: 解析した文 `m` がテーブルを作り、その分割の式が BigQuery の文書にある形（`partitionForm`）でなければ、断る理由。 -/
 def partitionReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
-    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
-      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
+    [.value "script" "PARTITION BY" "not a partition expression that Flowtract reads, or a column of another type"
+      (partitionTexts ++ "; without a time zone. Partitions by the time of ingestion (_PARTITIONDATE, _PARTITIONTIME) are not read, also in a CREATE TABLE without a query, where BigQuery has them")]
 
 /-- 意味: 文が使う、列の既定の値（`RawStmt.takes`）。読めない文では、無い。 -/
 def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Default := match it.raw env s m with
@@ -4346,12 +4924,62 @@ def Script.Item.added (it : Script.Item) : Bool := match it.kind with
   | .declare .. => Adapter.addedDeclarations.contains it.whole
   | _ => false
 
+/-- **Which commands BigQuery gets.** Told by where they come from, not by their form: the saving and putting back of rows for a ROLLBACK, the new content of a table after an ALTER and the rows of a contract are written by
+Flowtract in place of the statement, and the check of a declared key is an ASSERT with a column that no ASSERT of an author has (`keyColumn`; `keyChecks_unsent`, `commands_unkeyed`). What `Script.commands` and `operationCommands` add (`Adds`) comes later and is never among `cs`.
+A statement that Flowtract writes for a condition or a RAISE (`Script.Item.aim`) and an ASSERT for the condition of a loop or the text of an EXECUTE IMMEDIATE stays: the expression is the author's, and BigQuery computes it.
+
+意味: 文 `it` を読んで得た並び `cs` のうち、BigQuery が文として実行するもの。Flowtract が書いた、行の控えと戻し、ALTER の後の内容、契約の述べる行、宣言されたキーの確認は、無い。次の文の一部である計算も、次の文が同じ式を持つので、無い。`s` は文の前に見えるもの、`m` は解析器の答え。 -/
+def Script.Item.sent (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (cs : List Command) : List Command :=
+  let written : Bool := match it.kind with
+    | .transaction .. | .refill _ => true
+    | _ => match it.raw env s m with
+      | .ok (.alter .., _) => true
+      | _ => false
+  if written then [] else cs.filter fun c => !c.isBeside && !c.checksKey
+
+/-- **One notion of the check of a declared key.** The theorems about scripts tell such a check by the function that writes it (`Scope.keyCheck`; `Adds.check`), `Script.Item.sent` by its mark. Whatever that function writes has the mark. -/
+theorem keyCheck_marked {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (h : s.keyCheck t k = some c) : c.checksKey = true := by
+  unfold Scope.keyCheck Scope.checkOf at h
+  split at h
+  · cases h; rfl
+  · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
+
+/-- 題名: 文の後に宣言されたキーを確かめる ASSERT は、BigQuery に送られる文に数えない
+
+変数:
+* `s`、`s'` — 文の前と後に見えるもの
+* `cs` — 文がすること
+* `env`、`r`、`it`、`m` — 文を読む設定と、その前に見えるものと、文と、解析器の答え -/
+theorem keyChecks_unsent {s s' r : Scope} {cs : List Command} {env : Env} {it : Script.Item} {m : Msg} : it.sent env r m (s.keyChecks s' cs) = [] := by
+  have own : ∀ c ∈ s.keyChecks s' cs, c.checksKey = true := by
+    intro c hc
+    unfold Scope.keyChecks at hc
+    obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
+    obtain ⟨k, -, h⟩ := List.mem_filterMap.1 h
+    repeat' split at h
+    all_goals first | exact keyCheck_marked h | cases h
+  have none : (s.keyChecks s' cs).filter (fun c => !c.isBeside && !c.checksKey) = [] := List.filter_eq_nil_iff.2 fun c hc => by simp [own c hc]
+  unfold Script.Item.sent
+  dsimp only
+  rw [none, ite_self]
+
+/-- **What a statement uses, whatever form it is written in.** The callees, the models and the tables are taken from the answer. The analyzer puts the body of a template in the place of a call, so there the answer
+does not show the call; every template whose name stands in the statement counts (`namedIn`).
+
+意味: 文 `it` が使うもののすべて。`m` は、解析器の答え。契約の述べる効果で置き換えた処理では、契約を引いた名前も。 -/
+def Script.Item.uses (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Needed :=
+  ((match it.kind with | .noted _ _ answered _ => answered.map Needed.outside | _ => []) ++ (namedIn s.templates it.sql).map (Needed.script ·.name) ++ neededOf env.spelling m).eraseDups
+
+/-- 意味: 文 `it` が、実行されれば必ず作る関数と手続きの名前。条件の付いた文は、実行されないことがあるので、空。`m` は、解析器の答え。作ったものを消す文は、読めない。 -/
+def Script.Item.makes (it : Script.Item) (m : Msg) : List String :=
+  if it.gate.isSome then [] else (match it.kind with | .noted _ made _ _ => made | _ => []) ++ (creationsOf m).filterMap createdName?
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。DEFAULT の無い DECLARE（`ItemKind.blank`）は、NULL を入れるだけなので、タイムゾーンについて何も尋ねない。契約に無い列を渡す呼び出しと、計算のたびに新しい値を作る関数についての前提（`Env.claims`）も、Flowtract が加えた宣言（`Script.Item.added`）のほかでは加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
-トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
+トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変える文も断る（`Scope.demandFault?`）。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
   withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ partitionReasons m))))) <| if hidesFlag m then
@@ -4364,22 +4992,28 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body; in the default value of a column: the text or the date itself, not converted from a TIMESTAMP), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
-      match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
-      | some (a, b) => refuse (.written (some b) a)
+      match ((firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended)).map fun p => ReadRefusal.written (some p.2) p.1).or (s.demandFault? (it.sent env s m x.1)) with
+      | some r => refuse r
       | none =>
         let after := x.2.unzoned
         let contracted (f : ScopeTemplate) : Bool := (lastingParts? f.name).isSome && env.contracted f.name
+        let newest := after.functions.take (after.functions.length - s.functions.length)
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
-          visits := s.visits ++ x.1.flatMap s.visitsOf
+          visits := s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf
+          sure := s.sure ++ it.makes m
+          met := s.met ++ (it.uses env s m).map (·, s.sure)
+          commands := s.commands ++ x.1
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
-            (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
+            ((match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
-              | made => (made.filter contracted).map (contractedNote ·.name))
+              | made => (made.filter contracted).map (contractedNote ·.name)) ++
+            newest.flatMap fun f => if (lastingParts? f).isSome && !after.funs.any (sameName ·.name f) && !(after.templates.filter (!contracted ·)).any (sameName ·.name f) then bodyNotes f (it.body.getD []) else [])
           templates := after.templates.filter (!contracted ·)
-          folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
+          folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded
+          codes := newest.map (·, it.whole, it.body) ++ after.codes })
 
 /-! ## Nothing is lost -/
 
@@ -4436,8 +5070,10 @@ structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg
   closed : Script.closed (z.1.map Original.command) = true
   aimed : it.aimed s os = true
   inner : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true
+  called : s.calledB env z.2 (unplaced (s.placed it.sql m)) = true
   follows : Script.Item.follows s os = true
   holds : it.gate ≠ none → s.Holds z.2
+  keyed : s.keysFollow z.2 (z.1.map Original.command) = true
 
 /-- A condition leaves a statement that does nothing as it is, and takes no statement away. -/
 theorem behind_nil {s : Scope} {it : Script.Item} {os : List Original} (h : it.behind s os = .ok []) : os = [] := by
@@ -4479,15 +5115,19 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
   obtain ⟨c5, h⟩ := refuse_passed h
   obtain ⟨c6, h⟩ := refuse_passed h
   obtain ⟨c7, h⟩ := refuse_passed h
+  obtain ⟨c8, h⟩ := refuse_passed h
+  obtain ⟨-, h⟩ := refuse_passed h
+  obtain ⟨c9, h⟩ := refuse_passed h
   exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
-    Bool.not_eq_false _ ▸ c6, fun hg => by
+    Bool.not_eq_false _ ▸ c6, Bool.not_eq_false _ ▸ c7, fun hg => by
       obtain ⟨g, hg⟩ := Option.ne_none_iff_exists'.1 hg
-      exact Scope.holdsB_ok (by simpa [hg] using c7)⟩, (Except.ok.inj h).symm⟩
+      exact Scope.holdsB_ok (by simpa [hg] using c8), Bool.not_eq_false _ ▸ c9⟩, (Except.ok.inj h).symm⟩
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
+    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes, ∃ kept : List String × List (String × String × Option BodyNames), ∃ templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded := kept.1, codes := kept.2, templates, visits := s.visits ++ (it.sent env s m (z.1.map Original.command)).flatMap s.visitsOf, sure := s.sure ++ it.makes m, met := s.met ++ (it.uses env s m).map (·, s.sure)
+      commands := s.commands ++ z.1.map Original.command }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -4501,9 +5141,9 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   split at h2
   · cases h2
   cases h2
-  exact ⟨os, ds, raw, ws, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
+  exact ⟨os, ds, raw, ws, z, h3, _, _, _, (_, _), _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
 
-/-- 題名: 文を読むと、それまでの文が読むか変えるテーブルに、この文のものが加わる
+/-- 題名: 文を読むと、それまでの文が読むか変えるテーブルに、この文のものが加わる。BigQuery に送られない、Flowtract の書いた文のものは、加わらない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -4512,9 +5152,61 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    x.2.visits = s.visits ++ x.1.flatMap s.visitsOf := by
+    x.2.visits = s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
+
+/-- 題名: 文を読むと、それまでの文が使うものに、この文の使うもののすべてが、文の前に確かに作られた関数と手続きの名前とともに加わり、確かに作られたものには、この文が必ず作るものが加わる
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_met {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.met = s.met ++ (it.uses env s m).map (·, s.sure) ∧ x.2.sure = s.sure ++ it.makes m := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  exact ⟨rfl, rfl⟩
+
+theorem item_adds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.commands = s.commands ++ x.1 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  rfl
+
+/-- 題名: 読めた文は、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形（`Command.unfiltered`）では、読みも変えもしない
+
+行を変える文の形は、`Dml.unfiltered_clauses` が句ごとに述べる。
+
+述べていないこと: 設定だけが要求を書くテーブル。それについては、すべてのノードを読んだ後に調べる（`Translate.step_merge_filtered`）。Flowtract が書いた、BigQuery に送られない文（`Script.Item.sent`）。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `t` — スクリプトの CREATE TABLE が要求を付けたテーブル
+* `c` — 文のすることのうち、BigQuery に送られるもの -/
+theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {t : ScopeTable} (ht : t ∈ s.tables)
+    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) : c.unfiltered t.name t.splitColumn = false := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  rename_i h3
+  cases h2
+  have h3 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2) t ht
+  refine Bool.eq_false_iff.2 fun hu => h3 ?_
+  rw [hf]
+  exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, hu⟩⟩
 
 /-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文に、IF や CASE の分岐の中なら条件を付けたものの、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 
@@ -4587,6 +5279,110 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
     rw [h9] at h8
     exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
+/-- 意味: 残した呼び出し `sites` と、その定義 `ds` が、順に対応し、名前が互いに違い、どれも、見えていた関数 `fs` の呼び出しで、定義の意味が、その関数の意味（`CallSite.Means`）であること。 -/
+def SitesMean (env : Env) (fs : List ScopeFun) (zone : Option ZoneSet) (sites : List CallSite) (ds : List (String × FunDef)) : Prop :=
+  (ds.map (·.1)).Nodup ∧ ds.map (·.1) = sites.map (·.name) ∧ ∀ s ∈ sites, s.From fs zone ∧ ∃ d, (s.name, d) ∈ ds ∧ s.Means env d
+
+theorem sites_mean {env : Env} {n : Nat} {fs : List ScopeFun} {zone : Option ZoneSet} {sites : List CallSite} {ds : List (String × FunDef)} (h : sitesB env n sites = true)
+    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites ds := by
+  simp only [sitesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  have e : ds.map (·.1) = sites.map (·.name) := mapV_same (fun s x hx => by
+    unfold CallSite.definition at hx
+    obtain ⟨_, _, hx⟩ := bind_ok.1 hx
+    obtain ⟨_, _, hx⟩ := bind_ok.1 hx
+    cases hx; rfl) hd
+  refine ⟨e ▸ h.1, e, fun s hs => ⟨hf s hs, ?_⟩⟩
+  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.2 s hs)
+  obtain ⟨b, h3, h4⟩ := mapV_to hd s hs
+  rw [h1] at h4
+  cases h4
+  exact ⟨d, h3, h2⟩
+
+/-- **Every call of a function of the script that is replaced means what the function means.** `item_rewritten` says that the statement with the bodies put in permits what the statement with the
+calls permits, by the definitions `ds`; this says that each of these definitions is the body of the function, on parameters of the types that the arguments have, under the default time zone that
+the script set (`Meaning.under`). The calls are those that the rules of this specification replace; a function that the analyzer expands itself (an argument of ANY TYPE, a query in the body) is not among
+them. The body meant is `ScopeFun.body`: its TIMESTAMP constants were turned back into calls before (`Scope.placed`, `statedExpr`), which is no part of this theorem.
+
+題名: 読めた文の、スクリプトの関数の呼び出しで、この仕様の規則が置き換えるもののどれでも、置いた本体は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_called {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    ∃ os ds ws bs, it.original env s m = .ok (os, ds) ∧ it.behind s os = .ok ws ∧ s.rewritten x.2 it.hides ds ws bs = true ∧ x.1 = bs.map Original.command ∧
+      SitesMean env s.funs (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone) (s.withCalls env (unplaced (s.placed it.sql m))).2 ds := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  refine ⟨os, ds, ws, z.1, p.original, p.gated, ?_, rfl, ?_⟩
+  · have h1 := p.rewritten
+    unfold Scope.rewritten Scope.types at h1 ⊢
+    rwa [← Scope.unzoned_vars z.2] at h1
+  · have h1 := p.called
+    rw [Scope.calledB, Bool.and_eq_true] at h1
+    have h2 := p.original
+    unfold Script.Item.original Script.Item.originalBy at h2
+    obtain ⟨_, _, h2⟩ := bind_ok.1 h2
+    obtain ⟨_, h3, h2⟩ := bind_ok.1 h2
+    obtain ⟨_, h2⟩ := refuse_passed h2
+    cases h2
+    exact sites_mean h1.1 (keptCalls_from _ _ _ _) h3
+
+/-- The definition by which `item_inner` speaks of a new function is the one by which `item_called` speaks of its calls.
+
+題名: 読めた文が作った関数の本体は、後の呼び出しを述べる定義（`ScopeFun.written`）と同じ番号の引数の上で、書かれた本体と比べてある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `f` — 関数
+* `kept` — 書かれた本体 -/
+theorem item_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} {kept : Msg} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs)
+    (hn : f ∉ s.funs) (hk : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept) : f.stated env (freeAfter kept f.body) f.body = f.written env := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  have e : z.2.unzoned.funs = z.2.funs := by simp only [Scope.unzoned]; split <;> rfl
+  have h1 := p.called
+  rw [Scope.calledB, Bool.and_eq_true] at h1
+  have h2 := List.all_eq_true.1 h1.2 f (e ▸ hf)
+  rw [hk] at h2
+  simp only [Bool.or_eq_true, decide_eq_true_eq, hn, false_or, Option.all_some] at h2
+  unfold ScopeFun.written freeAfter
+  rw [Nat.max_eq_right h2]
+
+/-- **The two replacements together**, where the script has set no time zone: the calls inside the body of a function, when the function was made, and later the call of the function itself. Under a
+time zone they are proved one by one (`item_inner`, `item_called`) and not joined: that needs the fact that one more column, which nothing reads, changes no outcome of a body. `M` is a meaning in which no call
+of the engine or of external processing fails in one of its parts alone (`Meaning.Whole`), as in `item_inner`; every meaning the goals are made with is one (`meaning_whole`).
+
+題名: スクリプトがタイムゾーンを決めていないとき、関数の書かれたとおりの本体に許される結果は、どれも、後の呼び出しの代わりに置いた本体にも許される
+
+書かれたとおりの本体の中の呼び出しは、呼び出しのまま残り、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 関数を作る文の前に見えるもの
+* `it` — 関数を作る文
+* `m` — 解析器の答え
+* `x` — 関数を作る文がすることと、次の文の前に見えるもの
+* `kept` — 書かれた本体
+* `c` — 後の文の、関数の呼び出し
+* `d` — その呼び出しの代わりに置いた本体の定義 -/
+theorem item_inner_called {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {kept : Msg} {c : CallSite} {d : FunDef} (h : it.read env s m = .ok x)
+    (hf : c.fn ∈ x.2.funs) (hn : c.fn ∉ s.funs) (hk : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept) (hz : c.zone = none) (hd : c.Means env d) :
+    ∃ k ds, c.fn.stated env.withVariables (freeAfter kept c.fn.body) kept = .ok k ∧ mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2 = .ok ds ∧
+      ∀ (M : Meaning) [M.Whole] (vs : List Core.Value) (res : Except Core.Err Core.Value), k.Ev (M.reading ⟨fun _ => none, ds⟩) vs res → d.Ev M vs res := by
+  unfold CallSite.Means at hd
+  rw [hz] at hd
+  obtain ⟨e, h1, h2⟩ := hd
+  rcases item_inner h hf hn with ⟨b, h3, h4⟩ | ⟨h3, -⟩
+  · rw [hk] at h3; cases h3
+    obtain ⟨k, ds, h5, h6, h7⟩ := h4 e ((item_written h hf hn hk).trans h1)
+    exact ⟨k, ds, h5, h6, fun M _ vs res hv => (h2 M vs res).2 (h7 M vs res hv)⟩
+  · rw [hk] at h3; cases h3
+
 /-- 題名: 条件か RAISE のために Flowtract が書いた文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
 
 変数:
@@ -4634,7 +5430,7 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+    ∀ c ∈ tablesOf m, TableNamed it.sql m c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、引数の型がすべて書かれていて本体に問い合わせの無い関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換え、既定のタイムゾーンを書き入れれば、読んだものから書き戻したものと一致する
 
@@ -4646,10 +5442,10 @@ theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `r` — 読んだ文
 * `joined` — ソースの行に値を足す変数のテーブル -/
 theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : RawStmt} {joined : List (Col × String)}
-    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns it.kind.takesFields (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
+    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns it.kind.takesFields (unplaced (s.placed it.sql m))).1 = (rawRule (it.readAs env s m)).write r := by
   obtain ⟨r', h1, h2⟩ := map_ok.1 (withReasons_ok.1 h).2
   cases h2
-  have := (rawRule env).sound _ _ h1
+  have := (rawRule (it.readAs env s m)).sound _ _ h1
   rwa [Plain.eq r] at this
 
 /-- 題名: DEFAULT の無い DECLARE のほかの文が、`SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである

@@ -1,5 +1,6 @@
 import Flowtract.Adapter
 import Flowtract.GoogleSql.Settings
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.Adapter.Policy — how the keys of an artifact are classified
@@ -621,7 +622,7 @@ def clauseColumn (word : String) : Option String :=
     | '`' :: r => some (String.ofList r.dropLast)
     | c :: _ => if c.isAlpha || c == '_' then some word else none
     | [] => none
-  name.filter fun n => !["_partitiontime", "_partitiondate"].contains n.toLower
+  name.filter (!GoogleSql.isIngestionColumn ·)
 
 /-- 意味: 語の並びが、列の名前を `,` で区切って並べたものなら、その名前の一覧。そうでなければ「なし」。 -/
 def namesInWords : List String → Option (List String)
@@ -933,6 +934,8 @@ structure Reading where
   pointers : List (String × String) := []
   /-- 意味: 成果物のすべての要素が送る SQL の文字列（`Writer`）。前後の文が書くほかのテーブルを、ほかにだれが書くかを調べるのに使う。 -/
   writers : List Writer
+  /-- 意味: 成果物の述べる順序。先に終わる要素と、それを待つ要素の、名前の組。依存閉包の外の要素のものも含む。例: `p.mart.customers` と `p.mart.orders`。 -/
+  order : List (String × String)
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

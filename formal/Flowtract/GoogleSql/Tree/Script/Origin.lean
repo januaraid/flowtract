@@ -88,7 +88,8 @@ theorem setOptions_forms {s : Scope} {place : Option String} {view : Bool} {name
   · exact forms_notCovered
   · refine fun r h => forms_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h y hy
-    exact (passOver_forms r h y hy).imp_left fun h => forms_of (by unfold Scope.fades; split <;> rfl) h
+    refine (passOver_forms r h y hy).imp_left fun h => ?_
+    exact forms_of (by unfold Scope.fades; split <;> rfl) h
 
 theorem alterOf_forms {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Forms s.forms P (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
@@ -114,17 +115,6 @@ theorem inZone_forms (s : Scope) (z : ZoneSet) : (s.inZone z).forms = s.forms :=
   unfold Scope.inZone
   rw [unzoned_forms]
   simp only [Scope.forms, List.map_map]; rfl
-
-theorem holdZone_forms {s : Scope} {q : Stmt} : Forms s.forms P (s.holdZone q) := by
-  unfold Scope.holdZone
-  dsimp only
-  split
-  · split
-    · exact forms_notCovered
-    · refine forms_ok ?_
-      rw [inZone_forms]
-      exact fun _ h => h
-  · exact forms_refuse
 
 /-- 意味: 文 `r` が、`x` の名前のテーブルを必ず作るものではないこと。 -/
 def Spares (r : RawStmt) (x : String × Option SplitForm) : Prop := ∀ c, r = .create c → c.mode ≠ "CREATE_IF_NOT_EXISTS" → x.1 ≠ c.name
@@ -229,6 +219,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · refine forms_ok ?_
       split <;> exact fun _ h => h
     · exact forms_ok fun _ h => h
+    · exact forms_ok fun _ h => h
     · refine forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun s' h => ?_
       obtain ⟨_, _, -, -, -, rfl⟩ := await_ok h
       exact forms_ok fun _ h => h
@@ -236,15 +227,16 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · refine forms_ok ?_
       rw [inZone_forms]
       exact fun _ h => h
-    · exact forms_bind fun _ _ => forms_bind fun _ _ => holdZone_forms
+    · exact forms_refuse
     · exact absurd ⟨_, ‹_›⟩ hk
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
-    · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite setOf_forms forms_notCovered
+    · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite forms_refuse (forms_ite setOf_forms forms_notCovered)
     · refine forms_bind fun _ _ => forms_bind fun b hb => ?_
       obtain ⟨_, _, _, -, e⟩ := refilled_from hb
       exact forms_ok fun z hz => by rw [e] at hz; exact hz
+    · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite (forms_ok fun _ h => h) forms_refuse
 
 theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
     (h : s.passOver what name notes kind quiet = .ok r) : r.2.assumed = s.assumed := by

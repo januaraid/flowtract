@@ -15,8 +15,8 @@ What is in this directory
 
   bin/                     flowtract and the four programs it starts and expects beside it:
                            flowtract-model, flowtract-read, flowtract-translate, flowtract-verify
-  lib/lean/                the compiled formal specification of Flowtract (read by flowtract-model
-                           when `flowtract translate` runs); keep it beside bin/
+  lib/package/             the compiled modules of the Flowtract Lean package a verification reads, compressed;
+                           `flowtract init` and `flowtract upgrade` place them in your Lean project
   examples/shop/           a fictional sample: the Lean projects with the requirements and proofs of
                            one table, for Dataform and for dbt, and the compiled artifacts of both
   skills/flowtract/        the Agent Skill: steps for an AI agent that works with Flowtract (copy the
@@ -29,8 +29,12 @@ What is in this directory
   THIRD-PARTY-NOTICES.md   the third-party software in the executables
   licenses/                the licence texts of that software
 
-Keep the directory together: `flowtract` finds the other programs in its own directory and
-`flowtract-model` finds lib/lean beside bin/. No administrator rights are needed. This is all of
+Keep the directory together: `flowtract` finds the other programs in its own directory. The formal
+specification of Flowtract is a package a Lean project requires; `lake update` fetches its source, and
+the compiled modules in lib/package save compiling it (see "First run"). They were compiled from that source when
+the release was built. Every verification compares what it loads with what `flowtract` was built with,
+computes the semantics digest from it and checks the proofs again. To compile the package yourself instead, delete
+.lake/packages/flowtract-formal/.lake/build in your project and run `lake build`. No administrator rights are needed. This is all of
 Flowtract, except the Lean toolchain that `flowtract setup` fetches (next section).
 
 If the script install.sh or install.ps1 of the release put it here, run the script again to change to
@@ -119,9 +123,9 @@ or, once and for your account:
 Windows (PowerShell):
 
     cd "<where you unpacked>\@TOP@\examples\shop"
+    flowtract upgrade --project dataform\flowtract --apply yes   # places the compiled modules of the package
     cd dataform\flowtract
     lake update        # fetches the Flowtract Lean package at @PACKAGE_TAG@, writes lake-manifest.json
-    lake build         # compiles what the sample uses of it (under a minute)
     cd ..\..
     flowtract verify --framework dataform --dialect googlesql --engine bigquery `
       --project dataform\flowtract --compiled artifacts\dataform\compile.json `
@@ -131,7 +135,8 @@ Windows (PowerShell):
 Linux and macOS:
 
     cd "<where you unpacked>/@TOP@/examples/shop"
-    (cd dataform/flowtract && lake update && lake build)
+    flowtract upgrade --project dataform/flowtract --apply yes   # places the compiled modules of the package
+    (cd dataform/flowtract && lake update)
     flowtract verify --framework dataform --dialect googlesql --engine bigquery \
       --project dataform/flowtract --compiled artifacts/dataform/compile.json \
       --target flowtract-fixture.mart.valid_orders
@@ -146,7 +151,7 @@ Three business propositions and, in its own section, normal execution are report
 What that means, and what it does not mean, is in the report itself and in the README of the
 repository. A run takes some tens of seconds: it compiles the Lean project again every time.
 
-The same table from the three dbt compile results (after `lake update` and `lake build` in
+The same table from the three dbt compile results (after the same two steps for
 dbt/flowtract):
 
     flowtract verify --framework dbt --dialect googlesql --engine bigquery
@@ -182,11 +187,13 @@ own, and a difference never establishes a verification (exit code 3 or 4). When 
 release of Flowtract, `flowtract upgrade --project <dir>` says what to change, and prints the
 steps of migrating the project in the order in which to do them; CHANGELOG.md has the same steps
 with examples. With `--apply yes` it makes the first change itself: `rev` in `lakefile.toml`, the
-line `subDir` of the earlier form (deleted) and `lean-toolchain`. A project of an earlier build
+line `subDir` of the earlier form (deleted) and `lean-toolchain`. It also places the compiled modules
+of the package; what was compiled before it is moved to `.lake/build-before-@VERSION@`
+in .lake/packages/flowtract-formal, and you can delete it. A project of an earlier build
 does not compile before the other steps are done, so do not start with `lake build`.
 
 `flowtract init --out <dir> --name <Module>` writes a new project with these files (it replaces
-nothing) and prints the next steps, from the first `lake update flowtract-formal` on. `flowtract
+nothing), places the compiled modules of the package in it and prints the next steps, from the first `lake update flowtract-formal` on. `flowtract
 describe` lists the operations and the steps of the work, and `flowtract instruct` gives work
 packages for writing requirements and proofs, for a person or an AI agent.
 

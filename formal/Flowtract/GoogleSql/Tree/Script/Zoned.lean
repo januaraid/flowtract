@@ -20,6 +20,8 @@ With no `SET` before it a statement keeps the short forms, which the model reads
 A function, temporary or one that stays, uses the zone at its call and not the one at its definition (observed for both; the documents do not say it), so its body is stored without a zone and
 the zone is written in where the body replaces the call. The places of the constants are those of the request, so `stated` comes first.
 
+For the body of a function that is put in the place of a call, `Script.UnderZone` compares what is written here with that documentation.
+
 Trusted: that the calls written here mean what the short forms mean in this zone. It is the documentation of each function: "if no time zone is
 specified, the default time zone is used", with the same function and the zone as the last argument.
 -/
@@ -216,11 +218,17 @@ def statedMsg (sql : String) (free : Bool) (m : Msg) : Msg :=
       if f.1 = "for_system_time_expr" then (f.1, f.2.map fun | .msg e => .msg (pastExpr sql free e) | v => v) else f)
   | .mk t fs => if createTableTypes.contains t then .mk t (partitionedIn fs) else statedExpr sql free (.mk t fs)
 
+/-- 意味: 答え `m` から、添えた構文木を除いたもの。 -/
+def withoutSyntax (m : Msg) : Msg := .mk m.type (m.fields.filter (·.1 != syntaxField))
+
+/-- 意味: `x` に、答え `m` に添えてある構文木を添えたもの。 -/
+def withSyntaxOf (m x : Msg) : Msg := .mk x.type (x.fields ++ (m.get? syntaxField).toList.map (syntaxField, ·))
+
 /-- 意味: 文 `sql` の答え `m` の、確かでない定数と、過去の時点を、書かれた文字列の呼び出しにし、CREATE TABLE の `PARTITION BY` の式に UTC を書き入れたもの（`statedMsg`）。テーブルの名前が書かれたとおりでない答えは、
 変えない。読み取りが、その名前のために断る（`tableReasons`）。`STRUCT(…)` の中の定数のために断る答え（`structReasons`）も、変えない。書かれた文字列に戻すと、STRUCT の型の変換が
-途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。`blind` は、テーブルの、値の意味を持たない列の位置で、その列の型も書き直す（`blinded`）。 -/
+途中で変えた値（日付への切り捨てなど）も、断る理由も、失われるからである。`blind` は、テーブルの、値の意味を持たない列の位置で、その列の型も書き直す（`blinded`）。添えた構文木は、書き直さずに残す。 -/
 def stated (blind : String → List Nat) (sql : String) (free : Bool) (m : Msg) : Msg :=
-  if tableReasons sql m = [] ∧ structReasons sql m = [] then blinded blind (mapUnless (fun _ => false) (statedMsg sql free) m) else m
+  if tableReasons sql m = [] ∧ structReasons sql m = [] then withSyntaxOf m (blinded blind (mapUnless (fun _ => false) (statedMsg sql free) (withoutSyntax m))) else m
 
 /-- 題名: 定数と時点を書き直した答えに、テーブルの名前のために断る理由が無ければ、解析器の答えそのものにも無い
 
@@ -229,8 +237,8 @@ def stated (blind : String → List Nat) (sql : String) (free : Bool) (m : Msg) 
 * `sql` — 解析した文
 * `free` — 既定のタイムゾーンが UTC と限らないか
 * `m` — 解析器の答え -/
-theorem stated_tables {blind : String → List Nat} {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tablesOf (stated blind sql free m), TableNamed sql c) :
-    ∀ c ∈ tablesOf m, TableNamed sql c := by
+theorem stated_tables {blind : String → List Nat} {sql : String} {free : Bool} {m : Msg} (h : ∀ c ∈ tablesOf (stated blind sql free m), TableNamed sql (stated blind sql free m) c) :
+    ∀ c ∈ tablesOf m, TableNamed sql m c := by
   unfold stated at h
   split at h
   · rename_i hr
@@ -259,7 +267,7 @@ theorem stated_structs {blind : String → List Nat} {sql : String} {free : Bool
 * `free` — 既定のタイムゾーンが UTC と限らないか
 * `m` — 解析器の答え -/
 theorem stated_congr {T T' : String → List Nat} {sql : String} {free : Bool} {m : Msg}
-    (h : ∀ n ∈ scannedNames (mapUnless (fun _ => false) (statedMsg sql free) m), T n = T' n) : stated T sql free m = stated T' sql free m := by
+    (h : ∀ n ∈ scannedNames (mapUnless (fun _ => false) (statedMsg sql free) (withoutSyntax m)), T n = T' n) : stated T sql free m = stated T' sql free m := by
   unfold stated
   rw [blinded_congr h]
 

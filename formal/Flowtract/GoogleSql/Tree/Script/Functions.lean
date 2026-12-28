@@ -99,18 +99,6 @@ theorem setOf_functions {s : Scope} {declared : Bool} {names : List String} {q :
   dsimp only
   draws
 
-theorem holdZone_functions {s : Scope} {q : Stmt} : Draws s.readables (s.holdZone q) := by
-  unfold Scope.holdZone
-  dsimp only
-  split
-  · split
-    · exact draws_notCovered
-    · refine draws_ok ?_
-      unfold Scope.inZone
-      rw [unzoned_functions]
-      exact fun _ h => h
-  · exact draws_refuse
-
 theorem begun_functions (s : Scope) (n : String) (os : List RawOption) :
     (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).readables = s.readables := by
   split <;> exact fades_functions s n os
@@ -135,7 +123,7 @@ theorem createOf_functions {s : Scope} {c : RawTable} : Draws s.readables (s.cre
 /-- 意味: スクリプトの関数 `g` が、CREATE FUNCTION の文の写し `f` の言うとおりのものであること。名前、引数の名前の並び、結果の型、本体が、文にあるものである。本体は、解析器が型を決めた
 関数では式で、解析器が本体を展開する関数では、答えの述べる文字列である。後者の結果の型は、書かれているときだけある。 -/
 def Defines (f : RawFunction) (g : ScopeFun ⊕ ScopeTemplate) : Prop :=
-  let ((_, path, _), stated, type, names, _, _, _, code, body, _) := f
+  let ((_, path, _), stated, type, names, _, _, _, code, _, body, _) := f
   match g with
   | .inl g => g.name = pathName path ∧ g.type = type ∧ (∃ types, g.params = names.zip types) ∧ ∃ e, body = some e ∧ g.body = e.msg
   | .inr g => g.name = pathName path ∧ g.type = (if stated = some true then some type else none) ∧ (∃ types, g.params = names.zip types) ∧ code = some g.code
@@ -184,42 +172,47 @@ theorem functionOf_functions {s : Scope} {f : RawFunction} : Gains s.readables (
         | exact .inl (kept hx)
         | exact .inl (stays (List.mem_filter.1 hx).1)
 
-theorem commands_functions {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} :
-    Gains s.readables (fun g => ∃ f, r = .function f ∧ Defines f g) (r.commands s place joined) := by
-  have rest (h : ∀ f, r ≠ .function f) : Draws s.readables (r.commands s place joined) := by
-    unfold RawStmt.commands
+private theorem commands_rest {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} (h : ∀ f, r ≠ .function f) :
+    Draws s.readables (r.commands s place joined) := by
+  unfold RawStmt.commands
+  split
+  case h_7 c =>
+    intro r h
+    split at h
+    · exact passOver_functions (s := { s with copied := s.copied ++ c.source?.toList }) _ h
+    obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+    exact createOf_functions b h1
+  case h_8 => exact absurd rfl (h _)
+  case h_11 => exact draws_notCovered
+  case h_12 =>
+    dsimp only
+    draws
+    all_goals exact passOver_functions
+  case h_13 =>
     split
-    case h_7 c =>
-      intro r h
-      split at h
-      · exact passOver_functions (s := { s with copied := s.copied ++ c.source?.toList }) _ h
-      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-      exact createOf_functions b h1
-    case h_8 => exact absurd rfl (h _)
-    case h_11 => exact draws_notCovered
-    case h_12 =>
-      dsimp only
-      draws
-      all_goals exact passOver_functions
-    case h_13 =>
-      split
-      · exact setOptions_functions
+    · exact setOptions_functions
+    · split
+      · exact draws_notCovered
       · split
         · exact draws_notCovered
-        · split
-          · exact draws_notCovered
-          · intro r h
-            obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-            exact alterOf_functions b h1
-    case h_14 => exact setOptions_functions
-    all_goals
-      draws
-      all_goals first
-        | exact functions_of (relies_functions s _ _)
-        | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_functions b h1
+  case h_14 => exact setOptions_functions
+  all_goals
+    draws
+    all_goals first
+      | exact functions_of (relies_functions s _ _)
+      | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
+
+theorem commands_functions {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} :
+    Gains s.readables (fun g => ∃ f, r = .function f ∧ Defines f g) (r.commands s place joined) := by
   cases r with
-  | function f => exact fun r h g hg => (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩
-  | _ => exact Draws.gains (rest nofun)
+  | function f =>
+    intro r h g hg
+    unfold RawStmt.commands at h
+    exact (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩
+  | _ => exact Draws.gains (commands_rest (by simp))
 
 theorem nextJob_functions (s : Scope) : s.nextJob.readables ⊆ s.readables := fun _ h =>
   mem_readables.2 ((mem_readables.1 h).imp (fun ⟨g, hg, e⟩ => ⟨g, (List.mem_filter.1 hg).1, e⟩) fun ⟨g, hg, e⟩ => ⟨g, (List.mem_filter.1 hg).1, e⟩)
@@ -251,6 +244,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · refine (draws_ok ?_).gains
     split <;> exact fun _ h => h
   · exact (draws_ok fun _ h => h).gains
+  · exact (draws_ok fun _ h => h).gains
   · refine (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ e => draws_ok ?_).gains
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok e
     exact fun _ h => h
@@ -259,7 +253,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     unfold Scope.inZone
     rw [unzoned_functions]
     exact fun _ h => h
-  · exact (draws_bind fun _ _ => draws_bind fun _ _ => holdZone_functions).gains
+  · exact draws_refuse.gains
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
     obtain ⟨cs, hb, -⟩ := told_commands hb
     have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := fun g hg =>
@@ -270,10 +264,16 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
     split
+    · exact draws_refuse
+    split
     · exact setOf_functions
     · exact draws_notCovered
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
     obtain ⟨_, _, _, -, e⟩ := refilled_from hb
     exact fun _ e1 g hg => by cases e1; rw [e] at hg; exact .inl hg
+  · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
+    split
+    · exact draws_ok fun _ h => h
+    · exact draws_refuse
 
 end Flowtract.GoogleSql.Tree

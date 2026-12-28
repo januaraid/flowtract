@@ -101,28 +101,29 @@ reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手�
 reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}のもとで、名前{n}、シグネチャ{g}の関数の呼び出しに契約が答えるかどうか" := e.outside n g
 reading_phrase treeEnvContracted (e : Tree.Env) (n : String) : "{e}のもとで、名前{n}が指しうる関数に、契約が宣言されているかどうか" := e.contracted n
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列と、計算のたびに変わりうる値のために外部で確認する前提の文" := e.claims m
-reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
-reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{d}のうち、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
-reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、本体が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
+reading_phrase treeSaysVaries (d : Option String) : "関数を作る文の、決まった結果を返すかどうかの指定{d}が、同じ引数でも結果が変わりうると述べているかどうか" := Tree.saysVaries d
+reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) (v : Bool) :
+    "{e}のもとで、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、同じ結果を約束する契約を除くかどうか：{v}、契約が無ければ値なし）" := e.codes n f c ps r v
+reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) (v : Bool) :
+    "{d}のうち、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、同じ結果を約束する契約を除くかどうか：{v}、契約が無ければ値なし）" := d.codeCall n f c ps r v
+reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、契約の目印が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m
 reading_phrase treeUnplaced (m : Proto.Msg) : "{m}から、SQL の中での場所の情報と、書き方だけを表す印を除いたもの" := Tree.unplaced m
 reading_phrase treeWrite (e : Tree.Env) (s : Tree.Stmt) : "{e}のもとで、{s}を解析器の答えの形に書き戻したもの" := (Tree.answerRule e).write s
 reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（どの深さにあるものも含む）" := Tree.literals m
-reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
-  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
-  := Tree.PermittedConstant sql l
-reading_phrase treeValueAgrees (sql : String) (l : Proto.Msg) : "SQL：{sql}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
-  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、SQL の全体について、そのことを求める。"
-  := Tree.ValueAgrees sql l
+reading_phrase treePermitted (sql : String) (m l : Proto.Msg) : "答え{m}の{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
+  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、書かれた値を変換しうるどの部分も、受け付ける書き方であることも求める。"
+  := Tree.PermittedConstant sql m l
+reading_phrase treeValueAgrees (sql : String) (m l : Proto.Msg) : "SQL：{sql}の、答え{m}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
+  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、書かれた値を変換しうるどの部分についても、そのことを求める。"
+  := Tree.ValueAgrees sql m l
 reading_phrase treeStructLiterals (m : Proto.Msg) : "{m}の中の、STRUCT(…) を作る式の中にある定数の一覧（どの深さにあるものも含む）" := Tree.structLiterals m
-reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
-    "{l}に型が書かれていて、SQL：{sql}に STRUCT の型も書かれているなら、SQL の全体が、受け付ける定数の書き方をしている"
+reading_phrase treeStructConstant (sql : String) (m l : Proto.Msg) :
+    "答え{m}の{l}に型が書かれているなら、SQL：{sql}の、それを変換しうる部分のうち STRUCT の型が書かれているどれもが、受け付ける定数の書き方をしている"
   note "STRUCT の型の変換は欄ごとに計算され、途中の型が、定数の型にも、定数の場所の文字にも現れないため。"
-  := Tree.StructConstant sql l
+  := Tree.StructConstant sql m l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
 reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
 reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
@@ -133,8 +134,8 @@ reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 �
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
 reading_noun treeSpellingsWord : "契約の相手の名前の書き方の一覧" := Tree.Spellings
-reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (c : Proto.Msg) :
-    "{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所には、{p}にある書き方の名前がある" := Tree.Named p sql c
+reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (m c : Proto.Msg) :
+    "答え{m}の{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所（述べられていなければ文の全体）には、{p}にある書き方の名前の呼び出しが書かれている" := Tree.Named p sql m c
 reading_noun treeDeclsWord : "解析木の宣言"
   note "読めるテーブルの列の配置と、契約の相手として登録した関数とモデル。" := Tree.Decls
 reading_phrase treeDeclsExterns (d : Tree.Decls) : "{d}に登録された外部の関数の一覧" := d.externs
@@ -207,7 +208,7 @@ reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contrac
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
   note "容量の種類と、そのもとになったノードの名前の組。" := d.premises
 reading_phrase deliveredChecked (d : Translate.Delivered) : "{d}は、変換が自分の結果について行う検査に通る"
-  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読む。" := d.Checked
+  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読み、ほかのノードのスクリプトの文に付ける名前を使わない。" := d.Checked
 reading_phrase deliveredContractsOk (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}で使う契約のデータは、プロジェクトの契約の定数{all}にあるものと同じである" := d.ContractsOk all
 reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) :
@@ -231,11 +232,15 @@ reading_phrase standInOf (c : Translate.ContractDecl) (deps : List String) (n : 
     "プログラムが作るテーブル{n}の代わりに解析する、契約{c}の相手を依存先{deps}の行の全体に対して呼ぶ問い合わせ" := Translate.standIn c deps n
 reading_phrase queryOfNode (cs : List Translate.ContractDecl) (n : Adapter.RawNode) : "契約：{cs}のもとで、{n}について解析する SQL"
   note "コンパイル済み SQL。プログラムが作るテーブルでは、契約から書いた問い合わせ。どちらも得られなければ、止まる理由。" := Translate.queryOf cs n
-reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも無い）かどうか" := Translate.queryOnly n
+reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも、最初に確かめるキーも無い）かどうか" := Translate.queryOnly n
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
   := Translate.OnlyQuery desk tables moved n s
+reading_phrase nodeViewQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stmt) :
+    "{n}の SQL：{sql}を{desk}で読んだ（宣言したテーブル：{tables}、更新された依存先：{moved}）、ただ 1 つの問い合わせの解析木が{s}である"
+  note "ほかの文も送るノードでは、送る文の全体を読んで残った問い合わせ。消えうる行が欠けていてもよいことの書き加えと、更新されるテーブルを読む名前の替えは、済んでいる。"
+  := Translate.ViewQuery desk tables moved n sql s
 
 /-! ## Operations -/
 
@@ -293,8 +298,8 @@ reading_names Flowtract.Translate.queryOf_contract : "cs" => "契約の一覧", 
 reading_names Flowtract.Translate.queryOf_missing : "cs" => "契約の一覧", "n" => "ノード", "sql" => "解析するSQL", "c" => "契約"
 reading_names Flowtract.Translate.queryOf_code : "cs" => "契約の一覧", "n" => "ノード", "a" => "一方のプログラム", "b" => "もう一方のプログラム"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
-reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
-reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード", "s" => "ノードの問い合わせ"
+reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "s" => "ノードの問い合わせ"
 reading_names Flowtract.Translate.step_cached : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_sound : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "k" => "並びの中の位置", "d" => "その位置のノード", "x" => "その変換", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_stale : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "d" => "対象のノード", "b" => "土台のテーブルのノード", "t" => "土台のテーブルの名前"

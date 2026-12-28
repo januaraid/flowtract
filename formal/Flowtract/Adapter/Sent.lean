@@ -121,6 +121,81 @@ def RawNode.creations (n : RawNode) : List (String × String) :=
 /-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/
 def RawNode.destination (n : RawNode) (columns : List String) : Destination := ⟨n.relation, n.intermediate.1, columns, none⟩
 
+/-! ### How many jobs a run of a node sends -/
+
+/-- 意味: ノードが、実行の種類 `path` で送るジョブの数の上限。文字列の無いジョブも数える。更新の文を書けなければ 0。 -/
+def RawNode.jobCount (n : RawNode) (path : RunPath) : Nat :=
+  ((n.mainJobs (n.destination []) path).map fun js => ((n.runs.on path).flatMap (Piece.fill js)).length).getD 0
+
+/-- 意味: ノードが、どれかの種類の実行で、2 つ以上のジョブを送りうること。例: dbt の `pre_hook` のあるモデルは、フックのジョブと、テーブルを書くジョブを送る。 -/
+def RawNode.manyJobs (n : RawNode) : Bool := [RunPath.create, .refresh, .incremental].any fun path => 1 < n.jobCount path
+
+/-- How many jobs an update sends does not depend on the table or the text of the query. -/
+theorem UpdateStatement.jobs_count (u : UpdateStatement) (t t' : Destination) (q : String) : (u.jobs t q).length = (u.jobs t' q).length := by
+  cases u with
+  | dataform | unknown => rfl
+  | snapshot => rfl
+  | dbt d =>
+    simp only [UpdateStatement.jobs, DbtUpdate.jobs]
+    split <;> repeat' split
+    all_goals simp
+
+theorem Piece.fill_length {js js' : List (List String)} (h : js.length = js'.length) (job : List Piece) : (Piece.fill js job).length = (Piece.fill js' job).length := by
+  have key : ∀ (b a : List String) {js js' : List (List String)}, js.length = js'.length → (Piece.fill.attach b a js).length = (Piece.fill.attach b a js').length := by
+    intro b a js
+    induction js generalizing b with
+    | nil => intro js' h; cases js' with | nil => rfl | cons => cases h
+    | cons x js ih =>
+      intro js' h
+      cases js' with
+      | nil => cases h
+      | cons y js' =>
+        cases js with
+        | nil => cases js' with | nil => rfl | cons => cases h
+        | cons => cases js' with
+          | nil => cases h
+          | cons => simpa [Piece.fill.attach] using ih [] (Nat.succ.inj h)
+  unfold Piece.fill
+  split
+  · rfl
+  · exact key _ _ h
+
+/-- 題名: 2 つ以上のジョブを送りうると言わないノードの送るジョブは、どの種類の実行でも、多くて 1 つである
+
+変数:
+* `n` — ノード
+* `columns` — 既存のテーブルの列名
+* `path` — 実行の種類。例: 増分更新
+* `texts` — 送るジョブの文字列 -/
+theorem RawNode.jobs_one {n : RawNode} (h : n.manyJobs = false) {columns : List String} {path : RunPath} {texts : List String} (ht : n.jobs (n.destination columns) path = some texts) : texts.length ≤ 1 := by
+  have h1 : n.jobCount path ≤ 1 := by
+    have := List.any_eq_false.1 h path (by cases path <;> simp)
+    simpa using this
+  unfold RawNode.jobs at ht
+  cases hm : n.mainJobs (n.destination columns) path with
+  | none => rw [hm] at ht; cases ht
+  | some js =>
+    rw [hm] at ht
+    cases ht
+    refine Nat.le_trans (List.length_filter_le _ _) (Nat.le_trans (Nat.le_of_eq ?_) h1)
+    have h2 : ∃ js', n.mainJobs (n.destination []) path = some js' ∧ js.length = js'.length := by
+      cases path with
+      | create | refresh => exact ⟨js, hm, rfl⟩
+      | incremental =>
+        simp only [RawNode.mainJobs, Option.bind_eq_bind, Option.bind_eq_some_iff] at hm ⊢
+        obtain ⟨inc, e1, q, e2, e3⟩ := hm
+        have hl := inc.statement.jobs_count (n.destination columns) (n.destination []) q
+        split at e3
+        · cases e3
+        · rename_i hne
+          cases e3
+          refine ⟨_, ⟨inc, e1, q, e2, ite_eq_right fun he => hne ?_⟩, hl⟩
+          rw [List.isEmpty_iff_length_eq_zero] at he ⊢
+          exact hl.trans he
+    obtain ⟨js', e1, e2⟩ := h2
+    simp only [RawNode.jobCount, e1, Option.map_some, Option.getD_some, List.length_map, List.length_flatMap]
+    exact congrArg List.sum (List.map_congr_left fun j _ => Piece.fill_length e2 j)
+
 /-- 意味: 対象のほかに、ノードのスクリプトが書いてよいテーブル。 -/
 def RawNode.helpers (n : RawNode) : List String := n.intermediate.2.toList
 
@@ -160,13 +235,18 @@ def RawNode.asked (n : RawNode) (path : RunPath) : Option Nat :=
   | some (.snapshot _), .create => some ((n.earlier .create).length + 1)
   | _, _ => none
 
+/-- 意味: 複製のジョブの後のテーブルが列を引き継ぐテーブルの、対象のテーブルの名前に付く語尾と、その根拠。複製の元の、中間テーブルである。 -/
+def copyColumns : Grounded String where
+  rule := "__dbt_tmp"
+  grounds := [.states "reference/rest/v2/Job#JobConfigurationTableCopy (writeDisposition: the schema of the source table)", .source "adapters/bigquery/impl.py (copy_table)" Studied.Product.dbtBigquery.text]
+
 /-- **A copy job takes the columns of its source.** With `copy_partitions` dbt overwrites every partition with a copy job (`WRITE_TRUNCATE`), and such a job
 uses the schema of the source table, whereas the MERGE that is written here names the columns of the target and converts the values.
 
 意味: 分割を複製のジョブで置き換えるとき（`copy_partitions`）の、複製の元になる中間テーブルの名前。ほかでは「なし」。 -/
 def RawNode.copySource (n : RawNode) : Option String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
-  | some (.dbt d) => if d.copied then some (n.name ++ "__dbt_tmp") else none
+  | some (.dbt d) => if d.copied then some (n.name ++ copyColumns.rule) else none
   | _ => none
 
 /-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
@@ -232,6 +312,14 @@ def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath
 def RawNode.written (n : RawNode) : List String :=
   n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList) ++ n.conditions
 
+/-- 意味: 作者の書いた、1 つの種類の実行の文に入る問い合わせと、更新の文に書き込まれる条件や式（`RawNode.mainJobs` の選ぶ問い合わせと同じ）。更新の無いノードでは、いつも同じ。 -/
+def RawNode.writtenOn (n : RawNode) : RunPath → List String
+  | .create => n.compiledSql.toList
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).toList
+  | .incremental => match n.incremental with
+    | some i => i.query.toList ++ n.conditions
+    | none => n.compiledSql.toList
+
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
   let texts := n.written ++ n.runs.sqls.map (·.2) ++ n.updateHeader
@@ -287,14 +375,23 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
 * `n` — ノード
 * `path` — 実行の種類。作成か全件更新
 * `js` — 本体のジョブの、文字列の並び
-* `text` — その 1 つ -/
+* `text` — その 1 つ
+* `q` — ノードのクエリ。作成では、コンパイル済み SQL。全件更新では、全件更新のクエリが別に在れば、それ -/
 theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
-    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q := by
-  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q := by
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q ∧
+      (n.compiledSql = some q ∧ (path = .refresh → n.incremental.bind (·.refresh) = none) ∨ path = .refresh ∧ n.incremental.bind (·.refresh) = some q) := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q ∧ o = some q := by
     intro o h
-    obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact ⟨q, by simpa using ht⟩
-  rcases hp with rfl | rfl <;> exact key h
+    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact ⟨q, by simpa using ht, hq⟩
+  rcases hp with rfl | rfl
+  · obtain ⟨q, h1, h2⟩ := key h
+    exact ⟨q, h1, .inl ⟨h2, nofun⟩⟩
+  · obtain ⟨q, h1, h2⟩ := key h
+    refine ⟨q, h1, ?_⟩
+    cases hr : n.incremental.bind (·.refresh) with
+    | none => rw [hr] at h2; exact .inl ⟨h2, fun _ => rfl⟩
+    | some q' => rw [hr] at h2; exact .inr ⟨rfl, h2⟩
 
 /-- 題名: 本体のジョブより前のジョブは、書かれたフックなどだけからなり、送る文字列の並びの初めに、そのままの順で並ぶ
 
