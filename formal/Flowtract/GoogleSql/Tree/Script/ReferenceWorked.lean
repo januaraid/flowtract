@@ -123,7 +123,7 @@ theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : cod
       ∃ u' e, Original.Wears (world clock).there empty noLoss [] (written μ) (u', some e)) := by
   have hC : ∀ a k, ∃ M, can clock a k M := fun _ _ => ⟨_, rfl⟩
   have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
-    (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)
+    (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) ((worked_matched clock).weaker (Γ := .first []) fun _ _ _ => trivial)
   obtain ⟨τ, μ, h1, h2⟩ := (sim_permits (name := flag) (ops := [.run none false, .run none true]) (k := 0) (ws := written) (b := ⟨[], none', [], {}⟩) hs Like.start
     (by decide) hC (fun i => by simp [held, flag, List.replicate_succ]) (fun _ _ => flag_apart) (fun _ _ _ _ h => h) rfl (fun _ μ _ => worked_all clock μ) rfl (fun _ => rfl) ⟨nofun, nofun⟩ n).1 t (.inl h)
   exact ⟨τ, μ, h1, h2.imp_left fun ⟨u, u', h3, h4⟩ => ⟨u, u', h3, h4⟩⟩

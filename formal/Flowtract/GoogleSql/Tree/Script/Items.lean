@@ -44,8 +44,8 @@ written that computes the value.
 * **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so. For the statements of a FOR that does not turn, `unturnedNote` does.
 * **Loops whose number of rounds is written in the script** are written out round by round (`Control.Prog.unroll`; `Control.unroll_ok`, `Control.loops_ok`): the text of a
   round is given to the analyzer once for every round.
-  * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. The documents say
-    that the order of a FOR is defined for a top-level UNNEST; that it is the order of the array is trusted. `WITH OFFSET o ORDER BY o` states this order in the query (`rounds_order`).
+  * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. No page
+    says in which order UNNEST gives the elements, so two or more rounds are accepted only with `WITH OFFSET o ORDER BY o`, which fixes the order in the query (`unordered`, `rounds_order`).
   * WHILE, REPEAT, and LOOP with one `IF c THEN BREAK; END IF;` among its own statements, where `c` compares variables and whole numbers. How many rounds they take is computed
     from the text (`withRounds`), knowing DECLARE and SET of whole numbers only. **No established verification rests on this number**: the condition is asked in every round, as an ASSERT, and with a
     wrong number one of them fails, so that normal execution cannot be proved. A postcondition that is proved while normal execution is not does rest on it.
@@ -614,7 +614,7 @@ def orderedBy (q : Msg) : Option (Option String) :=
       | _ => none
     | _ => none
 
-/-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array.
+/-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array. That this is the order of the rounds has to come from an ORDER BY (`unordered`).
 
 意味: FOR の問い合わせが、定数の配列か、整数の定数についての `GENERATE_ARRAY` の UNNEST から列を選ぶだけのものなら、行ごとの、列の名前と、書かれた型の場所と、値。`WITH OFFSET` は、その列の昇順に並べるだけのときに限る。ほかの問い合わせでは「なし」。 -/
 def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) × Cell))) := do
@@ -660,6 +660,11 @@ def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) �
   let picks ← if star then some own.zipIdx else columns.mapM (pickedColumn own table structured)
   guard (picks.all (fun p => quotable p.1) && decide (picks.map fun p => p.1.map Char.toLower).Nodup)
   rows.mapM fun r => picks.mapM fun p => (r[p.2]?).map (p.1, ·)
+
+/-- What becomes of the rounds could depend on their order, and no page says which one it is.
+
+意味: 行が `rows` の FOR の問い合わせ `q` が、行が 2 つ以上あって、その順を決めないこと。 -/
+def unordered {β : Type} (q : Msg) (rows : List β) : Bool := decide (1 < rows.length) && (oneMsg q "order_by").isNone
 
 /-- 意味: 文が `IF c THEN BREAK; END IF` だけなら、IF の節、条件、BREAK の節。 -/
 def exitTest (v : Val) : Option (Msg × Msg × Msg) :=
@@ -715,7 +720,8 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
             "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times) and NULL, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else but WITH OFFSET AS o together with ORDER BY o, where o is not among the names")
         | some [] => do .ok (onePart (.unturned (← identifier x) (← spanOf 16 q)) (← spanOf 16 z) away)
-        | some rows => do
+        | some rows => if unordered q rows then refuse (.value "script" "FOR" "two or more rows FROM UNNEST in an order that nothing fixes"
+              "SELECT names FROM UNNEST([…]) AS a WITH OFFSET AS o ORDER BY o, which fixes the order of the rounds, or an array with at most one element") else do
           let name ← identifier x
           let start ← spanOf 16 z
           let stop ← spanOf 16 q

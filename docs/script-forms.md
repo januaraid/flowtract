@@ -57,7 +57,7 @@
 
 「済\*」は、読んだ木（`Stmt`、`Command`）と書かれた文の対応を仮定した上でのものである。渡された変換が `Matched` を満たすことは、上の表の「渡された変換について済」の形についてだけ証明した。
 
-どの条件も満たせること: トランザクション（列の違う CREATE を 2 度したものと、ALTER で列を加えたものを含む）、CASE とハンドラー、`SET (x, y)`、読み飛ばす文とキーの検査（値の意味を持たない列のあるテーブルを含む）、4 つの繰り返しのそれぞれについて、前提をすべて証明した例が `ReferenceWorkedForms.lean` にある。例の木は、読み取りの受け付ける形で書いたもので、解析器がその木を返すことは確かめていない。
+条件を満たす例: トランザクション（列の違う CREATE を 2 度したものと、ALTER で列を加えたものを含む）、CASE とハンドラー、`SET (x, y)`、読み飛ばす文とキーの検査（値の意味を持たない列のあるテーブルを含む）、4 つの繰り返しのそれぞれについて、前提をすべて証明した例が、1 つずつ `ReferenceWorkedForms.lean` にある（繰り返しは、どの回数についても）。どの例も、スクリプトの始まりから述べる。形の受け付けるすべてのスクリプトが条件を満たすことは、述べていない。例の木は、読み取りの受け付ける形で書いたもので、解析器がその木を返すことは確かめていない。
 
 ## 制御
 
@@ -74,7 +74,7 @@
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済\* | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`）。抜ける所で何も読まないことは `leave_empty` と `out_rests`。どの回も、同じ書かれた条件と本体を読んだものであることは、前提で、渡された変換については、まだ述べていない |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済\* | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済\* | 同上 |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_unnested`（ORDER BY の無い `UNNEST`。要素の全体でも、STRUCT の一部の項目だけでもよい）と `listed_sorted`（`WITH OFFSET` の順）。どちらも、配列の要素の順の 1 つの並びである。公式文書は、`UNNEST` が一番外側にあるときは順序が「決まっていない」とは言わないが、それが要素の順であるとも書いていない。要素の順であることは、信頼する（`TrustBoundary.lean` の Scripts） |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_rounds`。行が 2 つ以上なら `WITH OFFSET` の順の `ORDER BY` が要る。無いものは、一時的に断る（下の「一時的に断る形」）。書かれた FOR の意味は、`ORDER BY` が無ければ、どの順も許す |
 | 行が 0 の `FOR` | `Shape.unturned` | 済\* | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
@@ -157,6 +157,7 @@
 |---|---|---|---|
 | 定数の名前でない値への `SET @@time_zone` | `zoneComputed`（`Script.Item.steps`） | `Matched.zone` は、どの時刻にも同じ値の時間帯だけを扱う。計算した値を変数に持つ読み方（`ZoneSet.held`）が、書かれた時間帯で計算するのと同じであること | 名前を定数で書く。必要な関数に、時間帯を引数で渡す |
 | `OUT` と `INOUT` の引数が配列の手続きの `CALL` | `scalarOut`（`callPieces`） | 変数が NULL の配列を保つか、空の配列にするかを、公式文書が述べていないので、書かれた文の意味も、読んだ文の意味も、両方を許す。手続きの終わりに写す並びが、書かれた `CALL` のすることを許すことの証明が要る | 配列でない引数にする。手続きの中で、一時テーブルに入れる |
+| 2 回以上の `FOR` で、`ORDER BY` の無い `UNNEST` か `GENERATE_ARRAY` の行を回すもの（`v0.1.0-dev.6` は受け付けた） | `unordered`（`loopFlow`）、`Stmt.rounds` | 公式文書は、`UNNEST` の返す順を述べない（FOR の頁は、順序が決まっていないものから `UNNEST` を除くが、どの順かを書かず、配列の頁は、順序が失われると書く）。どの順でも結果が同じ本体（どの回も、ほかの回の書く変数とテーブルを読まないもの）については、その検査と定理があれば受け付けられる | `FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i` と書く |
 | 関数か手続きを作る、計算した `EXECUTE IMMEDIATE` の文字列 | `Dynamic.makesRoutine`（`textPieces`。前から断っている） | 文字列の中で作ったものが、後に残るかどうかが、公式文書に無い | 文字列にせずに書く |
 
 ## 形ごとの証明の分担

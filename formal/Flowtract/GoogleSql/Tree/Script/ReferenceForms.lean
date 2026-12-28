@@ -94,7 +94,7 @@ theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .whilst => ⟨_, .lit default .null false 0, .skip, rfl⟩
   | .repeats => ⟨_, .skip, .lit default .null false 0, rfl⟩
   | .loop => ⟨_, .skip, rfl⟩
-  | .each => ⟨_, "", .elements (.lit default .null false 0) [], .skip, rfl⟩
+  | .each => ⟨_, "", .query ⟨[], .singleRow ⟨[], false, []⟩, false⟩ false, .skip, rfl⟩
   | .leave => ⟨_, rfl⟩
   | .next => ⟨_, rfl⟩
   | .return => ⟨_, rfl⟩

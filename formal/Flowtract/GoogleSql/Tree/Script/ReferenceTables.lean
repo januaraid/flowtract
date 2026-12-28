@@ -105,7 +105,6 @@ theorem still_of_reads {dep : String → String → Prop} (hd : ∀ st st' M n, 
 /-- 意味: FOR の行の並びが読む名前が、どれも `rd` に当たること。 -/
 def Rows.Uses (rd : String → Prop) : Rows → Prop
   | .query q _ => q.scan.Meets (.within rd)
-  | .elements e _ => e.Meets (.within rd)
 
 /-- 意味: スクリプトのどの文と式も、`rd` の名前だけを読み、`wr` の名前だけを書くこと。CALL、EXECUTE IMMEDIATE、外の処理では、偽。 -/
 def Code.Uses (rd : String → Prop) (wr : Writes) : Code → Prop
@@ -200,7 +199,6 @@ theorem listed_same (hS : W.Still rd wr S) (hm : m.Wrote wr) : ∀ {rows : Rows}
     refine congrArg (fun R => Answer.next (told R) _) (funext fun _ => propext ⟨fun h1 => ?_, fun h1 => ?_⟩)
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).1) h
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).2) h
-  | .elements e fs, h => by unfold World.Listed; exact congrArg (fun R => Answer.next (told R) _) (eval_same hS hm h)
 
 theorem declared_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ns : List String} {ss : List Nat} {t : Option Ty} {l : Core.Conv} : ∀ {v : Option Expr}, (∀ e ∈ v, e.Meets (.within rd)) →
     W.Declared m ns ss t l v = (W.frozen S).Declared m ns ss t l v

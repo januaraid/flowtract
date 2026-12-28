@@ -49,6 +49,28 @@ theorem command_laid {c : Command} {t : Target} {ts : List (Target × Bool)} (h 
     cases e; obtain ⟨h1, h2⟩ := hu u hm hn
     rw [h1, h2]; exact hK r hr⟩
 
+/-- 題名: `DROP TABLE` は、書いた行が列に合うことを保つ。消した後には、合わない行も無い -/
+theorem drop_laid {n : String} {quiet : Bool} {ts : List (Target × Bool)} : (Command.drop n quiet).Leaves (Laid ts).written :=
+  ⟨fun _ _ _ _ _ => ⟨fun _ => nofun, nofun⟩, fun _ _ _ _ _ hx => nomatch hx⟩
+
+/-- 題名: 同じ名前のテーブルが同じ列を持つなら、`CREATE TABLE IF NOT EXISTS` も、書いた行が列に合うことを保つ。テーブルが在って何もしないときには、前のままである -/
+theorem keep_laid {c : Command} {t : Target} {ts : List (Target × Bool)} (h : c.Keeps t) (hu : ∀ u ∈ ts, u.1.name = t.name → u.1.cols.length = t.cols.length ∧ u.1.types = t.types) : c.Leaves (Laid ts).written := by
+  match c, h with
+  | .create n .keep b q, ⟨h1, h2, h3⟩ =>
+    refine ⟨nofun, fun M T rs he p hp u hm hn => ⟨fun _ => nofun, fun K' e r hr => ?_⟩⟩
+    cases he with
+    | create he =>
+      cases List.mem_singleton.1 hp
+      cases e
+      obtain ⟨g1, g2⟩ := hu u hm (hn.trans h1)
+      rw [g1, g2, ← h2, ← h3]
+      exact put_fits he (fun _ => stmt_len) r hr
+  | .empty n .keep b cs, h =>
+    refine ⟨nofun, fun M T rs he p hp u hm hn => ⟨fun _ => nofun, fun K' e r hr => ?_⟩⟩
+    cases he
+    cases List.mem_singleton.1 hp
+    cases e; cases hr
+
 /-- 補助定理: テーブル `t` に、列に合う行を書いた後の状態では、`t` は書いてあり、行は列に合う。 -/
 theorem laid_over {t : Target} {ts : List (Target × Bool)} {st : State} {K : List (List Value)} (h : t.Fits K) (hs : ((Laid ts).except t.name).Met st) : (Laid ((t, true) :: ts.filter (·.1.name ≠ t.name))).Met ((t.name, some K) :: st) := by
   intro k u hu hn
@@ -65,8 +87,6 @@ theorem laid_over {t : Target} {ts : List (Target × Bool)} {st : State} {K : Li
     · exact hs k e1 u (List.mem_filter.1 hu).1 hn
 
 variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ Γ' : Scene}
-
-theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o ↔ o = .on m := by cases n <;> exact Iff.rfl
 
 /-- **The condition is put anew where a statement changes the columns.** Before the statement it is weakened to what the statement cannot break, and after it what the statement leaves is added.
 
@@ -85,13 +105,8 @@ theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o �
 * `p` — 書かれた文
 * `f` — 読んだ文 -/
 theorem Matched.anew {p : Code} {f : Flow α} {I J : AtPlace} (hw : ∀ n x, Γ.holds n x → I n x) (h : Matched W S P rd wr Can R { Γ with holds := I } p f Γ')
-    (hj : ∀ {n m t}, p.Run W n m (.on t) → I.Met m.tables → J.Met t.tables) : Matched W S P rd wr Can R Γ p f { Γ' with holds := J } := by
-  have h1 : Matched W S P rd wr Can R Γ .skip .done { Γ with holds := I } := .holds .skip fun hm hr _ => by
-    have := hm.holds
-    cases (run_skip.1 hr)
-    exact fun n => hw n _ (this n)
-  have h2 := Matched.seq h1 (.holds h fun hm hr _ => hj hr hm.holds)
-  exact .alike (q := .seq .skip p) (fun _ m _ h3 => run_seq.2 (.inl ⟨m, run_skip.2 rfl, h3⟩)) h2
+    (hj : ∀ {n m t}, p.Run W n m (.on t) → I.Met m.tables → J.Met t.tables) : Matched W S P rd wr Can R Γ p f { Γ' with holds := J } :=
+  .holds (h.weaker hw) fun hm hr _ => hj hr fun n => hw n _ (hm.holds n)
 
 theorem steps_one {M : Meaning} {m : Memory} {c : Command} {st t : State} (h : W.Steps M m [c] st (some (.ok t))) : Step.Ev (m.meaning M) W.there (W.before st M) st c (.ok t) := by
   obtain ⟨x, h1, h2⟩ := h

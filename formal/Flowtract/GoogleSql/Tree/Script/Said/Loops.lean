@@ -7,8 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Listed
 The reader writes a loop out for a number of rounds. Every round is read for itself, so every round has its own scene; what the forms ask is that each of them reads the same written condition and the same written body.
 
 * `whilst_matched`, `repeats_matched`, `loop_matched` — the three loops with one test. No bound on the rounds is assumed: behind the last round that was read stands RAISE, so a run that would go on fails there.
-* `each_matched` — FOR: the rounds are the rows. `listed_unnested` and `listed_sorted` have the premise on the rows for the queries the reader accepts: UNNEST of an array of constants without ORDER BY, whatever it selects of the elements,
-  taken in their order, and a query ordered by the offset.
+* `each_matched` — FOR: the rounds are the rows. `listed_rounds` has the premise on the rows for the queries the reader accepts: a query ordered by the offset, and, without ORDER BY, one with at most one row.
 * `unturned_matched` — FOR without a row: the body is not read; what is read is the query, which is there to give no row.
 -/
 
@@ -235,74 +234,9 @@ theorem _root_.Flowtract.GoogleSql.Tree.Generates.define {M : Meaning} (h : Gene
   | [] => h
   | _ :: ds => .reading (Generates.define h ds) _
 
-/-- 意味: 要素の列 `c` から計算する式が、`c` のフィールドを取り出すだけなら、そのフィールド。 -/
-def picked? (c : Col) : Expr → Option Pick
-  | .getField _ (.col d false) i => if d.id = c.id then some (.field i) else none
-  | _ => none
+/-- **The rows of an accepted query, in their order.** If the query stands in the script without ORDER BY (`b = false`), every order is permitted, and the reader accepts one row at most.
 
-/-- 意味: 出力の列 `o` が要素の列 `c` から選ぶもの。`cs` は、計算する列。 -/
-def pickOf (c : Col) (cs : List (Col × Expr)) (o : Col) : Option Pick :=
-  match (cs.map fun x => (x.1.id, x.2)).lookup o.id with
-  | some e => picked? c e
-  | none => if o.id = c.id then some .whole else none
-
-/-- 意味: 読んだ問い合わせが、`ORDER BY` の無い `SELECT … FROM UNNEST(e)` で、要素かそのフィールドを選ぶだけのものなら、書かれた FOR の行。 -/
-def unnested? (q : Stmt) : Option Rows := match q.scan with
-  | .project _ cs (.array _ none [e] [c] none none false) => (q.output.mapM fun o => (pickOf c cs o.2).map fun p => (o.1, o.2.type, p)).map (.elements e)
-  | _ => none
-
-theorem cell_picked {c : Col} {cs : List (Col × Expr)} {t : Ty} {l : Lit} {v : Value} {o : Col} {w : Ty × Lit} {p : Pick} (h : cellAt c cs t l o = some w) (hp : pickOf c cs o = some p) (hv : l.value? = some v) :
-    w.2.value? = p.of v := by
-  unfold cellAt at h
-  unfold pickOf at hp
-  split at h
-  · rename_i e he
-    rw [he] at hp
-    dsimp only at hp
-    unfold picked? at hp
-    split at hp
-    · rename_i t0 d i
-      split at hp
-      · rename_i hd
-        cases hp
-        simp only [Expr.fieldAt, hd, ite_true] at h
-        split at h
-        · rename_i fs ls
-          obtain ⟨f, h1, h2⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨l1, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
-          obtain ⟨xs, h5, rfl⟩ := Option.map_eq_some_iff.1 (by simpa only [Lit.value?] using hv : (Lit.value?.all ls).map (fun vs => some (.struct vs)) = some v)
-          obtain ⟨u, h6, h7⟩ := (all_value.1 h5).get h3
-          exact h7.trans h6.symm
-        · cases h
-      · cases hp
-    · cases hp
-  · rename_i he
-    rw [he] at hp
-    split at h
-    · rename_i e
-      simp only [e, ite_true] at hp
-      cases h; cases hp; exact hv
-    · cases h
-
-theorem row_picked {c : Col} {cs : List (Col × Expr)} {t : Ty} {l : Lit} {v : Value} (hv : l.value? = some v) : ∀ {out : List (String × Col)} {r : RoundRow} {fs : List (String × Ty × Pick)},
-    Each (fun p z => (cellAt c cs t l p.2).map (variableKey p.1, ·) = some z) out r → Each (fun (o : String × Col) f => (pickOf c cs o.2).map (fun p => (o.1, o.2.type, p)) = some f) out fs →
-      r.values = elementRow (fs.map (·.2.2)) v
-  | [], [], [], _, _ => rfl
-  | p :: out, z :: r, f :: fs, h, hf => by
-    obtain ⟨w, h1, rfl⟩ := Option.map_eq_some_iff.1 h.1
-    obtain ⟨k, h2, rfl⟩ := Option.map_eq_some_iff.1 hf.1
-    have h3 := row_picked hv h.2 hf.2
-    unfold RoundRow.values elementRow at h3 ⊢
-    rw [List.map_cons, List.mapM_cons, List.mapM_cons, h3, ← cell_picked h1 h2 hv]
-
-theorem mapM_each {β γ δ : Type} {f : β → Option δ} {g : γ → Option δ} : ∀ {l : List β} {m : List γ}, Each (fun a b => f a = g b) l m → l.mapM f = m.mapM g
-  | [], [], _ => rfl
-  | _ :: _, _ :: _, h => by rw [List.mapM_cons, List.mapM_cons, h.1, mapM_each h.2]
-
-/-- **The elements of the array, in their order**, for whatever the query selects of them. That FOR takes them in their order is what `Rows.elements` says, on the trusted reading of the documentation that is stated there; what is proved is
-that the rounds that were read are these rows, in this order.
-
-題名: FOR が、ORDER BY の無い `SELECT … FROM UNNEST(e)` の行を回すとき、要素かそのフィールドのどれを選んでも、行の並びは、いつも、読んだ定数の行の並びである
+題名: FOR の行の並びは、いつも、読んだ定数の行の並びである。ORDER BY の無い問い合わせについては、行が 1 つ以下のとき
 
 変数:
 * `W` — スクリプトの周り
@@ -310,60 +244,27 @@ that the rounds that were read are these rows, in this order.
 * `m` — 状態
 * `q` — 問い合わせ
 * `rs` — 読んだ行
-* `rows` — 書かれた FOR の行 -/
-theorem listed_unnested {N : Meaning} (hN : Generates N) {m : Memory} {q : Stmt} {rs : List RoundRow} {rows : Rows} (h : q.rounds = some rs) (hq : unnested? q = some rows) :
-    ∃ K, rs.mapM RoundRow.values = some K ∧ ∀ r, W.Listed N m rows (some r) → r = .ok K := by
-  obtain ⟨out, scan, ar⟩ := q
-  unfold Stmt.rounds at h
-  unfold unnested? at hq
-  dsimp only at h hq
-  split at hq
-  · rename_i hd cs g e c
-    dsimp only at h
-    obtain ⟨t, ls, us, vs, h0, h1, h2, -⟩ := roundsFrom_values N (.mk (fun _ _ => False) []) .empty h
-    obtain ⟨fs, h3, rfl⟩ := Option.map_eq_some_iff.1 hq
-    unfold roundsFrom at h
-    rw [h0] at h
-    dsimp only [Option.bind_some] at h
-    split at h
-    · have h4 : rs.mapM RoundRow.values = us.mapM (elementRow (fs.map (·.2.2))) := mapM_each (each_imp (fun r _ v _ ⟨l, h6, h5⟩ => by
-        obtain ⟨tls, _, h7⟩ := Option.bind_eq_some_iff.1 h6
-        exact row_picked h5 (each_mapM.1 h7) (each_mapM.1 h3)) (each_via (each_mapM.1 h) (all_value.1 h1)))
-      refine ⟨vs, h2, fun r hr => ?_⟩
-      have hs : ∀ res, W.Eval N m e res ↔ res = .ok (some (.arr us)) := listed_settled (.reading (hN.define _) _) h0 h1 _
-      obtain ⟨x, h5, h6⟩ := hr
-      cases x with
-      | none => exact absurd ⟨_, (hs _).2 rfl⟩ h5
-      | some x =>
-        cases (hs x).1 h5
-        have h7 : some r = (us.mapM (elementRow (fs.map (·.2.2)))).map .ok := h6
-        rw [← h4, h2] at h7
-        exact Option.some.inj h7
-    · cases h
-  · cases hq
-
-/-- 題名: FOR の問い合わせが、`WITH OFFSET` の列の順に並べたものなら、行の並びは、いつも、読んだ定数の行の並びである
-
-変数:
-* `W` — スクリプトの周り
-* `N` — 関数の意味
-* `m` — 状態
-* `q` — 問い合わせ
-* `rs` — 読んだ行 -/
-theorem listed_sorted {N : Meaning} (hN : Generates N) {m : Memory} {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) {hd : Head} {i : Scan} {is : List OrderItem} (hq : q.scan = .orderBy hd i is) :
-    ∃ K, rs.mapM RoundRow.values = some K ∧ ∀ r, W.Listed N m (.query q true) (some r) → r = .ok K := by
+* `b` — 書かれた問い合わせの一番外側に、ORDER BY があること -/
+theorem listed_rounds {N : Meaning} (hN : Generates N) {m : Memory} {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) {b : Bool} (hb : b = false → rs.length ≤ 1) :
+    ∃ K, rs.mapM RoundRow.values = some K ∧ ∀ r, W.Listed N m (.query q b) (some r) → r = .ok K := by
   have hM : Generates (m.meaning N) := .reading (hN.define _) _
-  obtain ⟨K, h1, A, h2, h3, h4⟩ := rounds_read (x := .mk (m.tables.tables (W.before m.tables N)) []) (o := .empty) hM h
-  refine ⟨K, h1, fun r hr => ?_⟩
-  obtain ⟨x, h5, h6⟩ := hr
-  cases x with
-  | none => exact absurd ⟨_, h2.2⟩ h5
-  | some x =>
-    obtain ⟨l, rfl, _⟩ := h2.1 x h5
-    cases h4 ⟨hd, i, is, hq⟩ _ h5
-    have h7 : some r = (A.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok := h6
-    rw [h3] at h7
-    exact Option.some.inj h7
+  cases b with
+  | false =>
+    obtain ⟨K, h1, h2⟩ := rounds_ev (T := m.tables.tables (W.before m.tables N)) hM h
+    refine ⟨K, h1, fun r hr => ?_⟩
+    obtain ⟨K', rfl, h3⟩ := (h2 r).1 hr
+    rw [perm_short h3 (by rw [← Core.Each.length (each_mapM.1 h1)]; exact hb rfl)]
+  | true =>
+    obtain ⟨K, h1, A, h2, h3, h4⟩ := rounds_read (x := .mk (m.tables.tables (W.before m.tables N)) []) (o := .empty) hM h
+    refine ⟨K, h1, fun r hr => ?_⟩
+    obtain ⟨x, h5, h6⟩ := hr
+    cases x with
+    | none => exact absurd ⟨_, h2.2⟩ h5
+    | some x =>
+      cases h4 _ h5
+      have h7 : some r = (A.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok := h6
+      rw [h3] at h7
+      exact Option.some.inj h7
 
 /-- 意味: 読んだ文 `o` が、項目が `fs` の変数 `x` に、定数の行を入れるものなら、その行。 -/
 def filled? (x : String) (fs : List (String × Ty)) : Original → Option (List Value)

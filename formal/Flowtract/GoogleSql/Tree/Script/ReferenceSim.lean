@@ -423,6 +423,11 @@ structure Scene where
   saved : Option Saved := none
   holds : AtPlace := fun _ _ => True
 
+/-- **Where a script starts**: nothing is written yet. A script that begins with a transaction needs this: that every content the script may have written before BEGIN fits the columns is true because there is none.
+
+意味: スクリプトの始まり。見えるものは、関数の定義 `F` だけで、どのテーブルにも、まだ何も書いていない。 -/
+abbrev Scene.first (F : List (String × FunDef)) : Scene := { funs := F, holds := fun _ x => x = none }
+
 /-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
 what is written (`World.Still`).
 

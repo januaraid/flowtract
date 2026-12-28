@@ -11,9 +11,9 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 resolved tree, and `Original.round` the row of the statement that was written for the round. `Script.Item.effect` compares the two.
 
 What passing means: the rows are exactly those of the query (`rounds_ev`), and the statement of the round gives the variable the STRUCT of its row and nothing else (`round_ev`). The documents say
-that the order "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" and not which order that of UNNEST is; the grammar admits a query in parentheses only, so `SELECT … FROM UNNEST(…)`, whatever
-it selects of the elements, is taken for that case. The semantics leaves the order of the rows of such a query open, so that it is the order of the array is trusted. With
-`WITH OFFSET o ORDER BY o` the query itself gives this order (`rounds_order`); trusted is then only that a FOR takes the rows in the order its query gives them.
+that the order "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" and not which order that of UNNEST is, and the pages on UNNEST say that it destroys the order of the elements. So two
+or more rows are accepted only with `WITH OFFSET o ORDER BY o`, by which the query itself gives them in the order of the array; one row, or none, needs no order. For every accepted query the order is fixed (`rounds_order`), and trusted is
+only that a FOR takes the rows in the order its query gives them.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -96,10 +96,10 @@ def OrderItem.up (i : OrderItem) (f : Col) : Prop := i.col.id = f.id ∧ i.corre
 instance (i : OrderItem) (f : Col) : Decidable (i.up f) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- 意味: 問い合わせが、`Expr.listed` の配列の UNNEST から、要素かそのフィールドを選ぶだけのものなら、行の並び。配列の順。`WITH OFFSET` の列は、その昇順の
-`ORDER BY` にだけ使える。 -/
+`ORDER BY` にだけ使える。`ORDER BY` が無ければ、行の順は決まらないので、行が 1 つ以下のときに限る。 -/
 def Stmt.rounds (q : Stmt) : Option (List RoundRow) :=
   match q.scan with
-  | .project h cs (.array g none [e] [c] none none false) => roundsFrom q.output [h] cs g c e
+  | .project h cs (.array g none [e] [c] none none false) => (roundsFrom q.output [h] cs g c e).filter fun rs => decide (rs.length ≤ 1)
   | .orderBy h (.array g none [e] [c] (some f) none false) [i] =>
     if h.ordered = true ∧ i.up f ∧ f.id ∈ g.ids ∧ f.id ≠ c.id then roundsFrom q.output [h] [] g c e else none
   | .orderBy h (.project k cs (.array g none [e] [c] (some f) none false)) [i] =>
@@ -644,9 +644,14 @@ theorem roundsFrom_values (M : Meaning) (x : Ctx) (o : Asn) {out : List (String 
       simpa only [fieldsOf, hav, Option.getD_some] using hG a o ho
   · cases h
 
-/-- 意味: `rs` が、走査 `s` の返す行の並びであること。`ORDER BY` があれば、その順も含めて 1 つに決まる。 -/
+theorem perm_short {β : Type} {l k : List β} (h : l.Perm k) (hk : k.length ≤ 1) : l = k := by
+  match k, hk with
+  | [], _ => exact h.eq_nil
+  | [_], _ => exact List.perm_singleton.1 h
+
+/-- 意味: `vs` が、走査 `s` の返す行の並びで、その順も含めて 1 つに決まること。 -/
 def ReadsAs (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) (out : List (String × Col)) (vs : List (List Value)) : Prop :=
-  ∃ A, GivesAll M x o s A ∧ A.mapM (Asn.vals · (out.map (·.2.id))) = some vs ∧ ((∃ h i is, s = .orderBy h i is) → ∀ res, Scan.Ev M x o s res → res = .ok A)
+  ∃ A, GivesAll M x o s A ∧ A.mapM (Asn.vals · (out.map (·.2.id))) = some vs ∧ ∀ res, Scan.Ev M x o s res → res = .ok A
 
 theorem rounds_read (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) :
     ∃ vs, rs.mapM RoundRow.values = some vs ∧ ReadsAs M x o q.scan q.output vs := by
@@ -655,10 +660,14 @@ theorem rounds_read (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.ro
   dsimp only at h ⊢
   split at h
   · rename_i hd cs g e c
+    obtain ⟨h, hn⟩ := Option.filter_eq_some_iff.1 h
     obtain ⟨t, ls, us, vs, h0, h1, h2, h3, h4, h5⟩ := roundsFrom_values M x o h
     obtain ⟨h6, h7⟩ := h5 _ (elements_at (off := none) h3 us 0)
-    refine ⟨vs, h2, _, project_gives (array_gives hM h0 h1) h6, h7 _ fun a o ho => ?_, fun ⟨_, _, _, e⟩ => nomatch e⟩
-    simp only [Asn.only, h4 hd (List.mem_singleton.2 rfl) o ho, ite_true]
+    have h8 := project_gives (h := hd) (array_gives (M := M) (x := x) (o := o) hM h0 h1) h6
+    have h9 := h7 (fun a => (a.with (.of (cs.map (·.1.id)) (fieldsOf c cs a))).only hd.ids) fun a o ho => by simp only [Asn.only, h4 hd (List.mem_singleton.2 rfl) o ho, ite_true]
+    refine ⟨vs, h2, _, h8, h9, fun res hr => ?_⟩
+    obtain ⟨A, rfl, hA⟩ := h8.1 res hr
+    rw [perm_short hA (by rw [Core.Each.length (each_mapM.1 h9), ← Core.Each.length (each_mapM.1 h2)]; exact of_decide_eq_true hn)]
   · rename_i hd g e c f i
     split at h
     · rename_i hc
@@ -666,7 +675,7 @@ theorem rounds_read (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.ro
       obtain ⟨t, ls, us, vs, h0, h1, h2, h3, h4, h5⟩ := roundsFrom_values M x o h
       obtain ⟨_, h7⟩ := h5 _ (elements_at (off := some f) h3 us 0)
       have h8 := order_gives (M := M) (x := x) (o := o) c1 (array_gives hM h0 h1) c2 (unnested_numbered c3 c4 us)
-      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun _ res hr => (h8 res).1 hr⟩
+      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun res hr => (h8 res).1 hr⟩
       simp [Asn.only, h4 hd (List.mem_singleton.2 rfl) o ho, Asn.with, Asn.of, Asn.empty]
     · cases h
   · rename_i hd k cs g e c f i
@@ -678,7 +687,7 @@ theorem rounds_read (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.ro
       have h8 := order_gives (M := M) (x := x) (o := o) (h := hd) c1 (project_gives (h := k) (array_gives hM h0 h1) h6) c2
         ((unnested_numbered c3 c4 us).map fun a => by simp only [Asn.only, c5, ite_true, Asn.with, of_none c6, Option.none_or])
       rw [List.map_map] at h8
-      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun _ res hr => (h8 res).1 hr⟩
+      refine ⟨vs, h2, _, ⟨fun res hr => ⟨_, (h8 res).1 hr, .refl _⟩, (h8 _).2 rfl⟩, h7 _ fun a o ho => ?_, fun res hr => (h8 res).1 hr⟩
       simp only [Function.comp, Asn.only, h4 hd (by simp) o ho, h4 k (by simp) o ho, ite_true]
     · cases h
   · cases h
@@ -695,7 +704,9 @@ theorem rounds_ev (hM : Generates M) {T : Tables} {q : Stmt} {rs : List RoundRow
   obtain ⟨vs, h1, A, h2, h3, _⟩ := rounds_read (x := .mk T []) (o := .empty) hM h
   exact ⟨vs, h1, stmt_gives h2 h3⟩
 
-/-- 題名: `WITH OFFSET` の列の順に並べた FOR の問い合わせは、読んだ定数の行の並びを、その順のとおりに返す
+/-- 題名: 受け付けた FOR の問い合わせは、読んだ定数の行の並びを、いつも、その順のとおりに返す
+
+行が 2 つ以上なら、問い合わせは `WITH OFFSET` の列の順に並べたものである。
 
 変数:
 * `M` — 関数の意味
@@ -703,10 +714,10 @@ theorem rounds_ev (hM : Generates M) {T : Tables} {q : Stmt} {rs : List RoundRow
 * `q` — FOR の問い合わせ
 * `rs` — 読んだ行の並び
 * `l` — 問い合わせの走査が渡す行の並び -/
-theorem rounds_order (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) {hd : Head} {i : Scan} {is : List OrderItem} (hq : q.scan = .orderBy hd i is)
+theorem rounds_order (hM : Generates M) {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs)
     {l : List Asn} (hl : Scan.Ev M x .empty q.scan (.ok l)) : ∃ vs, rs.mapM RoundRow.values = some vs ∧ l.mapM (Asn.vals · (q.output.map (·.2.id))) = some vs := by
   obtain ⟨vs, h1, A, _, h3, h4⟩ := rounds_read (x := x) (o := .empty) hM h
-  cases h4 ⟨hd, i, is, hq⟩ _ hl
+  cases h4 _ hl
   exact ⟨vs, h1, h3⟩
 
 /-! ## The statement of a round -/

@@ -104,18 +104,12 @@ inductive Argument where
   | value (e : Expr)
   | variable (name : String)
 
-/-- 意味: 配列の `UNNEST` の行から選ぶ列 1 つ。要素そのものか、STRUCT である要素の、先頭が 0 番の `i` 番目のフィールド。 -/
-inductive Pick where
-  | whole
-  | field (i : Nat)
+/-- The order of the rounds "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" ([PL] FOR...IN). Which order an `UNNEST` gives, no page says: the pages on the query syntax and on arrays
+say that `UNNEST` destroys the order of the elements, and that `WITH OFFSET` with ORDER BY restores it. So every order is permitted for `SELECT … FROM UNNEST(e)`, as for any query without ORDER BY.
 
-/-- FOR takes only a query in parentheses, so the "top-level `UNNEST` array operator" for which the documentation calls the order defined ([PL] FOR...IN) is one in the FROM clause: `SELECT … FROM UNNEST(e)`,
-whatever it selects. Which order it is, the page does not say; that it is the order of the elements is trusted (`TrustBoundary`).
-
-意味: FOR の行。問い合わせの結果か、配列の `UNNEST` の行から、項目ごとに `Pick` を選んだもの。問い合わせでは、`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。配列では、要素の順である。 -/
+意味: FOR の行。問い合わせの結果。`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。ORDER BY の無い `UNNEST` では、公式文書が順序を述べないので、どの順も許す。 -/
 inductive Rows where
   | query (q : Stmt) (sorted : Bool)
-  | elements (e : Expr) (fields : List (String × Ty × Pick))
 
 /-- **A script as it is written.** A name of a variable is the written name in small letters (names do not depend on the case, [PL] DECLARE). An expression reads a variable by
 this name (`Fn.variable?`).
@@ -590,33 +584,15 @@ def World.Declared (m : Memory) (ns : List String) (ss : List Nat) (type : Optio
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
   { m with vars := (xs.map fun x => { name := x.1, type := t, limit := l, value := x.2 }).reverse ++ m.vars }
 
-/-- 意味: 要素 `v` から選んだ値。NULL である要素では、どのフィールドも NULL。 -/
-def Pick.of : Pick → Value → Option Value
-  | .whole, v => some v
-  | .field _, none => some none
-  | .field i, some (.struct vs) => vs[i]?
-  | .field _, some _ => none
-
-/-- 意味: 配列の要素から、FOR の行の値。 -/
-def elementRow (ps : List Pick) (v : Value) : Option (List Value) := ps.mapM (·.of v)
-
-/-- 意味: 配列の値から、`UNNEST` の行の並び。NULL の配列には、行が無い。 -/
-def elementRows (ps : List Pick) : Value → Option (List (List Value))
-  | none => some []
-  | some (.arr xs) => xs.mapM (elementRow ps)
-  | some _ => none
-
 /-- 意味: FOR の行の並びでありうるものか、エラー。順序が決まっていない問い合わせでは、どの順の並びも許す。 -/
 def World.Listed (M : Meaning) (m : Memory) (rows : Rows) : Answer (List (List Value)) := match rows with
   | .query q false => told (W.Query M m q)
   | .query q true => Answer.next (told (Scan.Ev (m.meaning M) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
       r = (l.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok
-  | .elements e fs => Answer.next (told (W.Eval M m e)) fun v r => r = (elementRows (fs.map (·.2.2)) v).map .ok
 
 /-- 意味: FOR の行の、項目の名前と型。 -/
 def Rows.fields : Rows → List (String × Ty)
   | .query q _ => q.output.map fun c => (c.1, c.2.type)
-  | .elements _ fs => fs.map fun f => (f.1, f.2.1)
 
 /-- 意味: `ROLLBACK` の後の変数 `y` の値として許されるもの。いまの値か、トランザクションの始まりの値。 -/
 def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧ y.limit = x.limit ∧

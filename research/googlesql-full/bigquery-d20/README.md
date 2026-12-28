@@ -1,6 +1,6 @@
 # 絞り込みの要求（`require_partition_filter`）を満たす条件の形を、BigQuery の実機で確かめた記録（2026-12-28）
 
-同じ日の、変数に入った NULL の配列の記録は、[null-array-variables.md](null-array-variables.md) に、`ROLLBACK` と一時テーブルの記録は、[rollback-temporary-tables.md](rollback-temporary-tables.md) にある。
+同じ日の、変数に入った NULL の配列の記録は、[null-array-variables.md](null-array-variables.md) に、`ROLLBACK` と一時テーブルの記録は、[rollback-temporary-tables.md](rollback-temporary-tables.md) にある。 2026-12-29 の、`FOR` が `UNNEST` の行を取る順の記録は、[for-unnest-order.md](for-unnest-order.md) にある。
 
 20 回目の指示の P3-5。架空の小さな表だけを使った。文は [partition-filter.sql](partition-filter.sql)、答えは [answers.json](answers.json) にある。
 

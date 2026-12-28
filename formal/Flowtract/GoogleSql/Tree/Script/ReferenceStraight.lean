@@ -471,8 +471,32 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     cases x <;> cases e
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
-theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) :=
-  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => trivial⟩, Nat.le_refl _, Nat.le_refl _⟩
+/-- 題名: スクリプトの始まりでは、まだ何も書いていない -/
+theorem Like.start {F : List (String × FunDef)} : Level W S P wr (.first F) { funs := F } ([], 0) :=
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => rfl⟩, Nat.le_refl _, Nat.le_refl _⟩
+
+theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o ↔ o = .on m := by cases n <;> exact Iff.rfl
+
+/-- 題名: 書いたテーブルの内容の条件を弱めた所から始めても対応するなら、弱める前の所から始めても対応する
+
+変数:
+* `W` — スクリプトの周り
+* `S` — 前からあるものの内容
+* `P` — 書かれたテーブルのものでない名前
+* `rd` — 読む名前
+* `wr` — 書くテーブルの名前と内容の条件
+* `Can` — 場所ごとの、選べる意味
+* `R` — 読んだ部分
+* `Γ`、`Γ'` — 前と後に見えるもの
+* `I` — 弱めた条件
+* `p` — 書かれた文
+* `f` — 読んだ文 -/
+theorem Matched.weaker {rd : String → Prop} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ Γ' : Scene} {p : Code} {f : Flow α} {I : AtPlace} (hw : ∀ n x, Γ.holds n x → I n x) (h : Matched W S P rd wr Can R { Γ with holds := I } p f Γ') : Matched W S P rd wr Can R Γ p f Γ' := by
+  have h1 : Matched W S P rd wr Can R Γ .skip .done { Γ with holds := I } := .holds .skip fun hm hr _ => by
+    have := hm.holds
+    cases (run_skip.1 hr)
+    exact fun n => hw n _ (this n)
+  exact .alike (q := .seq .skip p) (fun _ m _ h3 => run_seq.2 (.inl ⟨m, run_skip.2 rfl, h3⟩)) (.seq h1 h)
 
 /-! ## The list without branches -/
 

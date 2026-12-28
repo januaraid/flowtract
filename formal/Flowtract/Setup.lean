@@ -662,6 +662,9 @@ def migrations : List Migration :=
     { last := some 5
       what := "Some SQL that an earlier release accepted is refused (4) now, because BigQuery itself refuses it or because what it does was not certain: output column names that BigQuery cannot store, texts of settings that can end the place they are written in, `CREATE OR REPLACE TABLE` that gives a table another partitioning or clustering, among others. What was refused before may be accepted."
       how := "Run `flowtract assess` again, with the options you used before. Every refusal names the place, the reason and what can be written instead." },
+    { last := some 6
+      what := "A `FOR` over `UNNEST([…])` or `UNNEST(GENERATE_ARRAY(…))` with two or more rounds is refused (4) without an ORDER BY: the documentation of BigQuery does not say in which order `UNNEST` gives the elements."
+      how := "Write `FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i` and name the columns you select (`SELECT x`, not `SELECT *`). Then compile again." },
     { last := none
       what := "The goals of an earlier release are not the ones of this release; the generated goals module may not compile."
       how := "Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again." },
@@ -682,7 +685,7 @@ def migrations : List Migration :=
       how := "Take the moment as an implicit argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of the lemma fails with the same message." },
     { last := some 5
       what := "Proofs: lemmas with another list of arguments. `Closure.run_single` speaks of a node whose columns are a `Delivery`: `{ts : List SqlType} {b : Bool}` where it was `{cols : List SqlType}`. `satGoal_nil`, `satShown_nil`, `satGoal_of_input` and `satShown_of_input` have two arguments more, about the readings of the inputs, and the last two take the assumptions at the moment `.sample`."
-      how := "Normally nothing: `Closure.run_single` finds the columns from the goal, and the new arguments prove themselves. Where columns were given by name, write `(ts := …)` for `(cols := …)`. If a new argument is not proved, the input table has several readings: give every reading rows, and the plain name the rows of one of them. `Rel.first_rows` has a new last argument too (item 11)." },
+      how := "Normally nothing: `Closure.run_single` finds the columns from the goal, and the new arguments prove themselves. Where columns were given by name, write `(ts := …)` for `(cols := …)`. If a new argument is not proved, the input table has several readings: give every reading rows, and the plain name the rows of one of them. `Rel.first_rows` has a new last argument too (the step about the place of a call or a scan)." },
     { last := some 5
       what := "Proofs: that an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was about `absent`. It is a function now, from \"the declared tables are there\"."
       how := "`⟨by simp [a], proof⟩` becomes `fun _ => proof`, and `h.2` becomes `h there`." },
