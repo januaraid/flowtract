@@ -1178,11 +1178,17 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
         else none
       | _ => none).eraseDups
 
-/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文。 -/
-def onceRule : String :=
-  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文と、その根拠。 -/
+def evaluatedOnce : Grounded String where
+  rule := "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+  grounds := [.states "operators#comparison_operators (X BETWEEN Y AND Z: X is evaluated only once)", .source "docs/conditional_expressions.md (NULLIF evaluates expr only once; the page of BigQuery does not say it)",
+    .source "reference_impl/algebrizer.cc", .seen "a value of a row, CASE and IN: with RAND and GENERATE_UUID, in a finite number of runs",
+    .states "query-syntax#with_clause (a non-recursive WITH query is executed once for each reference; for a recursive one, whose result is kept, more is permitted here)"]
 
-/-- 意味: `onceRule` の根拠。 -/
+/-- 意味: `evaluatedOnce` の文。 -/
+def onceRule : String := evaluatedOnce.rule
+
+/-- 意味: `evaluatedOnce` の根拠のうち、報告に書く文。 -/
 def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
 
 /-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/

@@ -1,3 +1,6 @@
+import Flowtract.GoogleSql.Ground
+import Flowtract.Studied
+
 /-!
 # Flowtract.Adapter.Copies — replacing partitions one after the other
 
@@ -11,9 +14,14 @@ namespace Flowtract.Adapter
 section
 variable {α β : Type} [DecidableEq β]
 
+/-- 意味: 複製のジョブ 1 つがすることと、その根拠。テーブル `old` のパーティション `p` を、中間テーブル `new` の同じパーティションで置き換える。ほかのパーティションは変えない。 -/
+def copyJob (part : α → β) (new : List α) : Grounded (List α → β → List α) where
+  rule old p := old.filter (fun r => part r ≠ p) ++ new.filter (fun r => part r = p)
+  grounds := [.states "managing-partitioned-tables#copy_individual_partitions", .source "adapters/bigquery/connections.py (copy_bq_table)" Studied.Product.dbtBigquery.text,
+    .source "macros/materializations/incremental_strategy/insert_overwrite.sql (bq_copy_partitions)" Studied.Product.dbtBigquery.text]
+
 /-- 意味: テーブル `old` のパーティション `p` を、中間テーブル `new` の同じパーティションで置き換えたもの。`part` は、行のパーティション。 -/
-def copyOne (part : α → β) (new : List α) (old : List α) (p : β) : List α :=
-  old.filter (fun r => part r ≠ p) ++ new.filter (fun r => part r = p)
+def copyOne (part : α → β) (new : List α) (old : List α) (p : β) : List α := (copyJob part new).rule old p
 
 /-- 意味: パーティション `ps` を、順に 1 つずつ置き換えたもの。 -/
 def copyAll (part : α → β) (new : List α) (old : List α) (ps : List β) : List α := ps.foldl (copyOne part new) old
@@ -62,7 +70,7 @@ theorem copyAll_replaces (part : α → β) (new : List α) (ps : List β) (nodu
         · simp [hr, h1]
         · simp [hr]
       refine (ih h2 (copyOne part new old p)).trans ?_
-      rw [copyOne, List.filter_append, e1, e2, List.append_assoc]
+      rw [copyOne, copyJob, List.filter_append, e1, e2, List.append_assoc]
       exact (split_perm new part p ps h1).append_left _
   have full : new.filter (fun r => part r ∈ ps) = new := List.filter_eq_self.2 fun r hr => by simpa using hn r hr
   simpa [full] using key ps nodup old

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Agg.Entry
+import Flowtract.GoogleSql.Ground
 
 /-!
 # Flowtract.GoogleSql.Core.Agg.Pos — window frames and the functions of a place in a partition
@@ -180,18 +181,32 @@ def type : FreshFn → SqlType
   | .writtenTime => .time
   | .zero => .float64
 
-/-- 意味: 関数の返しうる値。RAND は 0 以上 1 未満の FLOAT64（`mathematical_functions.md`）。GENERATE_UUID は、小文字で書いた UUID の文字列
+/-- 意味: 関数の返しうる値と、その根拠。RAND は 0 以上 1 未満の FLOAT64（`mathematical_functions.md`）。GENERATE_UUID は、小文字で書いた UUID の文字列
 （`utility-functions.md`、RFC 4122 の 4.4 節に従う）。行が書かれる時点の値は、その型のどの値でもありうる。どれも NULL ではない。ほかの呼び出しの値と
 違うことは、分からない。 -/
-def Allows : FreshFn → Value → Bool
-  | .rand, some (.float x) => (Float.Model.ofInt 0).le x && x.lt (.ofInt 1)
-  | .uuid, some (.str s) => isUuid s
-  | .writtenTimestamp, some d => decide (d.HasType .timestamp)
-  | .writtenDate, some d => decide (d.HasType .date)
-  | .writtenDatetime, some d => decide (d.HasType .datetime)
-  | .writtenTime, some d => decide (d.HasType .time)
-  | .zero, some (.float x) => x.beq (.ofInt 0)
-  | _, _ => false
+def allowed : FreshFn → Grounded (Value → Bool)
+  | .rand => {
+      rule := fun | some (.float x) => (Float.Model.ofInt 0).le x && x.lt (.ofInt 1) | _ => false
+      grounds := [.states "mathematical_functions#rand", .source "reference_impl/function.cc"] }
+  | .uuid => {
+      rule := fun | some (.str s) => isUuid s | _ => false
+      grounds := [.states "utility-functions#generate_uuid", .source "public/functions/uuid.cc"] }
+  | .writtenTimestamp => written .timestamp
+  | .writtenDate => written .date
+  | .writtenDatetime => written .datetime
+  | .writtenTime => written .time
+  | .zero => {
+      rule := fun | some (.float x) => x.beq (.ofInt 0) | _ => false
+      grounds := [.seen "TO_JSON_STRING writes -0.0 as -0 or as 0, depending on how the call is evaluated",
+        .conservative "no page says when it writes which, so that both are permitted at every evaluation"] }
+where
+  written (t : SqlType) : Grounded (Value → Bool) := {
+    rule := fun | some d => decide (d.HasType t) | _ => false
+    grounds := [.states "default-values",
+      .conservative "the page says that the value is computed right before the row is written, not how this moment lies to the others of the run, so that every value of the type is permitted"] }
+
+/-- 意味: 関数の返しうる値であること（`allowed` の規則）。 -/
+def Allows (f : FreshFn) : Value → Bool := f.allowed.rule
 
 /-- A value the function may return. -/
 def sample : FreshFn → Value
@@ -215,7 +230,7 @@ theorem value_allowed : ∀ (f : FreshFn) (v : Value), f.Allows (f.value v) = tr
 theorem value_self {f : FreshFn} {v : Value} (h : f.Allows v = true) : f.value v = v := by simp [value, h]
 
 theorem allowed_typed {f : FreshFn} {v : Value} (h : f.Allows v = true) : v.HasType f.type := by
-  unfold Allows at h; split at h
+  cases f <;> simp only [Allows, allowed, allowed.written] at h <;> split at h
   all_goals first | exact hasType_some.2 trivial | exact hasType_some.2 (of_decide_eq_true h) | cases h
 
 /-- 題名: 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない、TIMESTAMP の値である。どの時点かは分からない
@@ -223,7 +238,7 @@ theorem allowed_typed {f : FreshFn} {v : Value} (h : f.Allows v = true) : v.HasT
 変数:
 * `v` — 値。例: 2026-12-25 09:00:00 UTC -/
 theorem written_timestamp {v : Value} : FreshFn.writtenTimestamp.Allows v = true ↔ ∃ d : Datum, v = some d ∧ d.HasType .timestamp := by
-  cases v <;> simp [Allows]
+  cases v <;> simp [Allows, allowed, allowed.written]
 
 /-- 題名: 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、どの値 `v` とも違うものでありうる
 
@@ -237,7 +252,7 @@ theorem written_differs (v : Value) : ∃ w, FreshFn.writtenTimestamp.Allows w =
 /-- 題名: RAND の値は、NULL ではない、0 以上 1 未満の数である -/
 theorem rand_range {v : Value} (h : FreshFn.rand.Allows v = true) :
     ∃ x : Float.Model, v = some (.float x) ∧ (Float.Model.ofInt 0).le x = true ∧ x.lt (.ofInt 1) = true := by
-  unfold Allows at h; split at h
+  simp only [Allows, allowed] at h; split at h
   · rw [Bool.and_eq_true] at h; exact ⟨_, rfl, h⟩
   all_goals first | (rename_i e; cases e; done) | cases h
 

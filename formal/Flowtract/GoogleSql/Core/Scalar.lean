@@ -78,7 +78,7 @@ def float? (a b r : Float.Model) : Except Err Value :=
 def intervalNanos (months days ns : Int) : Int := (months * 30 + days) * dayNanos + ns
 
 /-- The rest of the months goes to the days, the rest of the days to the hours; every quotient is cut toward zero (`IntervalValue::Divide` of the source, and
-what BigQuery gave). The reference of BigQuery says nothing about it.
+what BigQuery gave). The page on operators says it only by examples: `INTERVAL 1 MONTH / 12` is 2 days and 12 hours.
 
 意味: INTERVAL（`m` か月、`d` 日、`ns` ナノ秒）を `n` で割ったもの。割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。最後の部分は、
 0 に近い方へ、ナノ秒に切り捨てる。`n` は 0 でないものとする。 -/

@@ -11,9 +11,11 @@ references the partitioning column only (docs: querying-partitioned-tables, "Req
 statement has one is written in the statement, so it is decided here and is no premise.
 
 `Scan.pruned` says yes only for a closed list of forms (`Expr.onlyColumn?`), compared with a value that is fixed before the query runs (`Expr.beforehand`). For another form it says no,
-which means that it is not known. What the list rests on:
+which means that it is not known: the premise stays. Each entry of the lists carries its ground. In more detail:
 
-* **The page**, as it was read on 2026-12-25: the column alone, `DATE_TRUNC` of a DATE and `TIMESTAMP_TRUNC` of a TIMESTAMP, `DATE` of a TIMESTAMP.
+* **The page**, as it was read on 2026-12-28: the column alone, `DATE_TRUNC` of a DATE and `TIMESTAMP_TRUNC` of a TIMESTAMP, `DATE` and `CAST(c AS DATE)` of a TIMESTAMP. The page names
+  more functions of the column than are accepted here (`DATE_ADD`, `DATE_SUB`, `DATE_DIFF`, `DATETIME_DIFF`, `TIMESTAMP_ADD`, `TIMESTAMP_SUB`, `TIMESTAMP_DIFF`, `EXTRACT` of DATE and YEAR, and
+  `FORMAT_TIMESTAMP` with three formats). It names them for pruning; that they satisfy a demanded filter was not tried, so for them the premise stays.
 * **Observation only** (BigQuery with `require_partition_filter`, 2026-12-26 and 2026-12-27, single statements, no proof): accepted were `DATE(c)` of a DATETIME, `DATE(c, zone)` and
   `CAST(c AS DATE)` of a TIMESTAMP, and as the value `CAST(NULL AS TIMESTAMP)` and `SAFE_CAST('x' AS DATE)`; `TIMESTAMP_TRUNC(c, HOUR)` and
   `DATE_TRUNC(c, MONTH)` with `IN UNNEST([…])` as the condition of `WHEN NOT MATCHED BY SOURCE`;
@@ -28,16 +30,23 @@ So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree 
 
 namespace Flowtract.GoogleSql.Tree
 
+/-- 意味: 引数の値が実行の前に決まっていれば値も決まっている関数の、解析器での名前（`GoogleSQL:` を除いたもの）の一覧と、BigQuery がそれを絞り込みの値として認めることの根拠。 -/
+def settledFns : List (Grounded (List String)) :=
+  [{ rule := ["current_date", "date_sub", "date_trunc", "last_day", "parse_date", "format_date", "if", "coalesce", "greatest", "timestamp_seconds", "date_from_unix_date", "div", "$interval"]
+     grounds := [.states "querying-partitioned-tables#use_a_constant_filter_expression", .seen "single statements against a table with require_partition_filter"] },
+   { rule := ["current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_diff", "datetime_add", "datetime_sub",
+       "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc", "timestamp_millis", "timestamp_micros",
+       "parse_datetime", "parse_timestamp", "format_datetime", "format_timestamp", "$extract", "$extract_date",
+       "$add", "$subtract", "$multiply", "$unary_minus", "mod", "concat", "$concat_op", "ifnull", "least",
+       "$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal"]
+     grounds := [.states "querying-partitioned-tables#use_a_constant_filter_expression (a constant expression; the page does not list the functions that keep one)",
+       .seen "only other functions of the same kind; most of these were not tried themselves"] }]
+
 /-- BigQuery was seen to refuse a filter that compares with `RAND()` or with a scalar subquery, and to accept constants, variables and `CURRENT_DATE()`.
 Another function than these leaves the premise, so a missing name costs one line of a report.
 
 意味: 引数の値が実行の前に決まっていれば、値も決まっている関数の、解析器での名前。日付と時刻の計算と、整数や文字列の簡単な計算である。現在の日付と時刻は、1 つの問い合わせの中で変わらないので入る。 -/
-def beforehandFns : List String :=
-  ["current_date", "current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_sub", "date_trunc", "date_diff", "datetime_add", "datetime_sub",
-    "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc", "last_day", "date_from_unix_date", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
-    "parse_date", "parse_datetime", "parse_timestamp", "format_date", "format_datetime", "format_timestamp", "$interval", "$extract", "$extract_date",
-    "$add", "$subtract", "$multiply", "$unary_minus", "div", "mod", "concat", "$concat_op", "if", "ifnull", "coalesce", "least", "greatest",
-    "$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal"].map ("GoogleSQL:" ++ ·)
+def beforehandFns : List String := (settledFns.flatMap (·.rule)).map ("GoogleSQL:" ++ ·)
 
 mutual
 /-- 意味: 値が、問い合わせを実行する前に決まっている式。定数、スクリプトの変数、それらから `beforehandFns` の関数と、型の変換と、STRUCT の組み立てと取り出しで計算したもの。変数の読み取りは、変数のテーブルを読むサブクエリか、
@@ -56,22 +65,53 @@ def Expr.allBeforehand : List Expr → Bool
   | a :: as => a.beforehand && Expr.allBeforehand as
 end
 
-/-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、TIMESTAMP の列を `DATE`（時間帯があってもよい）か `CAST` で、DATETIME の列を `DATE` で、日付に変えるだけの
-式なら、その列の識別番号。DATETIME の列の `CAST` と、`SAFE_CAST` は、BigQuery が絞り込みと認めないので、入らない。`SAFE.` の付いた関数も同じである。それぞれの形の根拠は、ファイルの先頭にある。 -/
+/-- 意味: 分割の列 1 つを引数とする関数の形。`fn` は解析器での名前（`GoogleSQL:` を除いたもの）、`type` は列の型、`more` は、列のほかに引数がもう 1 つあること。
+
+例: `TIMESTAMP_TRUNC(c, DAY)` は `⟨"timestamp_trunc", "TIMESTAMP", true⟩`。 -/
+structure ColumnForm where
+  fn : String
+  type : String
+  more : Bool
+  deriving DecidableEq, Repr
+
+/-- 意味: 分割の列の絞り込みと BigQuery が認める、列の関数の形の一覧と、それぞれの根拠。 -/
+def columnForms : List (Grounded ColumnForm) :=
+  [{ rule := ⟨"date", "TIMESTAMP", false⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions"] },
+   { rule := ⟨"date", "DATETIME", false⟩, grounds := [.seen "DATE(c) of a DATETIME; CAST(c AS DATE) and DATETIME_TRUNC of one were refused, and the page names none of the three"] },
+   { rule := ⟨"date", "TIMESTAMP", true⟩, grounds := [.seen "DATE(c, zone); the page names DATE only without a zone"] },
+   { rule := ⟨"date_trunc", "DATE", true⟩
+     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "WEEK, ISOWEEK, MONTH, QUARTER and YEAR; WEEK with a day and ISOYEAR were not tried"] },
+   { rule := ⟨"timestamp_trunc", "TIMESTAMP", true⟩
+     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "HOUR, WEEK, MONTH and YEAR; WEEK with a day, ISOYEAR and QUARTER were not tried"] }]
+
+/-- 意味: 分割の列の型変換のうち、BigQuery が絞り込みと認めるもの（変換の前と後の型）と、その根拠。 -/
+def columnCast : Grounded (String × String) where
+  rule := ("TIMESTAMP", "DATE")
+  grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "CAST(c AS DATE) of a TIMESTAMP; of a DATETIME it was refused, and so was SAFE_CAST"]
+
+/-- 意味: 列 `c` を引数とする関数 `f` が、`columnForms` のどれかの形であること。`SAFE.` の付いた関数は、BigQuery が絞り込みと認めないので、当たらない。 -/
+def isColumnForm (f : Fn) (c : Col) (more : Bool) : Bool :=
+  !f.safe && columnForms.any fun x => f.name == "GoogleSQL:" ++ x.rule.fn && c.type == .simple x.rule.type && x.rule.more == more
+
+/-- 意味: 列だけの式か、列を `columnForms` の関数か `columnCast` の型変換で変えるだけの式なら、その列の識別番号。関数のもう 1 つの引数は、値が実行の前に決まっているものに限る。
+DATETIME の列の `CAST` と、`SAFE_CAST` は、BigQuery が絞り込みと認めないので、入らない。 -/
 def Expr.onlyColumn? : Expr → Option ColId
   | .col c false => some c.id
-  | .cast (.simple "DATE") (.col c false) false => if c.type == .simple "TIMESTAMP" then some c.id else none
-  | .call f _ [.col c false] => if !f.safe && f.name == "GoogleSQL:date" && (c.type == .simple "TIMESTAMP" || c.type == .simple "DATETIME") then some c.id else none
-  | .call f _ [.col c false, a] =>
-    if !f.safe && (f.name == "GoogleSQL:date" && c.type == .simple "TIMESTAMP" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
-        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && a.beforehand then some c.id else none
+  | .cast t (.col c false) false => if c.type == .simple columnCast.rule.1 && t == .simple columnCast.rule.2 then some c.id else none
+  | .call f _ [.col c false] => if isColumnForm f c false then some c.id else none
+  | .call f _ [.col c false, a] => if isColumnForm f c true && a.beforehand then some c.id else none
   | _ => none
+
+/-- 意味: 列と値の比べ方のうち、BigQuery が絞り込みと認めるものの、解析器での名前（`GoogleSQL:` を除いたもの）と、その根拠。 -/
+def comparisons : Grounded (List String) where
+  rule := ["$equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in"]
+  grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "BETWEEN, a list with IN, and the constant on the left"]
 
 /-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを、実行の前に決まっている値（`Expr.beforehand`）と比べるものの、その列。 -/
 def Expr.prunes : Expr → List ColId
   | .call f _ as =>
     if f.name = "GoogleSQL:$and" then every as
-    else if ["$equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in"].any (fun n => f.name == "GoogleSQL:" ++ n) then
+    else if comparisons.rule.any (fun n => f.name == "GoogleSQL:" ++ n) then
       match as with
       | [a, b] => if b.beforehand then a.onlyColumn?.toList else if a.beforehand then b.onlyColumn?.toList else []
       | a :: bs => if bs.all (·.beforehand) then a.onlyColumn?.toList else []
@@ -442,10 +482,10 @@ theorem Scan.pruned_table (t a : String) (key : Option String) (h : Head) (is : 
 theorem Expr.onlyColumn?_cast {ty : Ty} {c : Col} {s : Bool} {i : ColId} (h : (Expr.cast ty (.col c false) s).onlyColumn? = some i) :
     ty = .simple "DATE" ∧ c.type = .simple "TIMESTAMP" ∧ s = false := by
   unfold Expr.onlyColumn? at h
-  split at h <;> simp_all
+  split at h <;> simp_all [columnCast]
 
 /-- 意味: `OR` でつないだ条件は、どの列も絞らない。 -/
 theorem Expr.prunes_or (f : Fn) (ty : Ty) (as : List Expr) (h : f.name = "GoogleSQL:$or") : (Expr.call f ty as).prunes = [] := by
-  simp [Expr.prunes, h]
+  simp [Expr.prunes, comparisons, h]
 
 end Flowtract.GoogleSql.Tree
