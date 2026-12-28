@@ -265,6 +265,7 @@ import Flowtract.Translate.Step
 import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
@@ -311,6 +312,7 @@ import Flowtract.Verify.Saved
 import Flowtract.Verify.ModelConditions
 import Flowtract.Verify.Status
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Table

@@ -85,6 +85,7 @@ import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
 import Flowtract.Viewer.EncodeSound
+import Flowtract.Verify.Lifted
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -2017,7 +2018,7 @@ def requirements : List Entry := [
         "証明の証拠に対する判定の意味に限る。証明の探索と作成は外部（人と外部の AI）の作業である。証明の手法は制限せず、最終的な証明を検査する。",
         "外部のテーブルに求める性質は、Lean に明示した前提として書く。外部の関数や処理に求めることは、契約として宣言する（REQ-53）。Flowtract は、前提と契約を証明目標に組み込み、そのもとで要件が成り立つことを検査し、明示されていない前提の追加を退け、外部で確かめる必要のあるものを報告する（報告は REQ-16）。",
         "対象は、形式意味論を持つ依存閉包についての証明目標である。",
-        "製品が生成する証明目標は、宣言された入力テーブルがすべて存在し、その行が宣言されたスキーマに合う（値のモデルの列を、宣言された型の値か NULL で持ち、REQUIRED と宣言された列に NULL を持たず、配列は NULL でなく、NULL の要素も持たない）、どの入力データベースについても述べる。外部の処理については、契約に合うどの答えについても述べる。ノードの実行が始まる時刻と、値を定めきっていない組み込み関数の値についても、どの場合も述べる。件数や合計が INT64 に収まることなど、実行環境の容量による前提は、その計算を使うときだけ Flowtract が加える（REQ-53）。このスキーマの前提は Flowtract が加えるので、利用者が前提として書き直す必要は無い（条件 6）。実際のテーブルが宣言どおりであることは、外部で確かめるものとして報告される（REQ-16）。値についての前提（重複が無いことなど）は、利用者が明示する。",
+        "製品が生成する証明目標は、宣言された入力テーブルがすべて存在し、その行が宣言されたスキーマに合う（値のモデルの列を、宣言された型の値か NULL で持ち、REQUIRED と宣言された列に NULL を持たず、配列は NULL でなく、NULL の要素も持たない）、どの入力データベースについても述べる。外部の処理については、契約に合うどの答えについても述べる。ノードの実行が始まる時刻と、値を定めきっていない組み込み関数の値についても、どの場合も述べる。件数や合計が INT64 に収まることなど、実行環境の容量による前提は、その計算を使うときだけ Flowtract が加える（REQ-53）。このスキーマの前提は Flowtract が加えるので、利用者が前提として書き直す必要は無い（条件 11）。実際のテーブルが宣言どおりであることは、外部で確かめるものとして報告される（REQ-16）。値についての前提（重複が無いことなど）は、利用者が明示する。",
         "検証のたびに、すべての証明を、今回生成した証明目標に対して検査する。過去の検証結果は引き継がない。",
         "増分更新のノードを含む依存閉包では、証明目標の入力データベースは、そのノードのテーブルの更新前の状態を含む（REQ-32）。証明目標は、増分更新のテーブルのそれぞれが在るか無いかと、全件更新が求められているかどうかの、どの組み合わせについても述べる。在るテーブルの行が、そのノードの出力の列と型に合うことは、Flowtract が前提に加える。更新前の内容についてのそのほかの仮定は、ほかの前提と同じく、仕様に明示した前提として書く。明示されていなければ、証明に使えない。前提は、対象とするテーブルを宣言する。"]]
       outOfScope := [.list [
@@ -2042,10 +2043,10 @@ def requirements : List Entry := [
             who := "要件のレビュー担当者"
             situation := "証明済みの命題に、いくつかの前提が付いている"
             wants := "前提どうしが両立しないために、何でも証明できてしまった結果ではないと知ったうえで読む" }
-          technical := "established_satisfiable は、製品の実行について述べる: 終了コード 0 なら、正常実行を含むどの命題でも、宣言したスキーマ、契約、実行環境の容量の前提と、明示された前提のすべてを同時に満たす入力と実行がある。論理ビューを含む閉包でも、外部の処理を呼ぶ閉包でも成り立つ。増分更新のノードを含む閉包では、そのテーブルがどれも既に在る入力で示す。テーブルが無いだけで満たされる前提を、両立の証拠にしないためである。目標が成り立つことについては、条件 5 が同じ形で述べる。ほかの 2 つの命題は、検査器の一式についての一般の形で述べたもので、製品の検査器にも当てはまる。"
+          technical := "established_satisfiable は、製品の実行について述べる: 終了コード 0 なら、正常実行を含むどの命題でも、宣言したスキーマ、契約、実行環境の容量の前提と、明示された前提のすべてを同時に満たす入力と実行がある。論理ビューを含む閉包でも、外部の処理を呼ぶ閉包でも成り立つ。増分更新のノードを含む閉包では、そのテーブルがどれも既に在る入力で示す。テーブルが無いだけで満たされる前提を、両立の証拠にしないためである。目標が成り立つことについては、条件 5 が同じ形で述べる。検証全体は成立せず、一部の命題だけが証明済みと報告されるときも、その命題の目標は成り立ち、前提は両立する（row_proved_holds）。ほかの 2 つの命題は、検査器の一式についての一般の形で述べたものである。"
           limits := "増分更新のテーブルがまだ無い場合について、すべての前提を同時に満たす実行があることは、別には示さない。"
           trust := "検査器が健全であるという仮定のもとで成り立つ。" },
-        statements := [``Flowtract.proved_semantics, ``Flowtract.verify_semantic_sound, ``Flowtract.Verify.established_satisfiable] },
+        statements := [``Flowtract.proved_semantics, ``Flowtract.verify_semantic_sound, ``Flowtract.Verify.established_satisfiable, ``Flowtract.Verify.row_proved_holds] },
       { title := "証明する目標は生成されたものであり、証明する側は選べない",
         description := {
           summary := "証明済みなら、証拠が宣言する目標は、明示された前提の一部を使って生成された目標と一致する。宣言した目標が生成された目標と少しでも違う証明（たとえば命題を弱めた証明）は、エラーと判定される。"
@@ -2071,10 +2072,10 @@ def requirements : List Entry := [
             who := "業務の要件を確かめる人"
             situation := "証明を書く外部の AI が、証明を通すために前提を足したくなることがある"
             wants := "前提が足されるなら、それが証明の中ではなく、仕様の変更として現れるようにする" }
-          technical := "判定が「証明済み」になる場合を漏れなく述べる同値（classify_proved_iff）が、使った前提が明示された前提の範囲内であることを含む。" }, statements := [``Flowtract.unstated_assumption_not_proved, ``Flowtract.classify_proved_iff] },
+          technical := "判定が「証明済み」になる場合を漏れなく述べる同値（classify_proved_iff）が、使った前提が明示された前提の範囲内であることを含む。" }, statements := [``Flowtract.unstated_assumption_not_proved, ``Flowtract.classify_proved_iff, ``Flowtract.proved_goal_generated, ``Flowtract.observeWith_proved, ``Flowtract.Verify.established_goals] },
       { title := "検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす",
         description := {
-          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。外部の処理については、宣言した契約に合うどの答えでもそうである。増分更新のテーブルがあれば、初めて作る実行、既に在るテーブルを更新する実行、許されている全件更新のどれについても成り立つ。対象の出力の列は、仕様の述べる列と名前・型・順序が一致する（REQ-50）。実行が成功すること自体は、正常実行の命題（条件 8）が保証する。明示した前提の一部が成り立たない入力でも、ある命題の証明が使った前提が成り立ち、形式モデルでエラーが起こりえないなら、その命題の文は満たされる。"
+          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。外部の処理については、宣言した契約に合うどの答えでもそうである。増分更新のテーブルがあれば、初めて作る実行、既に在るテーブルを更新する実行、許されている全件更新のどれについても成り立つ。対象の出力の列は、仕様の述べる列と名前・型・順序が一致する（REQ-50）。実行が成功すること自体は、正常実行の命題（条件 13）が保証する。明示した前提の一部が成り立たない入力でも、ある命題の証明が使った前提が成り立ち、形式モデルでエラーが起こりえないなら、その命題の文は満たされる。"
           scene := some {
             who := "検証の報告を受け取ったデータ開発者"
             situation := "報告は検証の成立を示していて、終了コードは 0 である"
@@ -2088,12 +2089,12 @@ def requirements : List Entry := [
             { what := "呼び出す外部の処理が、宣言した契約に合うこと"
               how := "契約の内容を、その処理の公式の文書とモデルの設定に照らして確かめる" }]
           method := "検証が成立したなら、どの命題にも受け付けられた証明があり（established_accepted）、その証明目標が成り立つ（established_goals）。証明目標が成り立つことは、中核の意味論が検証の成立に求めることをすべて満たす（verified_core）。そこから SQL の実行についての結論を導くのは、正常実行と事後条件の目標を合わせた定理である（goals_run）。検証器がカーネルに尋ねるのは、その実行のモデルの木（Program.toTree）を持つどのモデルについても目標が成り立つことであり（Verify.certPost、certSuccess、certRun）、それはその実行のモデルの目標と同じことである（Program.toTree_injective、certPost_iff、certSuccess_iff、certRun_iff）。モデルの目標は、増分更新のテーブルのそれぞれが在るか無いかと、全件更新が求められているかどうかの、どの組み合わせについても述べる。どのノードも 1 つの問い合わせで作るときは、組み合わせを書かない目標で証明してよく、2 つの目標は同じことである（Model.program_goals）。"
-          limits := "結論は、件数や合計が INT64 に収まることなど、Flowtract が加えた実行環境の前提のもとでのものである（Setting の sizes。その計算を使うときだけ加わり、報告に示す）。1 つの命題の証明が使った前提だけを満たす入力についての結論（verified_post）は、形式モデルでエラーが起こりえない入力に限る。エラーが起こりうる入力で、それでも成功した実行の結果については、何も述べない。結論は、1 回の実行についてのものである。何回かの実行の後に成り立つことは、REQ-32 が扱う。対象が、パイプラインの作るテーブルを読む論理ビューのときは、結論は、テーブルを作り終えた後に、ビューが直接に読む外部の入力が実行中と同じ内容のまま、ビューを読んだ時点についてのものである。作り直しの途中や、入力が変わった後に読んだ結果については、何も述べない。複数の文や、テーブルを書き換える文（INSERT、MERGE など）で作るテーブルでは、ここで言う SQL の実行は、文を、順に実行する問い合わせに書き直したものの実行である。元の文の並びと、書き直した問い合わせとで、許される結果が同じであることは、スクリプトごとの別の命題が述べ、パイプライン全体を通した 1 つの命題にはしていない。"
+          limits := "結論は、件数や合計が INT64 に収まることなど、Flowtract が加えた実行環境の前提のもとでのものである（Setting の sizes。その計算を使うときだけ加わり、報告に示す）。1 つの命題の証明が使った前提だけを満たす入力についての結論（verified_post）は、形式モデルでエラーが起こりえない入力に限る。エラーが起こりうる入力で、それでも成功した実行の結果については、何も述べない。結論は、1 回の実行についてのものである。何回かの実行の後に成り立つことは、REQ-32 が扱う。対象が、パイプラインの作るテーブルを読む論理ビューのときは、結論は、テーブルを作り終えた後に、ビューが直接に読む外部の入力が実行中と同じ内容のまま、ビューを読んだ時点についてのものである。作り直しの途中や、入力が変わった後に読んだ結果については、何も述べない。複数の文や、テーブルを書き換える文（INSERT、MERGE など）で作るテーブルでは、ここで言う SQL の実行は、文を、順に実行する問い合わせに書き直したものの実行である。元の文の並びの、依存閉包を通した実行が、書き直した問い合わせの実行と同じ結果を許すことは、別の命題（step_statements。REQ-32）が述べる。その命題は、入力の内容が文ごとに変わらない場合についてで、エラーについては、起こるかどうかだけが一致し、種類の一致は述べない。2 つをつないだ 1 つの命題は、まだ無い。"
           trust := [
             .list [
               "事実の表が正しいこと。Lean のカーネル、コンパイル済みモジュールの読み込み、検証器による Lean の API の使い方に依る。",
               "解決済みの文の意味が、BigQuery の実行と一致すること。"]] },
-        statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_post, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.verified_core, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.goals_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Program.toTree_injective, ``Flowtract.Verify.Model.program_goals, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
+        statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_post, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.verified_core, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.goals_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Program.toTree_injective, ``Flowtract.Verify.Model.program_goals, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff, ``Flowtract.Verify.verified_history] },
       { title := "入力の内容が、実行の途中で文ごとに変わっても、証明した要件は成り立ち、証明目標の語る入力は、どれも起こりうる変わり方である",
         description := {
           summary := "2 つの文が同じ入力を読むと、その間に行が加わったり書き換わったりしうる。証明目標は、どの変わり方についても述べる。変わらないこと、行が加わるだけであることは、作成者が前提に書いたときだけ、保証の範囲を狭める。"
@@ -2101,9 +2102,9 @@ def requirements : List Entry := [
             who := "日中も注文が入り続けるパイプラインのデータ開発者"
             situation := "朝の文が売上を、昼の文が顧客の一覧を、同じ注文のテーブルから作る"
             wants := "証明済みの要件が、その間に注文が入っても成り立つことを当てにする" }
-          technical := "文ごとに違う内容の入力を見つける実行の意味（Delivered.EvAt）と、読み取りごとに名前を分けた 1 つのデータベースの上の意味とが、同じ結果を許す。どの変わり方にもそのデータベースがあり、証明目標の語るどのデータベースも、ある変わり方である。1 つの SQL の文がいくつかの問い合わせになるとき（`MERGE` など）は、どれも同じ内容を見つける。どの問い合わせが 1 つの文のものかは、名前が示し、確かめてある（Tree.nodes_together、Tree.item_closed）。変数を読む所は、入力の副問い合わせより、起こりうる値が少ない。入力とその読み取り、スクリプトが作るテーブルの名前は、変数のテーブルの名前にはならない（inputs_not_variables、Tree.Scope.createOf_not_variable、Tree.Scope.varTable_isVariable）。"
+          technical := "終了コード 0 なら、文ごとの内容が宣言に合い、外部の前提が成り立つかぎり、どの変わり方の実行も成功し、要件を満たす（verified_history）。そのデータベースがあることは、仮定ではなく、示してある（history_database）。文ごとに違う内容の入力を見つける実行の意味（Delivered.EvAt）と、読み取りごとに名前を分けた 1 つのデータベースの上の意味とが、同じ結果を許す。どの変わり方にもそのデータベースがあり、証明目標の語るどのデータベースも、ある変わり方である。1 つの SQL の文がいくつかの問い合わせになるとき（`MERGE` など）は、どれも同じ内容を見つける。どの問い合わせが 1 つの文のものかは、名前が示し、確かめてある（Tree.nodes_together、Tree.item_closed）。変数を読む所は、入力の副問い合わせより、起こりうる値が少ない。入力とその読み取り、スクリプトが作るテーブルの名前は、変数のテーブルの名前にはならない（inputs_not_variables、Tree.Scope.createOf_not_variable、Tree.Scope.varTable_isVariable）。"
           limits := "1 つの文の中では、入力の行は変わらないとする。実行の前の状態と、1 つに決まった過去の時点の版は、どの文にも同じである。" },
-        statements := [``Flowtract.Translate.step_separate, ``Flowtract.Translate.Delivered.Separate.ev, ``Flowtract.Translate.Delivered.Separate.covers, ``Flowtract.Translate.Delivered.Separate.history, ``Flowtract.GoogleSql.Tree.nodes_together, ``Flowtract.GoogleSql.Tree.tables_together, ``Flowtract.GoogleSql.Tree.item_closed, ``Flowtract.GoogleSql.Tree.Script.numbers_apart, ``Flowtract.Verify.inputs_not_variables, ``Flowtract.GoogleSql.Tree.Scope.createOf_not_variable, ``Flowtract.GoogleSql.Tree.Scope.varTable_isVariable] },
+        statements := [``Flowtract.Translate.step_separate, ``Flowtract.Translate.Delivered.Separate.ev, ``Flowtract.Translate.Delivered.Separate.covers, ``Flowtract.Translate.Delivered.Separate.history, ``Flowtract.GoogleSql.Tree.nodes_together, ``Flowtract.GoogleSql.Tree.tables_together, ``Flowtract.GoogleSql.Tree.item_closed, ``Flowtract.GoogleSql.Tree.Script.numbers_apart, ``Flowtract.Verify.inputs_not_variables, ``Flowtract.GoogleSql.Tree.Scope.createOf_not_variable, ``Flowtract.GoogleSql.Tree.Scope.varTable_isVariable, ``Flowtract.Verify.history_database, ``Flowtract.Verify.verified_history] },
       { title := "複数の文が読む入力をテーブル名だけで書いた要件は、どの読み取りの内容と解しても成り立つときに限って証明でき、後からノードを加えても、既に書いた名前が別の読み取りを指すようにはならない",
         description := {
           summary := "読み取りの区別が要るかどうかは、要件ごとに違う。「注文番号は NULL でない」には要らず、「売上は注文の合計に等しい」には要る。テーブル名だけの名前は、読み取りのどれか 1 つの内容を指し、どれであるかは決まっていない。区別が要る要件は、読み取りの名前（`raw.orders@mart.sales`）を書く。"
@@ -2111,16 +2112,19 @@ def requirements : List Entry := [
             who := "売上の要件を書いた担当者"
             situation := "後から、同じ注文のテーブルを読む集計がパイプラインに加わった"
             wants := "売上の要件の指す注文が、黙って別の時点のものに変わらないことを当てにする" }
+          technical := "検証が成立したなら、どの変わり方の実行でも、テーブル名だけの名前がどの読み取りを指すと選んでも、要件が成り立つ（verified_history）。選べるのは、その場合（増分更新のテーブルの有無と全件更新）に実際に起こる読み取りである。作成者の前提は、選んだ読み取りの内容を持つデータベースで成り立つことを求める。"
           limits := "1 つのノードの、同じ入力を読み同じテーブルを書く 2 つの文は、順番で名前を分ける。順番を入れ替えると、名前の指す文も入れ替わる。報告は、名前ごとに、それが指す文を書く。証明が述べるのは、入力を読むノードの一覧に 1 つ加えたときの名前についてで、SQL にノードを加えると一覧に 1 つ加わることは、定義を読んで確かめる。" },
-        statements := [``Flowtract.Verify.plain_names_any, ``Flowtract.GoogleSql.Core.Closure.run_sources, ``Flowtract.Translate.Delivered.Separate.named_any, ``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.namesOf_plain, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader] },
+        statements := [``Flowtract.Verify.plain_names_any, ``Flowtract.GoogleSql.Core.Closure.run_sources, ``Flowtract.Translate.Delivered.Separate.named_any, ``Flowtract.Translate.Delivered.Separate.plain_any, ``Flowtract.Translate.namesOf_plain, ``Flowtract.Translate.plain_no_reading, ``Flowtract.Translate.later_reader, ``Flowtract.Verify.verified_history] },
       { title := "前提が、複数の文が読む入力を、どの読み取りかを言わずに挙げているか、無い読み取りの名前か、パイプラインに与えられないテーブルを挙げていれば、検証も、証明目標の作成も、証拠の検査も、結果に進まない",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、どの前提のどの名前が誤りで、どの名前があるかを述べる。"
           scene := some {
             who := "注文番号が重複しないという前提を書いたデータ開発者"
             situation := "注文のテーブルを読む文が 2 つに増えたことに気付いていない"
-            wants := "前提がどちらの読み取りについてのものかを、決めてから検証する" } },
-        statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.fault_none_given, ``Flowtract.Verify.declaredFault_none] },
+            wants := "前提がどちらの読み取りについてのものかを、決めてから検証する" }
+          technical := "検証（verify）と証拠の検査（check）は、終了コード 3 で終わり、誤りの 1 つ 1 つが理由に書かれる（names_reported）。先に終わる事情（検査そのものの失敗、カーネルが確かめられない事実、変換の渡すものでない変換、要件体系だけの誤り）があれば、そちらで終わる。"
+          limits := "証明目標の作成（instruct）が、同じ判定（Verify.fault）を使って同じ終わり方をすることは、プログラムのコードによる。" },
+        statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.fault_none_given, ``Flowtract.Verify.declaredFault_none, ``Flowtract.Verify.names_reported] },
       { title := "要件の文が、入力でも、宣言されたテーブルでも、実行の前の状態でもない名前のテーブルについて述べていれば、検証は判定に進まず、そのテーブルが無いことを理由に要件が証明されることも無い",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、文の名前と、使える名前を述べる。書き誤った名前も、パイプラインが途中で作るテーブルの名前も、これに当たる。"
@@ -2128,8 +2132,9 @@ def requirements : List Entry := [
             who := "売上の要件を書いたデータ開発者"
             situation := "文の中の `raw.orders@mart.sales` を、`raw.orders@mart.sale` と書き誤った"
             wants := "何も述べていない要件が、証明済みと報告されないことを当てにする" }
-          limits := "名前は、定義をたどって文字列として読む。計算で作る名前は読めないことがあり、そのときは報告がそう述べる。" },
-        statements := [``Flowtract.Verify.fault_none_looked, ``Flowtract.Verify.lookedFault_none, ``Flowtract.Verify.Program.unheld_free, ``Flowtract.Verify.Program.unheld_not_vacuous] },
+          technical := "検証（verify）と証拠の検査（check）は、終了コード 3 で終わり、誤りの 1 つ 1 つが理由に書かれる（names_reported）。先に終わる事情（検査そのものの失敗、カーネルが確かめられない事実、変換の渡すものでない変換、要件体系だけの誤り）があれば、そちらで終わる。"
+          limits := "証明目標の作成（instruct）が、同じ判定（Verify.fault）を使って同じ終わり方をすることは、プログラムのコードによる。名前は、定義をたどって文字列として読む。計算で作る名前は読めないことがあり、そのときは報告がそう述べる。" },
+        statements := [``Flowtract.Verify.fault_none_looked, ``Flowtract.Verify.lookedFault_none, ``Flowtract.Verify.Program.unheld_free, ``Flowtract.Verify.Program.unheld_not_vacuous, ``Flowtract.Verify.names_reported] },
       { title := "要件の文が引く、宣言されたテーブルは、SQL のどの文も読まなくても、証明目標の入力になる",
         description := {
           summary := "結合を書き忘れた SQL への要件も、判定される。報告は、どの文も読まないテーブルであることを、要件の横に書く。反例は、そのテーブルの行も挙げる。Flowtract は、そのテーブルのスキーマについても、読まれる入力と同じ前提を置き、外部で確認する前提として挙げる。"
@@ -2137,7 +2142,7 @@ def requirements : List Entry := [
             who := "「返金済みの注文は出力に無い」という要件を書いたデータ開発者"
             situation := "SQL は、返金のテーブルとの結合を忘れている"
             wants := "返金の行があるのに注文が出力に残る例を、反例として受け取る" }
-          limits := "作成者の前提は、どの文も読まないテーブルについて述べられない（終了コード 3）。要件の文から名前を読み取れないテーブルと、パイプラインが作るテーブルは、入力に加わらない。" },
+          limits := "報告が、どの文も読まないテーブルであることを要件の横に書くことと、そのスキーマを外部で確認する前提に挙げることは、報告の定義によるもので、命題では述べない。作成者の前提は、どの文も読まないテーブルについて述べられない（終了コード 3）。要件の文から名前を読み取れないテーブルと、パイプラインが作るテーブルは、入力に加わらない。" },
         statements := [``Flowtract.Verify.declared_held, ``Flowtract.Verify.confirmed_counterexample_realizable] },
       { title := "外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える",
         description := {
@@ -2155,7 +2160,7 @@ def requirements : List Entry := [
             { what := "配列の列を持つ外部の入力が、保存されたテーブルであること。実際にはビューであれば、その配列が NULL でなく、NULL の要素も持たないこと" },
             { what := "FLOAT64 の列を持つ外部の入力が、保存されたテーブルであること。実際にはビューであれば、その値に -0.0 が無いこと" }]
           technical := [
-            "証明目標のスキーマの前提は、宣言されたどの入力テーブルも存在し、そのどの行も、値のモデルの列をちょうど、宣言された型の値か NULL で持ち、宣言のモードが REQUIRED の列には NULL を持たないことである（inputsConform_iff、InputRow、InputRow.notNull）。STRUCT の中の REQUIRED の項目も、親の STRUCT が在るときは NULL を持たない（条件 7 の規則）。",
+            "証明目標のスキーマの前提は、宣言されたどの入力テーブルも存在し、そのどの行も、値のモデルの列をちょうど、宣言された型の値か NULL で持ち、宣言のモードが REQUIRED の列には NULL を持たないことである（inputsConform_iff、InputRow、InputRow.notNull）。STRUCT の中の REQUIRED の項目も、親の STRUCT が在るときは NULL を持たない（条件 12 の規則）。",
             "増分更新のテーブルが既に在る場合は、その更新前の状態にも同じ形の前提を置く。列は、そのノードの出力の列から決まり、REQUIRED の列は無いので、加わるのは、列の数と型、配列についての前提だけである。まだ無い場合は、無いことが前提になる。",
             "増分更新のテーブルの有無が場合のとおりで、この前提を満たすどのデータベースにも、値のモデルに残らない列を補った、宣言されたすべての列を持つテーブルがあり、モデルから見える内容は同じである（input_realizable）。"]
           notes := "実際のテーブルの列が REQUIRED であることは、外部で確認する前提として報告に書く。" },
@@ -2167,9 +2172,9 @@ def requirements : List Entry := [
             who := "STRUCT の列を持つ入力テーブルを宣言するデータ開発者"
             situation := "配送先をまとめた STRUCT では、店頭で受け取る注文には配送先が無く、配送先があるなら郵便番号は必須である"
             wants := "配送先が無い注文は正しい入力とし、郵便番号だけが欠けた注文は入力として認めない決まりで検証されることを確かめる" }
-          technical := "値が無い理由（NULLABLE の親が NULL、REQUIRED の親が NULL、存在する親の REQUIRED の項目が NULL）は、親のモードと項目の宣言から求め、宣言が許すかどうかと食い違わない。"
+          technical := "STRUCT の中の STRUCT や、配列の要素の STRUCT の、どの深さの項目についても同じである（NullAt.not_admitted）。証明目標の入力の行は、この規則を満たす（InputRow.inside_notNull）。値が無い理由（NULLABLE の親が NULL、REQUIRED の親が NULL、存在する親の REQUIRED の項目が NULL）は、親のモードと項目の宣言から求め、宣言が許すかどうかと食い違わない。"
           implementation := "証明目標の前提と反例の入力の領域は、この規則の定義そのもの（Schema.admits）を使う。値のモデルの値は、その形（NULL か、STRUCT の項目の値か、配列か、そのほかの値か）に直してから規則に渡す。"
-          state := "BigQuery の公式の文書から読み取った規則である。" }, statements := [``Flowtract.Schema.parent_null_admitted, ``Flowtract.Schema.required_field_null_not_admitted, ``Flowtract.Schema.required_not_null, ``Flowtract.Schema.nullCause_requiredField_not_admitted, ``Flowtract.Schema.nullCause_parent] },
+          state := "BigQuery の公式の文書から読み取った規則である。" }, statements := [``Flowtract.Schema.parent_null_admitted, ``Flowtract.Schema.required_field_null_not_admitted, ``Flowtract.Schema.required_not_null, ``Flowtract.Schema.nullCause_requiredField_not_admitted, ``Flowtract.Schema.nullCause_parent, ``Flowtract.Schema.NullAt.not_admitted, ``Flowtract.Schema.NullAt.requiredAt, ``Flowtract.Verify.InputRow.inside_notNull] },
       { title := "検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす",
         description := {
           summary := "どの要件体系にも、Flowtract が「正常実行」の要件を 1 つ加え、検証が成立するのは、その命題も証明されたときだけである。そのため、成立した検証は、前提を満たすどの入力でも SQL の実行が失敗せずに終わることと、その結果が事後条件の命題をすべて満たすことを保証する。"
@@ -2185,7 +2190,7 @@ def requirements : List Entry := [
             "許される実行が 1 つも無いために成り立っているのではない: 前提を満たすどの入力と実行の状況でも、成功する実行がある（verified_run_exists）。",
             "正常実行の目標は、成功の保証の目標と同じ内容で、文を読まない（successGoal_iff_runGoal）。"]
           outOfScope := "要件の文が、業務上の意図を正しく表していること。モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。"
-          limits := "複数の文や、テーブルを書き換える文（INSERT、MERGE など）で作るテーブルでは、ここで言う SQL の実行は、文を、順に実行する問い合わせに書き直したものの実行である。元の文の並びと、書き直した問い合わせとで、許される結果が同じであることは、スクリプトごとの別の命題が述べ、パイプライン全体を通した 1 つの命題にはしていない。" }, statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_run_exists, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
+          limits := "複数の文や、テーブルを書き換える文（INSERT、MERGE など）で作るテーブルでは、ここで言う SQL の実行は、文を、順に実行する問い合わせに書き直したものの実行である。元の文の並びの、依存閉包を通した実行が、書き直した問い合わせの実行と同じ結果を許すことは、別の命題（step_statements。REQ-32）が述べる。その命題は、入力の内容が文ごとに変わらない場合についてで、エラーについては、起こるかどうかだけが一致し、種類の一致は述べない。2 つをつないだ 1 つの命題は、まだ無い。" }, statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_run_exists, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil, ``Flowtract.Verify.verified_history] },
       { title := "正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない",
         description := {
           summary := "正常実行は、識別子・条件・形式命題を持つ要件として、作成者の要件に加わる。作成者が書く必要は無く、目的のツリーにも入らない。作成者の命題が 1 つも無ければ、正常実行の要件があっても検証は成立しない。"
@@ -2227,7 +2232,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Assist.proof_keeps_requirement, ``Flowtract.Verify.evidence_keeps_question] },
       { title := "前提は、自身が宣言したテーブルだけについて述べる",
         description := {
-          summary := "前提の定義は、対象とするテーブルを宣言する。前提の成否は、宣言したテーブルが在るかどうかと、その内容だけで決まる。宣言したテーブルのうち 1 つでも無ければ、前提は何も求めない。"
+          summary := "前提の定義は、対象とするテーブルを宣言する。前提の成否は、実行の始まる時刻（今日の日付など、時刻に依る前提のため）のほかは、宣言したテーブルが在るかどうかと、その内容だけで決まる。宣言したテーブルのうち 1 つでも無ければ、前提は何も求めない。"
           scene := some {
             who := "前提を実データで確かめる担当者"
             situation := "「注文番号は重複しない」という前提が、注文のテーブルについて宣言されている"
@@ -2235,7 +2240,7 @@ def requirements : List Entry := [
           technical := [
             "前提の述語には、入力データベースを宣言したテーブルだけに制限したものが渡される（定義の形による）。",
             "テーブルがまだ無いことを、前提として述べる書き方は無い。増分更新のテーブルを初めて作る実行は、どの証明目標にも含まれる（条件 5）。",
-            "宣言したテーブルのどれについても一致する 2 つの入力データベースでは、前提の成否は同じであり、明示された前提の一覧についても同じである。"]
+            "宣言したテーブルのどれについても一致する 2 つの入力データベースでは、同じ時刻の実行についての前提の成否は同じであり、明示された前提の一覧についても同じである。"]
           outOfScope := "前提の Lean の定義が、書いた人の意図したテーブルを宣言していること。人が確かめる。" }, statements := [``Flowtract.Premise.holds_congr, ``Flowtract.asDenote_congr] },
       { title := "検証が成立したなら、作成者の前提はどれも定義されていて、検証対象の正当な入力だけを宣言している",
         description := {
@@ -2268,14 +2273,14 @@ def requirements : List Entry := [
             situation := "報告に並んだ、実環境で確かめるスキーマの表を、自分が宣言したテーブルと見比べている"
             wants := "自分の書いた宣言だけが前提になっていると分かったうえで、実環境との照合に進む" }
           technical := [
-            "宣言は、検証器のプログラムがコンパイル済みのプロジェクトから読み取り、変換と証明目標に渡す。その読み取りは信頼しない。定数の木が、読み取った値の木と等しいことを、Lean のカーネルが確かめる（木が同じなら、宣言は同じである。schemasTree_injective）。そのうえで、変換が渡したどの入力テーブルも、読み取った宣言の中の、そのテーブルのただ 1 つの宣言であることを求める。期限だけは、同じ行について述べるほかの宣言（ワイルドカードテーブルと、それが含むテーブル）のものも加える。加えても、許す行の消え方は増えるだけで、減らない（aged_lost）。変換が渡すものは、この照合をいつも満たす（deliverable_of_step）。",
+            "宣言は、検証器のプログラムがコンパイル済みのプロジェクトから読み取り、変換と証明目標に渡す。その読み取りは信頼しない。定数の木が、読み取った値の木と等しいことを、Lean のカーネルが確かめる（木が同じなら、宣言は同じである。schemasTree_injective）。そのうえで、変換が渡したどの入力テーブルも、読み取った宣言の中の、そのテーブルのただ 1 つの宣言であることを求める。期限だけは、同じ行について述べるほかの宣言（ワイルドカードテーブルと、それが含むテーブル）のものも加える。加えても、許す行の消え方は増えるだけで、減らない（aged_lost）。SQL の読まない、要件の文だけが引くテーブルの宣言も、プロジェクトの宣言そのままである。証明目標の入力は、これらか、名前を分けたその読み取りだけである（verified_schemas_all）。変換が渡すものは、この照合をいつも満たす（deliverable_of_step）。",
             "証明の確認（check --artifact proof）と証明の作業パッケージ（instruct --task prove）も、同じ確認を経る。変換（translate）と適用の診断（assess）は、カーネルに問わない。渡すものは読み取りに頼るが、検証の結果ではない。"]
           trust := [.list [
             "カーネルの答えが正しく、そのまま事実の表に写ること。",
             "木（数、文字列、並び）を項として書く短い関数と、宣言の木を計算するコンパイルしたコード。",
             "flowtract.toml が名前を挙げた定数を、その名前で指すこと。"]]
           outOfScope := "実環境のテーブルが、宣言のとおりであること。人が確かめる。" },
-        statements := [``Flowtract.Verify.verified_schemas, ``Flowtract.Translate.aged_lost, ``Flowtract.Verify.deliverable_of_step, ``Flowtract.Verify.schemasTree_injective, ``Flowtract.Verify.uncertified_exit] },
+        statements := [``Flowtract.Verify.verified_schemas, ``Flowtract.Translate.aged_lost, ``Flowtract.Verify.deliverable_of_step, ``Flowtract.Verify.schemasTree_injective, ``Flowtract.Verify.uncertified_exit, ``Flowtract.Verify.verified_schemas_all] },
       { title := "宣言された主キーと外部キーの確認が通れば、テーブルの行は、そのキーを守る",
         description := {
           summary := "BigQuery は、宣言されたキーを確かめないが、キーに頼って、違う行を返しうる。そこで、パイプラインの文の間に、キーを破る行が無いかを尋ねる確認を置き、正常実行の一部とする。確認が TRUE を返すなら、主キーの列に NULL は無く、同じ主キーの行は 2 つ無く、外部キーの値は、指すテーブルに在る。確認が通らない入力は、正常実行への反例になる。宣言だけからは、一意性も何も結論しない。"
