@@ -124,6 +124,8 @@ theorem scriptTables_steps {others : List (String × String)} {target : String} 
   simp only [bind, Except.bind, noScript, refuse] at h
   split at h
   · cases h
+  split at h
+  · cases h
   · rename_i h1
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
       Option.isNone_iff_eq_none, List.isEmpty_iff] at h1

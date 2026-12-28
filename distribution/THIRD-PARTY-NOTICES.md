@@ -2,7 +2,7 @@
 
 Flowtract itself is Copyright 2026 Flowtract authors (`NOTICE`) and licensed under the Apache License,
 Version 2.0 (`LICENSE`). That line is about Flowtract's own work only; the notices of the authors named below
-stay as they are. The executables of a release also contain software of other authors. This file says which executable contains what, under which licence,
+stay as they are. The executables of a release also contain software of other authors. This file says which part of a release contains what, under which licence,
 and where in the archive the licence text is. It was written by the implementer of Flowtract from what the
 build links; it is not a legal opinion, and the points that are not settled are listed at the end.
 
@@ -61,6 +61,14 @@ The mingw-w64 libraries of the Windows toolchain come from a package of MSYS2 th
 pin; the commit e3d18511f is the one the MSYS2 recipe named when Lean 4.36.0 was built (2026-11-16), which is an
 inference and not a record of that build. The licence file is the same at that commit and at 14.0.0; the one of
 releases before 14 lacks one notice.
+
+## `lib/package`
+
+The compiled modules of the Flowtract Lean package (Flowtract's own work). Besides it they contain:
+
+| what | licence | text |
+| --- | --- | --- |
+| Definitions of the Lean 4 distribution (`Init`, `Std`, `Lean`) that the Lean compiler specialised or copied into a module | Apache-2.0 | `licenses/lean/LICENSE` |
 
 ## `examples/`
 

@@ -439,7 +439,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
       exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
-    | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht hown hf =>
+    | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht _ hown hf =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       refine .inr ⟨_, _, _, _, _, _, _, ms, .operation (ws := ws) hk hi hj hjobs, rfl, hf, rfl, GoogleSql.Tree.tables_spelled ht, fun T its hh _ _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
       refine .tables ht (fun o ho => ?_) fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)

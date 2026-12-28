@@ -207,16 +207,38 @@ def UNSEEN : String := "この変更は、読み下しには現れません。"
 def UNSEENSAME : String := "読み下しの文は比較対象と同じです。Lean の原文で確かめてください。"
 def UNCOMPARED : String := "読み下しでは比べていません。この変更が読み下しに現れるかどうかは、分かりません。Lean の原文で確かめてください。"
 def MAYBEUNSEEN : String := "読み下しに現れない違いが、ほかにもあり得ます。確かめるには、Lean の原文の違いも見てください。"
-def WORDING : String := "Lean の文は同じで、読み下しの言い回しだけが違います。"
+def WORDING : String := "Lean の文も、それが拠るもの（参照している定義、宣言された列、契約）も同じで、読み下しの言い回しだけが違います。"
+def REREAD : String := "Lean の文は同じですが、読み下しが違います。言い回しだけの違いとは言えず、命題の言っていることが変わっている可能性があります。"
+
+/-- One thing an unchanged proposition rests on that differs or could not be compared. -/
+def underWord (u : Json) : String :=
+  let names := J.strs (J.get u "names")
+  (match J.s u "kind" with
+    | "definitions" => "参照している定義"
+    | "definitionsUnread" => "参照している定義（一部を読み取れず、比べられません）"
+    | "inputSchemas" => "入力テーブルの宣言"
+    | "outputColumns" => "仕様が述べる出力の列"
+    | "externalContracts" => "外部の処理の契約"
+    | "externalContractsUnread" => "外部の処理の契約（読み取れず、比べられません）"
+    | k => k) ++ if names.isEmpty then "" else "（" ++ "、".intercalate names ++ "）"
+
+/-- What of that differs, in words. -/
+def underText : Option (List Json) → String
+  | some us => "命題が拠りうるもののうち、比較対象と違うか、比べられないもの: " ++ "、".intercalate (us.map underWord) ++ "。"
+  | none => "命題が拠るもの（参照している定義、宣言された列、契約）が同じかどうかは、データに無く、分かりません。"
 
 /-- Why two readings were not compared. -/
 def missingWhy (old new : Bool) : String :=
   if old && new then "理由: 比較対象の読み下しも、現在の読み下しもありません。" else if old then "理由: 比較対象の読み下しがありません。" else "理由: 現在の読み下しがありません。"
 
-/-- What the readings of a declaration tell. `changed`: its content differs, not only its words. That a change does not show in the
+def wordingNote : Node := el .p [markSpan "wording", " ", .text WORDING]
+def rereadNote (under : Option (List Json)) : Node := warn [.text REREAD, .text (underText under)]
+
+/-- What the readings of a declaration tell. `changed`: its content differs. `under`: what a reading of the same content rests on and
+differs; only where nothing does is a difference called one of the words. That a change does not show in the
 readings is said only where they were compared; that there may be more than they show, wherever they show something. -/
-def toldView (changed : Bool) : Told → H
-  | .differ o n => when (!changed) [el .p [markSpan "wording", " ", .text WORDING]] ++ [readingDiff o n] ++ when changed [meta' [.text MAYBEUNSEEN]]
+def toldView (changed : Bool) (under : Option (List Json)) : Told → H
+  | .differ o n => when (!changed) [if onlyWords under then wordingNote else rereadNote under] ++ [readingDiff o n] ++ when changed [meta' [.text MAYBEUNSEEN]]
   | .same => when changed [warn [.text UNSEEN, .text UNSEENSAME]]
   | .uncompared o n => when changed [warn [.text UNCOMPARED, .text (missingWhy o n)]]
 

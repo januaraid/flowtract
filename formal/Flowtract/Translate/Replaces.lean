@@ -87,10 +87,10 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
   cases a5 with
   | query hq' => exact absurd hq' (by simp [queryOnly, hinc])
   | view _ _ h1 | script _ _ h1 | only _ _ h1 | operation _ _ h1 | keeps _ _ h1 => cases hinc.symm.trans h1
-  | @update inc' creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols =>
+  | @update inc' creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hu' =>
     cases hinc.symm.trans hi
     subst hcols
-    obtain ⟨s2, cmds, ms, h2, h3, -, -, -, -, -, -, -, h4⟩ := hu
+    obtain ⟨s2, cmds, ms, h2, h3, -, -, -, -, -, -, -, h4, hap, hpl⟩ := hu
     obtain ⟨x, hx⟩ := update_swaps h4 hq
     obtain ⟨-, hg, -, -, hs⟩ := swapOf_ok hx
     simp only [swapHolds, Bool.and_eq_true, bne_iff_ne] at hs
@@ -100,10 +100,18 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     have e2 : w.texts = texts := by rw [hw]; rfl
     have e3 : w.before.target = raw.name := by rw [hw]; rfl
     have e4 : w.final = GoogleSql.Core.after raw.name := by rw [hw]; rfl
-    rw [← hw] at h2 h3 chosen
+    rw [← hw] at h2 h3 chosen hap hpl
     clear hw h4
     have hlen := scriptNodes_length h3
-    have sends := Sends.script (ages := i.ages) (source := .update c u rf) chosen h2 hlen (GoogleSql.Tree.nodes_together h3)
+    have hnodes : GoogleSql.Tree.Stage.nodes raw.name (p raw.name) (.update c u rf) = u := by
+      simp only [GoogleSql.Tree.Stage.nodes, hb, ↓reduceIte]
+      split
+      · rename_i hf
+        cases rf with
+        | none => rfl
+        | some r => exact absurd ⟨hf, (hu' r rfl).1⟩ hr
+      · rfl
+    have sends := Sends.script (ages := i.ages) (source := .update c u rf) chosen h2 hlen (by rw [hnodes]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl
     rw [e3, e4, e1] at sends
     rw [e1, e2] at h2
     rw [e1] at hlen

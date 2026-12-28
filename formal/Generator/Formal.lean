@@ -64,6 +64,7 @@ elab "formal_modules%" : term => do
   if out.isEmpty then throwError "no module of the library Flowtract is in the environment"
   return toExpr out.toList
 
+set_option maxRecDepth 16384 in -- one step per module of the list
 /-- **The compiled modules of the formal package this program was built with**: name, size
 and hash of the compiled file. -/
 def toolModules : List (String × Nat × Nat) := formal_modules%
@@ -112,7 +113,7 @@ def check (env : Environment) (dirs : List System.FilePath) (named : List (Syste
     if ← e.isDir then
       let r ← IO.FS.realPath e
       if !entries.contains r then entries := r :: entries
-  let advice := ". Why it is refused: the formal package is used without being built again in the run, and so only when its compiled modules are exactly the ones this version of Flowtract was built with. What to do: require the formal package that belongs to this version of Flowtract, unchanged (the [[require]] for a release is printed by `flowtract --version`). " ++ Flowtract.Verify.renewPackages ++ ". If you changed the formal package yourself, build the executables of Flowtract again from it; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
+  let advice := ". Why it is refused: the formal package is used without being built again in the run, and so only when its compiled modules are exactly the ones this version of Flowtract was built with. What to do: require the formal package that belongs to this version of Flowtract, unchanged (the [[require]] for a release is printed by `flowtract --version`). If the project requires it at the tag of this release already, a compiled file of it is damaged: remove the directory .lake/packages/flowtract-formal/.lake/build of the project (`lake` does not repair what is in it) and run this command again, which compiles the package from its source; `flowtract upgrade --apply yes`, run after the removal, places the compiled modules of the release instead. Otherwise change the requirement. " ++ Flowtract.Verify.renewPackages ++ ". If you changed the formal package yourself, build the executables of Flowtract again from it; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
   for m in env.header.moduleNames do
     let found ← try pure (some (← IO.FS.realPath (← findOLean m))) catch _ => pure none
     let mut files := found.toList
@@ -134,6 +135,13 @@ def check (env : Environment) (dirs : List System.FilePath) (named : List (Syste
         if content bytes != expected then
           return some ("a compiled file of the module " ++ m.toString ++ which f ++ " of the formal package of Flowtract, which the Lean project loads or can load, is not the file this program was built with (its size or its content differs: the package was changed, compiled by another build, or belongs to another version of Flowtract)" ++ advice, at_ f)
   return none
+
+/-- The compiled files below the library directory `dir` that are not the ones of `toolModules`: modules the table does not
+have, and modules whose file has another size or hash. For the packaging of a release, which carries these files. -/
+def notOfTool (dir : System.FilePath) (modules : List String) : IO (List String) :=
+  modules.filterM fun m => do
+    let file := modToFilePath dir m.toName "olean"
+    return toolModules.lookup m != some (content (← IO.FS.readBinFile file))
 
 /-- **A module that was read from none of the places given**: the first module of `env`
 whose compiled file — the one the search path finds, links resolved — does not lie inside

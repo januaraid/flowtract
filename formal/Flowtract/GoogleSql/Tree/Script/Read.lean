@@ -2210,7 +2210,7 @@ def createMode : String → V CreateMode
 /-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
 def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
   match asks, (s.table? name).bind (splitReason · new) with
-  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
   | _, _ => .ok ()
 
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、

@@ -28,7 +28,7 @@ theorem step_spansIn (h : step sha i = .done format toFile d) :
   rw [show raw.name = x.node.name by rw [← he, e1, hN.raw], a] at b
   cases b
   rw [hN.raw] at hs
-  exact hs
+  exact hs.1
 
 /-- 意味: 文が作るテーブルの名前 `s` のうち、バッチの始まりの変数を持つものは `B` だけ、終わりの変数を持つものは `N` だけであること。文がこの 2 つの変数を読むとき、読むのは、この 2 つのテーブルの行である。 -/
 structure Spanned (s : List String) (B N : String) : Prop where

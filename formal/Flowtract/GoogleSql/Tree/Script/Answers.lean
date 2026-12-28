@@ -180,7 +180,7 @@ theorem steps_free (hP : ∀ n, Helpers (M n)) {may : List String} {others : Lis
       cases h4 with
       | next h6 h7 =>
         obtain ⟨i1, h8, h9⟩ := f1 _ h6
-        exact steps_free hP h2 h9 (fun a' b' i2 he h10 => hg (n1 ++ a') b' i2 (by rw [he, List.append_assoc]) (nodes_append.2 (.inl ⟨i1, h8, h10⟩))) ⟨b, a, M', c', st', h3, hm, h7, h5⟩
+        exact steps_free hP h2 (h9 _ hk) (fun a' b' i2 he h10 => hg (n1 ++ a') b' i2 (by rw [he, List.append_assoc]) (nodes_append.2 (.inl ⟨i1, h8, h10⟩))) ⟨b, a, M', c', st', h3, hm, h7, h5⟩
 
 /-- What `Script.nodes` accepted, as the steps it consists of. -/
 theorem scriptNodes_steps {helpers : List String} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}

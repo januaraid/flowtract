@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Lossy
 import Flowtract.GoogleSql.Tree.Script.Read
@@ -274,6 +275,8 @@ theorem tables_last {others : List (String × String)} {start t : Names} {target
   simp only [bind, Except.bind, noScript, refuse] at h
   split at h
   · cases h
+  split at h
+  · cases h
   · split at h
     · cases h
     rename_i x h2
@@ -349,17 +352,21 @@ theorem Command.lossy_same (es : List Fading) : ∀ c : Command, (c.lossy es).wr
   | .gated _ c => ⟨(Command.lossy_same es c).1, (Command.lossy_same es c).2.1, rfl⟩
   | .dml .. | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. => ⟨rfl, rfl, rfl⟩
 
-theorem withLoss_grown (es : List Fading) (e : Schema.Expiry) (n : String) : ∀ (cs : List Command) (now : Option Target), Grown cs (withLoss es e n now cs)
-  | [], _ => .nil
-  | c :: cs, now => by
-    unfold withLoss
-    obtain ⟨h1, h2, h3⟩ := Command.lossy_same ((now.bind (Target.fading e)).toList ++ es) c
-    refine .same h1 h2 h3 ((withLoss_grown es e n cs _).pre fun d hd => ?_)
-    split at hd
-    · cases hd
-    · unfold lossNow at hd
-      obtain ⟨t, -, hd⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hd)
-      obtain ⟨f, -, rfl⟩ := Option.map_eq_some_iff.1 hd
-      exact ⟨rfl, rfl⟩
+theorem Command.lossyAll_same : ∀ (ess : List (List Fading)) (c : Command), (c.lossyAll ess).writes = c.writes ∧ (c.lossyAll ess).dropped = c.dropped ∧ (c.lossyAll ess).creates = c.creates
+  | [], _ => ⟨rfl, rfl, rfl⟩
+  | es :: ess, c =>
+    let ⟨a1, a2, a3⟩ := Command.lossyAll_same ess (c.lossy es)
+    let ⟨b1, b2, b3⟩ := Command.lossy_same es c
+    ⟨a1.trans b1, a2.trans b2, a3.trans b3⟩
+
+/-- What is written into statements for rows that expire creates and drops nothing. -/
+theorem frames_grown : ∀ fs : List Frame, Grown (fs.map (·.read)) (fs.flatMap Frame.written)
+  | [] => .nil
+  | f :: fs => by
+    obtain ⟨h1, h2, h3⟩ := Command.lossyAll_same f.within f.read
+    rw [List.flatMap_cons]
+    refine .same h1 h2 h3 ((frames_grown fs).pre fun d hd => ?_)
+    obtain ⟨x, -, rfl⟩ := List.mem_map.1 hd
+    exact ⟨rfl, rfl⟩
 
 end Flowtract.GoogleSql.Tree

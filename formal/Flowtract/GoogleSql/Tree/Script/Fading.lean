@@ -33,6 +33,7 @@ structure Fading where
   table : String
   places : List Nat
   aging : Option Aging
+  deriving DecidableEq
 
 namespace Fading
 

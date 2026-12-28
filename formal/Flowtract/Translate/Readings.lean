@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Readers
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.Tree.Script.Lossy
 
 /-!
 # Flowtract.Translate.Readings — the readers of a pipeline, and the names of their readings
@@ -67,19 +68,28 @@ def appends (own : List String) (x : Tree.Node) : Bool :=
 /-- 意味: ノード `n` の処理 `s` の文が残す、テーブル `w` の版の名前。 -/
 def versionsLeft (n : String) (s : Tree.Stage) (w : String) : List String := ((s.every n).filter fun x => writtenTable n x == w).map (·.name)
 
-/-- 意味: ノード `n` の処理 `s` の、どの場合のどの文も、テーブル `w` に、`w` から計算しない行を加えるだけか、`w` を読まないこと。 -/
-def addsOnly (n : String) (s : Tree.Stage) (w : String) : Bool :=
-  let own := w :: versionsLeft n s w
-  (s.every n).all fun x => if writtenTable n x == w then appends own x else !(namedIn x).any own.contains
+/-- 意味: 文の並び `xs` のうち、テーブル `w` を書く最初のものより前に、期限のために Flowtract が書き加えた文（`Tree.Stmt.isLoss`）が残す、`w` の版の名前。その内容は、文の前からある行のうち、消えうるもののいくつかを除いたものである。 -/
+def openings (n : String) (xs : List Tree.Node) (w : String) : List String :=
+  ((xs.filter fun x => writtenTable n x == w).takeWhile fun x => x.stmt.isLoss).map (·.name)
 
-/-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `w` を、同じノードの文が書いた後に読むこと。読んだ行によらない行を加えるだけの文は、数えない。 -/
+/-- **What the additions for an expiration do is no reading of the node.** They read the table and write it, but they never fail, and what they leave matters only where a
+statement of the node reads it. So a table that is only appended to stays one on which nothing relies. Before the first write of the node, the version they leave has the rows
+that were there: one statement that reads them finds any rows, as without an expiration. Two such statements are taken to find the same rows (less those that go), which is so
+only where nobody else writes.
+
+意味: ノード `n` の処理 `s` のどれかの文が、テーブル `w` を、同じノードの文が書いた後に読むこと。または、書く前の内容を、2 つ以上の文が、期限で消えうる行のほかは同じものとして読むこと（`openings`）。
+読んだ行によらない行を加えるだけの文と、期限のために書き加えた文は、読むものに数えない。 -/
 def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
-  let after := versionsLeft n s w
-  (s.every n).any fun x => !(writtenTable n x == w && appends (w :: after) x) && (namedIn x).any after.contains
+  (s.branches n).any fun b =>
+    let own := (b.2.filter fun x => writtenTable n x == w).map (·.name)
+    let first := openings n b.2 w
+    let readers := b.2.filter fun x => !x.stmt.isLoss && !(writtenTable n x == w && appends (w :: own) x)
+    (readers.any fun x => (namedIn x).any fun v => own.contains v && !first.contains v) ||
+      ((readers.filter fun x => (namedIn x).any first.contains).map fun x => Tree.statementOf x.name).eraseDups.length > 1
 
 /-- 意味: ノード `n` の処理 `s` に、条件が成り立たなければテーブル `w` の前の内容を残す文と、`w` を読むほかの SQL の文があること。例: `IF NOT EXISTS (SELECT … FROM w) THEN INSERT INTO w … END IF`。 -/
 def keepsAsRead (n : String) (s : Tree.Stage) (w : String) : Bool :=
-  (s.branches n).any fun b => b.2.any fun x => (x.gate.any fun g => g.reads.contains w) && b.2.any fun y => Tree.statementOf y.name != Tree.statementOf x.name && (namedIn y).contains w
+  (s.branches n).any fun b => b.2.any fun x => (x.gate.any fun g => g.reads.contains w) && b.2.any fun y => !y.stmt.isLoss && Tree.statementOf y.name != Tree.statementOf x.name && (namedIn y).contains w
 
 /-- **Where a node relies on nobody else writing a table meanwhile.** Its statements are then taken to find one and the same content before the first write, and what the node left after it.
 

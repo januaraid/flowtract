@@ -922,6 +922,8 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
           · exact refuses_reasons _ _ _ hN
           · split
             · exact refuses_unsupported _ _ _ (hN _)
+            split
+            · exact refuses_unsupported _ _ _ (hN _)
             · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_operated _ _ _ _ _ _ _ _ _ _ _ hN
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
@@ -1028,8 +1030,8 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
   · unfold twofoldFault?
     exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
-  · unfold besideFault?
-    exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+  · unfold besideFault? looseFault?
+    exact of_or (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)
   · unfold openFault?
     refine of_findSome fun d _ y h => ?_
     split at h

@@ -130,7 +130,7 @@ reading_noun vcOriginAuthor : "要件の作成者" := PremiseOrigin.author
 reading_noun vcOriginSchema : "入力テーブルのスキーマ" := PremiseOrigin.inputSchema
 reading_noun vcOriginState : "SQL から決まる、既にあるテーブルの列" := PremiseOrigin.stateSchema
 reading_noun vcOriginEnvironment : "実行環境の容量" := PremiseOrigin.environment
-reading_noun vcOriginClock : "実行の時点" := PremiseOrigin.clock
+reading_noun vcOriginClock : "実行を始める時点の範囲" := PremiseOrigin.clock
 reading_noun vcOriginContract : "外部の処理の契約からの前提" := PremiseOrigin.contract
 reading_phrase vcAssumptionAboutOf (d : Premise) (target : String) : "{d}が{target}に対して何についての前提かの区分"
   note "宣言だけから決まり、条件の中身は読まない。対象を存在しないと宣言していれば初期状態、そうでなく対象を内容を読むテーブルに宣言していれば更新前の状態、どちらでもなければほかの入力。" := d.about target

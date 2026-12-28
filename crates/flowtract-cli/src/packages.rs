@@ -144,6 +144,20 @@ enum Wrong {
     Unsaid(String, String),
     /// Nothing is there, or the package's own repository is at another revision: lake can fetch or check out.
     Behind(String),
+    /// Nothing but `.lake` is there: the compiled modules `flowtract init` or `upgrade` placed before the package was
+    /// fetched. lake makes the repository in this directory and leaves `.lake` alone.
+    Placed,
+}
+
+const PLACED: &str = "only compiled modules are there (flowtract init and upgrade place them); its source is not fetched yet";
+
+/// Whether `dir` is the directory of the formal package, with nothing in it but a directory `.lake`. Of another package
+/// nobody knows where such a remainder comes from.
+fn only_compiled(dir: &Path) -> bool {
+    let own = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    let names: Vec<_> = entries.map(|e| e.ok().map(|e| e.file_name())).collect();
+    dir.file_name() == Some(crate::area::FORMAL_PACKAGE.as_ref()) && own(dir) && own(&dir.join(".lake")) && names == [Some(OsString::from(".lake"))]
 }
 
 /// Every package of `pinned` that is not a repository of its own at its revision, and what to do: the place of the
@@ -152,7 +166,7 @@ enum Wrong {
 pub(crate) fn faults(project: &Path, written: &str, pinned: &[Pinned]) -> Option<(usize, String)> {
     let found = looked(project, written, pinned);
     let first = found.first()?.0;
-    let each: Vec<String> = found.iter().map(|(i, w)| match w { Wrong::Damaged(why) | Wrong::Behind(why) | Wrong::Unsaid(why, _) => format!("{}: {}", pinned[*i].name, why) }).collect();
+    let each: Vec<String> = found.iter().map(|(i, w)| format!("{}: {}", pinned[*i].name, match w { Wrong::Damaged(why) | Wrong::Behind(why) | Wrong::Unsaid(why, _) => why, Wrong::Placed => PLACED })).collect();
     let why = each.join("; ");
     Some((first, format!("{}. What to do: {}", why, remedy(project, found, Lake::Build))))
 }
@@ -162,6 +176,7 @@ fn looked(project: &Path, written: &str, pinned: &[Pinned]) -> Vec<(usize, Wrong
         Wrong::Behind(why) if p.dir.exists() && !links(project, &project.join(written).join(&p.name)).is_empty() => {
             Some(Wrong::Damaged(format!("it lies behind a link, and {}: lake would fetch and check out in the repository the link leads to", why)))
         }
+        Wrong::Placed if !links(project, &project.join(written).join(&p.name)).is_empty() => Some(Wrong::Damaged(format!("it lies behind a link, and {}", PLACED))),
         other => Some(other),
     };
     pinned.iter().enumerate().filter_map(|(i, p)| judged(p).map(|w| (i, w))).collect()
@@ -218,7 +233,10 @@ pub(crate) fn advice(project: &Path, what: Lake) -> String {
         }
     } else {
         let elsewhere = ["lakefile.toml", "lakefile.lean"].iter().any(|f| fs::read(project.join(f)).is_ok_and(|b| String::from_utf8_lossy(&b).contains("packagesDir")));
-        if elsewhere || fs::symlink_metadata(&at).is_ok() {
+        let there: Vec<PathBuf> = fs::read_dir(&at).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        if !elsewhere && !there.is_empty() && links(project, &at).is_empty() && there.iter().all(|d| only_compiled(d)) {
+            found.push((0, Wrong::Placed));
+        } else if elsewhere || fs::symlink_metadata(&at).is_ok() {
             found.push((0, Wrong::Damaged("no manifest says what it should be".into())));
         }
     }
@@ -233,7 +251,10 @@ pub(crate) fn is_directory_name(name: &str) -> bool {
 /// The advice for what was found. It is one for all packages: while one is left whose repository may be another
 /// one, lake must not be started, so then the whole packages directory goes, whichever of them it is.
 fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
+    let placed = found.iter().any(|(_, w)| matches!(w, Wrong::Placed));
     let run = match what {
+        Lake::Modules if placed => "run `lake update flowtract-formal` in the project once, and then `lake build` for the modules flowtract.toml names under [verify]",
+        _ if placed => "run `lake update flowtract-formal` in the project once",
         Lake::Build => "run `lake build` in the project once",
         Lake::Modules => "run `lake build` in the project for the modules flowtract.toml names under [verify]",
         Lake::Update => "run `lake update` in the project once",
@@ -244,11 +265,13 @@ fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
         ""
     };
     let text = if found.iter().any(|(_, w)| matches!(w, Wrong::Damaged(_))) {
-        format!("remove the whole packages directory of the project (.lake/packages, or the one packagesDir in lake-manifest.json or in the lakefile names), with all packages in it and not only the ones named here, and only then {}: lake fetches all packages again (for Mathlib run `lake exe cache get` before a build). Where the packages directory, .lake or a package in it is a link, remove the link itself and nothing of what it leads to, which can be a repository of yours (`rmdir <link>` in cmd on Windows, `rm <link>` elsewhere, and no removal with all contents before the links are gone). Keep a copy if you changed something in a package. Run neither lake nor git in the project or in a package before that: where a package is damaged, they work on a repository in a directory above it, which can be yours", run)
+        format!("remove the whole packages directory of the project (.lake/packages, or the one packagesDir in lake-manifest.json or in the lakefile names), with all packages in it and not only the ones named here, and only then {}: lake fetches all packages again (for Mathlib run `lake exe cache get` before a build). Where the packages directory, .lake or a package in it is a link, remove the link itself and nothing of what it leads to, which can be a repository of yours (`rmdir <link>` in cmd on Windows, `rm <link>` elsewhere, and no removal with all contents before the links are gone). Keep a copy if you changed something in a package. Run neither lake nor git in the project or in a package before that: where a package is damaged, they work on a repository in a directory above it, which can be yours{}", run, if placed { ". Only the directory flowtract-formal in the packages directory can stay, as long as nothing but .lake is in it: it has the compiled modules flowtract init or upgrade placed" } else { "" })
     } else if found.iter().any(|(_, w)| matches!(w, Wrong::Unsaid(..))) {
         let mut each: Vec<String> = found.into_iter().filter_map(|(_, w)| match w { Wrong::Unsaid(_, how) => Some(how), _ => None }).collect();
         each.dedup();
         format!("{}. Then run this command again, before lake is run in the project", each.join("; "))
+    } else if placed {
+        format!("{}: lake fetches the source of the packages, and writes lake-manifest.json. Do not remove the directory flowtract-formal in the packages directory: it has the compiled modules flowtract init or upgrade placed, and lake uses them", run)
     } else if what == Lake::Update {
         format!("{} (lake writes lake-manifest.json again and fetches what it names; changes you made in a package directory can be lost)", run)
     } else {
@@ -260,7 +283,10 @@ fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
 /// What lake printed, when it failed, after what has to be known before anything it proposes is done: lake does not
 /// know the state of the packages, and what it proposes is for the user's project and not for the copy it ran in.
 pub(crate) fn before_lake_is_followed(project: &Path, said: &str) -> String {
-    if said.contains("failed to fetch") || said.contains(NO_DOWNLOAD) {
+    if said.contains("leantar") {
+        // lake prints the command that failed; what leantar says of it names no remedy
+        " A packed compiled module (.ltar) of a package is damaged. What to do: remove the directory .lake/build of that package, and run this command again: lake compiles the package from its source. For the Flowtract Lean package that is .lake/packages/flowtract-formal/.lake/build in the project; `flowtract upgrade --apply yes`, run after the removal, places the modules of the release again.".to_string()
+    } else if said.contains("failed to fetch") || said.contains(NO_DOWNLOAD) {
         format!(" A package asks in its own lakefile for a compiled release that is not there, and Flowtract lets lake download nothing. What to do: {}.", advice(project, Lake::Build))
     } else if said.contains("lake update") {
         format!(" Do not run what lake proposes below as it stands; instead: {}.", advice(project, Lake::Update))
@@ -283,6 +309,9 @@ fn fault(dir: &Path, rev: &str) -> Option<Wrong> {
     let git = dir.join(".git");
     if git.is_file() {
         return damaged("its .git is a file that names a repository elsewhere (as in a submodule or a worktree), and lake would work on that repository");
+    }
+    if fs::symlink_metadata(&git).is_err() && only_compiled(dir) {
+        return Some(Wrong::Placed);
     }
     if !git.is_dir() {
         return damaged("it has no directory .git, so it is not a repository of its own");
@@ -406,9 +435,16 @@ mod tests {
             Some(Wrong::Damaged(w)) => format!("damaged: {}", w),
             Some(Wrong::Behind(w)) => format!("behind: {}", w),
             Some(Wrong::Unsaid(w, _)) => format!("unsaid: {}", w),
+            Some(Wrong::Placed) => "placed".to_string(),
         };
         assert!(why(&one).starts_with("behind: it is not there"));
         fs::create_dir_all(&dir).unwrap();
+        assert!(why(&one).contains("no directory .git"));
+        fs::create_dir_all(dir.join(".lake/build")).unwrap();
+        assert!(why(&one).contains("no directory .git"));
+        fs::create_dir_all(root.join("flowtract-formal/.lake/build")).unwrap();
+        assert!(matches!(fault(&root.join("flowtract-formal"), &one), Some(Wrong::Placed)));
+        fs::write(dir.join("lakefile.toml"), "").unwrap();
         assert!(why(&one).contains("no directory .git"));
         fs::write(&git, "gitdir: ../elsewhere\n").unwrap();
         assert!(why(&one).contains(".git is a file"));
@@ -525,7 +561,7 @@ mod tests {
         ("flowtract-cli/src/verify.rs", "and runs lake build in the copy"),
         ("flowtract-cli/src/verify.rs", "makes lake build more than was asked for"),
         ("Flowtract/Traceability.lean", "変更は lake に見えず、lake build でも直らない"),
-        ("Flowtract/Verify/Render.lean", "remove it first (of a link only the link, not what it leads to), and then run lake update flowtract-formal and lake build in the project"),
+        ("Flowtract/Verify/Render.lean", "init or upgrade placed; and then run lake update flowtract-formal and lake build in the project"),
         ("Flowtract/Verify/Render.lean", "then run lake update flowtract-formal in the project: it moves the flowtract lean package only"),
         ("Flowtract/Verify/Render.lean", ", run lake update flowtract-formal and then lake build: this fetches the lean package"),
         ("Flowtract/Verify/Render.lean", "has lake build that copy"),
