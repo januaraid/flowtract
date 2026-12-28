@@ -1,0 +1,96 @@
+import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
+import Flowtract.Translate.ReferenceNodes
+
+/-!
+# Flowtract.Translate.ReferenceSaid — forms of scripts for which the nodes permit the written script, with nothing left to ask of the reading
+
+`step_written_run` asks for `Matched`. For the forms of `Reference.Says` — statements on tables, IF, CASE WHEN and RAISE, in any nesting — `step_said_run` has it from the reading. What it still asks:
+
+* `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
+* that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
+* that no view the script reads depends on a table it writes (`World.Still`);
+* the premises of `step_written_run`: one job, no statement added by Flowtract, a pipeline that cannot fail, names of nodes that are apart.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Tree (Part Shape Scope Tables Item Meaning Decls Node SameRows Left ReadJob)
+open Flowtract.GoogleSql.Tree.Reference (Code Memory Says mark marks)
+open GoogleSql.Core (RunWorld)
+open Flowtract.GoogleSql.Tree.Control (Flow)
+
+/-- 意味: 書かれた文か、書かれた条件の場所であること。繰り返しの条件、FOR の行、`CASE x` の比較、EXECUTE IMMEDIATE、CALL、変数の文は、当たらない。 -/
+def writtenPlace (a : Part) : Bool := match a.shape with
+  | .statement _ | .change | .test none _ => true
+  | _ => false
+
+/-- 意味: `KeepsWritten` のうち、`Says` の形のスクリプトについてのもの。`Matched` は求めない。 -/
+def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names)
+    (outs : List (String × String)) (T : Tables) (its : List (String × Item)) (ns : List Node) : Prop :=
+  ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
+    (∀ τ σ : String → Nat, Rising is names τ → normal (E.with names fun n => world (τ n) (σ n) n)) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
+    ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (GoogleSql.Tree.before T its start) →
+    (∀ n k, ∃ k', W.meaning k k none = GoogleSql.Tree.meaning D (world k k' n) n) →
+    ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
+    ∀ code : Code, Says W writtenPlace code p r → ∀ k : Nat,
+    let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
+    let Idles := ∃ M' vs w st e, GoogleSql.Tree.Original.Idle M' vs (GoogleSql.Tree.before T its start M') st w e
+    (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
+        ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles)) ∧
+      ∀ m, code.Run W k {} (.failed m) → Idles
+
+theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → Prop} {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names}
+    {outs : List (String × String)} {T : Tables} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal is names t before texts start outs T its ns) :
+    KeepsSaid D E normal is names t before texts start outs T its ns := by
+  intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code hc k
+  refine h world hw normal x p hj hp W (fun _ => false) rd wr hW hS (fun _ _ _ h => by cases h) r hr code [] {} ?_ k
+  rw [hc.trail]
+  refine GoogleSql.Tree.Reference.said_matched (fun a k ha => ?_) hc _ ?_ hu
+  · unfold GoogleSql.Tree.Reference.Placed
+    rw [ite_eq_left ha]
+    exact fun i _ => hA _ k
+  · have := GoogleSql.Tree.Reference.numbered_map (fun x => x) r
+    rw [this]; exact GoogleSql.Tree.Reference.map_same r
+
+section
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+/-- **The nodes of a delivered translation permit the script as it is written**, for scripts of statements on tables, IF, CASE WHEN and RAISE.
+
+題名: 渡された変換のどのノードについても、テーブルについての文と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
+
+書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
+* `n` — ノード
+* `l`、`r` — その前のノードと、後のノード -/
+theorem step_said_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
+    {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
+    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved, queryOf cs raw = .ok sql ∧
+      Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      ∃ t before texts cmds start outs all names,
+        OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
+        t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        (all = cmds → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cmds.length) ∧
+        ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
+          F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
+          ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
+            (∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) →
+            KeepsSaid (d.caseDecls cs p) E (fun E' => ∀ e, ¬ d.Ev cs p E' F (.error e)) is names t before texts start outs F.stored its (n.source.nodes n.name (p n.name)))) := by
+  obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7⟩ := step_written_run h hc p hl
+  refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7.imp_right ?_⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun hall => ?_⟩
+  obtain ⟨is, i1, i2, k5⟩ := k4 hall
+  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => (k5 con E U F g1 g2 g3 g4 g5 its hits apart).said⟩
+
+end
+
+end Flowtract.Translate
