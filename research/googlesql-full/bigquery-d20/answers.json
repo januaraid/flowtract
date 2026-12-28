@@ -334,6 +334,69 @@
    "tries": "TIMESTAMP_TRUNC by ISOYEAR",
    "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, ISOYEAR) >= TIMESTAMP '2026-01-01 00:00:00+00';",
    "answer": "accepted"
+  },
+  "vectors": {
+   "D1": {
+    "tries": "ML.DISTANCE of INT64 [max, 1] and [min, 2], NUMERIC 9e28 and -9e28, BIGNUMERIC 5e38 and -5e38, each with EUCLIDEAN, MANHATTAN and COSINE",
+    "runs": 1,
+    "answer": "a value; 2.0 with COSINE"
+   },
+   "D2": {
+    "tries": "ML.DISTANCE with different lengths, a NULL element, a NULL kind, and COSINE of an empty or a zero vector",
+    "runs": 1,
+    "answer": "error"
+   },
+   "D3": {
+    "tries": "ML.DISTANCE, EUCLIDEAN of two empty vectors",
+    "runs": 1,
+    "answer": "0"
+   },
+   "D4": {
+    "tries": "ML.DISTANCE of a NULL vector",
+    "runs": 1,
+    "answer": "NULL"
+   },
+   "D5": {
+    "tries": "ML.DISTANCE with 'cosine' in lower case, and with arrays of STRUCT(key, value)",
+    "runs": 1,
+    "answer": "accepted"
+   },
+   "V1": {
+    "tries": "the columns of VECTOR_SEARCH",
+    "runs": 1,
+    "answer": "query, base, distance"
+   },
+   "V2": {
+    "tries": "VECTOR_SEARCH, two equal query rows, top_k 2",
+    "runs": 1,
+    "answer": "4 rows"
+   },
+   "V3": {
+    "tries": "VECTOR_SEARCH, top_k => 0",
+    "runs": 1,
+    "answer": "0 rows"
+   },
+   "V4": {
+    "tries": "VECTOR_SEARCH, top_k => NULL, 2 query rows, 5 base rows",
+    "runs": 1,
+    "answer": "10 rows"
+   },
+   "V5": {
+    "tries": "VECTOR_SEARCH, a NULL or an empty vector in either table",
+    "runs": 1,
+    "answer": "error"
+   },
+   "V6": {
+    "tries": "VECTOR_SEARCH, a filtered subquery as the base table",
+    "runs": 1,
+    "answer": "accepted"
+   },
+   "V7": {
+    "tries": "VECTOR_SEARCH, top_k from a script variable",
+    "runs": 1,
+    "answer": "refused",
+    "message": "Invalid top_k argument of VECTOR_SEARCH, should be a literal value or query parameter"
+   }
   }
  },
  "grounds": {

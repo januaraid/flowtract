@@ -61,8 +61,8 @@ structure NamesClear (t : Desk) (z : ReadItem) : Prop where
   tables : CaseApart (z.before.tables.map (·.name) ++ t.tables.map (·.table))
   functions : CaseApart z.before.callable
   declared : ∀ f ∈ z.before.callable, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths z.item.sql).map fold → GoogleSql.mayName c.callee.fn f = false
-  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c
-  called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql c
+  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c
+  called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql z.answer c
   ordered : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.unplacedCalls t.env.spelling z.answer,
     GoogleSql.Tree.byName ((GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).map (·.1)) (GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).length z.item.sql = true ∧
       GoogleSql.Tree.wholeRow z.answer c.2 = false
@@ -89,12 +89,12 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
       have hu := List.contains_iff_mem.2 hu
       exact this (List.any_eq_true.2 ⟨c, List.mem_filter.2 ⟨hc, by rw [hu]; rfl⟩, by rw [e, hu]; rfl⟩)
 
-theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c := by
   induction h with
   | here _ _ h => exact readItem_tables (Desk.reads_item h)
   | later _ _ _ _ ih => exact ih
 
-theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c := by
   induction h with
   | here _ _ _ h => exact h.tables
   | later _ _ _ _ _ ih => exact ih
@@ -149,7 +149,7 @@ dbt は、更新の途中の行を、対象の名前に `__dbt_tmp` を付けた
 theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧ raw.taken? = none ∧
+        ∃ tables, Scripted i d ds cs raw tables ∧ raw.taken? = none ∧
           (∀ x ∈ raw.helpers, ∀ s ∈ rep.reading.extraction.content.nodes.map (·.name) ++ rep.reading.extraction.content.sources,
             s ≠ x ∧ Schema.Table.covers { table := s, columns := [] } x = false) ∧
           ∀ t ∈ tables, ∀ c ∈ t.columns, c.name.toLower ∉ Adapter.addedVariables) := by
@@ -158,8 +158,8 @@ theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered}
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hq => ?_⟩
-  obtain ⟨tables, ha, hn, -⟩ := hd.free e hed hq
+  obtain ⟨-, hn, -⟩ := hd.free e hed hq
   obtain ⟨h1, h2⟩ := namesFree_ok hn
-  exact ⟨tables, ha.1, namesFree_taken hn, h1, fun t ht c hc => h2 _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map_of_mem hc⟩)⟩
+  exact ⟨e.tables, (hd.scripted hf hed hq).1, namesFree_taken hn, h1, fun t ht c hc => h2 _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map_of_mem hc⟩)⟩
 
 end Flowtract.Translate

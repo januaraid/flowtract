@@ -1549,6 +1549,9 @@ Japanese, the build stops here. -/
 #guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
   (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome
+#guard [("temp:p.d.t:f", "library gs://a/b.js\nparameter x\nreturn x;"), ("p.d.f", ""), ("d.f", "")].all fun x =>
+  (ReportJa.ja (Translate.contractStatement "Shop.contracts" none { index := 0, callee := { fn := x.1, variant := x.2 }, form := .scalar [.string] .string, consts := [], rows := {}, same := none, digest := "" })).isSome
 #guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
@@ -1574,6 +1577,7 @@ Japanese, the build stops here. -/
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.onceNote ["RAND", "AEAD.ENCRYPT"])).any fun s => (s.splitOn "[RAND, AEAD.ENCRYPT]").length == 2
+#guard (ReportJa.ja (GoogleSql.Tree.columnInputNote [GoogleSql.Tree.columnInput "p.d.t" ["a", "b"], GoogleSql.Tree.columnInput "p.d.u" ["c"]])).any fun s => (s.splitOn "[p.d.t (a or b), p.d.u (c)]").length == 2
 #guard (ReportJa.ja (GoogleSql.Tree.openInputNote ["p.d.t", "p.d.u"])).any fun s => (s.splitOn "[p.d.t, p.d.u]").length == 2
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome

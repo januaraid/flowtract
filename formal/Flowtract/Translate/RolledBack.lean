@@ -61,7 +61,7 @@ theorem step_rollbacks {sha : ByteArray → String} {i : StepInput} {format : Cl
   obtain ⟨raw, a1, a2, hp⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun hq => ?_⟩
   obtain ⟨tables, hs, hp⟩ := hp hq
-  refine ⟨tables, hs, fun path start texts ht j text hj => ?_⟩
+  refine ⟨tables, hs.2.1, fun path start texts ht j text hj => ?_⟩
   obtain ⟨commands, s, own, hjobs, -, -⟩ := hp path start texts ht
   obtain ⟨ws, hw⟩ := hjobs.written
   have hu : start.undoing = none := by cases ht <;> rfl

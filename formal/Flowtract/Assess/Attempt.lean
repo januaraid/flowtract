@@ -333,7 +333,7 @@ def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha
   match c with
   | none => Translate.run sha i
   | some c =>
-    if sameWants (readInputOf i) wantInc wantFr then
+    if sameWants (readInputOf i) wantInc wantFr && i.made.isEmpty then
       match fixed s i with
       | .error e => .error e
       | .ok f =>
@@ -446,6 +446,8 @@ structure SameProject (i j : StepInput) : Prop where
   contracts : j.contracts = i.contracts
   bundle : j.bundle = i.bundle
   descriptor : j.descriptor = i.descriptor
+  /-- The shared parts are computed before there are answers, so with no shape of a call (`Translate.Searched`). -/
+  unsearched : i.made = []
 
 theorem reading_content {sha : ByteArray → String} {i : StepInput} {wantInc wantFr : Bool} {ri : ReadInput}
     {rep : Adapter.ReadReport} (h : (readAnswer (Shared.of sha i wantInc wantFr) ri).report = some rep) :
@@ -460,7 +462,7 @@ theorem reading_content {sha : ByteArray → String} {i : StepInput} {wantInc wa
        rw [this]; rfl)
 
 theorem fixed_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr : Bool)
-    (same : SameProject i j) (hw : sameWants (readInputOf j) wantInc wantFr = true) :
+    (same : SameProject i j) (hw : sameWants (readInputOf j) wantInc wantFr = true) (hm : j.made = []) :
     fixed (Shared.of sha i wantInc wantFr) j = Translate.fixed sha j := by
   have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
     readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
@@ -480,7 +482,7 @@ theorem fixed_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr 
   have hc : (Shared.of sha i wantInc wantFr).contracts = Translate.contractsOf sha j := by
     show Translate.contractsOf sha i = _
     unfold Translate.contractsOf
-    rw [same.contracts]
+    rw [same.contracts, same.unsearched, hm]
   unfold fixed Translate.fixed Translate.targetReading
   simp only [hread, hb, hs, hc, hn, closureNodes_eq]
   cases ho : j.reading.outcome <;> cases hr : j.reading.report <;> try rfl
@@ -514,8 +516,10 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
   rename_i c
   split
   · rename_i hw
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at hw
+    obtain ⟨hw, hm⟩ := hw
     have hcs := @fixed_contracts (Shared.of sha i wantInc wantFr) j
-    rw [fixed_eq sha i j wantInc wantFr same hw]
+    rw [fixed_eq sha i j wantInc wantFr same hw hm]
     unfold Translate.run
     cases hst : Translate.fixed sha j with
     | error e => rfl
@@ -555,7 +559,7 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
         fun id => Lookup.byName_get _ _ id
       have hp := prepared_eq (s := Shared.of sha i wantInc wantFr) (f := f) (ds := c.ds) (by rw [← hg]; rfl) (by rw [← hg]; rfl)
         (c.stock.kept[·]?) hr
-      have hf : f.contracts = c.cs := hcs c.contracts ((fixed_eq sha i j wantInc wantFr same hw).trans hst)
+      have hf : f.contracts = c.cs := hcs c.contracts ((fixed_eq sha i j wantInc wantFr same hw hm).trans hst)
       rw [hj]; dsimp only
       rw [hp]
       cases Translate.prepared sha c.ds j.responses f with

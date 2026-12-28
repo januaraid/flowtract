@@ -106,8 +106,9 @@ def check_saving(x, framework):
     content = data.decode("utf-8")
     places = [x.tmp, r.shop, REPO, Path.home(), project]
     check(not any(s in content.replace("\\\\", "/") for p in places for s in (p.as_posix(), p.resolve().as_posix())), f"{framework}: no path of this machine is in the file")
-    # the bounds of the premise about the moment of a run are the same text in every file, and no moment of this run
-    dated = re.sub(r"\b(2000|2100)-01-01( 00:00:00)?\b", "", content)
+    # the bounds of the premise about the moment of a run, and the origin of TIMESTAMP_BUCKET in the trust statement, are
+    # the same text in every file, and no moment of this run
+    dated = re.sub(r"\b(2000|2100)-01-01( 00:00:00)?\b|\b1950-01-01 00:00:00\b", "", content)
     times = re.findall(r"\b2[01]\d\d-\d\d-\d\d|\b\d\d:\d\d:\d\d\b", dated)
     check(not times, f"{framework}: no time is in the file ({times[:3]})")
     saved = json.loads(content)

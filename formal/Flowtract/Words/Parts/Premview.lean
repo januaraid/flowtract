@@ -49,13 +49,13 @@ reading_names Flowtract.Verify.trust_titles_printed : g => "出どころの記�
 reading_names Flowtract.Verify.reports_same_premises : g => "出どころの記録", p => "報告の前提", a => "確認事項", x => "文の報告の項目", t => "テーブル", l => "行", u => "項目の行", pre => "行の前の部分", post => "行の後の部分", before => "前の行", after => "後の行"
 reading_names Flowtract.Verify.reading_listed : t => "前提の文", ns => "当たるノード", x => "報告の前提"
 reading_names Flowtract.Verify.ModelConditions.closure_known : r => "読み取りの結果", nodes => "閉包のノード", declared => "期限の宣言の有無", p => "前提の文"
-reading_names Flowtract.Viewer.row_drawn : r => "前提の行", n => "表の行", x => "対象"
+reading_names Flowtract.Viewer.row_drawn : r => "前提の行", n => "表の行", x => "対象", pre => "前の行", post => "後の行"
 reading_names Flowtract.Viewer.stated_there : sr => "検証結果", p => "前提のデータ", r => "前提の行", t => "添えた文"
 reading_names Flowtract.Viewer.unknown_kind_said : sr => "検証結果", p => "前提のデータ", n => "確認内容の部分", t => "関わるものの名前"
 reading_names Flowtract.Viewer.reading_there : sr => "検証結果", w => "読み取りの警告", r => "前提の行"
-reading_names Flowtract.Viewer.environment_there : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況", p => "前提のデータ", s => "前提の文", t => "関わるテーブル"
+reading_names Flowtract.Viewer.environment_there : F => "確認事項の塊", content => "塊の中身", n => "中身の部分", name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況", p => "前提のデータ", s => "前提の文", t => "関わるテーブル", B => "検証対象の部分", m => "条件の項目", l => "項目の行"
 reading_names Flowtract.Viewer.moment_said : k => "塊の名前", condition => "条件の文", sr => "検証結果", q => "命題の結果"
-reading_names Flowtract.Viewer.passed_said : k => "塊の名前", condition => "条件の文", sr => "検証結果", p => "読み飛ばした文"
+reading_names Flowtract.Viewer.passed_said : F => "保証外の文の塊", k => "塊の名前", condition => "条件の文", sr => "検証結果", p => "読み飛ばした文"
 reading_names Flowtract.Viewer.cases_differ : t => "テーブルの名前", u => "別のテーブルの名前", p => "実行前の有無", q => "別の場合の実行前の有無", a => "全件更新の指定", b => "別の場合の全件更新の指定"
 
 end Flowtract.Words

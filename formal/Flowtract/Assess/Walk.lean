@@ -119,7 +119,7 @@ end
 /-- 意味: 文が使っている構文・関数・型。重複は除く。対応しているかどうかは述べない。文が読まない列の
 型は含めない。 -/
 def features (D : Decls) (m : Msg) : List Feature :=
-  foldMsg (fun acc x => addNew acc (featuresOf D x)) (withoutColumnLists m) []
+  foldMsg (fun acc x => addNew acc (featuresOf D x)) (withoutColumnLists (GoogleSql.Tree.withoutSyntax m)) []
 
 /-- 意味: 文の呼び出しのうち、契約が宣言した相手のもの。 -/
 def underContract (D : Decls) (m : Msg) : List Feature :=

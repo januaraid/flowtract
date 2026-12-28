@@ -676,7 +676,7 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
-  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  Four functions of BigQuery it does not know, MAX_BY, MIN_BY, CONTAINS_SUBSTR and ML.DISTANCE, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
@@ -767,13 +767,15 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
-  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or a statement whose whole text has an accepted form;
+  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or only conversions of written values in the statement whose texts have an accepted form;
   trusted: that a NULL without that mark is no result of a cast); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
-  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). The names and the conversions are taken from the syntax tree the same analyzer gives for the same text
+  (`GoogleSql.Tree.marksOf`), of which no node is left out (`GoogleSql.Tree.nodes_all`): a field that by the descriptors can hold a name, a type or a text either has its content stated, or its node is not known, and such a node is never taken for none (`GoogleSql.Tree.content_settled`, `GoogleSql.Tree.unknown_all`). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
   statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant,
-  a call or a table is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  a call or a table is its place in the text, in the answer and in the syntax tree alike; that `GoogleSql.Tree.settledFields` says rightly what a field holds, and that among the kinds without such a field those of `GoogleSql.Tree.literalKinds`, `conversionKinds` and `typedOnly` are all that are a value or a conversion; that a constant without
+  a place was computed from a conversion the syntax tree shows (`GoogleSql.Tree.conversions`); and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
   is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
@@ -936,7 +938,7 @@ formal model. What it rests on and does not establish:
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
-  STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
+  STRUCT may have been cast, by how the conversions around it are written that name a STRUCT type, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
   accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or a zone of which the core states the rule at that time. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); the clocks of the names of `GoogleSql.Core.zoneRows` from 1970 on, for each up to a stated year, at most 2026 (copied by
@@ -1126,6 +1128,9 @@ formal model. What it rests on and does not establish:
   the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`). Where
   contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
   an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
+  Where the project states no contract for `VECTOR_SEARCH`, two properties are taken from its reference page (`GoogleSql.Core.searchedRule`, `Translate.withSearches`) and trusted like those of a contract: each row pairs a row of either table, and a row of the query table is in at most `top_k`
+  rows. Not assumed: that the rows are the nearest ones (a search with a vector index is approximate), a lower number of rows, the distance, equal rows for equal calls, success. The shapes of the calls are read off the answers of the analyzer before the conversion starts, outside `Translate.step`: a shape read wrongly fits no
+  call, so that the statement is refused (`GoogleSql.Tree.shapeFits`), and the contract that was used is among the premises and in what identifies the goals.
   `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
   stronger than the function, or a requirement in disguise, is judged by people.
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts
