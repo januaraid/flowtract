@@ -1136,7 +1136,7 @@ theorem views_apart {x : Option (String × String × String)} {drops : Bool} {fi
   have hc := (Option.or_eq_none_iff.1 h).2
   unfold crossFault? at hc
   simp only [Option.or_eq_none_iff] at hc
-  obtain ⟨-, -, -, -, -, -, -, hc⟩ := hc
+  obtain ⟨-, -, -, -, -, -, -, hc, -⟩ := hc
   unfold viewsFault? at hc
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 hc) e he
   simpa using this

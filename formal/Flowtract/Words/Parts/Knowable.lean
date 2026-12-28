@@ -271,6 +271,8 @@ reading_phrase knHookReached (bs : Translate.Bodies) (f g : String) : "関数{f}
 reading_noun knMakers : "作り手の一覧" note "関数か手続きの名前と、それを作るノードの名前の組の並び。" := Translate.Makers
 reading_phrase knMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きの、名前と作り手の一覧" := Translate.makersOf ws ns
 reading_phrase knOutsideOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きのうち、変換したノード{ds}の作るものと、フックから受け付ける関数を除いた、名前と作り手の一覧" := Translate.outsideOf ws ns ds
+reading_noun knWrittenType : "関数を作る文が書いた型" note "値の型、ANY TYPE、列の名前と型を書いた表のどれか。" := Translate.WrittenType
+reading_noun knWrittenTypes : "関数を作る文が書いた引数と結果の型" := Translate.WrittenTypes
 reading_phrase knFormFits (f : GoogleSql.Core.Form) (t : String) : "契約の形{f}が、文{t}の作る関数の種類（普通の関数、集計の関数、表関数）に合うかどうか" := Translate.formFits f t
 reading_noun knHookFunction : "フックの作る関数" note "名前、作る文、本体に書かれた名前、フックの名前の組。" := Translate.HookFunction
 reading_phrase knHookName (h : Translate.HookFunction) : "{h}の名前" := h.name
@@ -295,6 +297,14 @@ reading_names Flowtract.Translate.reached_apart : written => "書かれるテー
 reading_names Flowtract.Translate.apart_resolved : t => "読むテーブル", w => "書かれるテーブル", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト", a => "プロジェクトの名前", d => "データセットの名前", n => "名前の最後の部分", n' => "書かれるテーブルの最後の部分", pre => "名前の始まり"
 reading_names Flowtract.Translate.step_unwritten : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "作り手のノード", "g" => "関数の定義", "c" => "契約", "e'" => "呼ぶノード", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "r" => "着く関数", "b" => "本体の記録", "ns" => "本体の名前", "t" => "読むテーブル", "w" => "書かれるテーブル", "k" => "呼ばれる関数", "m" => "閉包の外の関数"
 reading_names Flowtract.Translate.step_waits : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "呼ぶノード", "n" => "呼ばれる名前", "m" => "作られる関数", "e'" => "変換したノードの一つ", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "x" => "フックの作る関数"
+reading_phrase knTypesStated (c : Translate.ContractDecl) (t : String) : "契約{c}の述べる引数と結果の型が、関数を作る文{t}の書いた型のすべてと合う" note "引数の数、表関数の列の名前と順序も比べる。ANY TYPE には、どの型も合う。文を読めなければ、合わない。" := Translate.TypesStated c t
+reading_phrase knSignature (t : String) : "関数を作る文{t}の書いた、引数と結果の型" note "読めなければ値なし。" := Translate.signature? t
+reading_phrase knWrittenTables (s : Translate.WrittenTypes) : "引数{s}のうち表であるものの、列の名前と型の一覧" := Translate.WrittenTypes.tables s
+reading_phrase knMayUse (d e : Translate.Done) (f : String) : "ノード{e}の作る関数か手続き{f}を、ノード{d}が呼びうるか、自分でも作るかどうか" := Translate.Done.mayUse d e f
+reading_phrase knSameMaking (d e : Adapter.RawNode) (f : String) : "ノード{d}とノード{e}の両方が、関数{f}を、同じ文で作るかどうか" := Translate.sameMaking d e f
+reading_names Flowtract.Translate.step_ordered : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "使うノード", "m" => "作るノード", "n" => "関数の名前"
+reading_names Flowtract.Translate.typesStated_scalar : c => "契約", text => "作る文", ps => "引数の型", r => "結果の型", s => "書かれた型", i => "引数の位置", n => "引数の名前", t => "値の型"
+reading_names Flowtract.Translate.typesStated_table : c => "契約", text => "作る文", iss => "渡す表の列の型", out => "結果の列", s => "書かれた型", cols => "書かれた列"
 reading_names Flowtract.Translate.contract_waits : ws => "要素の文", nodes => "プロジェクトのノード", done => "変換したノード", d => "呼ぶノード", n => "呼ばれる名前", m => "作られる関数", e => "変換したノードの一つ", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト", x => "フックの作る関数"
 reading_names Flowtract.Translate.hookFunctions_alone : ws => "要素の文", nodes => "プロジェクトのノード", h => "フックの作る関数", w => "作るフック", m => "作られる関数"
 reading_names Flowtract.Translate.step_hooked : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "x" => "フックの作る関数", "c" => "契約", "e" => "呼ぶノード", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "t" => "読むテーブル", "w" => "書かれるテーブル"

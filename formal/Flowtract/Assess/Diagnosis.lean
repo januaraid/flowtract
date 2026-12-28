@@ -359,6 +359,8 @@ structure Project where
   hooked : List Translate.HookFunction := []
   /-- 意味: ノードが、どのノードを待つか。 -/
   waits : Adapter.Waits := Adapter.waitsOf []
+  /-- 意味: プロジェクト全体のフックの名前。どのノードも、フックを待てない。 -/
+  turns : List String := []
 
 /-- 意味: 関数 `fn` でありうるものを作る要素で、ノード `n` が待つと宣言していないもの。受け付けるフックは除く。変換は、これがあれば契約を断る（`Translate.elsewhereFault?`）。 -/
 def Project.outside? (p : Project) (n : RawNode) (fn : String) : Option (String × String) :=
@@ -1215,18 +1217,18 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
       | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
-/-- 意味: 解析器が知らないと述べた関数による妨げのうち、`outside` がその関数を作ると言うものを、契約でなく依存の宣言が要るものとして述べ直したもの。文は、変換のもの（`Translate.elsewhereText`）である。 -/
-def functionElsewhere (outside : String → Option (String × String)) (o : Obstacle) : Obstacle :=
+/-- 意味: 解析器が知らないと述べた関数による妨げのうち、`outside` がその関数を作ると言うものを、契約でなく依存の宣言が要るものとして述べ直したもの。`turns` は、プロジェクト全体のフックの名前。文は、変換のもの（`Translate.elsewhereText`）である。 -/
+def functionElsewhere (turns : List String) (outside : String → Option (String × String)) (o : Obstacle) : Obstacle :=
   match ((Feature.after? "the function " o.detail).map (·.splitOn " is not known to the analyzer")) with
   | some (f :: _ :: _) => match outside f with
-    | some m => { o with feature := .matter .dependencies, detail := "the call " ++ Translate.elsewhereText f m.1 m.2 false }
+    | some m => { o with feature := .matter .dependencies, detail := "the call " ++ Translate.elsewhereText f m.1 m.2 (turns.contains m.2) }
     | none => o
   | _ => o
 
 /-- 意味: クエリか文の診断のうち、契約についての部分を、変換が受け付けるものに合わせたもの。待たない要素が作る関数には、契約を勧めない。フックが作る関数には、その文を述べる契約を勧める。 -/
 def PartReport.steered (p : Project) (n : RawNode) (q : PartReport) : PartReport := { q with
   wanted := (q.wanted.filter fun w => (p.outside? n w.function).isNone).map (Wanted.withDefinition (p.hooked.map fun h => (h.name, h.text)))
-  obstacles := q.obstacles.map (functionElsewhere (p.outside? n)) }
+  obstacles := q.obstacles.map (functionElsewhere p.turns (p.outside? n)) }
 
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
@@ -1234,7 +1236,7 @@ Flowtract が書いたもので、利用者の SQL ではない）。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
   let parts := parts.map (·.steered p n)
-  let statements := statements.map (functionElsewhere (p.outside? n))
+  let statements := statements.map (functionElsewhere p.turns (p.outside? n))
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))

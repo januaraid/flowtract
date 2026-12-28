@@ -46,6 +46,12 @@ query writes, the names of statements and the plans of the goals change. A proof
   A function that a dbt hook `on-run-start` makes stays usable: the contract states the CREATE statement of the hook, and that the hook runs is listed for confirmation outside.
   If the project has entries that were not looked into (texts built at run time, macros, hooks that are not rendered), the report names them where a contract is tied to a name.
 - A contract that states the statement of a function is refused (4) if its form does not fit that statement (an aggregate function with the form `scalar`, for example).
+- **The types of such a contract are compared with the statement.** Refused (4): another number of parameters, another type of a parameter or of the result than the statement writes, other columns (names,
+  types, order) than `TABLE<...>` and `RETURNS TABLE<...>`, `same` for a function that is `NOT DETERMINISTIC`, and a statement with a type that Flowtract cannot read (a length, for example `STRING(5)`). What the
+  statement leaves open (`ANY TYPE`, no `RETURNS`) is named among what to confirm outside; the general premise about the types is gone where the statement writes them.
+- **A node that uses a function or a procedure of another node of the closure has to wait for it**, with or without a contract: otherwise the maker can run later, and the node uses an older definition. Refused (4);
+  it was the warning `function_made_elsewhere`, which stays for nodes outside the closure. Allowed is a function that both nodes make with the same statement (a hook shared by models).
+- Hooks of dbt functions are looked through as well. A computed text inside a constant one, and a `CALL` of a procedure from outside the project, are named as not looked into.
 - `flowtract assess` recommends no contract for a function that the calling node has to wait for first, and none for a procedure that the project makes.
 - The premise of any other contract for a function, table function or procedure of a dataset says that the contract is tied to the name only: when the definition changes, confirm the contract again.
 - `CREATE OR REPLACE TABLE FUNCTION` is read as the definition of a table function; a call of it needs an external contract.

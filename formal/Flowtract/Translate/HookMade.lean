@@ -149,10 +149,28 @@ theorem hookFunctions_alone {ws : List Writer} {nodes : List RawNode} {h : HookF
 def hookNote (hook name : String) : String :=
   "The function " ++ name ++ " is made by the hook " ++ hook ++ ", which dbt runs before the models of a run (on-run-start). An external contract about it has to state the CREATE statement of this hook. Confirm outside that the run executes the hook and that it succeeds (dbt can go on with the models after a hook that failed), and that nothing replaces, alters or drops the function before the last statement that calls it."
 
-/-- 意味: 成果物の要素が実行するもののうち、関数や手続きを作るかどうかを、Flowtract が見ていないものの理由。無ければ空。 -/
-def notLooked (w : Writer) : List String :=
+/-- 意味: 要素の SQL（定数の `EXECUTE IMMEDIATE` の中も）が `CALL` で呼ぶ手続きの名前。BigQuery の手続き（`BQ.` で始まる名前）は除く。 -/
+def calledProcedures (w : Writer) : List String :=
+  (w.runs.flatMap fun t => (Adapter.suffixes (Adapter.wordsOf t)).filterMap fun
+    | c :: r => if !c.is "call" then none else match pathAt r with
+      | some (n, .sign '(' :: _) => if (routineParts n).head?.any (·.toLower == "bq") then none else some n
+      | _ => none
+    | [] => none).eraseDups
+
+/-- 意味: 要素の SQL に、文字列の定数だけからは分からない文か、`Writer.runs` の見る深さより深い文を実行する、`EXECUTE IMMEDIATE` があること。 -/
+def computesUnseen (w : Writer) : Bool :=
+  let runs := w.runs
+  runs.any fun t => ((solid (lex t.toList)).splitOnP (·.is ';')).any fun ps => (Adapter.immediateTexts ps).any fun
+    | none => true
+    | some u => !runs.contains u
+
+/-- The body of a procedure of the project stands in the text of the entry that makes it. What a procedure from elsewhere does is seen by nobody here.
+
+意味: 成果物の要素が実行するもののうち、関数や手続きを作るかどうかを、Flowtract が見ていないものの理由。無ければ空。`made` は、成果物の要素が作る関数と手続き（`makersOf`）。 -/
+def notLooked (made : Makers) (w : Writer) : List String :=
   w.unseen ++ (if w.hidden && w.unseen.isEmpty then ["have a hook whose SQL is not rendered in the artifact"] else []) ++
-    if w.texts.any fun t => ((solid (lex t.toList)).splitOnP (·.is ';')).any fun ps => (Adapter.immediateTexts ps).any (·.isNone) then ["run a text that is put together at run time (EXECUTE IMMEDIATE)"] else []
+    (if computesUnseen w then ["run a text that is put together at run time (EXECUTE IMMEDIATE)"] else []) ++
+    ((calledProcedures w).filter fun n => !made.any (mayName n ·.1)).map fun n => "call the procedure " ++ n ++ ", which no statement found in the project makes"
 
 /-- 意味: 名前だけに結び付く契約を使うノードについての前提の文。`names` は、契約の相手の名前、`hidden` は、見ていない理由と、その要素の名前。 -/
 def notLookedNote (names : List String) (hidden : List (String × List String)) : String :=
@@ -162,6 +180,8 @@ def notLookedNote (names : List String) (hidden : List (String × List String)) 
 private def js : String := "CREATE OR REPLACE FUNCTION `p`.f.pick(a STRING) RETURNS STRING LANGUAGE js AS 'return a;'"
 private def hookOf (n t : String) : Writer := { name := n, texts := [t], first := true }
 
+#guard notLooked [] (hookOf "h" "EXECUTE IMMEDIATE 'EXECUTE IMMEDIATE x'") != [] && notLooked [] (hookOf "h" "EXECUTE IMMEDIATE 'EXECUTE IMMEDIATE \"SELECT 1\"'") == [] &&
+  notLooked [] (hookOf "h" "BEGIN CALL q.d.p(1); END") != [] && notLooked [("q.d.p", "k")] (hookOf "h" "CALL q.d.p(1)") == [] && notLooked [] (hookOf "h" "CALL BQ.REFRESH_MATERIALIZED_VIEW('a.b')") == []
 #guard hookFunctions [hookOf "h" ("CREATE SCHEMA IF NOT EXISTS p.f; -- one\n" ++ js ++ " ;")] [] == [⟨"p.f.pick", js, [("language", "js")], "h"⟩]
 #guard hookFunctions [hookOf "h" js, hookOf "h" js] [] != [] && hookFunctions [hookOf "h" js, hookOf "k" js] [] == [] && hookFunctions [{ hookOf "h" js with hidden := true }] [] == [] &&
   hookFunctions [hookOf "h" ("BEGIN " ++ js ++ "; END")] [] == [] && hookFunctions [hookOf "h" js, { name := "m", texts := ["CREATE FUNCTION f.pick() AS (1)"] }] [] == []

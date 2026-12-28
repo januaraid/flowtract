@@ -2419,7 +2419,7 @@ def hookPremises (ws : List Adapter.Writer) (nodes : List RawNode) (cs : List Co
   if used.isEmpty then [] else
   let hs := hookFunctions ws nodes
   let bs := bodiesOf hs done
-  let blind := (ws.filter fun w => !done.any (·.raw.name == w.name)).flatMap fun w => (notLooked w).map (·, w.name)
+  let blind := (ws.filter fun w => !done.any (·.raw.name == w.name)).flatMap fun w => (notLooked (makersOf ws nodes) w).map (·, w.name)
   let hidden := (blind.map (·.1)).eraseDups.map fun t => (t, ((blind.filter (·.1 == t)).map (·.2)).eraseDups)
   done.flatMap fun d =>
     let mine := used.filter fun c => d.calls.contains c.callee
@@ -3608,14 +3608,20 @@ def formText (c : ContractDecl) (f : String) : String :=
   "the external contract about " ++ c.callee.fn ++ " has a form that does not fit the statement that makes " ++ f ++
     ": a function made by CREATE FUNCTION takes the form scalar, one made by CREATE AGGREGATE FUNCTION the form aggregate (with OVER: window), one made by CREATE TABLE FUNCTION a form that gives a table"
 
-/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないか、形がその関数の種類と違うもの。作るノード、見出し、断る文。無ければ「なし」。 -/
+/-- 意味: 契約 `c` が文 `text` を述べているのに、文の書いた型と合わないとき（`TypesStated`）の、断る文。 -/
+def typesText (c : ContractDecl) (f text : String) : String :=
+  "the external contract about " ++ c.callee.fn ++ match signature? text with
+    | none => " states the statement that makes " ++ f ++ ", and Flowtract cannot read the types that this statement writes, so that it cannot compare them with the contract. It reads the types of BigQuery without a length or a number of digits, TABLE<...> with a name for every column, and ANY TYPE for a parameter"
+    | some s => " does not have the types that the statement that makes " ++ f ++ " writes: " ++ s.show ++ ". The contract has to state the same number of parameters, their types, the type of the result (for a table function: the names, the types and the order of the columns of every table, `inputs` included, and in `consts` the other parameters), and no `same` if the statement says NOT DETERMINISTIC. A contract that adds columns to the rows it is given cannot be compared with RETURNS TABLE"
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないか、形がその関数の種類と違うか、文の書いた型と合わないもの。作るノード、見出し、断る文。無ければ「なし」。 -/
 def otherDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
   (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
-    ((d.meets hs c).find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2 || !formFits c.form (f.2.getD ""))).map fun f =>
+    ((d.meets hs c).find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2 || !formFits c.form (f.2.getD "") || !decide (TypesStated c (f.2.getD "")))).map fun f =>
       let ways := ((d.unread.filter (·.1 == f.1)).map (·.2)).eraseDups
       let maker := if d.unread.contains f then "a statement of this node, or of an operation it waits for," else
         ((hs.find? (·.name == f.1)).map fun h => "the hook " ++ h.hook ++ ", which dbt runs before the models,").getD "a hook"
-      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else if f.2.isSome && definitionOf? c.callee.variant == f.2 then formText c f.1 else definitionText maker c f.1 f.2)
+      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else if f.2.isSome && definitionOf? c.callee.variant == f.2 then (if formFits c.form (f.2.getD "") then typesText c f.1 (f.2.getD "") else formText c f.1) else definitionText maker c f.1 f.2)
 
 /-- 意味: 使った契約のうち、関数を作る文を述べているのに、閉包のどの文も、その関数を作らないもの。呼ぶノード、見出し、断る文。スクリプトの一時的な関数の契約は除く。無ければ「なし」。 -/
 def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
@@ -3626,7 +3632,7 @@ def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : Li
 
 /-- **A contract that is used is about the function as the closure makes it.** The names are compared for every default project.
 
-題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類に合う。フックが先に作る関数についても同じである
+題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類に合い、契約の型は文の書いた型のすべてと合う。フックが先に作る関数についても同じである
 
 述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が同じ名前の関数を作るときは、`elsewhereFault?` が断る。
 
@@ -3640,14 +3646,14 @@ def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : Li
 * `p`、`q` — それぞれの文を実行するプロジェクト -/
 theorem contract_defined {hs : List HookFunction} {cs : List ContractDecl} {done : List Done} (h : otherDefinition? hs cs done = none) {d : Done} (hd : d ∈ done) {f : String × Option String} {c : ContractDecl}
     (hf : f ∈ d.meets hs c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) {p q : String} (hn : GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q f.1) :
-    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true := by
+    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true ∧ TypesStated c text := by
   have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
   have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
   have h3 := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)
   obtain ⟨n, t⟩ := f
   cases t with
   | none => simp_all
-  | some t => exact ⟨t, rfl, by simpa [h3] using h2⟩
+  | some t => exact ⟨t, rfl, by simpa [h3, and_assoc] using h2⟩
 
 /-- 題名: 関数を作る文を述べる契約を使ったなら、閉包のどれかの文が、その名前でありうる関数を作る
 
@@ -3699,10 +3705,77 @@ def viewsFault? (done : List Done) : Option (String × String × String) :=
     (e.raw.name, "SQL", "a view of an earlier node (" ++ ", ".intercalate (views.map (·.1)) ++ ") reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement " ++
       "that reads the view finds what this node wrote, and Flowtract cannot express that yet. Read the table itself instead of the view, build the earlier node as a table, or write another table here")
 
+/-- 意味: 関数か手続き `f` を作るノード `maker` を、それを呼ぶか作るノードが待たないときの、断る文。 -/
+def unorderedText (f maker : String) : String :=
+  "this node calls or makes the function or procedure " ++ f ++ ", which " ++ maker ++ " makes, and it does not wait for that node, so that " ++ maker ++
+    " can run after it: this node would then use the definition that an earlier run left, and not the one that was read. Declare " ++ maker ++ " as a dependency of this node (dependencies, ref, in dbt function()), and let one node only make the function"
+
+/-- 意味: ノードの SQL の中の、関数か手続き `f` でありうるものを作る文（空白と注釈を除いた部分の並び）。文の初めの語から分からない書き方（`BEGIN` の中など）か、手続きがあれば「なし」。 -/
+def makingOf? (n : RawNode) (f : String) : Option (List (List String)) :=
+  let found := (n.callers.flatMap (Adapter.keyStatements 0)).filter fun s => (((Adapter.afterCreateFunction ["table", "aggregate"] ((GoogleSql.Lex.solid s.1).filterMap Adapter.wordOf)).bind Adapter.pathAt).any (GoogleSql.mayName ·.1 f))
+  let all := (n.callers.flatMap fun t => Adapter.definedFunctions t ++ Adapter.definedProcedures t).filter (GoogleSql.mayName · f)
+  if found.length = all.length then some (found.map fun s => (GoogleSql.Lex.solid s.1).map fun p => String.ofList p.chars) else none
+
+/-- A hook that several models share makes the same function again before each of them. Whichever runs last, the function is the same.
+
+意味: `d` も `e` も関数 `f` を作り、作る文が、どれも同じであること。 -/
+def sameMaking (d e : RawNode) (f : String) : Bool :=
+  match makingOf? d f, makingOf? e f with
+  | some (x :: xs), some (y :: ys) => (xs ++ y :: ys).all (· == x)
+  | _, _ => false
+
+/-- The dependency closure of a target can hold two nodes that do not wait for each other. A table that is read makes a dependency; the call of a function makes none.
+
+意味: 閉包のノード `d` が呼びうるか作る関数か手続き `f` が、閉包の別のノード `e` の作るものでありうること。呼び出しは、`d` の SQL の字面と、契約が答えたものから見る。 -/
+def Done.mayUse (d e : Done) (f : String) : Bool :=
+  (e.raw.routines ++ e.unread.map (·.1)).contains f &&
+    (Adapter.reaches (Adapter.calledIn d.raw.callers) f || (d.calls.map (·.fn) ++ d.answered ++ d.raw.routines ++ d.unread.map (·.1)).any (GoogleSql.mayName · f))
+
+/-- 意味: 閉包のノードのうち、使う関数か手続きを作るノードを、待つと宣言していないもの。両方が同じ文で作る関数（`sameMaking`）は除く。呼ぶノード、見出し、断る文。無ければ「なし」。 -/
+def unorderedFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  let makers := done.filter fun e => !(e.raw.routines ++ e.unread.map (·.1)).isEmpty
+  if makers.isEmpty then none else
+  let waits := Adapter.waitsOf nodes
+  done.findSome? fun d =>
+    let before := waits.before d.raw.declaredDeps
+    makers.findSome? fun e => if e.raw.name == d.raw.name || before.contains e.raw.name then none else
+      ((e.raw.routines ++ e.unread.map (·.1)).find? fun f => d.mayUse e f && !sameMaking d.raw e.raw f).map fun f => (d.raw.name, "SQL", unorderedText f e.raw.name)
+
+/-- **The definition that a node uses was made before it runs.**
+
+題名: 閉包のノードの使う関数か手続きを、閉包の別のノードが作るなら、使うノードは、作るノードを、直接か間接に待つ。例外は、使うノードも同じ文で同じ関数を作るときだけである
+
+変数:
+* `nodes` — プロジェクトのノード
+* `done` — 読み終えたノードのすべて
+* `d` — 使うノード
+* `e` — 作るノード
+* `f` — 関数か手続きの名前 -/
+theorem unordered_waits {nodes : List RawNode} {done : List Done} (h : unorderedFault? nodes done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) (hn : e.raw.name ≠ d.raw.name)
+    {f : String} (hf : d.mayUse e f = true) :
+    (Adapter.waitsFor nodes nodes.length d.raw.declaredDeps.eraseDups).contains e.raw.name = true ∨ sameMaking d.raw e.raw f = true := by
+  have hm : f ∈ e.raw.routines ++ e.unread.map (·.1) := by
+    unfold Done.mayUse at hf; exact List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hf).1
+  have hk : e ∈ done.filter fun e => !(e.raw.routines ++ e.unread.map (·.1)).isEmpty :=
+    List.mem_filter.2 ⟨he, by cases hx : e.raw.routines ++ e.unread.map (·.1) with | nil => rw [hx] at hm; cases hm | cons => rfl⟩
+  unfold unorderedFault? at h
+  dsimp only at h
+  split at h
+  · rename_i h1; rw [List.isEmpty_iff.1 h1] at hk; cases hk
+  have h2 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) e hk
+  split at h2
+  · rename_i h3
+    simp only [Bool.or_eq_true, beq_iff_eq] at h3
+    rw [← Adapter.before_eq]
+    exact .inl (h3.resolve_left hn)
+  · have h4 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h2) f hm
+    rw [hf] at h4
+    exact .inr (by simpa using h4)
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`ws` は、成果物の要素が送る SQL、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (ws : List Adapter.Writer) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (viewsFault? done)))))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or ((viewsFault? done).or (unorderedFault? nodes done))))))))
 
 /-! ### Readings of an input at different moments
 

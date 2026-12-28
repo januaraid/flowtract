@@ -449,7 +449,7 @@ def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : Raw
 
 /-- 意味: 待つと宣言されていないノードが、呼ばれる関数を定義していることについて、外で確認する事実。 -/
 def strayPremise : String :=
-  "The SQL of this node calls or defines the function or procedure, and the named node of the project makes a function or a procedure of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure), and the named node does not replace it by another one during the run. An external contract does not take the place of this: where the SQL calls a function of the project by a contract, the node that makes it has to be declared as a dependency, and the contract states its CREATE statement."
+  "The SQL of this node calls or defines the function or procedure, and the named node of the project makes a function or a procedure of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure), and the named node does not replace it by another one during the run. If the named node is in the dependency closure too, the conversion is refused (4) until the calling node waits for it. An external contract does not take the place of this: where the SQL calls a function of the project by a contract, the node that makes it has to be declared as a dependency, and the contract states its CREATE statement."
 
 /-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
 def strayWarnings (nodes : List RawNode) : List Warning :=

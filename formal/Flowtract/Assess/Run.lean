@@ -330,6 +330,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     made := Translate.makersOf reading.writers content.nodes
                     hooked := Translate.hookFunctions reading.writers content.nodes
                     waits := Adapter.waitsOf content.nodes
+                    turns := (reading.writers.filter fun w => w.first || w.last).map (·.name)
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
