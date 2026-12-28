@@ -42,6 +42,14 @@ def scriptAnswers (pool : Pool) (n : String) : List Response :=
     let jobs := answersFrom pool (Translate.parseId n path) pool.size 0
     jobs ++ (List.range jobs.length).flatMap fun j => answersFrom pool (Translate.statementId n path j) pool.size 0
 
+/-- 意味: ノード `n` のスクリプトを、試す契約を加えて読んだ要求への答え。要求の名前は、初めの部分 `mark`（`Provisional.trialMark`）を除いたものにする。 -/
+def trialAnswers (mark : String) (pool : Pool) (n : String) : List Response :=
+  ["create", "incremental", "refresh"].flatMap fun path =>
+    let named (id : Nat → String) : List Response :=
+      ((List.range (answersFrom pool (mark ++ id ·) pool.size 0).length).zip (answersFrom pool (mark ++ id ·) pool.size 0)).map fun x => ⟨id x.1, x.2.reply⟩
+    let jobs := named (Translate.parseId n path)
+    jobs ++ (List.range jobs.length).flatMap fun j => named (Translate.statementId n path j)
+
 /-- 意味: 閉包 `C` のノードについての要求への答えを、`pool` から集めたもの。 -/
 def answersFor (pool : Pool) (C : List String) : List Response :=
   C.flatMap fun n =>
@@ -190,7 +198,7 @@ def Basis.text : Basis → String
   | .provisional =>
     "from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded"
   | .statedType =>
-    "from an analysis in which a function without an external contract was declared with the result type, or the columns, that the statement of the project that makes it writes (CREATE FUNCTION … RETURNS …), here or for a table of the project that is read: a contract has to state the same types. The types of the arguments of the function were not compared with that statement"
+    "from an analysis in which a function without an external contract was declared with the result type, or the columns, that the statement of the project that makes it writes (CREATE FUNCTION … RETURNS …), here or for a table of the project that is read: a contract has to state the same types. The calls were compared with the argument types of that statement; an argument written as ANY TYPE was not compared"
   | .conversion => "from the conversion into the formal model"
   | .assumedColumns =>
     "from an analysis in which the columns of another table of the project were taken from the given metadata, because its SQL does not show them yet: when that SQL can be analysed, the columns can turn out otherwise, and this obstacle with them"
@@ -814,6 +822,20 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       else named.map fun o => { o with detail := o.detail ++ saysText ++ "; ".intercalate (l.map (·.2.2)) }
   | s => [ofStop (some part) s]
 
+/-- **A contract does not help where a call does not fit the statement that makes the function**, because it has to state the types of that statement (`Translate.TypesStated`).
+
+意味: 妨げ `o` が、作る文の書いた型で宣言した関数 `fns` のどれかの呼び出しが、その型に合わないというものなら、そのことを述べ直したもの。契約が足りないのではなく、SQL の文が断られたことにする。ほかの妨げは、そのまま。 -/
+def misfitting (fns : List String) (o : Obstacle) : Obstacle :=
+  if o.feature != .matter .contractMismatch then o else
+  match o.detail.splitOn saysText with
+  | _ :: said :: rest =>
+    let said := "".intercalate ((saysText.intercalate (said :: rest)).splitOn "ROUTINE:")
+    match fns.find? fun f => 1 < ((Feature.upper said).splitOn (Feature.upper f)).length with
+    | some f => { o with feature := .matter .rejected, about := none
+                         detail := "a call of the function " ++ f ++ " does not fit the arguments that the statement that makes the function writes. An external contract has to state the same types, so that a contract does not help here: correct the call or that statement" ++ saysText ++ said }
+    | none => o
+  | _ => o
+
 /-- 意味: 断る理由 `reasons` による妨げに、解析された文 `m` の、SAFE の付いた呼び出し、出力の列、調べられなかった部分についてのものを加えたもの。 -/
 abbrev refusedFor (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole m : Proto.Msg) (reasons : List GoogleSql.Tree.ReadRefusal) : List Obstacle :=
   let found := reasons.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe, [], About.ofReason e⟩ : Obstacle)
@@ -921,16 +943,17 @@ def unknownFunction? : Stop → Option (Bool × List String)
     (((notFound? m).map Provisional.pathOf).filter fun p => (aliasOf? p).isNone).map (decide (1 < (m.splitOn "able-valued function not found: ").length), ·)
   | _ => none
 
+/-- 意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` について、プロジェクトの作り手の文が書いたこと（`Provisional.agreed`）。作り手が無いか、契約があっても変換が断る呼び出しなら「なし」。 -/
+def Project.written? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option (Bool × Bool × Translate.WrittenTypes) :=
+  let makers := p.makers.filter (·.makes (.answered fn))
+  if makers.isEmpty || (p.blocked? n part fn).isSome then none else
+    Provisional.agreed fn ((makers.map (·.entry.name)).eraseDups.map fun e => (makers.filter (·.entry.name == e)).flatMap (·.entry.texts))
+
 /-- Only what a contract could be written for: where the conversion would refuse a contract for this call (`Project.blocked?`), the statement is not used either.
 
 意味: ノード `n` の部分 `part` を断った理由が、解析器の知らない関数なら、それを解析器に宣言する仕方（`Provisional.declare`）。プロジェクトの作り手の文が、結果の型を書いていれば、それを使う。1 つの要素が、成果物の要素としても、読んだノードとしても作り手に在るので、文は要素の名前ごとに集める（dbt の関数の文は、ノードの側だけに在る）。 -/
 def Project.declare (p : Project) (n : RawNode) (part : Part) (s : Stop) : Option Provisional.Declared :=
-  (unknownFunction? s).bind fun (table, path) =>
-    let fn := ".".intercalate path
-    let makers := p.makers.filter (·.makes (.answered fn))
-    let made := if makers.isEmpty || (p.blocked? n part fn).isSome then none else
-      Provisional.agreed fn ((makers.map (·.entry.name)).eraseDups.map fun e => (makers.filter (·.entry.name == e)).flatMap (·.entry.texts))
-    Provisional.declare made table path
+  (unknownFunction? s).bind fun (table, path) => Provisional.declare (p.written? n part (".".intercalate path)) table path
 
 /-- 意味: 知らない関数を宣言して解析できた文の診断。断られたことと知らない関数は、妨げのまま残る。
 宣言した関数に契約が無いという理由（`Provisional.lacking`）は、もう述べたので、挙げない。それは、理由がどの関数についてのものかで決め、説明の文では決めない。仮定した型についての妨げも挙げない。
@@ -1054,7 +1077,7 @@ def lookBehind (made : List String) (p : Project) (declare : Stop → Option Pro
       | some ds' => lookBehind made p declare pool node tables part sql reads id why fuel ds (some ds')
       | none => .done (if !Provisional.allStated ds then giveUp else
           let why := why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o)
-          unanalysed made p.contracts part sql reads (why ++ ((ofAnswerStop part s).filter fun o => !why.any (·.tells o)).map fun o => { o with basis := .statedType, detail := Provisional.rejectedText o.detail }))
+          unanalysed made p.contracts part sql reads (why ++ (((ofAnswerStop part s).map (misfitting (ds.map (".".intercalate ·.path)))).filter fun o => !why.any (·.tells o)).map fun o => { o with basis := .statedType, detail := Provisional.rejectedText o.detail }))
     | .ok none =>
       match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
@@ -1196,11 +1219,13 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
 
 * `scope` — 断られた文の前か、最後の文の後に見えるもの
 * `seen` — 解析器の答えを読んだ文の SQL。断られた文は、断った理由のすべてを、その答えから挙げたものなので、これに入る
-* `ended` — どの文も断られなかったこと -/
+* `ended` — どの文も断られなかったこと
+* `refused` — 解析器の答えの無い文か、解析器が断った文で止まったときの、その SQL -/
 structure Reached where
   scope : GoogleSql.Tree.Scope
   seen : List String
   ended : Bool
+  refused : Option String := none
 
 /-- 意味: `unreadItem` と同じ順に文をたどって分かったこと。 -/
 def reachedItem (t : Translate.Desk) (j : Nat) : Nat → Reached → List GoogleSql.Tree.Script.Item → Reached
@@ -1210,9 +1235,9 @@ def reachedItem (t : Translate.Desk) (j : Nat) : Nat → Reached → List Google
     | .ok (some (m, _)) =>
       let seen := it.sql :: r.seen
       match t.reads r.scope it m with
-      | .error _ => ⟨r.scope, seen, false⟩
-      | .ok (_, s') => reachedItem t j (k + 1) ⟨s', seen, r.ended⟩ its
-    | _ => { r with ended := false }
+      | .error _ => { r with seen, ended := false }
+      | .ok (_, s') => reachedItem t j (k + 1) { r with scope := s', seen } its
+    | _ => { r with ended := false, refused := some it.sql }
 
 /-- 意味: `unreadJob` と同じ順にジョブをたどって分かったこと。本体を読めた関数（`Scope.callable`）には、契約は要らない。 -/
 def reachedJob (t : Translate.Desk) : Nat → Reached → List String → Reached
@@ -1484,11 +1509,151 @@ def foundBehind (only : Bool) (readable made : List String) (reasons : List Obst
   if only || q.basis != .syntaxOnly || os.any (·.feature == .matter .notExamined) then os else
     os ++ [⟨.matter .notExamined, some q.part, .syntaxOnly, "the analyzer accepted this query neither with the statements this node sends nor alone; beyond the words of the SQL, what else stands in the query is not known", [], none⟩]
 
+/-- 意味: 文を読むときに見えるテーブルと契約 `cs`。`moved` は、更新されるので、更新の後の名前でも見えるテーブル。 -/
+def statementDecls (p : Project) (cs : List ContractDecl) (moved : List String) (tables : List Schema.Table) : GoogleSql.Tree.Decls :=
+  tables.foldl (init := Translate.treeDecls (p.visible tables) cs) fun D t =>
+    if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
+
+/-- 意味: ノード `n` の文を、契約 `cs` のもとで読むための状況。 -/
+def nodeDesk (p : Project) (cs : List ContractDecl) (responses : List Response) (D : GoogleSql.Tree.Decls) (n : RawNode) (tables : List Schema.Table) (path : String) : Translate.Desk :=
+  ⟨p.descriptors, responses, tables, cs, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
+
+/-- 意味: 列が `cols` のテーブルに、`path` の種類の実行でノード `n` が送るジョブ。 -/
+def sentTexts (n : RawNode) (cols : List String) (path : Adapter.RunPath) : List String :=
+  let sent := if n.kind.computed then { n with contract := [] } else n
+  (sent.jobs (sent.destination cols) path).getD []
+
+/-- 意味: ノード `n` の文のうち、最初に断られたものの答えと、断った理由（`unreadJob`）。作成の文を読めれば、更新と全件更新の文から探す。 -/
+def refusedAt (desk : String → Translate.Desk) (n : RawNode) (tables : List Schema.Table) : Option (Proto.Msg × GoogleSql.Tree.Refusals × String) :=
+  let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
+  let creation := sentTexts n [] .create
+  match (desk "create").jobs 0 start creation with
+  | .ok (.read cs s _) =>
+    (s.table? n.name).bind fun own =>
+      let cols := own.cols.map (·.1)
+      let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
+      if n.kind == .operation then
+        if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 there creation else none
+      else
+        (unreadJob (desk "incremental") 0 there (sentTexts n cols .incremental)).or (unreadJob (desk "refresh") 0 start (sentTexts n cols .refresh))
+  | _ => unreadJob (desk "create") 0 start creation
+
+/-- 意味: ノード `n` の文が、契約 `cs` のもとで断られた理由 `stop`、`found` による妨げを、プロジェクトの中の作り手や、テーブルの書き手を挙げて述べたもの。 -/
+def statementReasons (p : Project) (cs : List ContractDecl) (D : GoogleSql.Tree.Decls) (n : RawNode) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) : List Obstacle :=
+  let faults := if found.isNone then listFaults cs stop else []
+  if !faults.isEmpty then faults else (refusedStatement D stop found).map
+    (besideContract cs ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureElsewhere p.makers ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
+
+/-- 意味: 契約が無いために断られたノード `n` の文を、読み進めるために試す契約。これまでの `cs` に 1 つ加える。加えるのは、作る文が型をすべて書いた関数（`Provisional.contractOf`）か、型の分かる JavaScript の一時的な関数の
+契約だけ。集計関数が `OVER` を付けて呼ばれて断られれば、その契約を、窓関数の形に替える。ほかの理由で断られたか、型が分からなければ「なし」。 -/
+def Project.trial? (p : Project) (n : RawNode) (cs : List ContractDecl) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) : Option (List ContractDecl) :=
+  match found with
+  | some (m, e, _) => (e.all.findSome? fun | .code fn variant _ _ => some (fn, variant) | _ => none).bind fun x => (Provisional.contractOfCode x.1 x.2 m).bind (Provisional.withTrial p.contracts cs)
+  | none => match unknownFunction? stop with
+    | some (table, path) =>
+      let fn := ".".intercalate path
+      ((p.written? n .statements fn).filter (·.2.1 == table)).bind fun x => (Provisional.contractOf fn x).bind (Provisional.withTrial p.contracts cs)
+    | none => match stop with
+      | .stopped (.unsupported _) text => if (text.splitOn "does not support an OVER clause").length < 2 then none else
+          match cs.reverse with
+          | c :: rest => match c.form with
+            | .aggregate ps r => if ((Feature.upper text).splitOn (Feature.upper c.callee.fn)).length < 2 then none else some (rest.reverse ++ [{ c with form := .window ps r }])
+            | _ => none
+          | [] => none
+      | _ => none
+
+/-- 意味: 契約を試して、文を読み進めた結果。
+
+* `obstacles` — 途中と終わりで見つけた妨げ
+* `seen` — 答えを読んだ文の SQL
+* `refused` — 解析器が断った文で終わったときの、その SQL
+* `columns` — 終わりまで変換できたとき、ノードのテーブルの列 -/
+structure Tried where
+  obstacles : List Obstacle
+  seen : List String
+  refused : Option String
+  columns : Option (List (String × GoogleSql.Core.SqlType))
+
+/-- **The conversion itself reads on, with contracts on trial** (`Provisional.contractOf`), so what it refuses there it refuses with every contract that has the types the statement writes. Nothing comes within the range by it: the report
+of the node is made from the refusal without these contracts, and keeps it (`diagnoseStatements`).
+
+意味: 契約 `cs` を加えて、ノード `n` の文を最初から読んだ結果。また契約が無いために断られれば、それも加えて読み直す（`Project.trial?`）。`k` は、何回目の試みか。要求の名前には、その番号を付ける（`Provisional.trialMark`）。 -/
+def tryStatements (p : Project) (pool : Pool) (around : Translate.Around) (moved : List String) (tables : List Schema.Table) (n : RawNode) (last : Tried) :
+    (fuel k : Nat) → List ContractDecl → Progress Tried
+  | 0, _, _ => .done last
+  | fuel + 1, k, cs =>
+    let mark := Provisional.trialMark k
+    let responses := trialAnswers mark pool n.name
+    let all := p.contracts ++ cs
+    let D := statementDecls p all moved tables
+    match Translate.namingLate n (Translate.scriptStep (fun _ => "") p.descriptors responses all around D moved tables ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩) with
+    | .ok (.wait rs) => .need (rs.map fun r => { r with id := mark ++ r.id })
+    | .ok (.done _ cols _) => .done { last with seen := last.seen ++ n.compiledSql.toList, refused := none, columns := some cols }
+    | .error stop =>
+      let desk := nodeDesk p all responses D n tables
+      let found := refusedAt desk n tables
+      let reached := reachedJob (desk "create") 0 ⟨GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables), [], true, none⟩ (sentTexts n [] .create)
+      let replaced := found.isNone && (unknownFunction? stop).isNone
+      let more := (statementReasons p all D n stop found).map fun o =>
+        let o := misfitting (cs.map (·.callee.fn)) o
+        { o with basis := .statedType, feature := if o.feature == .matter .toolFailure then .matter .notExamined else o.feature }
+      let next := p.trial? n cs stop found
+      let now : Tried := ⟨if replaced && next.isSome then last.obstacles else (last.obstacles ++ more).eraseDups, last.seen ++ reached.seen, reached.refused, none⟩
+      match next with
+      | some cs' => tryStatements p pool around moved tables n now fuel (k + 1) cs'
+      | none => .done now
+
+/-- 意味: ノード `n` の文が断られたときの、クエリごとの診断と、文についての妨げ。`reasons` は、プロジェクトの契約だけで断られた理由、`tried` は、契約を試して読み進めた結果（`tryStatements`）、`parts` は、クエリだけを調べた診断、`queries` は、その SQL、
+`declared` は、契約のある関数の名前、`readable`、`defs`、`read` は、断られた文の前で作られた関数の名前と、作る文と、その名前かどうか。 -/
+def refusedParts (n : RawNode) (parts : List PartReport) (queries : List (Part × String)) (declared : List String)
+    (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) (readable : List String) (defs : List (String × String)) (read : String → Bool)
+    (reasons : List Obstacle) (tried : Tried) : List PartReport × List Obstacle :=
+  -- a refusal after every statement was read names no construct; the query examined alone names it, where it finds the same
+  let vague := tried.obstacles.any (·.feature == .matter .surroundingSql)
+  let named (o : Obstacle) : Bool := o.feature == .matter .surroundingSql && parts.any fun q => q.basis != .analysis && q.obstacles.any fun r => r.detail != "" && 1 < (o.detail.splitOn r.detail).length
+  let reasons := reasons ++ tried.obstacles.filter fun o => !named o && !reasons.any fun r => (o.about.isSome && r.about == o.about) || r.detail == o.detail
+  let made := tried.columns.map (Translate.outputTable n.name)
+  ((parts.map fun q =>
+    let holds (w : String) : Bool := (queries.find? (·.1 == q.part)).any fun x => 1 < (w.splitOn x.2).length
+    let whole := tried.columns.isSome || !vague && tried.seen.any holds
+    -- the analyzer refused this very query, with contracts on trial: that refusal stands, not the one of the query alone
+    let again := tried.refused.any holds
+    { q with
+    converted := false
+    wanted := (q.wanted.filter fun w => !read w.function).map (Wanted.withDefinition defs)
+    calls := q.calls.filter fun c => !read (".".intercalate c.path)
+    basis := if q.columns.isNone && made.isSome then .statedType else q.basis
+    columns := q.columns.or made
+    obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else if whole then [] else
+      foundBehind (n.ownTexts.all Adapter.onlyFunctions) readable (Tokens.made (n.runs.sqls.map (·.2))) reasons (if again then { q with obstacles := q.obstacles.filter fun o => !(o.refusal && o.about.isNone) } else q) }) ++
+      (unreadStatements n declared).map fun q => { q with
+        basis := if n.kind == .operation && n.relation != "" && made.isSome then .statedType else q.basis
+        columns := if n.kind == .operation && n.relation != "" then made else none
+        codes := (found.map fun x => x.2.1.all.filterMap fun | .code _ _ c _ => some c | _ => none).getD [] }, reasons)
+
+/-- **What was found with contracts on trial never brings a node within the range**: no query of it counts as converted, and every reason found with the contracts of the project alone stays.
+
+意味: 契約を試した結果が何であっても、どのクエリも変換できたことにはならず、プロジェクトの契約だけで断られた理由は、すべて残ること。 -/
+theorem refusedParts_told (n : RawNode) (parts : List PartReport) (queries : List (Part × String)) (declared : List String)
+    (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) (readable : List String) (defs : List (String × String)) (read : String → Bool) (reasons : List Obstacle) (tried : Tried) :
+    (∀ q ∈ (refusedParts n parts queries declared found readable defs read reasons tried).1, q.converted = false) ∧
+      ∀ o ∈ reasons, o ∈ (refusedParts n parts queries declared found readable defs read reasons tried).2 := by
+  refine ⟨fun q hq => ?_, fun o ho => List.mem_append_left _ ho⟩
+  simp only [refusedParts, List.mem_append, List.mem_map] at hq
+  rcases hq with ⟨_, _, rfl⟩ | ⟨x, hx, rfl⟩
+  · rfl
+  · unfold unreadStatements at hx
+    split at hx
+    · cases hx
+    · simp only [List.mem_singleton] at hx
+      subst hx; rfl
+
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
 使うものとして、文の全体が使うもの（クエリのものを含む）を示す。操作では、文の全体の項目が、作るテーブルの列も持つ。ほかのノードの文と時点が合わないことは、対象を
-決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。クエリだけを調べて見つけたものも、文の理由が述べていないかぎり挙げる（`foundBehind`）。クエリの文そのものを、文の並びの中で終わりまで読んだときは、その文の理由がすべてなので、挙げない。文を調べられないときは、調べていないことを、その理由
+決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。クエリだけを調べて見つけたものも、文の理由が述べていないかぎり挙げる（`foundBehind`）。クエリの文そのものを、文の並びの中で終わりまで読んだときは、その文の理由がすべてなので、挙げない。関数に契約が無いために断られたときは、作る文の書いた型の契約を試して、読み進める（`tryStatements`）。そこで見つけた理由も挙げ、そこで分かった
+列を、契約の無い関数の型に頼るものとして下流に渡す。変換できたとはしない。文を調べられないときは、調べていないことを、その理由
 （クエリの SQL が無い、列の分からない依存先がある）とともに妨げとして挙げる。 -/
 def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List PartReport × List Obstacle) :=
   let skipped (why : String) (roots : List String) := (⟨.matter .notExamined, some .statements, .artifact,
@@ -1504,8 +1669,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       (unknown.map fun d => if (p.look d).isSome then d else n.name).eraseDups])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
-      let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
-        if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
+      let D := statementDecls p p.contracts moved tables
       let responses := scriptAnswers pool n.name
       let around : Translate.Around := {
         nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
@@ -1531,36 +1695,23 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }],
           wronglyDeclared p n.name d.source ++ ((Translate.otherDefinition? p.hooked p.contracts [d]).map fun x => (⟨.matter .missingContract, some .statements, .analysis, x.2.2, [], none⟩ : Obstacle)).toList)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
-        let sent := if n.kind.computed then { n with contract := [] } else n
-        let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
+        let desk := nodeDesk p p.contracts responses D n tables
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
-        let creation := texts [] .create
-        let found := match (desk "create").jobs 0 start creation with
-          | .ok (.read cs s _) =>
-            (s.table? n.name).bind fun own =>
-              let cols := own.cols.map (·.1)
-              if n.kind == .operation then
-                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) creation else none
-              else
-                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
-                  (unreadJob (desk "refresh") 0 start (texts cols .refresh))
-          | _ => unreadJob (desk "create") 0 start creation
-        let faults := if found.isNone then listFaults p.contracts stop else []
-        let reasons := if !faults.isEmpty then faults else (refusedStatement D stop found).map (besideContract p.contracts ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureElsewhere p.makers ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
+        let creation := sentTexts n [] .create
+        let found := refusedAt desk n tables
+        let reasons := statementReasons p p.contracts D n stop found
         let defs := definitionsMade (desk "create") creation
-        let reached := reachedJob (desk "create") 0 ⟨start, [], true⟩ creation
+        let reached := reachedJob (desk "create") 0 ⟨start, [], true, none⟩ creation
         let readable := reached.scope.callable
         let read (f : String) : Bool := readable.any (GoogleSql.sureName f)
         let queries := partsOf (asked p.contracts n)
-        .done ((parts.map fun q => { q with
-          converted := false
-          wanted := (q.wanted.filter fun w => !read w.function).map (Wanted.withDefinition defs)
-          calls := q.calls.filter fun c => !read (".".intercalate c.path)
-          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else
-            if (queries.find? (·.1 == q.part)).any fun x => reached.seen.any fun w => 1 < (w.splitOn x.2).length then [] else
-            foundBehind (n.ownTexts.all Adapter.onlyFunctions) readable (Tokens.made (n.runs.sqls.map (·.2))) reasons q }) ++
-            (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.1.all.filterMap fun | .code _ _ c _ => some c | _ => none).getD [] }, reasons)
+        let tried : Progress Tried := match p.trial? n [] stop found with
+          | some cs => tryStatements p pool around moved tables n ⟨[], reached.seen, none, none⟩ Provisional.attempts 0 cs
+          | none => .done ⟨[], reached.seen, none, none⟩
+        match tried with
+        | .need rs => .need rs
+        | .done tried =>
+        .done (refusedParts n parts queries (D.contracts.map (·.callee.fn)) found readable defs read reasons tried)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
@@ -1912,7 +2063,7 @@ def NodeReport.leaningOn (r : NodeReport) (ds : List String) : NodeReport :=
 
 /-- 意味: 列が契約の無い関数の型に頼るノードの名前。作成のクエリを、関数を作る文の書いた型で調べて列を得たものと、それらを読むもの。 -/
 def leaning (rs : List NodeReport) : Std.HashSet String :=
-  spread (·.lookedAt) rs (rs.length + 1) (Lookup.setOf ((rs.filter fun r => r.parts.any fun q => q.part == .create && q.basis == .statedType && q.columns.isSome).map (·.name)))
+  spread (·.lookedAt) rs (rs.length + 1) (Lookup.setOf ((rs.filter fun r => r.parts.any fun q => (q.part == .create || q.part == .statements) && q.basis == .statedType && q.columns.isSome).map (·.name)))
 
 /-- 意味: 診断 `r` に、列が契約の無い関数の型に頼るテーブル（`by_` にあるもの。自分のものを除く）と、列がメタデータによるテーブル（`on` にあるものと、`r.early`）を使って調べたことを書いたもの。成果物に欠陥のあるノードは調べていないので、妨げは加えない。 -/
 def NodeReport.told (on by_ : Std.HashSet String) (r : NodeReport) : NodeReport :=

@@ -2313,25 +2313,16 @@ def Cut.begins? (c : Cut) : Option Bool :=
   | .plain (.transaction b _) => some b
   | _ => none
 
-/-- 意味: トランザクションの中で実行できない文なら、その種類。テーブルを作る文と消す文では、一時テーブルだけを受け入れる。 -/
-def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
+/-- 意味: トランザクションの中に受け入れない、スクリプトの構文なら、その種類。解析器の答えで分かる文の種類は、答えを読むときに調べる（`allowedInside`）。 -/
+def Cut.outsideOnly? (c : Cut) : Option String :=
   match c.duty with
-  | .plain (.statement ddl) =>
-    let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
-    if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
-    else match ts.head? with
-      | none => some "a statement whose text cannot be read"
-      | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
   | .plain (.defined _) => some "CREATE PROCEDURE"
   | .plain (.tableFunction ..) => some "CREATE TABLE FUNCTION"
-  | .plain (.routine _) =>
-    let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
-    if Dynamic.makesTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays"
   | _ => none
 
-/-- 意味: トランザクションの中で実行できる文だけがあり、どのトランザクションも閉じていることを確かめる。`inside` は、始まっていること。 -/
+/-- 意味: トランザクションの中に受け入れる構文だけがあり、どのトランザクションも閉じていることを確かめる。`inside` は、始まっていること。 -/
 def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
   | inside, [] =>
     if inside then refuse (.value "script" "BEGIN TRANSACTION" "no COMMIT behind it" "COMMIT TRANSACTION or ROLLBACK TRANSACTION; what is not committed is rolled back") else .ok ()
@@ -2342,8 +2333,8 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
       else if b = inside then refuse (.value "script" "BEGIN TRANSACTION" "a transaction in another one, or COMMIT without one" "BEGIN TRANSACTION and COMMIT TRANSACTION in turn")
       else transactions sql b cs
     | none =>
-      if inside && (c.outsideOnly? sql).isSome then
-        refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
+      if inside && c.outsideOnly?.isSome then
+        refuse (.value "script" "BEGIN TRANSACTION" (c.outsideOnly?.getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
       else transactions sql inside cs
 
 /-- 意味: 語の並びが `@@row_count` を読むこと。大文字と小文字は区別しない。 -/
@@ -2913,6 +2904,28 @@ theorem items_made {served : List Served} {w : JobTexts} {sql : String} {m : Msg
   · split at h3
     · assumption
     · cases h3
+
+/-- 意味: スクリプトの文字列 `sql` の、逆引用符で囲んだどの名前にも、別の文字を表す書き方の始まり（`\`）が無いこと。 -/
+def PlainNames (sql : String) : Prop := ∀ t ∈ Lex.lex sql.toList, t.kind = .name → '\\' ∉ t.chars
+
+theorem items_plain {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) : PlainNames sql := by
+  obtain ⟨x, h, -⟩ := map_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, h1, -⟩ := bind_ok.1 h
+  unfold ownNames at h1
+  split at h1
+  · cases h1
+  rename_i h2
+  intro t ht hk hc
+  refine h2 (List.any_eq_true.2 ⟨t, ht, ?_⟩)
+  unfold Dynamic.maybeOwn
+  rw [hk, List.contains_iff_mem.2 hc]; rfl
 
 /-- 意味: スクリプトから切り出したものの並びで、トランザクションの始まりと終わりが交互に現れ、どれも並びの中で終わること（`Closed`）。 -/
 def TransactionsEnd (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=

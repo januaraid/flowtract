@@ -1253,10 +1253,10 @@ def requirements : List Entry := [
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。step_answered は、呼び出しを、渡された変換の問い合わせがどの場合に呼ぶものとしても述べる。Done.made と Done.answered は、送るどのスクリプトも、最後まで読んだときに残っている名前をすべて含む（Finished）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。step_answered は、呼び出しを、渡された変換の問い合わせがどの場合に呼ぶものとしても述べる。Done.made と Done.answered は、送るどのスクリプトも、最後まで読んだときに残っている名前をすべて含む（Finished）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる。その書き方が何を表しても、同じものを指す名前を、違うとは判定しない（mayName_met）。依存閉包のスクリプトでは、逆引用符の名前にその書き方があれば、断る（step_plain_names）。"
           limits := "本体を読めない関数（SQL でない言語など）には、契約を使える（次の条件）。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の要素が、契約で呼ぶ関数か手続きを作ることが、書き出された文か、定数だけからできた EXECUTE IMMEDIATE から分かれば、断る（step_waits）。モデルを作る文（CREATE MODEL）は調べない。関数や手続きを作るかどうかを見ていない要素（実行の中で組み立てる文字列、マクロ、書き出されていないフック）がプロジェクトにあれば、名前だけに結び付く契約についての前提が、その要素の名前を挙げる（hookPremises）。依存閉包のどの文も作らない関数の契約が、名前だけに結び付くことは、契約についての前提が述べる（namedAsk）。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
-        statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
+        statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_met, ``Flowtract.Translate.step_plain_names, ``Flowtract.GoogleSql.mayName_iff] },
       { title := "依存閉包の文が作る、本体を読まない関数に答える契約は、その関数を作る文そのものを述べている。関数の作り方が変われば、前の契約は使われない",
         description := {
           summary := "JavaScript などの関数、ANY TYPE の引数や問い合わせのある本体の関数、表関数で、ジョブの後にも残るものには、契約が答える。その関数を、依存閉包のスクリプト、操作、フックの文が作るなら、契約は、作る文の全体を目印に書く。文が違うか、書いていなければ断り、書くべき目印を示す。契約の形が、文の作る関数の種類（普通の関数、集計の関数、表関数）と違うときも、契約の型が、文の書いた型と違うときも断る。引数の数と型、結果の型、表関数の列の名前と型と順序を比べ、NOT DETERMINISTIC と書いた関数には、同じ引数に同じ結果という約束を認めない。"
@@ -1265,8 +1265,8 @@ def requirements : List Entry := [
             situation := "関数の引数の順序を入れ替えたが、契約は前の関数について書いたまま残っている"
             wants := "変えた関数が契約を満たすかを確かめ直さないまま、証明済みと報告されるのを防ぐ" }
           technical := "文の読み取りが、作った関数の名前と文を残し（Scope.codes、Done.unread）、すべてのノードを読んだ後に、使った契約の目印と比べる（otherDefinition?）。目印の最初の行は語 definition で終わり、その後の全体が文である。文を述べる契約の相手を、依存閉包のどの文も作らなければ、比べられないので断る（lostDefinition?）。型は、文の字面の語から読み（signature?）、知らない書き方が 1 つでもあれば、比べられないとして断る。"
-          limits := "文が同じなら契約が満たされることは、言わない。それは、契約の前提として外部で確認する。本体が呼ぶ別の関数、読むテーブルの内容、読み込むファイル、接続先の処理が変わっても、文は変わらない。そのことは、契約の前提が挙げる。空白や注釈だけの違いでも、断る。文が型を書いていないところ（ANY TYPE の引数、RETURNS の無い結果）は比べられず、契約の前提が、そこの型を名指しで挙げる。受け取った行に列を加える形の契約は、RETURNS TABLE と比べられないので断る。依存閉包の文が作らない関数と、手続きの契約は、名前だけに結び付き、前提がそう述べる。待つと宣言していないノードが作る関数の契約は、断る（step_waits）。どのモデルよりも先に動く、dbt の on-run-start のフックが作る関数では、フックの文を契約と比べる（step_hooked）。どの文が関数を作るかは、解析器の答えによる。スクリプトの文が比べる一覧に残ること（step_recorded）は、問い合わせだけを送るノードについては言わない。そこには、関数を作る文が無い。" },
-        statements := [``Flowtract.Translate.step_defined, ``Flowtract.Translate.step_recorded, ``Flowtract.Translate.step_present, ``Flowtract.Translate.contract_defined, ``Flowtract.Translate.typesStated_scalar, ``Flowtract.Translate.typesStated_table, ``Flowtract.Translate.definitionOf?_key] },
+          limits := "文が同じなら契約が満たされることは、言わない。それは、契約の前提として外部で確認する。本体が呼ぶ別の関数、読むテーブルの内容、読み込むファイル、接続先の処理が変わっても、文は変わらない。そのことは、契約の前提が挙げる。空白や注釈だけの違いでも、断る。文が型を書いていないところ（ANY TYPE の引数、RETURNS の無い結果）は比べられず、契約の前提が、そこの型を名指しで挙げる。受け取った行に列を加える形の契約は、RETURNS TABLE と比べられないので断る。依存閉包の文が作らない関数と、手続きの契約は、名前だけに結び付き、前提がそう述べる。待つと宣言していないノードが作る関数の契約は、断る（step_waits）。どのモデルよりも先に動く、dbt の on-run-start のフックが作る関数では、フックの文を契約と比べる（step_hooked）。どの文が関数を作るかは、解析器の答えによる。EXECUTE IMMEDIATE の文字列が関数か手続きを作れば、断る（step_foreseen）。スクリプトの文が比べる一覧に残ること（step_recorded）は、問い合わせだけを送るノードについては言わない。そこには、関数を作る文が無い。" },
+        statements := [``Flowtract.Translate.step_defined, ``Flowtract.Translate.step_recorded, ``Flowtract.Translate.step_foreseen, ``Flowtract.Translate.step_present, ``Flowtract.Translate.contract_defined, ``Flowtract.Translate.typesStated_scalar, ``Flowtract.Translate.typesStated_table, ``Flowtract.Translate.definitionOf?_key] },
       { title := "依存閉包の文が作る関数の本体が、プロジェクトのノードの書くテーブルかビューを読むなら、その関数についての契約は使われない",
         description := {
           summary := "そのような関数の結果は、パイプラインが自分で作るデータに依存する。それについての契約を認めると、確かめるべきことを前提にしてしまう。本体に書かれたテーブルの名前を、本体が呼ぶ関数の中まで調べ、対象も含めて、プロジェクトのノードの書くものを指しうるなら断る。何を読むかが名前から決まらないときも断る。外部の入力だけを読む関数の契約は使え、読むテーブルの名前を、前提が挙げる。"
@@ -2198,7 +2198,7 @@ def requirements : List Entry := [
             "受け付ける部分から作った名前が同じなら、データベース、スキーマ、テーブルの名前がどれも同じである（qualified_inj）。",
             "渡された変換では、依存閉包のどのノードと、それが依存するどのテーブル（ソースも）の名前も、この意味でその名前自身を表す（step_names_denote）。",
             "Dataform のアクションでは target_denotes が、dbt のモデル、シード、スナップショット、関数、ソースでは relation_denotes が、読み取りの検査を通った名前について述べる。dbt の relation_name は、3 つの部分から作ったものと同じ文字列でなければ、受け付けない。どちらでも、送る文に書くテーブルの名前は、その文字列である（relation_written）。渡された変換のどのノードでも、その文字列は、BigQuery で、読み取ったノードの名前を表す（step_relations）。step_relations は、文字列の無い操作を除く。出力を宣言した Dataform の操作に文字列があることは relation_written が述べ、関数を定義する操作では、名前がその関数のものなら、読み取りが文字列を除く。",
-            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは、そのテーブルがツールの途中のテーブルであるときも断る（unsure_writer_unsupported、mayStandFor_begins）。"]]
+            "名前の表すものが分からないテーブルを作るノードは、依存閉包の外にあっても、その名前の、確かな始まりの部分が合うどのテーブルも作りうるとみなす。そのようなテーブルを作るか読むノードは、そのテーブルがツールの途中のテーブルであるときも断る（unsure_writer_unsupported）。書かれた名前が表しうるどの名前も、表しえないとは判定しない（mayStandFor_denotes）。"]]
           limits := [.list [
             "列の名前、スキーマの宣言と契約の中の名前、スクリプトの変数の名前も同じ文字の規則で確かめるが、この条件の命題は述べない。ツールの途中のテーブル（名前の後に __dbt_tmp などを付けたもの）の名前が、その名前自身を表すことも述べない。",
             "依存閉包の外のノードの SQL に書かれたテーブルへの書き込みは、ここでは調べない。",
@@ -2211,7 +2211,7 @@ def requirements : List Entry := [
             wants := "別のテーブルに書くパイプラインについて検証が成立することは無く、どの名前がおかしいかが分かる" } },
         statements := [``Flowtract.Adapter.quoted_denotes, ``Flowtract.Adapter.qualified_inj, ``Flowtract.Adapter.Dataform.target_denotes,
           ``Flowtract.Adapter.Dbt.relation_denotes, ``Flowtract.Adapter.Dataform.relation_written, ``Flowtract.Adapter.Dbt.relation_written, ``Flowtract.Translate.step_relations,
-          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported, ``Flowtract.Schema.mayStandFor_begins] },
+          ``Flowtract.Translate.step_names_denote, ``Flowtract.Adapter.unsure_writer_unsupported, ``Flowtract.Schema.mayStandFor_denotes] },
       { title := "ツールの途中のテーブルと Flowtract が加える変数の名前は、プロジェクトのテーブルや、読むテーブルの列の名前と重ならない",
         description := {
           summary := "dbt は、更新の途中の行を、対象の名前に __dbt_tmp を付けたテーブルに書く。Flowtract は、バッチの期間のように値の分からないものを、変数として文に加える。プロジェクトに同じ名前のものがあれば、文がどちらを読むかを取り違えるので、断る。"
@@ -2312,13 +2312,13 @@ def requirements : List Entry := [
       { title := "スクリプトのトランザクションは、始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わるときだけ受け付ける",
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"
-          technical := "トランザクションの始まりと終わりは、切り出した文の並びで調べる（transactions）。渡された変換のどのスクリプトも、この検査を通っている（step_transactions）。条件によって実行されたりされなかったりする所と、手続きの中のものは断る。"
+          technical := "トランザクションの始まりと終わりは、切り出した文の並びで調べる（transactions）。渡された変換のどのスクリプトも、この検査を通っている（step_transactions）。始まりと終わりの間には、BigQuery がそこで許す種類の文だけがある（step_only_allowed）。種類は、書かれた語でなく、解析器の答えの木で決め、受け入れると決めたもののほかは断る。条件によって実行されたりされなかったりする所と、手続きの中のものは断る。"
           limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時に控えて元に戻す文として読む。正常に終わる実行で、変数のテーブルと、控えるために Flowtract が名前を付けたテーブル（flowtract_saved_ と番号）のほかの、どのテーブルも始まりの時の内容に戻ることは証明してあり、ほかのテーブルを変える文が間にあれば断る（WrittenItems.rollback）。この定理は、ジョブの始まりが、ROLLBACK で終わるトランザクションの外であることを仮定し、読めたスクリプトのどのジョブもそれを満たす（Written.job）。渡された変換のどのスクリプトの、どの ROLLBACK についても、そうである（step_rollbacks）。step_rollbacks が述べるのは、文の切り出しが ROLLBACK と印を付けた文についてである。書かれたどの ROLLBACK にも印が付くことは、定理では述べない。それが BigQuery のする事の全部であることは信頼する。列の型の値を形式モデルが持たないテーブルを書くものは断る。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
           scene := some {
             who := "2 つの文の書き込みを、両方とも残すか、両方とも残さないようにしたいデータ開発者"
             situation := "BEGIN TRANSACTION を書いたが、COMMIT TRANSACTION を書き忘れた"
             wants := "書き込みが残ると誤って検証されず、変換が断られて、書き忘れに気づく" } },
-        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions, ``Flowtract.Translate.WrittenItems.rollback, ``Flowtract.Translate.step_rollbacks, ``Flowtract.Translate.Written.job] },
+        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions, ``Flowtract.Translate.step_only_allowed, ``Flowtract.Translate.WrittenItems.rollback, ``Flowtract.Translate.step_rollbacks, ``Flowtract.Translate.Written.job] },
       { title := "スクリプトのトランザクションの中の文は、合わせて 1 種類の現在の時刻しか使わず、トランザクションを開くスクリプトは、値が実行の時刻によりうるビューを読まない",
         description := {
           summary := "CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME は、トランザクションの始まりの時点を、CURRENT_DATETIME は、文の始まりの時点を使う。モデルでは、どれも同じ時刻から決まる。2 つの時点が違うことを見落とさないように、混ぜて使うスクリプトは断る。"

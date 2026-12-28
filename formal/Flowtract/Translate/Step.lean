@@ -3813,7 +3813,7 @@ def twofoldFault? (cs : List ContractDecl) (done : List Done) : Option (String �
 /-- **What a contract answers is made by no statement of the closure.** The names are compared for every default project, because no artifact says which
 project runs the statements. Nothing is asked of the form of a name: `answered` has the names as the contracts are looked up by (`Tree.effectPieces_declared`).
 
-題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
+題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトと、名前の中の別の文字を表す書き方の値が何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
 外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`makers_ordered`、`contract_waits`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
@@ -3823,15 +3823,13 @@ project runs the statements. Nothing is asked of the form of a name: `answered` 
 * `cs` — プロジェクトの契約
 * `done` — 読み終えたノードのすべて
 * `d` — 関数か手続きを定義するノード
-* `f` — その名前。例: `p.mart.f`
-* `p`、`q` — それぞれの文を実行するプロジェクト -/
-theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made)
-    (p q : String) :
-    (∀ c ∈ cs, ∀ e ∈ done, c.callee ∈ e.calls → GoogleSql.resolved p c.callee.fn ≠ GoogleSql.resolved q f) ∧
-    ∀ e ∈ done, ∀ n ∈ e.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := by
-  have key : ∀ n ∈ answeredBy cs done, GoogleSql.resolved p n ≠ GoogleSql.resolved q f := fun n hn he => by
+* `f` — その名前。例: `p.mart.f` -/
+theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldFault? cs done = none) {d : Done} (hd : d ∈ done) {f : String} (hf : f ∈ d.made) :
+    (∀ c ∈ cs, ∀ e ∈ done, c.callee ∈ e.calls → ¬ GoogleSql.Meet c.callee.fn f) ∧
+    ∀ e ∈ done, ∀ n ∈ e.answered, ¬ GoogleSql.Meet n f := by
+  have key : ∀ n ∈ answeredBy cs done, ¬ GoogleSql.Meet n f := fun n hn he => by
     have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) d hd
-    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_iff.2 (.inr ⟨p, q, he⟩))
+    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) f hf (GoogleSql.mayName_met he)
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
@@ -4032,14 +4030,13 @@ def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : Li
 * `done` — 読み終えたノードのすべて
 * `d` — 関数を作る文のあるノード
 * `f` — 関数の名前と、作った文
-* `e` — 契約の相手を呼ぶノード
-* `p`、`q` — それぞれの文を実行するプロジェクト -/
+* `e` — 契約の相手を呼ぶノード -/
 theorem contract_defined {hs : List HookFunction} {cs : List ContractDecl} {done : List Done} (h : otherDefinition? hs cs done = none) {d : Done} (hd : d ∈ done) {f : String × Option String} {c : ContractDecl}
-    (hf : f ∈ d.unreadFor hs c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) {p q : String} (hn : GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q f.1) :
+    (hf : f ∈ d.unreadFor hs c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) (hn : GoogleSql.Meet c.callee.fn f.1) :
     ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true ∧ TypesStated c text := by
   have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
   have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
-  have h3 := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)
+  have h3 := GoogleSql.mayName_met hn
   obtain ⟨n, t⟩ := f
   cases t with
   | none => simp_all

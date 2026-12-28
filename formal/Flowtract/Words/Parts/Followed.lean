@@ -116,6 +116,8 @@ reading_names Flowtract.Translate.step_reads : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_items_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文"
 reading_names Flowtract.Translate.step_around : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "tables" => "宣言した表", "path" => "実行の種類",
   "before" => "初めの範囲", "texts" => "送る文字列", "commands" => "読んだ文の並び", "s" => "終わりの範囲"
+reading_phrase fwPlainNames (sql : String) : "スクリプト{sql}の、逆引用符で囲んだどの名前にも、別の文字を表す書き方が無い" := Tree.PlainNames sql
+reading_names Flowtract.Translate.step_plain_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_transactions : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_effects : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_loops : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
@@ -155,7 +157,7 @@ reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの�
 reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "足す変数のテーブル", "t" => "新しいテーブル"
-reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "b" => "場合", "x" => "形式モデルのノード", "r" => "問い合わせの計画", "c" => "呼ぶ外部の処理", "e'" => "置き換えた処理のあるノード", "n" => "置き換えた処理の名前"
+reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "b" => "場合", "x" => "形式モデルのノード", "r" => "問い合わせの計画", "c" => "呼ぶ外部の処理", "e'" => "置き換えた処理のあるノード", "n" => "置き換えた処理の名前"
 reading_names Flowtract.Translate.step_references : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "外部キーのあるノード", "r" => "外部キー", "cols" => "指すテーブルの列", "e'" => "指すテーブルの作り手", "p" => "知られた主キー"
 reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",

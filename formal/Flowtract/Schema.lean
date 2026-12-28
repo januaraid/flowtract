@@ -356,6 +356,51 @@ theorem mayStandFor_begins {c : Char} (h : plainChar c = false) (after rest : Li
   | [] => by cases rest <;> simp [mayStandFor, h]
   | x :: before => by simp [mayStandFor, mayStandFor_begins h after rest before]
 
+/-- What GoogleSQL makes of an escape is not described here. All that is said is that the characters before it are read as they are written.
+
+意味: 逆引用符の間に書かれた名前（左）が、名前（右）を表しうること。
+* 別の文字を表しうる文字（`quotedChar` でないもの）が無ければ、書かれたとおりの名前だけを表す
+* あれば、その文字より前が同じ、どの名前でもありうる -/
+inductive Denotes : List Char → List Char → Prop
+  | plain {w : List Char} (h : ∀ c ∈ w, quotedChar c = true) : Denotes w w
+  | hidden (before : List Char) {c : Char} (h : quotedChar c = false) (after rest : List Char) : Denotes (before ++ c :: after) (before ++ rest)
+
+theorem quotedChar_toLower {c : Char} (h : quotedChar c = false) : quotedChar c.toLower = false := by
+  by_cases hc : 65 ≤ c.toNat ∧ c.toNat ≤ 90
+  · refine absurd h (Bool.not_eq_false _ ▸ ?_)
+    have h1 : c ≠ '`' := by rintro rfl; revert hc; decide
+    have h2 : c ≠ '\\' := by rintro rfl; revert hc; decide
+    unfold quotedChar
+    simp only [bne_iff_ne, ne_eq, h1, h2, not_false_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not, true_and]
+    omega
+  · have e : c.toLower = c := by
+      unfold Char.toLower
+      split
+      · rename_i h3
+        exact absurd ⟨h3.1, h3.2⟩ hc
+      · rfl
+    rw [e]; exact h
+
+theorem mayStandFor_self : ∀ l : List Char, mayStandFor l l = true
+  | [] => rfl
+  | c :: l => by simp [mayStandFor, mayStandFor_self l]
+
+/-- **No name that a written one can denote is excluded.**
+
+題名: 書かれた名前が表しうる、どの名前についても、その書かれた名前は、それを表しうるものと判定される（大文字と小文字は区別しない）
+
+変数:
+* `written` — 書かれた名前。例: `p.raw.order\x73`
+* `name` — それが表しうる名前。例: `p.raw.orders` -/
+theorem mayStandFor_denotes {written name : List Char} (h : Denotes written name) : mayStandFor (written.map Char.toLower) (name.map Char.toLower) = true := by
+  cases h with
+  | plain _ => exact mayStandFor_self _
+  | hidden before hc after rest =>
+    rw [List.map_append, List.map_append, List.map_cons]
+    refine mayStandFor_begins ?_ _ _ _
+    unfold plainChar
+    rw [quotedChar_toLower hc]; rfl
+
 /-- 意味: 名前に、その文字だけを表すのでない文字（`plainChar` でないもの）があること。 -/
 def unsure (name : String) : Bool := name.toList.any (!plainChar ·)
 

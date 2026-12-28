@@ -385,6 +385,8 @@ reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と AS
 reading_phrase schemaQuotedChar (c : Char) : "文字{c}が、逆引用符の間にそのまま書けるかどうか" := Schema.quotedChar c
 reading_phrase schemaPlainChar (c : Char) : "文字{c}が、テーブルの名前の中で、その文字だけを表すかどうか" := Schema.plainChar c
 reading_phrase schemaUnsure (n : String) : "テーブルの名前{n}に、その文字だけを表すのでない文字があるかどうか" := Schema.unsure n
+reading_phrase schemaDenotes (a b : List Char) : "書かれた名前{a}が、名前{b}を表しうる" note "別の文字を表しうる文字があれば、その文字より前だけが確かで、後は何でもよい。" := Schema.Denotes a b
+reading_names Flowtract.Schema.mayStandFor_denotes : written => "書かれた名前", name => "表しうる名前"
 reading_phrase schemaMayStandFor (a b : List Char) : "書かれた名前{a}が、名前{b}を表しうるかどうか" note "書かれた名前の、別の文字を表しうる最初の文字より後は、何を表してもよいものとして比べる。" := Schema.mayStandFor a b
 reading_phrase readingMade (r : Adapter.Reading) : "{r}の、プロジェクトが作るテーブルとビューの名前と、それを作るものの名前の組の一覧" := Adapter.Reading.made r
 reading_phrase nodeNamesDenoted (n : Adapter.RawNode) : "{n}の名前と、それが依存するどのテーブルの名前も、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表す" := Adapter.NamesDenoted n
