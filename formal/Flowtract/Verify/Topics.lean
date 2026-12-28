@@ -184,6 +184,7 @@ def readingTopics : List (String × Topic) :=
     (Adapter.completeRunPremise, .execution),
     (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
+    (GoogleSql.Tree.stampPremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone),
     (Adapter.undeclaredExpirationPremise, .expiration),
@@ -347,6 +348,6 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
   simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
-  rcases ht with h | h <;> (rw [h]; in_topics)
+  rcases ht with h | h | h <;> (rw [h]; in_topics)
 
 end Flowtract.Verify.ModelConditions

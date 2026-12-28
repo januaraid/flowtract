@@ -1254,7 +1254,7 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       generalize hp : "create" = path at hs
       cases hs with
       | update => exact absurd hp (by decide +kernel)
-      | _ => exact List.mem_flatMap.2 ⟨t, ht, hx⟩
+      | _ => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨t, ht, hx⟩)
     exact he ▸ h2 x (hk.notes (hj.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h4)) (there_toConfirm x hx)
   · cases hs with
     | update =>

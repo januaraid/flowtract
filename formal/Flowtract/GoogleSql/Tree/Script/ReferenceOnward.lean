@@ -7,12 +7,12 @@ import Flowtract.GoogleSql.Tree.Script.Said.Returns
 The reader puts what stands behind an IF with a RETURN into the ELSE part (`onward`, `listFlow`); the written side does so by `Code.trail`. Here the two are compared by their shape: which statement stands in which branch, in which order.
 
 * `Gathers L c f`: the statements `f` were made of the written script `c`, by the ways the reader has of putting parts together (`listFlow_gathers` says so of the lists). `L` says which written statement each part without a RETURN and without a RAISE of the script's own
-  stands for; it is any relation, so nothing is presumed about it.
-* `Shaped L c f`: `c` and `f` have the same shape, place by place. No constructor speaks of `onward`.
+  stands for, which written condition the part of a branch tests, which value the part of a `CASE x` holds, and which message the part of a RAISE has; it is any relation (`Pairing`), so nothing is presumed about it.
+* `Shaped L c f`: `c` and `f` have the same shape, place by place, and what stands in a place is related by `L`: a condition, a value or a statement that belongs to another place would not be. No constructor speaks of `onward`.
 * `gathers_trail`: `Gathers L c f → Shaped L c.trail f`. `Reference.run_trail` says that every run of `c` is one of `c.trail`.
 * `Gathers.returns`, `Gathers.quits`: `returnsIn` and `quitsIn` decide of what was read exactly what `Code.returns` and `Code.quits` say of the script.
 
-What would have to be false for `gathers_trail` to fail: that `onward` puts a statement into another branch than `Code.then`, or accepts a form that `Code.then` leaves as it is, such as a RETURN in a `CASE x` with statements behind it.
+What would have to be false for `gathers_trail` to fail: that `onward` puts a statement into another branch than `Code.then`, pairs a branch with the condition of another one, or accepts a form that `Code.then` leaves as it is, such as a RETURN in a `CASE x` with statements behind it.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -25,30 +25,41 @@ def Code.single : Code → Bool
   | .skip | .return | .raise _ | .seq .. | .ifs .. | .block _ | .guarded .. | .hold .. => false
   | _ => true
 
+/-- 意味: 書かれたものと、読んだ部分の対応。中身は問わない。
+* `whole` — 文 1 つか、繰り返し 1 つと、そこから読んだ並び
+* `test` — IF か CASE の節の条件と、それを調べる部分
+* `subject` — `CASE x` の `x` と、その値を持つ部分
+* `raised` — RAISE のメッセージと、RAISE の部分 -/
+structure Pairing where
+  whole : Code → Prog Part → Prop
+  test : Expr → Part → Prop
+  subject : Expr → Part → Prop
+  raised : Option Expr → Part → Prop
+
 /-- 意味: 書かれたスクリプト `c` と、文の並び `f` が、同じ形であること。どの文がどの分岐の何番目にあるかが同じである。`L` は、文 1 つか繰り返し 1 つが、`f` のどの部分に当たるか。RETURN のあった所は、書かれた側では何もしない文になっている。 -/
-inductive Shaped (L : Code → Prog Part → Prop) : Code → Prog Part → Prop where
-  | single {c f} : L c f → Shaped L c f
+inductive Shaped (L : Pairing) : Code → Prog Part → Prop where
+  | single {c f} : L.whole c f → Shaped L c f
   | skip : Shaped L .skip .done
   | returned {a} : a.shape = .leave → Shaped L .skip (.stmt a .done)
-  | raise {e a} : Shaped L (.raise e) (.raise a .done)
+  | raise {e a} : L.raised e a → Shaped L (.raise e) (.raise a .done)
   | seq {c d f g} : Shaped L c f → Shaped L d g → Shaped L (.seq c d) (f.append g)
-  | ifs {e c d f g x y n} : Shaped L c f → Shaped L d g → Shaped L (.ifs e c d) (.ifs x y n f g .done)
+  | ifs {e c d f g x y n} : L.test e x → Shaped L c f → Shaped L d g → Shaped L (.ifs e c d) (.ifs x y n f g .done)
   | block {c f a ns} : a.shape = .close ns → Shaped L c f → Shaped L (.block c) (f.append (.stmt a .done))
   | guarded {c d f g p} : Shaped L c f → Shaped L d g → Shaped L (.guarded c d) (.guarded f p g .done)
-  | hold {n e c f a v} : a.shape = .subject v → Shaped L c f → Shaped L (.hold n e c) (.stmt a f)
+  | hold {n e c f a v} : a.shape = .subject v → L.subject e a → Shaped L c f → Shaped L (.hold n e c) (.stmt a f)
 
 /-- 意味: 書かれたスクリプト `c` から、読み取りの組み立て方で、文の並び `f` ができること。`L` は、文 1 つか繰り返し 1 つから、できるもの。途中に RETURN のある文の後の文は、`onward` でつなぐ。 -/
-inductive Gathers (L : Code → Prog Part → Prop) : Code → Prog Part → Prop where
-  | single {c f} : L c f → c.single = true → returnsIn f = false → quitsIn f = false → Gathers L c f
+inductive Gathers (L : Pairing) : Code → Prog Part → Prop where
+  | single {c f} : L.whole c f → c.single = true → returnsIn f = false → quitsIn f = false → Gathers L c f
   | skip : Gathers L .skip .done
   | «return» {a} : a.shape = .leave → Gathers L .return (.stmt a .done)
-  | raise {e a} : a.away = false → Gathers L (.raise e) (.raise a .done)
+  | raise {e a} : a.away = false → L.raised e a → Gathers L (.raise e) (.raise a .done)
   | seq {c d f g} : Gathers L c f → Gathers L d g → returnsIn f = false → Gathers L (.seq c d) (f.append g)
   | onward {c d f g h place} : Gathers L c f → Gathers L d g → returnsIn f = true → onward place g f = some h → Gathers L (.seq c d) h
-  | ifs {e c d f g x y n} : Gathers L c f → Gathers L d g → Gathers L (.ifs e c d) (.ifs x y n f g .done)
+  | ifs {e c d f g x y n} : L.test e x → Gathers L c f → Gathers L d g → Gathers L (.ifs e c d) (.ifs x y n f g .done)
   | block {c f a ns} : a.shape = .close ns → Gathers L c f → Gathers L (.block c) (f.append (.stmt a .done))
   | guarded {c d f g p} : Gathers L c f → Gathers L d g → returnsIn g = false → Gathers L (.guarded c d) (.guarded f p g .done)
-  | hold {n e c f g a v x y z} : a.shape = .subject v → Gathers L c (.ifs x y z f g .done) → Gathers L (.hold n e c) (.stmt a (.ifs x y z f g .done))
+  | hold {n e c f g a v x y z} : a.shape = .subject v → L.subject e a → Gathers L c (.ifs x y z f g .done) → Gathers L (.hold n e c) (.stmt a (.ifs x y z f g .done))
 
 /-! ### Which forms `onward` accepts, without the places -/
 
@@ -214,27 +225,27 @@ theorem then_none {c : Code} : c.returns = false → c.then none = c := by
   | «return» => intro h; cases h
   | _ => exact fun _ => rfl
 
-variable {L : Code → Prog Part → Prop}
+variable {L : Pairing}
 
 theorem Gathers.facts {c : Code} {f : Prog Part} (h : Gathers L c f) : returnsIn f = c.returns ∧ quitsIn f = c.quits := by
   induction h with
   | single _ h1 h2 h3 => exact ⟨h2.trans (single_plain h1).1.symm, h3.trans (single_plain h1).2.1.symm⟩
   | skip => exact ⟨rfl, rfl⟩
   | «return» h => simp [returnsIn, quitsIn, h, Code.returns, Code.quits]
-  | raise h => simp [returnsIn, quitsIn, h, Code.returns, Code.quits]
+  | raise h _ => simp [returnsIn, quitsIn, h, Code.returns, Code.quits]
   | seq _ _ _ ih1 ih2 => simp [returnsIn_append, quitsIn_append, ih1, ih2, Code.returns, Code.quits]
   | onward _ _ _ h ih1 ih2 =>
     have m := moves_onward h
     exact ⟨by rw [m.returns, ih1.1, ih2.1]; rfl, by rw [m.quits, ih2.2]; simp [Code.quits, ← ih1.2, m.open_]⟩
-  | ifs _ _ ih1 ih2 => simp [returnsIn, quitsIn, ih1, ih2, Code.returns, Code.quits]
+  | ifs _ _ _ ih1 ih2 => simp [returnsIn, quitsIn, ih1, ih2, Code.returns, Code.quits]
   | block h _ ih => simp [returnsIn_append, quitsIn_append, returnsIn, quitsIn, h, ih, Code.returns, Code.quits]
   | guarded _ _ _ ih1 ih2 => simp [returnsIn, quitsIn, ih1, ih2, Code.returns, Code.quits]
-  | hold h _ ih => rw [returnsIn, quitsIn, ih.1, ih.2]; simp [h, Code.returns, Code.quits]
+  | hold h _ _ ih => rw [returnsIn, quitsIn, ih.1, ih.2]; simp [h, Code.returns, Code.quits]
 
 /-- 題名: 読んだ文の並びに RETURN があると判定されるのは、書かれたスクリプトに、繰り返しの外の RETURN があるとき、かつそのときに限る
 
 変数:
-* `L` — 文 1 つと、読んだ部分の対応
+* `L` — 書かれた文、条件、CASE の値、RAISE と、読んだ部分の対応
 * `c` — 書かれたスクリプト
 * `f` — `c` から組み立てた文の並び -/
 theorem Gathers.returns {c : Code} {f : Prog Part} (h : Gathers L c f) : returnsIn f = c.returns := h.facts.1
@@ -242,7 +253,7 @@ theorem Gathers.returns {c : Code} {f : Prog Part} (h : Gathers L c f) : returns
 /-- 題名: 読んだ文の並びが後ろの文に進まないと判定されるのは、書かれたスクリプトがそうであると、形から分かるとき、かつそのときに限る
 
 変数:
-* `L` — 文 1 つと、読んだ部分の対応
+* `L` — 書かれた文、条件、CASE の値、RAISE と、読んだ部分の対応
 * `c` — 書かれたスクリプト
 * `f` — `c` から組み立てた文の並び -/
 theorem Gathers.quits {c : Code} {f : Prog Part} (h : Gathers L c f) : quitsIn f = c.quits := h.facts.2
@@ -262,7 +273,7 @@ theorem Gathers.shaped {c : Code} {f : Prog Part} (h : Gathers L c f) :
     rw [e2, m.after h3]; exact .seq (.single h1) hk
   | skip => exact ⟨.skip, fun m hk => by rw [m.after rfl]; exact .seq .skip hk⟩
   | «return» h => exact ⟨.returned h, fun m => by cases m with | stmt h1 => exact absurd h h1⟩
-  | raise h => exact ⟨.raise, fun m => by cases m with | raise h1 => rw [h] at h1; cases h1⟩
+  | raise h h2 => exact ⟨.raise h2, fun m => by cases m with | raise h1 => rw [h] at h1; cases h1⟩
   | @seq c d f g hc hd hr ih1 ih2 =>
     have hc' : c.returns = false := hc.returns ▸ hr
     have hs := ih1.1
@@ -282,21 +293,21 @@ theorem Gathers.shaped {c : Code} {f : Prog Part} (h : Gathers L c f) :
     · intro k q h m hk
       obtain ⟨g', m1, m2⟩ := (moves_onward e).trans m
       rw [then_seq, ite_eq_left hc']; exact ih1.2 m2 (ih2.2 m1 hk)
-  | @ifs e c d f g x y n hc hd ih1 ih2 =>
-    have h0 : Shaped L ((Code.ifs e c d).then none) (.ifs x y n f g .done) := .ifs ih1.1 ih2.1
+  | @ifs e c d f g x y n ht hc hd ih1 ih2 =>
+    have h0 : Shaped L ((Code.ifs e c d).then none) (.ifs x y n f g .done) := .ifs ht ih1.1 ih2.1
     refine ⟨h0, fun {k q h} m hk => ?_⟩
     have hall := m
     cases m with
     | turn h1 h2 h3 m =>
       rw [hc.returns, hd.returns] at h1
       rw [then_ifs h1, quits_then (hc.quits ▸ h2)]
-      exact .ifs ih1.1 (ih2.2 m hk)
+      exact .ifs ht ih1.1 (ih2.2 m hk)
     | ifs h1 _ =>
       have : (Code.ifs e c d).then (some k) = .seq (.ifs e c d) k := by
         conv => lhs; unfold Code.then
         rw [ite_eq_right (by rw [← hc.returns, ← hd.returns, h1]; simp)]
       rw [this]
-      exact plain (.ifs hc hd) h0 (by simp only [returnsIn, h1]; rfl) hall hk
+      exact plain (.ifs ht hc hd) h0 (by simp only [returnsIn, h1]; rfl) hall hk
   | @block c f a ns h1 hc ih =>
     have h0 : Shaped L ((Code.block c).then none) (f.append (.stmt a .done)) := .block h1 ih.1
     refine ⟨h0, fun {k q h} m hk => ?_⟩
@@ -312,15 +323,15 @@ theorem Gathers.shaped {c : Code} {f : Prog Part} (h : Gathers L c f) :
     have h0 : Shaped L ((Code.guarded c d).then none) (.guarded f p g .done) := .guarded ih1.1 h2
     refine ⟨h0, fun {k q h} m hk => plain (.guarded hc hd hr) h0 ?_ m hk⟩
     cases m with | guarded h1 _ => simp only [returnsIn, h1]; rfl
-  | @hold n e c f g a v x y z h1 hc ih =>
-    have h0 : Shaped L ((Code.hold n e c).then none) (.stmt a (.ifs x y z f g .done)) := .hold h1 ih.1
+  | @hold n e c f g a v x y z h1 hs hc ih =>
+    have h0 : Shaped L ((Code.hold n e c).then none) (.stmt a (.ifs x y z f g .done)) := .hold h1 hs ih.1
     refine ⟨h0, fun {k q h} m hk => ?_⟩
-    have ho := (Gathers.hold (n := n) (e := e) h1 hc).quits ▸ m.open_
+    have ho := (Gathers.hold (n := n) h1 hs hc).quits ▸ m.open_
     have : (Code.hold n e c).then (some k) = .seq (.hold n e c) k := by
       conv => lhs; unfold Code.then
       rw [ite_eq_right (by simpa [Code.quits] using ho)]
     rw [this]
-    refine plain (.hold h1 hc) h0 ?_ m hk
+    refine plain (.hold h1 hs hc) h0 ?_ m hk
     cases m with | stmt _ h2 _ => have := h2 ⟨v, h1⟩; simp only [turnsBack] at this; simp only [returnsIn, h1, this]; rfl
 
 /-- **The reader moves what follows a RETURN to where the reference has it.**
@@ -328,7 +339,7 @@ theorem Gathers.shaped {c : Code} {f : Prog Part} (h : Gathers L c f) :
 題名: 途中に RETURN のある、書かれたスクリプトから組み立てた文の並びは、RETURN を除いたスクリプトと同じ形である
 
 変数:
-* `L` — 文 1 つと、読んだ部分の対応
+* `L` — 書かれた文、条件、CASE の値、RAISE と、読んだ部分の対応
 * `c` — 書かれたスクリプト
 * `f` — `c` から組み立てた文の並び -/
 theorem gathers_trail {c : Code} {f : Prog Part} (h : Gathers L c f) : Shaped L c.trail f := h.shaped.1
@@ -344,7 +355,7 @@ def seqOf (code : Msg → Code) : List Val → Code
 題名: 1 つずつの文が、書かれた文から組み立てられていれば、`listFlow` が受け付ける文の並びも、書かれた文の並びから組み立てられている
 
 変数:
-* `L` — 文 1 つと、読んだ部分の対応
+* `L` — 書かれた文、条件、CASE の値、RAISE と、読んだ部分の対応
 * `code` — 構文木の文の、書かれたスクリプト
 * `read` — 文を 1 つ読むもの
 * `last` — RETURN を受け付ける所であること
@@ -377,10 +388,10 @@ def ladderOf (code : Msg → Code) (test : Msg → Expr) (els : List Val) : List
   | [] => seqOf code els
   | c :: cs => .ifs (test c.condition) (seqOf code c.body) (ladderOf code test els cs)
 
-/-- 題名: 1 つずつの文が、書かれた文から組み立てられていれば、IF と CASE の、条件と分岐の並びも、書かれた分岐から組み立てられている
+/-- 題名: 1 つずつの文が、書かれた文から組み立てられ、節の条件を調べる部分が、その節の書かれた条件に対応するなら、IF と CASE の、条件と分岐の並びも、書かれた分岐から組み立てられている
 
 変数:
-* `L` — 文 1 つと、読んだ部分の対応
+* `L` — 書かれた文、条件、CASE の値、RAISE と、読んだ部分の対応
 * `code` — 構文木の文の、書かれたスクリプト
 * `test` — 条件の節の、書かれた式
 * `read` — 文を 1 つ読むもの
@@ -391,15 +402,15 @@ def ladderOf (code : Msg → Code) (test : Msg → Expr) (els : List Val) : List
 * `cs` — 条件と、その文の並び
 * `f` — 読んだ結果 -/
 theorem ladder_gathers {code : Msg → Code} {test : Msg → Expr} {read : Bool → Msg → V (Prog Part)} {last away : Bool} {subject : Option Nat} {els : List Val} (hr : ∀ z p, read last z = .ok p → Gathers L (code z) p) :
-    ∀ {cs : List Branch} {f : Prog Part × Part}, ladder read last away subject els cs = .ok f → Gathers L (ladderOf code test els cs) f.1
-  | [], f, h => listFlow_gathers (fun z _ => hr z) (both_ok.1 h).1
-  | c :: cs, f, h => by
+    ∀ {cs : List Branch} {f : Prog Part × Part}, (∀ c ∈ cs, ∀ start value, spanOf 16 c.place = .ok start → spanIn 8 c.condition = .ok value → L.test (test c.condition) ⟨.test subject value, (start.1, value.2), away⟩) → ladder read last away subject els cs = .ok f → Gathers L (ladderOf code test els cs) f.1
+  | [], f, _, h => listFlow_gathers (fun z _ => hr z) (both_ok.1 h).1
+  | c :: cs, f, ht, h => by
     simp only [ladder] at h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨start, h1, h⟩ := bind_ok.1 h
+    obtain ⟨value, h2, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨x, hx, h⟩ := bind_ok.1 h
     cases h
-    exact .ifs (listFlow_gathers (fun z _ => hr z) (both_ok.1 hx).1) (ladder_gathers hr (both_ok.1 hx).2)
+    exact .ifs (ht c List.mem_cons_self start value h1 h2) (listFlow_gathers (fun z _ => hr z) (both_ok.1 hx).1) (ladder_gathers hr (fun c hc => ht c (List.mem_cons_of_mem _ hc)) (both_ok.1 hx).2)
 
 end Flowtract.GoogleSql.Tree.Reference

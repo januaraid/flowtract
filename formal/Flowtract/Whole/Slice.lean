@@ -31,6 +31,7 @@ The classes of the hypotheses:
   queries of one answer would make `hspoken` contradictory and this theorem empty: it has to come with a proof of `Saying.Settled` (for `readAs`: `readAs_settled`), from which `spoken_some` follows
 * premises the report prints, to be confirmed outside: `hh`, `hm`. `hh` lets anything happen in a run in which something departed that a printed sentence rules out
 * what the names and the stated assumptions of the author stand for: `hn`, `hu`, `ha`. In this pipeline one statement stands, so no reading has a name of its own and no name speaks of the state before the run
+* which table is meant: `htarget`, the target of `S` is the table that the verification is about
 * when the reader looks: `hbehind`, after the run
 
 The conclusion has the form that the general claim needs: under the name of the target stands something with columns, a reader finds something there, and whatever is found is a table that meets the requirements. It speaks of what is found and not of the statement that made it, so it can be said of an update, too. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.

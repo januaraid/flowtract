@@ -84,6 +84,54 @@ theorem Args.table_unite {tss : List (List SqlType)} {us : List Table} {t : Tabl
   refine ((ha.filter _).map _).trans (.of_eq ?_)
   simpa using unite_table (i := 0) (b := 0) hl hw h
 
+/-- **Under `same`, two calls count as equal only if every table handed over has the same rows.** The arguments of outside processing stand in a table of their own with one row
+(`Tree.call_hands`), so the calls count as equal only if the arguments are equal too, also when a table that is read has no row.
+
+題名: 同じ引数に同じ結果を返すという約束が 2 つの呼び出しを同じとみなすのは、渡した表のどれもが、順序を除いて同じ行を持つときだけである
+
+述べていないこと: 結果を決める列を選んだ約束（`Same.columns`）。選ばなかった列が結果を変えないことは、外部で確認する前提に入る。
+
+変数:
+* `c` — 契約
+* `k` — 同じ引数に同じ結果を返すという約束
+* `is` — 表ごとの列の型
+* `o` — 結果の列
+* `a`、`b` — 2 つの呼び出しの引数
+* `us`、`vs` — それぞれの呼び出しに渡した表
+* `t`、`u` — その同じ番号の表
+* `j` — その番号 -/
+theorem alike_tables {c : Contract} {k : Same} {is : List (List SqlType)} {o : List (String × SqlType)} {a b : Args} {us vs : List Table} (hf : c.form = .tables is o) (hk : k.columns = none)
+    (hu : us.length = is.length) (hv : vs.length = is.length)
+    (hw : ∀ (j : Nat) (t : Table) (ts : List SqlType), us[j]? = some t → is[j]? = some ts → ∀ r ∈ t, r.length = ts.length)
+    (hw' : ∀ (j : Nat) (t : Table) (ts : List SqlType), vs[j]? = some t → is[j]? = some ts → ∀ r ∈ t, r.length = ts.length)
+    (ha : a.rows.Perm (Form.unite 0 0 is us)) (hb : b.rows.Perm (Form.unite 0 0 is vs)) (h : c.Alike k a b) {j : Nat} {t u : Table}
+    (ht : us[j]? = some t) (hu' : vs[j]? = some u) : t.Perm u := by
+  have hr : a.rows.Perm b.rows := by
+    have h := h.2
+    have e : k.key = id := funext fun r => by simp [Same.key, hk]
+    rw [hf, e] at h
+    simpa [Form.ordered] using h
+  exact ((Args.table_unite hu hw ha ht).symm.trans ((hr.filter _).map _)).trans (Args.table_unite hv hw' hb hu')
+
+/-- 題名: 引数だけの 1 行の表を渡す 2 つの呼び出しを、約束が同じとみなすのは、引数の値がすべて同じときだけである
+
+変数:
+* `c` — 契約
+* `k` — 同じ引数に同じ結果を返すという約束
+* `is` — 表ごとの列の型
+* `o` — 結果の列
+* `a`、`b` — 2 つの呼び出しの引数
+* `us`、`vs` — それぞれの呼び出しに渡した表
+* `r`、`r'` — それぞれの引数の値の行
+* `j` — 引数の表の番号 -/
+theorem alike_arguments {c : Contract} {k : Same} {is : List (List SqlType)} {o : List (String × SqlType)} {a b : Args} {us vs : List Table} (hf : c.form = .tables is o) (hk : k.columns = none)
+    (hu : us.length = is.length) (hv : vs.length = is.length)
+    (hw : ∀ (j : Nat) (t : Table) (ts : List SqlType), us[j]? = some t → is[j]? = some ts → ∀ r ∈ t, r.length = ts.length)
+    (hw' : ∀ (j : Nat) (t : Table) (ts : List SqlType), vs[j]? = some t → is[j]? = some ts → ∀ r ∈ t, r.length = ts.length)
+    (ha : a.rows.Perm (Form.unite 0 0 is us)) (hb : b.rows.Perm (Form.unite 0 0 is vs)) (h : c.Alike k a b) {j : Nat} {r r' : Row}
+    (ht : us[j]? = some [r]) (hu' : vs[j]? = some [r']) : r = r' := by
+  simpa using alike_tables hf hk hu hv hw hw' ha hb h ht hu'
+
 namespace Clause
 
 /-- 意味: 結果のどの行も、`q` 番目の表の行 1 つの全体を最初の列に、`b` 番目の表の行 1 つの全体を次の列に、STRUCT として持つ。`widths` は、渡す表の
