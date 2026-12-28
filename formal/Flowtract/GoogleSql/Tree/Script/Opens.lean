@@ -178,6 +178,36 @@ theorem Turns.Written.plain {ws : List String} {ts : List Turn} {bs : List Block
     · exact ⟨fun b hb => ⟨h2 b (List.mem_append_left _ hb), (h3 b hb).1⟩, h2 _ (List.mem_append_right _ (.head _))⟩
     · exact ih t ht
 
+/-- The list before the first statement has one entry per table. -/
+theorem addedFirst_one {age : String → Schema.Expiry} {there : String → Option Target} (hn : ∀ n, Calls n (there n)) {ls : List Loss} {ns : List String} (hu : ns.Nodup)
+    (h : ls.map (fun x => (x.table, x.fading)) = addedFirst ns age there) : ∀ x ∈ ls, ∀ y ∈ ls, x.table.name = y.table.name → x = y := by
+  revert hu h
+  induction ns generalizing ls with
+  | nil => intro _ h x hx; rw [List.map_eq_nil_iff.1 h] at hx; cases hx
+  | cons n ns ih =>
+    intro hu h x hx y hy e
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hu
+    obtain ⟨l1, l2, rfl, h3, h4⟩ := List.map_eq_append_iff.1 (show ls.map _ = goes (age n) (there n) ++ addedFirst ns age there from h)
+    have in1 : ∀ x ∈ l1, x.table.name = n := fun x hx => ((hn n).goes (h3 ▸ List.mem_map_of_mem hx)).2.1
+    have in2 : ∀ x ∈ l2, x.table.name ∈ ns := fun x hx => by
+      have : (x.table, x.fading) ∈ addedFirst ns age there := h4 ▸ List.mem_map_of_mem hx
+      obtain ⟨m, hm, h⟩ := List.mem_flatMap.1 this
+      have e : x.table.name = m := ((hn m).goes h).2.1
+      rw [e]; exact hm
+    rcases List.mem_append.1 hx with hx | hx <;> rcases List.mem_append.1 hy with hy | hy
+    · have : l1.length ≤ 1 := by
+        have := congrArg List.length h3
+        rw [List.length_map] at this
+        rw [this]; unfold goes; cases (there n).bind fun t => (t.fading (age n)).map (t, ·) <;> simp
+      cases l1 with
+      | nil => cases hx
+      | cons a l1 => cases l1 with
+        | nil => rw [List.mem_singleton.1 hx, List.mem_singleton.1 hy]
+        | cons => simp at this
+    · exact absurd (in1 x hx ▸ e ▸ in2 y hy) h1
+    · exact absurd (in1 y hy ▸ e.symm ▸ in2 x hx) h1
+    · exact ih h2 h4 x hx y hy e
+
 /-- **A script, wherever rows go and whatever the others write.** The names of the written statements belong to the statements that were read, whatever happens; and each run of these is one of the written list.
 
 題名: スクリプトの読んだ文に、書いた並びの名前を付けることができ、行がどこで消えてもよく、ほかの者がテーブルを変えてよいどの実行も、書いた並びに許される
@@ -237,35 +267,7 @@ theorem script_free (W0 : String → World) {ws names : List String} {age : Stri
     subst b
     obtain ⟨x, hx, e1, e2⟩ := found l.table.name (by rw [a]; exact fun h => absurd (c.symm.trans h) nofun)
     rw [e2]
-    -- the list has one entry per table
-    have one : ∀ {ls : List Loss} {ns : List String}, ns.Nodup → ls.map (fun x => (x.table, x.fading)) = addedFirst ns age there → ∀ x ∈ ls, ∀ y ∈ ls, x.table.name = y.table.name → x = y := by
-      intro ls ns
-      induction ns generalizing ls with
-      | nil => intro _ h x hx; rw [List.map_eq_nil_iff.1 h] at hx; cases hx
-      | cons n ns ih =>
-        intro hu h x hx y hy e
-        obtain ⟨h1, h2⟩ := List.nodup_cons.1 hu
-        obtain ⟨l1, l2, rfl, h3, h4⟩ := List.map_eq_append_iff.1 (show ls.map _ = goes (age n) (there n) ++ addedFirst ns age there from h)
-        have in1 : ∀ x ∈ l1, x.table.name = n := fun x hx => ((hn n).goes (h3 ▸ List.mem_map_of_mem hx)).2.1
-        have in2 : ∀ x ∈ l2, x.table.name ∈ ns := fun x hx => by
-          have : (x.table, x.fading) ∈ addedFirst ns age there := h4 ▸ List.mem_map_of_mem hx
-          obtain ⟨m, hm, h⟩ := List.mem_flatMap.1 this
-          have e : x.table.name = m := ((hn m).goes h).2.1
-          rw [e]; exact hm
-        rcases List.mem_append.1 hx with hx | hx <;> rcases List.mem_append.1 hy with hy | hy
-        · have : l1.length ≤ 1 := by
-            have := congrArg List.length h3
-            rw [List.length_map] at this
-            rw [this]; unfold goes; cases (there n).bind fun t => (t.fading (age n)).map (t, ·) <;> simp
-          cases l1 with
-          | nil => cases hx
-          | cons a l1 => cases l1 with
-            | nil => rw [List.mem_singleton.1 hx, List.mem_singleton.1 hy]
-            | cons => simp at this
-        · exact absurd (in1 x hx ▸ e ▸ in2 y hy) h1
-        · exact absurd (in1 y hy ▸ e.symm ▸ in2 x hx) h1
-        · exact ih h2 h4 x hx y hy e
-    rw [one hnn first l hl x hx e1.symm]
+    rw [addedFirst_one hn hnn first l hl x hx e1.symm]
   refine ⟨Turn.allTimed ts tail, k, ⟨(Turn.allTimed_reads ..).trans hr, fun x hx => ?_, n1⟩, n2, fun n h => ?_, fun D W S A hD hA hAo hAf st C res ho hrun => ?_⟩
   · obtain ⟨a, b, c, -⟩ := n3 x hx
     exact ⟨mem a, fun n m h => ⟨mem (b n m h).1, (b n m h).2⟩, c⟩

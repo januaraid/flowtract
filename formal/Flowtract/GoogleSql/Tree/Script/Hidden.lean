@@ -34,6 +34,8 @@ theorem intoPieces_hides {st : Cutting} {hides : List String} {start : Nat} {q :
     intro p hp
     rcases List.mem_cons.1 hp with rfl | hp
     · rfl
+    rcases List.mem_cons.1 hp with rfl | hp
+    · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
 /-- **The text sees no variable of the script.**

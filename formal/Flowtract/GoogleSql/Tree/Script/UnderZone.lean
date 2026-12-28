@@ -115,6 +115,23 @@ def Meaning.under (M : Meaning) (z : Value) : Meaning :=
 /-- 意味: タイムゾーン `z` で読んだ 1950-01-01 00:00:00 の計算が、失敗しないこと。 -/
 def Meaning.OriginHolds (M : Meaning) (z : Value) : Prop := ∀ e, ¬M.Origin z (.error e)
 
+/-- What is computed apart inside a function belongs to the functions of a script (`Meaning.reading`), whose names are others.
+
+意味: GoogleSQL の関数の中に、呼び出しを囲む式とは別に計算される部分が無いこと。スクリプトの関数の中にはあってよい。 -/
+class Meaning.EngineWhole (M : Meaning) : Prop where
+  inside : ∀ f is, M.inside f is → "GoogleSQL:".toList.isPrefixOf f.name.toList = false
+
+instance (M : Meaning) [h : M.Whole] : M.EngineWhole := ⟨fun f is hi => absurd hi (h.inside f is)⟩
+
+theorem onZone_engine {f : Fn} (h : f.onZone = true) : "GoogleSQL:".toList.isPrefixOf f.name.toList = true := (Bool.and_eq_true_iff.1 h).1
+
+/-- No part inside a function is a function that depends on the zone. -/
+theorem inside_offZone (f : Fn) : f.inside.onZone = false := by
+  have : "GoogleSQL:".toList.isPrefixOf f.inside.name.toList = false := by
+    simp only [Fn.inside, String.toList_append]
+    rfl
+  unfold Fn.onZone; rw [this]; rfl
+
 /-- 意味: 型の変換の代わりになる関数が、引数の値で決まる結果だけを持つこと。引数の結果の並びに対する規則も、契約も持たない。 -/
 def Meaning.PlainCasts (M : Meaning) : Prop :=
   ∀ f : Fn, f.name ∈ ["GoogleSQL:date", "GoogleSQL:datetime", "GoogleSQL:time", "GoogleSQL:string", "GoogleSQL:timestamp", zonedText] → (∀ ps rs res, ¬M.form f ps rs res) ∧ ¬M.apart f
@@ -133,6 +150,17 @@ theorem long_ordinary {f g : Fn} (h : f.long? = some g) : f.onZone = true ∧ f.
     split
     · decide
     · exact h2
+  · cases h
+
+theorem long_engine {f g : Fn} (h : f.long? = some g) : "GoogleSQL:".toList.isPrefixOf g.name.toList = true := by
+  have hf := onZone_engine (long_ordinary h).1
+  unfold Fn.long? at h
+  split at h
+  · cases h
+    dsimp only
+    split
+    · decide
+    · exact hf
   · cases h
 
 theorem long_bucket {f g : Fn} (h : f.long? = some g) : f.bucketLong? = none := by
@@ -164,6 +192,13 @@ theorem bucket_ordinary {f g : Fn} (h : f.bucketLong? = some g) : f.onZone = tru
       rcases (this _ hm).2 with h3 | h3 <;> rw [h3] at h1 <;> cases h1.2
     cases h
     exact ⟨h1.1, h2, h2⟩
+  · cases h
+
+theorem bucket_engine {f g : Fn} (h : f.bucketLong? = some g) : "GoogleSQL:".toList.isPrefixOf g.name.toList = true := by
+  have hf := onZone_engine (bucket_ordinary h).1
+  unfold Fn.bucketLong? at h
+  split at h
+  · cases h; exact hf
   · cases h
 
 theorem castZone_ordinary {a t : Ty} {n : String} (h : castZone a t = some n) :
@@ -223,44 +258,72 @@ theorem Case.Ev.onto : ∀ {as bs : List Expr} {v res}, Each (Onto x M o r M' o'
   | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .err h1 => .err (a.ev h1)
   | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .bad h1 h2 => .bad (a.ev h1) h2
 
+theorem call_goes {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res → M'.scalar f ps t vs res) (hf : ∀ ps rs res, M.form f ps rs res → M'.form f ps rs res)
+    {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) {res} (h0 : Expr.Ev M x o r (.call f t as) res) : Expr.Ev M' x o' r' (.call f t bs) res := by
+  obtain ⟨hv, hp⟩ := into_values h
+  cases h0 with
+  | call h1 h2 h3 => exact .call h1 (h2.onto hv) (hp ▸ hs _ _ _ h3)
+  | callErr h1 h2 => exact .callErr h1 (h2.onto hv)
+  | callForm h1 h2 h3 => exact .callForm h1 (h2.onto hv) (hp ▸ hf _ _ _ h3)
+  | conn h1 h2 h3 => exact .conn h1 (h2.onto h) h3
+  | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.onto h) h3 h4
+  | ifTrue h1 h2 h3 => match bs, h with
+    | [_, _, _], ⟨a, b, _, _⟩ => exact .ifTrue h1 (a.ev h2) (b.ev h3)
+  | ifElse h1 h2 h3 h4 => match bs, h with
+    | [_, _, _], ⟨a, _, c, _⟩ => exact .ifElse h1 (a.ev h2) h3 (c.ev h4)
+  | ifErr h1 h2 => match bs, h with
+    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifErr h1 (a.ev h2)
+  | ifBad h1 h2 h3 => match bs, h with
+    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifBad h1 (a.ev h2) h3
+  | first h1 h2 => exact .first h1 (h2.onto h)
+  | caseNo h1 h2 => exact .caseNo h1 (h2.onto h)
+  | caseWith h1 h2 h3 => match bs, h with
+    | _ :: _, ⟨a, as⟩ => exact .caseWith h1 (a.ev h2) (h3.onto as)
+  | caseErr h1 h2 => match bs, h with
+    | _ :: _, ⟨a, as⟩ => exact .caseErr h1 (a.ev h2)
+  | early h1 h2 h3 h4 =>
+    obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h2
+    obtain ⟨p', h5, h6⟩ := hr.apart ⟨_, h3, h4⟩
+    exact .early h1 hb h5 h6
+
+theorem inside_values {as bs : List Expr} (h : Each (Onto x M o r M' o' r') (valueArgs as) (valueArgs bs)) (is : List Nat) :
+    Each (Onto x M o r M' o' r') (insideArgs is as) (insideArgs is bs) := by
+  have same : ∀ l : List Nat, Each (Onto x M o r M' o' r') (l.map fun i : Nat => Expr.lit (.simple "INT64") (.enum i) false 0) (l.map fun i : Nat => .lit (.simple "INT64") (.enum i) false 0) := by
+    intro l
+    induction l with
+    | nil => trivial
+    | cons a l ih => exact ⟨⟨rfl, rfl, fun h => (by cases h with | lit h => exact .lit h), fun ⟨_, h, _⟩ => by cases h⟩, ih⟩
+  have at' : ∀ {l m : List Expr}, Each (Onto x M o r M' o' r') l m → ∀ i : Nat, (l[i]? = none ∧ m[i]? = none) ∨ ∃ a b, l[i]? = some a ∧ m[i]? = some b ∧ Onto x M o r M' o' r' a b := by
+    intro l m h
+    induction h using Each.ind with
+    | nil => intro i; exact .inl ⟨by simp, by simp⟩
+    | cons a _ ih => intro i; cases i with
+      | zero => exact .inr ⟨_, _, rfl, rfl, a⟩
+      | succ i => simpa using ih i
+  have pick : ∀ l : List Nat, Each (Onto x M o r M' o' r') (l.filterMap ((valueArgs as)[·]?)) (l.filterMap ((valueArgs bs)[·]?)) := by
+    intro l
+    induction l with
+    | nil => trivial
+    | cons i l ih =>
+      rcases at' h i with ⟨h1, h2⟩ | ⟨a, b, h1, h2, h3⟩
+      · simpa only [List.filterMap_cons, h1, h2] using ih
+      · simp only [List.filterMap_cons, h1, h2]; exact ⟨h3, ih⟩
+  exact Each.app (same _) (pick is)
+
 /-- One call of the same function. -/
 theorem call_onto {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res → M'.scalar f ps t vs res) (hf : ∀ ps rs res, M.form f ps rs res → M'.form f ps rs res)
-    (ha : M.apart f → M'.apart f) {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) : Onto x M o r M' o' r' (.call f t as) (.call f t bs) := by
-  obtain ⟨hv, hp⟩ := into_values h
-  have ev : ∀ {res}, Expr.Ev M x o r (.call f t as) res → Expr.Ev M' x o' r' (.call f t bs) res := by
-    intro res h0
-    cases h0 with
-    | call h1 h2 h3 => exact .call h1 (h2.onto hv) (hp ▸ hs _ _ _ h3)
-    | callErr h1 h2 => exact .callErr h1 (h2.onto hv)
-    | callForm h1 h2 h3 => exact .callForm h1 (h2.onto hv) (hp ▸ hf _ _ _ h3)
-    | conn h1 h2 h3 => exact .conn h1 (h2.onto h) h3
-    | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.onto h) h3 h4
-    | ifTrue h1 h2 h3 => match bs, h with
-      | [_, _, _], ⟨a, b, _, _⟩ => exact .ifTrue h1 (a.ev h2) (b.ev h3)
-    | ifElse h1 h2 h3 h4 => match bs, h with
-      | [_, _, _], ⟨a, _, c, _⟩ => exact .ifElse h1 (a.ev h2) h3 (c.ev h4)
-    | ifErr h1 h2 => match bs, h with
-      | [_, _, _], ⟨a, _, _, _⟩ => exact .ifErr h1 (a.ev h2)
-    | ifBad h1 h2 h3 => match bs, h with
-      | [_, _, _], ⟨a, _, _, _⟩ => exact .ifBad h1 (a.ev h2) h3
-    | first h1 h2 => exact .first h1 (h2.onto h)
-    | caseNo h1 h2 => exact .caseNo h1 (h2.onto h)
-    | caseWith h1 h2 h3 => match bs, h with
-      | _ :: _, ⟨a, as⟩ => exact .caseWith h1 (a.ev h2) (h3.onto as)
-    | caseErr h1 h2 => match bs, h with
-      | _ :: _, ⟨a, as⟩ => exact .caseErr h1 (a.ev h2)
-    | early h1 h2 h3 h4 =>
-      obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h2
-      obtain ⟨p', h5, h6⟩ := hr.apart ⟨_, h3, h4⟩
-      exact .early h1 hb h5 h6
-  refine ⟨rfl, rfl, ev, ?_⟩
+    (ha : M.apart f → M'.apart f) (hi : ∀ is, M.inside f is → M'.inside f is ∧ (∀ ps vs res, M.scalar f.inside ps t vs res → M'.scalar f.inside ps t vs res) ∧
+      ∀ ps rs res, M.form f.inside ps rs res → M'.form f.inside ps rs res) {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) : Onto x M o r M' o' r' (.call f t as) (.call f t bs) := by
+  have hv := (into_values h).1
+  refine ⟨rfl, rfl, call_goes t hs hf h, ?_⟩
   rintro e ⟨p, h1, h2⟩
   cases h1 with
-  | extern h => exact ⟨_, .extern (ha h), ev h2⟩
+  | extern h3 => exact ⟨_, .extern (ha h3), call_goes t hs hf h h2⟩
   | call h3 h4 =>
     obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call hb h5, h6⟩
+  | inside h3 => exact ⟨_, .inside (hi _ h3).1, call_goes t (hi _ h3).2.1 (hi _ h3).2.2 (inside_values hv _) h2⟩
 
 theorem cast_onto (t : Ty) {a b : Expr} (s : Bool) (hc : ∀ v res, M.cast a.type t s v res → M'.cast a.type t s v res) (h : Onto x M o r M' o' r' a b) :
     Onto x M o r M' o' r' (.cast t a s) (.cast t b s) := by
@@ -384,7 +447,7 @@ theorem values_last {z : Expr} (hz : partOf z = none) (bs : List Expr) : valueAr
   simp [valueArgs, hz]
 
 /-- A call that names no zone, and the same call with the zone written in. -/
-theorem long_onto {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
+theorem long_onto [hW : M.EngineWhole] {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
     (h : Each (Onto x (M.under v) o r M o' r') as bs) : Onto x (M.under v) o r M o' r' (.call f t as) (.call g t (bs ++ [z])) := by
   obtain ⟨hon, hf, hl⟩ := long_ordinary hg
   obtain ⟨hv, hp⟩ := into_values h
@@ -415,8 +478,9 @@ theorem long_onto {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
     obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call (by rw [e1]; exact List.mem_append_left _ hb) h5, h6⟩
+  | inside h3 => exact absurd (onZone_engine hon) (by rw [hW.inside f _ h3]; decide)
 
-theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
+theorem long_from [hW : M.EngineWhole] {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
     (h : Each (Onto x M o' r' (M.under v) o r) bs as) : Onto x M o' r' (M.under v) o r (.call g t (bs ++ [z])) (.call f t as) := by
   obtain ⟨hon, hf, hl⟩ := long_ordinary hg
   obtain ⟨hv, hp⟩ := into_values h
@@ -464,6 +528,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
       exact ⟨p', .call hb h5, h6⟩
     · exact absurd h4 (hz.apart p)
+  | inside h3 => exact absurd (long_engine hg) (by rw [hW.inside g _ h3]; decide)
 
 /-! ## The origin of TIMESTAMP_BUCKET as one more argument -/
 
@@ -491,7 +556,7 @@ theorem operands_takeLast {z : Expr} : ∀ {bs : List Expr} {us}, Operands.Ev M 
   | _ :: _, _, .cons h1 h2 => let ⟨_, _, e, h3, h4⟩ := operands_takeLast h2; ⟨_, _, by rw [e]; rfl, .cons h1 h3, h4⟩
 
 /-- `TIMESTAMP_BUCKET` without an origin, and the same call with the origin written in. -/
-theorem bucket_onto {f g : Fn} {v : Value} (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
+theorem bucket_onto [hW : M.EngineWhole] {f g : Fn} {v : Value} (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
     (h : Each (Onto x (M.under v) o r M o' r') as bs) : Onto x (M.under v) o r M o' r' (.call f t as) (.call g t (bs ++ [z])) := by
   obtain ⟨hon, hf, hl⟩ := bucket_ordinary hg
   have hb := bucket_long hg
@@ -532,8 +597,9 @@ theorem bucket_onto {f g : Fn} {v : Value} (hg : f.bucketLong? = some g) (t : Ty
     obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call (by rw [e1]; exact List.mem_append_left _ hb) h5, h6⟩
+  | inside h3 => exact absurd (onZone_engine hon) (by rw [hW.inside f _ h3]; decide)
 
-theorem bucket_from {f g : Fn} {v : Value} (hM : M.PlainCasts) (hO : M.OriginHolds v) (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
+theorem bucket_from [hW : M.EngineWhole] {f g : Fn} {v : Value} (hM : M.PlainCasts) (hO : M.OriginHolds v) (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
     (h : Each (Onto x M o' r' (M.under v) o r) bs as) : Onto x M o' r' (M.under v) o r (.call g t (bs ++ [z])) (.call f t as) := by
   obtain ⟨hon, hf, hl⟩ := bucket_ordinary hg
   have hb := bucket_long hg
@@ -582,9 +648,10 @@ theorem bucket_from {f g : Fn} {v : Value} (hM : M.PlainCasts) (hO : M.OriginHol
       obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
       exact ⟨p', .call hb h5, h6⟩
     · exact absurd h4 (hz.apart hM p)
+  | inside h3 => exact absurd (bucket_engine hg) (by rw [hW.inside g _ h3]; decide)
 
 /-- The origin as it is written in: the text, read in the zone. -/
-theorem ZoneValue.origin {z : Expr} {v : Value} (hz : ZoneValue M x o r z v) (l : Bool) (i : Int) :
+theorem ZoneValue.origin [hW : M.EngineWhole] {z : Expr} {v : Value} (hz : ZoneValue M x o r z v) (l : Bool) (i : Int) :
     OriginValue M x o r (.call (zoneCast zonedText textTy (.simple "TIMESTAMP") false) (.simple "TIMESTAMP") [.lit textTy (.string originText) l i, z]) v := by
   have hl : (zoneCast zonedText textTy (.simple "TIMESTAMP") false).name ∉ lazyNames := by decide
   have e1 : valueArgs [.lit textTy (.string originText) l i, z] = [.lit textTy (.string originText) l i, z] := by
@@ -625,6 +692,7 @@ theorem ZoneValue.origin {z : Expr} {v : Value} (hz : ZoneValue M x o r z v) (l 
       rcases h3 with rfl | rfl
       · cases h4
       · exact absurd h4 (hz.apart p)
+    | inside h3 => exact absurd (hW.inside _ _ h3) (by decide)
 
 /-- A cast that names no zone, and the function with the zone written in. -/
 theorem zoneCast_onto {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool) (hz : ZoneValue M x o' r' z v)
@@ -642,7 +710,7 @@ theorem zoneCast_onto {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : cas
     cases h1 with
     | cast h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .call (by rw [e1]; exact List.mem_cons_self) h5, h6⟩
 
-theorem zoneCast_from {n : String} {v : Value} {t : Ty} {a b z : Expr} (hM : M.PlainCasts) (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool)
+theorem zoneCast_from [hW : M.EngineWhole] {n : String} {v : Value} {t : Ty} {a b z : Expr} (hM : M.PlainCasts) (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool)
     (hz : ZoneValue M x o' r' z v) (hp : partOf a = none) (h : Onto x M o' r' (M.under v) o r b a) :
     Onto x M o' r' (M.under v) o r (.call (zoneCast n a.type t s) t [b, z]) (.cast t a s) := by
   obtain ⟨hl, hm⟩ := castZone_ordinary hn
@@ -685,6 +753,9 @@ theorem zoneCast_from {n : String} {v : Value} {t : Ty} {a b z : Expr} (hM : M.P
       rcases h3 with rfl | rfl
       · obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h4, h2⟩; exact ⟨p', .cast h5, h6⟩
       · exact absurd h4 (hz.apart p)
+    | inside h3 =>
+      have : ∀ m ∈ ["GoogleSQL:date", "GoogleSQL:datetime", "GoogleSQL:time", "GoogleSQL:string", "GoogleSQL:timestamp", zonedText], "GoogleSQL:".toList.isPrefixOf m.toList = true := by decide
+      exact absurd (this _ hm) (by rw [show "GoogleSQL:".toList.isPrefixOf n.toList = false from hW.inside _ _ h3]; decide)
 
 /-! ## The comparison -/
 
@@ -790,7 +861,7 @@ theorem ZoneAt.settled {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.is 
       · exact .outer hv
   · cases h
 
-theorem ZoneAt.origin {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.isOrigin zc e = true) (hv : a.Holds zc v o r) (M : Meaning) (x : Ctx) : OriginValue M x o r e v := by
+theorem ZoneAt.origin {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.isOrigin zc e = true) (hv : a.Holds zc v o r) (M : Meaning) [M.EngineWhole] (x : Ctx) : OriginValue M x o r e v := by
   unfold ZoneAt.isOrigin at h
   split at h
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -964,7 +1035,7 @@ theorem columns_both {R : Expr → Expr → Prop} : ∀ {cs ds : List (Col × Ex
   | _ :: _, _ :: _, ⟨h, hs⟩ => ⟨by simp only [List.map_cons, h.1, (columns_both hs).1], ⟨h.2, (columns_both hs).2⟩⟩
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
-theorem zonedB_both {k : Bool} {zc : Col} {v : Value} : ∀ n : Nat,
+theorem zonedB_both [M.EngineWhole] {k : Bool} {zc : Col} {v : Value} : ∀ n : Nat,
     (∀ {a b : ZoneAt} {o r o' r' : Asn} (e f : Expr), ZoneRows zc v a b o r o' r' → Expr.zonedB k zc n a b e f = true →
       Onto x (M.under v) o r M o' r' e f ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → Onto x M o' r' (M.under v) o r f e)) ∧
     ∀ {a b : ZoneAt} {p p' : Asn} (s t : Scan), (∀ q, ZoneRows zc v a b p q p' q) → Scan.zonedB k zc n a b s t = true →
@@ -1010,8 +1081,9 @@ theorem zonedB_both {k : Bool} {zc : Col} {v : Value} : ∀ n : Nat,
           obtain ⟨rfl, h⟩ := h
           obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h)
           obtain ⟨k1, k2, k3⟩ := under_plain (M := M) (v := v) (Bool.not_eq_true _ ▸ hz)
-          exact ⟨call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) h5,
-            fun hM => call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) (h6 hM)⟩
+          obtain ⟨j1, j2, -⟩ := under_plain (M := M) (v := v) (inside_offZone _)
+          exact ⟨call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) (by rw [j1, j2]; exact fun _ h => ⟨h, fun _ _ _ h => h, fun _ _ _ h => h⟩) h5,
+            fun hM => call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) (by rw [j1, j2]; exact fun _ h => ⟨h, fun _ _ _ h => h, fun _ _ _ h => h⟩) (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at h
         obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h⟩ := h
         obtain ⟨h5, h6⟩ := ih.1 _ _ hr h

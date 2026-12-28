@@ -56,14 +56,24 @@ structure Meaning.Wider (M M' : Meaning) : Prop where
   pos : M'.pos = M.pos
   tvf : M'.tvf = M.tvf
   apart : M'.apart = M.apart
+  inside : ∀ f is, M.inside f is → M'.inside f is
 
 variable {M M' : Meaning}
+
+theorem Meaning.Wider.trans {M'' : Meaning} (h : M.Wider M') (h' : M'.Wider M'') : M.Wider M'' :=
+  ⟨fun _ _ _ _ _ hr => h'.scalar _ _ _ _ _ (h.scalar _ _ _ _ _ hr), h'.form.trans h.form, h'.cast.trans h.cast, h'.agg.trans h.agg, h'.win.trans h.win, h'.pos.trans h.pos, h'.tvf.trans h.tvf,
+    h'.apart.trans h.apart, fun _ _ hr => h'.inside _ _ (h.inside _ _ hr)⟩
+
+/-- No evaluation reads the moment of a meaning: with another one, exactly the same is permitted. -/
+theorem Meaning.Wider.moment (M : Meaning) (i : Nat) : M.Wider { M with moment := i } ∧ Meaning.Wider { M with moment := i } M :=
+  ⟨⟨fun _ _ _ _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩, ⟨fun _ _ _ _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩⟩
 
 theorem Apart.wider (hM : M.Wider M') {a p : Expr} (h : Apart M a p) : Apart M' a p := by
   induction h with
   | sub => exact .sub
   | operand hk _ ih => exact .operand hk ih
   | extern h => exact .extern (hM.apart ▸ h)
+  | inside h => exact .inside (hM.inside _ _ h)
   | call hm _ ih => exact .call hm ih
   | cast _ ih => exact .cast ih
   | makeStruct hm _ ih => exact .makeStruct hm ih
