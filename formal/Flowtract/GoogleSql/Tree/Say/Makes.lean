@@ -8,7 +8,7 @@ import Flowtract.GoogleSql.Tree.Script.Replace
 query makes an empty table, and that `COPY` and `CLONE` read every column of their source. It is written from the comments of `ResolvedCreateStatement`, `ResolvedCreateTableStmtBase`, `ResolvedCreateTableAsSelectStmtBase` ("The
 `<output_column_list>` matches 1:1 with the `<column_definition_list>`"), `ResolvedDropStmt` and `ResolvedAssertStmt` in the source of the analyzer.
 
-* `created`: the commands the reader makes of a CREATE TABLE are those, after the removal of a temporary table of the same name that ended with an earlier job.
+* `created`: the commands the reader makes of a CREATE TABLE are those.
 * `makes_unique`: there are no other ones.
 * `item_makes`: so it is for an item of a script; beside them the item only computes default values and checks declared keys.
 
@@ -113,9 +113,6 @@ theorem makes_unique {known : String → Option (List Limit)} {label : String} {
   | drop => cases h'; rfl
   | assert => cases h'; rfl
 
-/-- 意味: 前のジョブとともに終わった、同じ名前の一時テーブルを除くコマンド。無ければ、空。 -/
-def cleared (s : Scope) (name : String) : List Command := if s.ended.contains name then [.drop name true] else []
-
 theorem inherited_limits {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {r : ScopeTable × Scope}
     (h : s.inherited what name source cols os = .ok r) : r.1.limits = (limitsKnown s source).getD (cols.map fun _ => {}) := by
   unfold Scope.inherited at h
@@ -134,7 +131,7 @@ theorem inherited_limits {s : Scope} {what name source : String} {cols : List (S
     · cases h
     · cases h; unfold limitsKnown; rw [ht]; rfl
 
-theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => ∃ cs, r.1 = cleared s c.name ++ cs ∧ Makes (limitsKnown s) label (.create c) cs) (s.createOf c) := by
+theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => Makes (limitsKnown s) label (.create c) r.1) (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, defs, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf
   dsimp only
@@ -149,6 +146,7 @@ theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => �
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_bind fun _ hr => ?_
   clear hr
+  refine yields_bind fun _ _ => ?_
   refine yields_bind fun lims hlims => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun hshape => ?_
   have hw : written (((x0, path, scope, mode), options, defs, x3, x1, like, x2), (clone, copy), part, clus, query) = if src.isSome = true then defs.filter fun d => !Schema.reservedName d.1 else defs := by
@@ -169,7 +167,7 @@ theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => �
   · rename_i source hcl
     refine yields_ite (fun _ => nofun) fun htemp => yields_ite (fun _ => nofun) fun _ => ?_
     split
-    · refine yields_ite (fun _ => nofun) fun his => yields_bind fun y _ => yields_bind fun u _ => yields_ok ⟨_, rfl, ?_⟩
+    · refine yields_ite (fun _ => nofun) fun his => yields_bind fun y _ => yields_bind fun u _ => yields_ok ?_
       have : temp = false := by simpa using htemp
       subst this
       exact .copy (modeSaid hmode) hcl (Classical.not_not.1 his)
@@ -188,12 +186,12 @@ theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => �
         rfl
       · cases hy; exact mapV_each hlims
     split
-    · exact yields_ok ⟨_, rfl, .empty (modeSaid hmode) (tempSaid ht) hc hcl rfl⟩
+    · exact yields_ok (.empty (modeSaid hmode) (tempSaid ht) hc hcl rfl)
     · rename_i out u q
       refine yields_ite (fun _ => nofun) fun ho => ?_
-      refine yields_ite (fun hl => yields_ok ⟨_, rfl, ?_⟩) fun hl => ?_
+      refine yields_ite (fun hl => yields_ok ?_) fun hl => ?_
       · exact .rows (modeSaid hmode) (tempSaid ht) hc hcl rfl (Classical.not_not.1 ho) hlim (by simpa using hl)
-      · refine yields_ite (fun _ => nofun) fun hk => yields_ite (fun _ => nofun) fun _ => yields_ok ⟨_, rfl, ?_⟩
+      · refine yields_ite (fun _ => nofun) fun hk => yields_ite (fun _ => nofun) fun _ => yields_ok ?_
         exact .fitted (modeSaid hmode) (tempSaid ht) hc hcl rfl (Classical.not_not.1 ho) hlim (by simpa using hl) hk
 
 /-- 意味: 何も書かず、作らず、消さないコマンド。確かめるもの（ASSERT）と、結果を誰も読まない問い合わせ。 -/
@@ -231,20 +229,14 @@ theorem checks_asks {s : Scope} {r : RawStmt} {cs : List Command} (h : r.checks 
     · cases hd
 
 theorem commands_make {s s' : Scope} {place : Option String} {vars : List (Col × String)} {own : Bool} {r : RawStmt} {cs : List Command} (hr : Making s r)
-    (h : (r.told own).commands s place vars = .ok (cs, s')) : ∃ label before made, cs = before ++ made ∧ (∀ c ∈ before, ∃ n, c = .drop n true ∧ n ∈ s.ended) ∧ Makes (limitsKnown s) label r made := by
-  have clear : ∀ n, ∀ c ∈ cleared s n, ∃ n, c = .drop n true ∧ n ∈ s.ended := by
-    intro n c hc
-    unfold cleared at hc
-    split at hc
-    · rename_i he; exact ⟨n, List.mem_singleton.1 hc, by simpa using he⟩
-    · cases hc
+    (h : (r.told own).commands s place vars = .ok (cs, s')) : ∃ label, Makes (limitsKnown s) label r cs := by
   cases r with
   | create c =>
     dsimp only [RawStmt.told, RawStmt.commands] at h
     rw [show s.idle c = false from hr] at h
     obtain ⟨x, h1, h2⟩ := map_ok.1 h
-    obtain ⟨made, h3, h4⟩ := created (label := "") x h1
-    exact ⟨"", _, made, (Prod.ext_iff.1 h2).1.symm.trans h3, clear _, h4⟩
+    cases (Prod.ext_iff.1 h2).1
+    exact ⟨"", created x h1⟩
   | drop object quiet path u =>
     dsimp only [RawStmt.told, RawStmt.commands] at h
     split at h
@@ -253,19 +245,20 @@ theorem commands_make {s s' : Scope} {place : Option String} {vars : List (Col �
     cases Classical.not_not.1 ho
     split at h
     · cases h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     cases h
-    refine ⟨"", _, _, rfl, clear _, ?_⟩
+    refine ⟨"", ?_⟩
     have : quiet.getD false = decide (quiet = some true) := by rcases quiet with _ | _ | _ <;> rfl
     rw [this]
     exact .drop
-  | assert e d => cases h; exact ⟨_, [], _, rfl, fun _ h => by (cases h), .assert⟩
+  | assert e d => cases h; exact ⟨_, .assert⟩
   | _ => cases hr
 
 /-- 題名: CREATE TABLE、DROP TABLE、ASSERT の文は、解析器の答えの言うとおりのことを、ちょうど 1 度する
 
 **例えば、`CREATE TABLE t (a INT64, b STRING) AS SELECT x, y FROM u` は、問い合わせの 1 番目の列の値を `a` に、2 番目の列の値を `b` に入れる。**
 
-Beside it the item only removes a temporary table of the same name that ended with an earlier job, computes default values (which can fail) and checks declared keys.
+Beside it the item only computes default values (which can fail) and checks declared keys.
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -277,8 +270,8 @@ Beside it the item only removes a temporary table of the same name that ended wi
 * `vars` — 文が読むスクリプトの変数 -/
 theorem item_makes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : List Command × Scope} {r : RawStmt} {vars : List (Col × String)} {ddl}
     (h : it.read env s m = .ok y) (hk : it.kind = .statement ddl) (hraw : it.raw env s m = .ok (r, vars)) (hr : Making s r) :
-    ∃ tried before made asked label, y.1 = (tried ++ before ++ made ++ asked).map (fun c => (gates s it).foldr .gated c) ∧
-      (∀ c ∈ tried, Asks c) ∧ (∀ c ∈ before, ∃ n, c = .drop n true ∧ n ∈ s.ended) ∧ (∀ c ∈ asked, Asks c) ∧
+    ∃ tried made asked label, y.1 = (tried ++ made ++ asked).map (fun c => (gates s it).foldr .gated c) ∧
+      (∀ c ∈ tried, Asks c) ∧ (∀ c ∈ asked, Asks c) ∧
       Makes (limitsKnown s) label r made ∧ ∀ other, Makes (limitsKnown s) label r other → other = made := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h1 := p.steps
@@ -294,8 +287,8 @@ theorem item_makes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : Lis
   dsimp only at hz1
   have same : r.coded env s.target = r := by cases r <;> first | rfl | cases hr
   rw [same] at h3 h4
-  obtain ⟨label, before, made, rfl, hb, hm⟩ := commands_make hr h3
-  refine ⟨ks, before, made, s.keyChecks s' (before ++ made), label, ?_, checks_asks h4, hb, fun c hc => by obtain ⟨q, rfl⟩ := keyChecks_asks hc; trivial, hm, fun _ ho => makes_unique ho hm⟩
+  obtain ⟨label, hm⟩ := commands_make hr h3
+  refine ⟨ks, cs, s.keyChecks s' cs, label, ?_, checks_asks h4, fun c hc => by obtain ⟨q, rfl⟩ := keyChecks_asks hc; trivial, hm, fun _ ho => makes_unique ho hm⟩
   unfold Script.Item.behind at h2
   rw [← hz1] at h2
   cases hg : it.gate with

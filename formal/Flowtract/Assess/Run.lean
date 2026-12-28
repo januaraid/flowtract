@@ -853,7 +853,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] (targetContracts b pool t.name t.closure)), .limit k ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
-      (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
+      (GoogleSql.Tree.zonePremise ∈ T.readingPremises ∨ GoogleSql.Tree.stampPremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, (if GoogleSql.Tree.isOpenInput q.2 then .openInput else .statements) ∈ t.marks) ∧
       (T.keyed ≠ [] → .keys ∈ t.marks) ∧
@@ -1156,14 +1156,38 @@ private theorem done_good {sha : ByteArray → String} (b : Base sha) (x : Sessi
 
 private theorem sources {sha : ByteArray → String} {b : Base sha} {st : State} {u : NodeReport}
     (hu : u ∈ joinSent b.sentFor (inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)))) :
-    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
+    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse) (leaning st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
         (u.examined = true → s.examined = true) ∧ ∀ o ∈ s.obstacles, o ∈ u.obstacles) ∧
       (∀ q ∈ u.parts, ∃ s ∈ ss, q ∈ s.parts) ∧ ∀ d ∈ u.early, ∃ s ∈ ss, d ∈ s.early := by
   obtain ⟨ss, h1, h2⟩ := joinSent_sources hu
   refine ⟨ss, fun s hs => ⟨?_, (h1 s hs).2⟩, h2⟩
   obtain ⟨a, ha, k⟩ := settled_from (mem_inOrder.1 (h1 s hs).1)
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ha
-  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _).trans k⟩
+  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _ _).trans k⟩
+
+/-- 意味: 渡される診断で、列が契約の無い関数の型に頼るとされるノードは、`leaning` にある。 -/
+private theorem leans_marked {sentFor : String → Option String} {names : List String} {rs : List NodeReport} {v : NodeReport}
+    (hv : v ∈ joinSent sentFor (inOrder names (settled sentFor (assumeAll rs)))) (hm : v.leans = true) : (leaning rs).contains v.name = true := by
+  have key : ∀ w ∈ settled sentFor (assumeAll rs), w.leans = true → (leaning rs).contains w.name = true := by
+    intro w hw hl
+    unfold settled at hw
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hw
+    obtain ⟨a, ia, f, -, rfl⟩ := shareLists_from ha
+    obtain ⟨c, -, rfl⟩ := List.mem_map.1 ia
+    exact hl
+  unfold joinSent at hv
+  dsimp only at hv
+  split at hv
+  · exact key v (mem_inOrder.1 hv) hm
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hv
+  have hc := key c (mem_inOrder.1 (List.mem_filter.1 hc).1)
+  have same : ∀ ss, (c.withSent ss).name = c.name ∧ (c.withSent ss).leans = c.leans := fun ss => by
+    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl⟩
+  by_cases h : (sentFor c.name).isSome = true
+  · simp only [h, ite_true] at hm ⊢
+    exact hc hm
+  · simp only [h, ite_false, (same _).1, (same _).2, Bool.false_eq_true] at hm ⊢
+    exact hc hm
 
 /-- 題名: 渡された診断で、調べたノードのクエリが読むテーブルは、どれも、そのクエリを持つノードの宣言された依存先にあるか、増分クエリの読む自分のテーブルか、そのテーブルについての妨げが挙がっているかのどれかである
 
@@ -1220,7 +1244,7 @@ theorem early_reported {sha : ByteArray → String} (b : Base sha) (x : Session 
   obtain ⟨q', hq', e1, e2⟩ := k'.parts q hq
   refine ⟨n, hn, by rw [e, ← k'.name]; exact hw, earlier, ⟨later, a, hf, e.symm, q', hq', e1, e2⟩, fun d hd hne hself hp hm => ?_⟩
   have hd := hrec q' hq' d (e2 ▸ hd) hne hself hp hm
-  obtain ⟨o, h3, h4⟩ := ((told_early _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
+  obtain ⟨o, h3, h4⟩ := ((told_early _ _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
   exact ⟨o, ho o h3, h4⟩
 
 /-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、仮の列で調べたという妨げが挙がっている
@@ -1242,6 +1266,37 @@ theorem assumed_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
       ∀ v ∈ inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)), Tells u v :=
     fun u hu v hv => settled_tells (fun _ hu _ hv => assumeAll_tells hu hv) (mem_inOrder.1 hu) (mem_inOrder.1 hv)
   refine joinSent_tells h1 hu hv he hm (List.mem_eraseDups.2 (List.mem_append.2 (ht.imp id fun ⟨q, hq, h⟩ => List.mem_flatMap.2 ⟨q, hq, h⟩)))
+
+/-- 題名: 渡された診断で、調べたノードのクエリが読むほかのテーブルの列が、直接に、またはほかのテーブルを通して、契約の無い関数の型に頼るなら、そのことの妨げが挙がっている
+
+**No column that rests on the type a statement writes for a function without a contract is passed on unmarked.**
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `u` — その中の、調べたノードの診断
+* `q` — そのクエリの 1 つの診断
+* `v` — その中の、列が契約の無い関数の型に頼るテーブルの診断 -/
+theorem stated_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result) (hr : x.2 = .done r)
+    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.leans = true) {q : PartReport} (hq : q ∈ u.parts) (ht : v.name ∈ q.reads)
+    (hn : b.sentFor v.name = none) (hne : v.name ≠ u.name) :
+    ∃ o ∈ u.obstacles, o.feature = .matter .statedColumns ∧ o.detail = (statedObstacle v.name).detail := by
+  obtain ⟨⟨asked, pool, rfl⟩, -, -⟩ := done_good b x h r hr
+  have hv := leans_marked hv hm
+  obtain ⟨ss, h1, h2, -⟩ := sources hu
+  obtain ⟨s, hs, hq⟩ := h2 q hq
+  obtain ⟨⟨a, ha, k, k'⟩, hw, hx, ho⟩ := h1 s hs
+  obtain ⟨q', hq', -, e2⟩ := k'.parts q hq
+  have hsv : v.name ≠ a.name := by
+    rw [← k'.name]
+    rintro e
+    rcases hw with hw | hw
+    · exact hne (e.trans hw)
+    · rw [← e, hn] at hw; cases hw
+  obtain ⟨o, h3, h4, h5⟩ := told_stated (resting _) _ a (k'.examined ▸ hx he) hq' (e2 ▸ ht) hv hsv
+  obtain ⟨o', h6, h7, h8⟩ := k.obstacles o h3
+  exact ⟨o', ho o' h6, h7.trans h4, h8.trans h5⟩
 
 /-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる。ビューの前後の文だけのノードは、そのビューの診断にまとめられて現れることがある
 

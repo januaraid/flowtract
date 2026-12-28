@@ -4,8 +4,8 @@ import Flowtract.Translate.Noted
 /-!
 # Flowtract.Translate.OneJob — the nodes that send several jobs are named in the answer
 
-The theorem that begins with the script as it is written (`Translate.step_said_run`) speaks of a script that is sent as one job. `step_one_job`: every other node is named by the answer (`jobsWarning`), so that nobody takes the
-theorem to speak of it. The count is made from what the artifact declares, before any answer of the analyzer (`Adapter.RawNode.manyJobs`).
+The theorem that begins with the script as it is written (`Translate.step_told_run`) speaks of one job, and of several where the script of every one has a form of `Told`, which nothing computes yet. `step_one_job`: every node that can send
+several is named by the answer (`jobsWarning`), so that nobody takes the theorem for more than it says. The count is made from what the artifact declares, before any answer of the analyzer (`Adapter.RawNode.manyJobs`).
 -/
 
 namespace Flowtract.Translate

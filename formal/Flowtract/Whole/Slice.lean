@@ -30,6 +30,7 @@ The classes of the hypotheses:
 * what an answer says: `hsays`, that the reading of Flowtract finds in an answer only what `Says` says of it. For `saidBy`, which mentions no rule of the reader, this is proved, and so is that it says one query of one answer (`Whole/Independent.lean`); `one_table_established` is this theorem without the hypothesis
 * premises the report prints, to be confirmed outside: `hh`, `hm`. `hh` lets anything happen in a run in which something departed that a printed sentence rules out
 * what the names and the stated assumptions of the author stand for: `hn`, `hu`, `ha`. In this pipeline one statement stands, so no reading has a name of its own and no name speaks of the state before the run
+* which table is meant: `htarget`, the target of `S` is the table that the verification is about
 * when the reader looks: `hbehind`, after the run
 
 The conclusion has the form that the general claim needs: under the name of the target stands something with columns, a reader finds something there, and whatever is found is a table that meets the requirements. It speaks of what is found and not of the statement that made it, so it can be said of an update, too. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.

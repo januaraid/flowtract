@@ -89,6 +89,9 @@ theorem Sends.ran {desk : String → Desk} {ages tables : List Schema.Table} {mo
   | script h1 h2 => exact ⟨_, .script h1 h2⟩
   | operation h1 h2 h3 h4 => exact ⟨_, .operation h1 h2 h3 h4⟩
 
+/-- 意味: スクリプト `w` を、ノード `n` が、どれかの場合に実行すること。何を送るかは `Ran` が、渡された変換の送る並びであることは `Sends.ran` が述べる。 -/
+def Runs (desk : String → Desk) (tables : List Schema.Table) (n : RawNode) (w : Script) : Prop := ∃ ages moved b all, Ran desk ages tables moved n b w all
+
 /-! ## The premises of the comparison -/
 
 theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names} {target final : String} {cs : List GoogleSql.Tree.Command}

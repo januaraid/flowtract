@@ -124,9 +124,8 @@ def variesIn (ws : List Word) : Bool :=
   let ws := ws.takeWhile (!·.is "as")
   (ws.zip (ws.drop 1)).any fun x => x.1.is "not" && x.2.is "deterministic"
 
-/-- 意味: 関数を作る文 `text` の書いた、引数と結果の型。読めなければ「なし」。 -/
-def signature? (text : String) : Option WrittenTypes := do
-  let ws := wordsOf text
+/-- 意味: 関数を作る文の語の並び `ws` の書いた、引数と結果の型。読めなければ「なし」。 -/
+def signatureOf (ws : List Word) : Option WrittenTypes := do
   let n := ws.length
   match ((← afterCreateFunction ["table", "aggregate"] ws) |> pathAt) with
   | some (_, .sign '(' :: r) =>
@@ -135,6 +134,9 @@ def signature? (text : String) : Option WrittenTypes := do
       | r => paramsAt n r
     some ⟨ps, ← returnsAt n r, variesIn r⟩
   | _ => none
+
+/-- 意味: 関数を作る文 `text` の書いた、引数と結果の型。読めなければ「なし」。 -/
+def signature? (text : String) : Option WrittenTypes := signatureOf (wordsOf text)
 
 /-- 意味: 契約の述べる型 `t` が、文の書いた型に合うこと。`ANY TYPE` には、どの型も合う。 -/
 def WrittenType.Allows : WrittenType → SqlType → Prop

@@ -15,6 +15,16 @@
 
 **2 章の定理は、どれも、走査 1 つについて、同じ入力の上で述べる。** 問い合わせの全体について、書いた本体での意味が、本体の無い意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。足した関数に契約が無いこと（`case_keys`・`case_flags`・`case_marks`）も、その定理につながっていない。
 
+**これを 1 つの定理にする案**（実装者の案。まだ行っていない。`Sem.lean` を変えるので、ほかの作業と時期を合わせる）:
+
+1. `Meaning` に、本体を読むか、独立の意味を使うかを表す項目 `said : Bool := false` を足す。いまの規則 `keyed`・`keyedErr`・`grouping`・`groupingErr` に `M.said = false` を求める。製品の意味 `meaning D w node` では、いまと同じ関係になる。
+2. 同じ相互帰納の中に、`M.said = true` のときの規則を足す。GROUP BY・DISTINCT（`KeyGroups.Ev`）、集合演算（`SetGroups.Ev`）、PIVOT（`PivotGroups.Ev`）、窓関数（`Windows.Ev`）、GROUPING SETS（`GroupingSets.Ev`）の規則を、入れ子の無い形で書き、いまの定義と同じことを
+   それぞれ補題で示す。
+3. 定理: `said` を真にした意味で許される結果は、製品の意味でも許される。相互帰納で示す。ほかの規則はそのまま移り、上の 5 つでは、入力と式についての帰納の仮定に `keyedAggregate_all` などを当てる。前提は、読み取りの検査（`keysApart`・`setFits`・`pivotApart`・`windowsApart`・`groupingReasons`）が
+   木のどこでも通っていることと、足した関数に契約が無いこと（`case_keys`・`case_flags`・`case_marks`・`case_totals`）で、どちらも製品の変換から出す。
+4. 影響: `Sem.lean` の相互帰納は 150 の規則から成る。`keyed` か `grouping` の場合を持つ証明は 11 のファイルにあり、相互帰納の原理を直に使う証明は 3 つのファイル（ReferenceParts.lean、Wider.lean、Calls.lean）にある。
+
+
 ## 2. 独立の意味があるもの
 
 | 書くもの | 定義 | 独立の意味 | 定理 | 向き・残り |

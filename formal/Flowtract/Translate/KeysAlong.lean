@@ -264,6 +264,7 @@ theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {mo
 題名: 渡された変換のどのスクリプトでも、前の実行から在る行が、途中で消えも変わりもせず、外で確認する主キーを守っていれば、宣言されたキーは、在ると数える間、どの文の前でも、最後の文の後でも、テーブルの行が守っているか、実行がそこまで進まない
 
 どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`MayStand`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
+スクリプト `w` は、渡されたノードが実際に送る並び（`Sends`）のものである（`Ran`）。
 
 述べていないこと: 期限で行が消えることを書き加えた後の文の並び（`Script.commands`）と、行の写しの上で行う文。契約が宣言する外部キーを、作った直後から在るとすること。IF NOT EXISTS の付いた CREATE TABLE が書く主キー。
 成果物の文字列からキーを見つける規則に漏れが無いこと（`Adapter.declaredKeys`）。仮定することは `HoldsAlong` に挙げる。
@@ -275,9 +276,13 @@ theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {mo
 * `d` — 渡された変換 -/
 theorem step_keys_hold {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ ages tables moved b w all,
-        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
-  obtain ⟨rep, ds, cs, h1, h2, h3, -⟩ := step_passes h
-  refine ⟨rep, ds, cs, h1, h2, h3, fun raw _ _ tables moved b w _ hc => ran_along hc⟩
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+        ∀ b start outs all ms, Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
+          (∃ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
+          ∀ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+  obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_ages h
+  refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, a2, snap, sql, tables, -, -, -, -, ho⟩ := hn n hn'
+  exact ⟨raw, a1, a2, snap, sql, tables, ho, fun _ _ _ _ _ hs => ⟨hs.ran, fun _ hc => ran_along hc⟩⟩
 
 end Flowtract.Translate
