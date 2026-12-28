@@ -34,6 +34,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
   basis `statedType`, a new value `sqlAndStatedTypes` of `columnsFrom`, and the feature `examined with columns that rest on a function without an external contract` on every node that reads such a table.
+  A call with `SAFE.` before a function that needs a contract, or that is written in SQL, is listed as an obstacle of its own also where the node sends the statement that makes the function: no contract solves it.
+  A function in SQL whose body Flowtract reads is no longer listed as needing a contract when something else in the node is refused.
 - **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.
   Both change nothing about the order of the run. Until now such a target ended with 3.
 - **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a
@@ -60,6 +62,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- **More inputs are listed as having to stay the same while one statement runs** (`inputsUnchanged` in the report, topic "Inputs that one statement may read several times"). Until now only an input that the
+  query of a statement reads at two places was listed. One that is written once but may be read again and again (in a subquery, EXISTS or IN, in a step of WITH RECURSIVE) was not, although the
+  result rested on it. Now every input is listed unless it is known to be read once: by a table made of one SELECT that names one table and has no join, UNION, UNNEST, subquery or recursion.
+  Verdicts and goals do not change. For a table BigQuery stores nothing has to be done; look at external tables, views over them, wildcards and table functions.
 - **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
   the text `"true"` as `enforced` of a contract or as `quote` of a column, a hook without `sql`, a primary key with `columns: "id"`, and every other member that is read inside
   an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is

@@ -661,6 +661,8 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
     cases h; exact single fun _ => trivial
   · split at h
     · exact silent ((passOver_noted (s' := r.2) (cs := r.1) h).1)
+    split at h
+    · exact silent (Scope.beginOf_ok h).1
     obtain ⟨y, h1, rfl⟩ := map_ok.1 h
     exact createOf_applied y h1
   · exact silent (functionOf_nil r h)

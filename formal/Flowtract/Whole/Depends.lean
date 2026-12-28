@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.ZoneUse
 Three printed premises are about the environment and concern only some statements: the default time zone, the default rounding of a DATETIME that is written as text, and the keys of Cloud KMS under `SAFE.`. Here it is said of the analyzer's answer for a statement when they do **not** concern
 it. `Whole/Said.lean` proves that the premise is printed for every other statement.
 
-For the calls of functions the ground is the table made from the pages of the documentation (`GoogleSql.Tree.zoneTable`), not the lists by which Flowtract writes a zone into a call. For casts, constants, the system variable, DATETIME and the keys nothing is asked about how a zone or a prefix is written: a TIMESTAMP, a DATETIME or a function of a key that stands there at all counts. The finer tests of the
+For the calls of functions the ground is the table made from the pages of the documentation (`GoogleSql.Tree.zoneTable`), not the lists by which Flowtract writes a zone into a call. For casts, the system variable, DATETIME and the keys nothing is asked about how a zone or a prefix is written: a TIMESTAMP, a DATETIME or a function of a key that stands there at all counts. Of the constants only those do not count that are one text with its offset or zone, for which it is proved that the default has no say (`GoogleSql.Tree.zoneNamed_same`). The finer tests of the
 reading only choose between two sentences that exclude the same (`GoogleSql.Tree.zonePremise`, `stampPremise`).
 -/
 

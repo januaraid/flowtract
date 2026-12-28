@@ -28,7 +28,7 @@ theorem aggOf_never {f : Fn} (h : f.aggFails = false) {t : Core.SqlType} {a : Co
   obtain ⟨n, hn, e⟩ := among_eq (by simpa [Fn.aggFails] using h)
   rw [e] at ha
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
-  rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | (change some _ = some a at ha; cases ha; rfl)
     | exact extremeOf_never ha
@@ -54,47 +54,22 @@ theorem agg_never {D : Core.Decls} {E : Decls} {w : World} {node : String} (hw :
     exact Core.AggFn.Safe.errs hw h2 s sh.still hr (Core.AggFn.safe_of (aggOf_never h h3) rows) _ hx
   · cases h4
 
-/-- 題名: 失敗しうるとしない、位置で決まる窓関数は、書かれた文の意味で、どの行でも失敗しない。残るのは、行の番号が大きすぎることだけである
+/-- 題名: 失敗しうるとしない、位置で決まる窓関数は、書かれた文の意味で、書かれた引数に合うどの行でも失敗しない。残るのは、行の番号が大きすぎることだけである
 
 変数:
-* `D`、`w`、`node` — 宣言と契約、その世界、ノード
+* `E`、`w`、`node` — 宣言と契約、その世界、ノード
 * `f` — 窓関数。例: RANK
 * `t`、`nulls` — 結果の型と、NULL の扱いの指定
+* `as` — 呼び出しに書かれた引数。例: LAG(x, 1) の `x` と 1
 * `s` — 窓関数が 1 つの行について見るもの
-* `n` — 呼び出しに書かれた引数の数
 * `e` — 起きたエラー -/
-theorem place_never {E : Decls} {w : World} {node : String} {f : Fn} {n : Nat} (hp : f.placed = true) (h : f.placeFails n = false) {t : Ty} {nulls : String} {s : Core.Spot} (hs : ((s.rows[s.row]?).getD []).length ≤ n)
+theorem place_never {E : Decls} {w : World} {node : String} {f : Fn} {t : Ty} {nulls : String} {as : List Expr} (h : f.placeFails t nulls as = false) {s : Core.Spot} (hs : RowOf as ((s.rows[s.row]?).getD []))
     {e : Err} (he : (meaning E w node).pos f t nulls s (.error e)) : ∃ k, e = .size k := by
   obtain ⟨-, p, v, h1, he⟩ := he
-  obtain ⟨t', -, h3⟩ := Option.bind_eq_some_iff.1 h1
   have fits : p.fits ((s.rows[s.row]?).getD []) = true := by
-    simp only [Fn.placeFails, Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not, Nat.not_le] at h
-    have hn : f.among ["rank", "dense_rank", "percent_rank", "cume_dist", "row_number", "first_value", "last_value"] = true ∨ (f.among ["lag", "lead"] = true ∧ n < 2) := by
-      unfold Fn.placed Fn.rankSettled at hp
-      simp only [Fn.among, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, Bool.or_eq_false_iff] at hp h ⊢
-      grind
-    rcases hn with hn | ⟨hn, hl⟩
-    · obtain ⟨m, hm, e'⟩ := among_eq hn
-      rw [e'] at h3
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      all_goals
-        obtain ⟨g, h4, h5⟩ := Option.bind_eq_some_iff.1 h3
-        cases h4
-        first
-          | (unfold posNames.plain at h5; split at h5 <;> cases h5; rfl)
-          | (obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h5; rfl)
-    · obtain ⟨m, hm, e'⟩ := among_eq hn
-      rw [e'] at h3
-      have h0 : ((s.rows[s.row]?).getD [])[1]? = none := List.getElem?_eq_none (by omega)
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-      rcases hm with rfl | rfl
-      all_goals
-        obtain ⟨g, h4, h5⟩ := Option.bind_eq_some_iff.1 h3
-        cases h4
-        unfold posNames.plain at h5
-        split at h5 <;> cases h5
-        simp only [Core.PosFn.fits, h0]
+    unfold Fn.placeFails at h
+    rw [h1] at h
+    exact Core.PosFn.fits_of hs (by simpa using h)
   rcases he with ⟨x, hx, h4⟩ | ⟨-, h4⟩
   · cases h4
     rcases Core.PosFn.run_errs hx with ⟨-, h5⟩ | ⟨rfl, -⟩

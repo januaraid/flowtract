@@ -285,19 +285,57 @@ theorem confirmed_in_row (i : Input) (L : Project) (r : Report) (ho : outcomeWit
 (`Delivered.ReadAt`), a view being replaced by its query. The statement is the one the goals are about: a query of the formal model of the node.
 
 変数:
-* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `i` — 検証の入力
 * `r` — 報告
 * `t` — 外部の入力テーブル。例: `raw.orders`
 * `n` — 閉包のノード。例: `mart.sales`
 * `q` — そのノードの問い合わせ
 * `p`、`p'` — `t` を読む、違う 2 つの場所。例: 結合の左の中と、右の中 -/
-theorem read_twice_listed {sha : ByteArray → String} {si : Translate.StepInput} {format : Cli.Format} {toFile : Bool} (i : Input)
-    (hstep : Translate.step sha si = .done format toFile i.translation) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs)
+theorem read_twice_listed (i : Input) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs)
     (hp : ¬ (t.table.splitOn "@past:").length > 1) (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (q : GoogleSql.Core.Rel) (hq : q ∈ Translate.Delivered.plansOf n.stage)
     {p p' : List Nat} (h1 : i.translation.ReadAt t.table q p) (h2 : i.translation.ReadAt t.table q p') (hne : p ≠ p') :
     t.table ∈ i.translation.repeated ∧ ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l :=
-  have hm := Translate.read_twice_repeated hstep ht hp hn hq h1 h2 hne
+  have hm := Translate.read_twice_repeated ht hp hn hq h1 h2 hne
+  ⟨hm, inputsUnchanged_listed i r (List.ne_nil_of_mem hm)⟩
+
+/-- 題名: 副問い合わせか、再帰の段の中で読む入力は、1 度だけ書かれていても、文の中で行が変わらないことを確認する前提の一覧に、名前で入る
+
+**Every input read in a part that may be computed again and again is in the list**, though it is written once: a subquery (scalar, EXISTS, IN, ARRAY; correlated or not), the step of a recursion.
+
+変数:
+* `i` — 検証の入力
+* `r` — 報告
+* `t` — 外部の入力テーブル。例: 部品表の外部テーブル
+* `n` — 閉包のノード
+* `q` — そのノードの問い合わせ
+* `part` — `q` の中の、副問い合わせの値を足す処理か、再帰
+* `again` — その副問い合わせか、再帰の段
+* `p` — `again` の中の、`t` を読む場所 -/
+theorem read_again_listed (i : Input) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs)
+    (hp : ¬ (t.table.splitOn "@past:").length > 1) (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (q : GoogleSql.Core.Rel) (hq : q ∈ Translate.Delivered.plansOf n.stage)
+    {part again : GoogleSql.Core.Rel} {s s' : GoogleSql.Core.Site} {b : Bool} (hw : GoogleSql.Core.Rel.Within q s part s' b)
+    (hpart : (∃ k m rows, part = .apply k m again rows) ∨ ∃ u base, part = .recur u base again) {p : List Nat} (h : i.translation.ReadAt t.table again p) :
+    t.table ∈ i.translation.repeated ∧ ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l :=
+  have hm := Translate.read_again_repeated ht hp hn hq hw hpart h
+  ⟨hm, inputsUnchanged_listed i r (List.ne_nil_of_mem hm)⟩
+
+/-- 題名: ノードが依存する入力は、ノードの文が、書かれたテーブルの名前が多くても 1 つの、1 つの SELECT である場合を除いて、どれも、文の中で行が変わらないことを確認する前提の一覧に、名前で入る
+
+**Every input a statement names twice, as it is written, is in the list**, also one the plan no longer reads twice. The names are those of the resolved statement: an entry of WITH that nobody refers to counts.
+A node that sends INSERT, MERGE or several statements has no single SELECT, so every input it depends on is listed. The analyzer is given the declared dependencies only, so an input a statement names is one of them.
+
+変数:
+* `i` — 検証の入力
+* `r` — 報告
+* `t` — 外部の入力テーブル。例: `raw.orders`
+* `n` — 閉包のノード
+* `v` — ノードがビューかどうか
+* `s` — ノードの、解析器の答えから読んだ SELECT 文 -/
+theorem written_twice_listed (i : Input) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs)
+    (hp : ¬ (t.table.splitOn "@past:").length > 1) (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (hd : t.table ∈ n.dependencies)
+    (hs : ∀ v s, n.source = .single v s → 1 < s.scan.mentions.length) :
+    t.table ∈ i.translation.repeated ∧ ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l :=
+  have hm := Translate.written_repeated ht hp hn hd hs
   ⟨hm, inputsUnchanged_listed i r (List.ne_nil_of_mem hm)⟩
 
 /-- 題名: 製品の検証が終了コード 0 で終わるのは、報告の前に終わる事情が無く、検証が成立する条件がすべて満たされているとき、かつそのときに限る

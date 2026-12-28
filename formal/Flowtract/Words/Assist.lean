@@ -71,6 +71,8 @@ reading_noun vaConstInfo : "読み取った定数の項目"
   note "要件体系や証拠の宣言が名前で挙げた定数 1 つについて、名前、内容の識別値、何であるか（要件の文、前提、そのどちらでもない）。" := ConstInfo
 reading_phrase vaConstDigest (c : ConstInfo) : "{c}の内容の識別値"
   note "その宣言と、そこから参照をたどって届く宣言の全体のダイジェスト。" := c.digest
+reading_phrase vaShape (c : ConstInfo) : "{c}の述べるもの" note "要件の文、前提、そのほかのどれか。" := c.shape
+reading_phrase vaAssumptionShape (ts : List String) : "名前{ts}についての前提" := ConstShape.assumption ts
 reading_phrase vaLookup (cs : List ConstInfo) (n : Lean.Name) : "{cs}の中の、名前{n}の定数の項目（無ければ値なし）" := lookup cs n
 reading_phrase vaSystemTarget (s : System) : "{s}が対象とする最終テーブルの名前" := s.target
 reading_phrase vaSystemTitle (s : System) : "{s}の表題" := s.title
