@@ -172,6 +172,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
+import Flowtract.GoogleSql.Tree.Script.ReferenceChain
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
@@ -334,6 +335,7 @@ import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
+import Flowtract.Translate.ColumnsBefore
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong

@@ -41,11 +41,13 @@
 | ほかの文 | 断る |  |
 <!-- forms end -->
 
-「渡された変換について済」の定理の前提: 1 つのジョブであること。スクリプトがテーブルの写しで働かないこと（警告 `works_on_copy` に載らないこと）。書かれたスクリプトの周りで期限によって消える行（`World.gone`）が、期限のあるテーブルの、期限を過ぎた行であること（`Overdue`。写しで働きうるノードでは、消える行の無いこと）。読むだけのテーブルの行は、前のノードの書いたものも、入力も、文の読む時点で期限を過ぎていれば欠けていてよく、前から在る対象のテーブルの行も、期限を過ぎれば消えてよい（`Aged`）。前の文より早い時刻が、後の文に与えられないこと。前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`。読むだけの入力は、文と文の間に変わってよい）。1 つの文を 1 つの文として読んだこと。書かれたスクリプトの時刻と外の答えが、製品の 1 つの世界のものであること。
+「渡された変換について済」の定理の前提: 1 つのジョブであること（下の `step_told_run` と `step_shown_run` は、いくつものジョブについても述べる）。スクリプトがテーブルの写しで働かないこと（警告 `works_on_copy` に載らないこと）。書かれたスクリプトの周りで期限によって消える行（`World.gone`）が、期限のあるテーブルの、期限を過ぎた行であること（`Overdue`。写しで働きうるノードでは、消える行の無いこと）。読むだけのテーブルの行は、前のノードの書いたものも、入力も、文の読む時点で期限を過ぎていれば欠けていてよく、前から在る対象のテーブルの行も、期限を過ぎれば消えてよい（`Aged`）。前の文より早い時刻が、後の文に与えられないこと。前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`。読むだけの入力は、文と文の間に変わってよい）。1 つの文を 1 つの文として読んだこと。書かれたスクリプトの時刻と外の答えが、製品の 1 つの世界のものであること。
 読むビューが、書くテーブルに依存しないこと（`World.Still`）。パイプラインが、どの選び方でも失敗しえないこと（変換からは出ない。検証の成立からは、枝を選んだ後の実行についてだけ導いてある（`verified_branches`）。書かれたスクリプトの実行の選ぶ世界について導くことは、残っている）。
 結論に例外は無い。検証の対象にした文の並びが失敗しえないなら、書かれたスクリプトの成功する実行はどれもその並びに許され、書かれたスクリプトは失敗しない。書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（`Outcome.unknown`）は、成功にも失敗にも数えず、何も述べない。
 ブロック、必ず失敗するハンドラー、`CASE x WHEN`、いくつもの変数の `SET`、検査の付く文、関数、繰り返し、トランザクション、`RETURN` についても、同じ結論を、渡された変換のノードについて証明した（`step_told_run`。ビューについての前提と、読み書きする名前を変換から求めたものは `step_shown_run`）。
 入力、前のノード、前から在る対象のテーブルの行が、文と文の間に期限で消える実行も含む（`step_told_run`、`step_shown_run` の始まりは `Scene.first F O`。前から在るテーブル `O` は行を失いうるので、`AtPlace.since O` で述べる）。ただし、読んだものが `Told`（`Said/Told.lean`）の形であることが前提で、渡された変換がその形を持つことは証明していない。だから、上の表では「条件を仮定して済」のままである。`EXECUTE IMMEDIATE`、`CALL`、`SET @@time_zone`、列を変える `ALTER`、`CREATE PROCEDURE`、本体が必ず失敗する `WHILE` は、`Told` に入っていない。
+ノードがいくつものジョブを送るとき: どのジョブも `Told` の形で、ジョブの間が `Between` でつながるなら、書かれたジョブを順に行う成功する実行（`Chained`）はどれもノードの並びに許され、どのジョブも失敗しない（`jobs_permit`、`step_told_run` と `step_shown_run` の 2 つ目の部分）。ジョブの間では、開いたままのトランザクションが取り消され、行が期限で消えてよく、変数、一時テーブル、一時関数は残らない。`Between` を満たすものは、トランザクションを開いたまま終わらないどのジョブの後にもある（`between_some`）。
+これに入らないのは、後のジョブが、前のジョブの一時テーブルと同じ名前のテーブルを作るものである（前のジョブで使い終えた名前は、後のジョブの書けない名前になる）。変換は、この形も受け付ける。
 `ROLLBACK` のあるスクリプトでは、行の控えの名前（`heldName`）を持つテーブルが前から無いことも前提で、変換は確かめていない。
 スクリプトの文のノードの名前が、前のノードの名前と違うことは、前提ではない。変換が、プロジェクトのノードについて確かめる（`Stages.signed`、`step_lines_run`）。通らないのは、ほかのノードの名前に `@` と番号（か `@after@` と番号）を付けた名前のノードだけである。
 
@@ -74,7 +76,7 @@
 | `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済\* | |
 | `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済\* | 条件は、`x` を入れた変数と `v` の比較。葉は `hold_matched` と `choice_matched`、`x` を読んだ文の条件は `Keeps`（検査は `keepsB`） |
 | `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済\* | |
-| `RETURN`（後に行う文が無いものと、IF か、x の無い CASE の THEN の側で終わるもの） | `Shape.leave` | 済\* | 一番外側だけ。書かれた側は `Code.trail`、読む側は `onward` が、後の文を ELSE の側に移す（`run_trail`、`told_returned`）。読む側の組み立て方が、書かれた側の `Code.trail` と同じ形になることは `gathers_trail` と `listFlow_gathers`、`ladder_gathers`。ELSE の側だけが RETURN で終わるもの、ブロックと `CASE x` の中で後ろに文のあるもの、続く道が 2 つあるものは、断る（証明した形が無い）。`CASE x` のどの道も RETURN か RAISE に着くなら、IF の成り立つ側の終わりに書ける。繰り返しの中と、ハンドラーの文の中も断る（ハンドラーで守られた側では、後ろに文が無ければ受け付ける）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
+| `RETURN`（後に行う文が無いものと、IF か、x の無い CASE の THEN の側で終わるもの） | `Shape.leave` | 済\* | 一番外側だけ。書かれた側は `Code.trail`、読む側は `onward` が、後の文を ELSE の側に移す（`run_trail`、`told_returned`）。読む側の組み立て方が、書かれた側の `Code.trail` と同じ形になることは `gathers_trail` と `listFlow_gathers`、`ladder_gathers`（場所だけでなく、条件、`CASE x` の値、RAISE のメッセージ、文が、書かれたものに対応することを含む。対応そのものは `Pairing` の仮定で、`Told` を計算するときに与える）。ELSE の側だけが RETURN で終わるもの、ブロックと `CASE x` の中で後ろに文のあるもの、続く道が 2 つあるものは、断る（証明した形が無い）。`CASE x` のどの道も RETURN か RAISE に着くなら、IF の成り立つ側の終わりに書ける。繰り返しの中と、ハンドラーの文の中も断る（ハンドラーで守られた側では、後ろに文が無ければ受け付ける）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済\* | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`）。抜ける所で何も読まないことは `leave_empty` と `out_rests`。どの回も、同じ書かれた条件と本体を読んだものであることは、前提で、渡された変換については、まだ述べていない |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済\* | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済\* | 同上 |
@@ -225,7 +227,7 @@
 | `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `each_matched`、`unturned_matched`、検査は `filled?`（`Said/Loops.lean`）、`Tree.for_round` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
 | キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
-| 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told` | P1-7 の担当 |
+| 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told`、`alter_exact`。文の前の列が報告の挙げる列であることは `step_columns_before`、`known_schema_of_run` | P1-7 の担当 |
 | 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Matched.tables` は、場所の並びに 1 つの意味を選ばせる | P1-7 の担当 |
 | 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |

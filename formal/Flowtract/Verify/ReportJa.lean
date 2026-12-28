@@ -510,6 +510,11 @@ def limitTemplate : Template where
   en := ["If the table ", " is there before the run, its columns, and the fields and elements inside them, have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; no other column, field or element has one."]
   ja := ["表 ", " が実行の前に在るなら、その列と、列の中の項目と要素の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列、項目、要素には、制限が無い。"]
 
+/-- 意味: ALTER TABLE が当てにする、前からあるテーブルの長さと NOT NULL についての前提（`GoogleSql.Tree.exactNote`）。入る名前は、テーブル。 -/
+def exactTemplate : Template where
+  en := ["If the table ", " is there before the run, its columns have exactly the lengths that the statements creating it write, and NOT NULL exactly where those statements write it, no less strict either: whether BigQuery accepts an ALTER TABLE of this node depends on it."]
+  ja := ["表 ", " が実行の前に在るなら、その列の長さは、表を作る文が書くものとちょうど同じで、NOT NULL は、その文が書く列だけに、書かれたとおりに在る（書かれたものより緩くもない）。このノードの ALTER TABLE を BigQuery が受け付けるかどうかが、これで決まる。"]
+
 /-- 意味: 前からあるテーブルの既定の丸め方についての前提（`GoogleSql.Tree.modeNote`）。入る名前は、テーブルと、丸め方。 -/
 def modeTemplate : Template where
   en := ["If the table ", " is there before the run, its default rounding mode is ", ", which the statements creating it write: a column that a later statement adds takes it."]
@@ -782,7 +787,7 @@ statement that is passed over, and that of a table that demands a partition filt
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, exactTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, hookTemplate, bodyTemplate, closedBodyTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

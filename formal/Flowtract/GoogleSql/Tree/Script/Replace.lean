@@ -540,4 +540,34 @@ theorem alter_told {s : Scope} {place : Option String} {name : String} {quiet : 
       rw [ite_eq_right hs]
       exact ⟨_, _, _, List.mem_append_right _ List.mem_cons_self⟩
 
+/-- **A length or NOT NULL that decides about the statement is asked for as it is written.** It would be false if an ALTER that takes NOT NULL away, or changes a type or a length, were read on a table from before the run
+with nothing in the answer but the sentence that its limits are not stricter.
+
+題名: 前から在る対象のテーブルの、型か長さを変えるか、NOT NULL を外す ALTER を読んだら、列の長さと NOT NULL が作成の文の書くものとちょうど同じであることを外で確認する前提の文が、記録にある
+
+変数:
+* `s` — 文の前に見えるもの
+* `r` — 読んだ文と、その後に見えるもの
+* `t` — 文の前のテーブル。この実行のスクリプトが作ったものではない
+* `actions` — 操作。例: `ALTER COLUMN code SET DATA TYPE STRING(20)`
+* `a` — そのうち、列のいまの制限によって失敗しうるもの -/
+theorem alter_exact {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
+    (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) (hm : t.made = false) (hn : name = s.target)
+    {a : RawAction} (ha : a ∈ actions) (hl : a.asksLimits = true) : exactNote name ∈ r.2.notes := by
+  unfold Scope.alterOf at h
+  simp only [ht] at h
+  obtain ⟨keys, -, h⟩ := bind_ok.1 h
+  split at h
+  · cases h
+  obtain ⟨⟨cs, seen⟩, -, h⟩ := bind_ok.1 h
+  dsimp only at h
+  split at h
+  · cases h
+  injection h with h
+  subst h
+  have e : t.name = name := by simpa using List.find?_some ht
+  refine List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_right _ ?_))
+  have h1 : actions.any (·.asksLimits) = true := List.any_eq_true.2 ⟨a, ha, hl⟩
+  simp [ScopeTable.exactNotes, hm, e, ← hn, h1]
+
 end Flowtract.GoogleSql.Tree
