@@ -147,7 +147,7 @@ theorem Scan.off : ∀ (s : Scan) {x x' : Ctx}, Clear N s.uses → Ctx.Off M N x
   | .aggregate hd i ks as, _, _, c, h => by
     unfold Scan.uses at c; exact aggregate_same hd (Scan.off i c.left h) (Computed.off ks c.right.left h) (Aggs.off as c.right.right h)
   | .grouping hd i ks as gs cs b, _, _, c, h => by unfold Scan.uses at c; exact grouping_same hd i ks as gs cs (Scan.off b c h)
-  | .keyed hd s b, _, _, c, h => by unfold Scan.uses at c; exact keyed_same hd s (Scan.off b c h)
+  | .keyed hd s b, _, _, c, h => by unfold Scan.uses at c; exact keyed_same hd s (Scan.off b c.right h)
   | .analytic hd i gs, _, _, c, h => by unfold Scan.uses at c; exact analytic_same hd (Scan.off i c.left h) (Groups.off gs c.right h)
   | .setOp hd k is, _, _, c, h => by unfold Scan.uses at c; exact setOp_same hd k (Inputs.off is c h)
   | .array hd i as es off on out, _, _, c, h => by

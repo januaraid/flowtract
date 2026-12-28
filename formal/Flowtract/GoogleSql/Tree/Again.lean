@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.ArrayOn
-import Flowtract.GoogleSql.Tree.Script.Translate
+import Flowtract.GoogleSql.Tree.Build
 
 /-!
 # Flowtract.GoogleSql.Tree.Again — a join with an item that may be computed again
@@ -21,11 +21,21 @@ namespace Flowtract.GoogleSql.Tree
 
 /-! ## What a tree uses -/
 
-/-- 意味: 木が使うもの。関数、`WITH` の名前、`TABLESAMPLE`。 -/
+/-- 意味: 木が使うもの。関数、`WITH` の名前、`TABLESAMPLE`、書き直せなかった結合。 -/
 inductive Use where
   | fn (f : Fn)
   | name (n : String)
   | sample
+  | fixed
+
+/-- 意味: `Tree.AgainPass` が書いた走査の印。`.keyed` の先頭に付く。`fixed` は、書き直せなかった結合。 -/
+def Head.marked (h : Head) (fixed : Bool) : Head := { h with notes := (if fixed then "$fixed" else "$again") :: h.notes }
+
+/-- 意味: `Tree.AgainPass` が書いた走査か。 -/
+def Head.isMarked (h : Head) : Bool := h.notes.head? = some "$again" || h.notes.head? = some "$fixed"
+
+/-- 意味: 書き直せなかった結合か。 -/
+def Head.isFixed (h : Head) : Bool := h.notes.head? = some "$fixed"
 
 mutual
 /-- 意味: 式の値に関わる、式の中の関数と `WITH` の名前の一覧。 -/
@@ -80,7 +90,8 @@ def Scan.uses : Scan → List Use
   | .project _ cs i => i.uses ++ Computed.uses cs
   | .join _ _ l r on _ => l.uses ++ (r.uses ++ Expr.uses? on)
   | .aggregate _ i ks as => i.uses ++ (Computed.uses ks ++ Aggs.uses as)
-  | .grouping _ _ _ _ _ _ b | .keyed _ _ b => b.uses
+  | .grouping _ _ _ _ _ _ b => b.uses
+  | .keyed h _ b => (if h.isFixed then [.fixed] else []) ++ b.uses
   | .analytic _ i gs => i.uses ++ Groups.uses gs
   | .setOp _ _ is => Inputs.uses is
   | .array _ i as _ _ on _ => Scan.uses? i ++ (Exprs.uses as ++ Expr.uses? on)
@@ -99,6 +110,7 @@ def Scan.varies (vol : Fn → Bool) (V : List String) (s : Scan) : Bool := s.use
   | .fn f => vol f
   | .name n => V.contains n
   | .sample => true
+  | .fixed => false
 
 /-! ## The table of the join -/
 
