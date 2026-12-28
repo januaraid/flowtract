@@ -1,7 +1,8 @@
 /* The shell of the catalog page. It starts the WebAssembly module made from the Lean definitions (formal/Flowtract/Viewer),
  * sends it every event with the way to its element, puts its answer into the page and carries out its commands. What is
- * shown, what can be chosen and what a choice does is decided there; nothing is decided here. Text of the data enters the
- * page as text nodes and attribute values only. */
+ * shown, what can be chosen and what a choice does is decided there. One thing is decided here, because only the browser knows
+ * the places of the elements: which one counts as the place being read when the page is laid out anew (line). Text of the data
+ * enters the page as text nodes and attribute values only. */
 (function () {
   'use strict';
   var MATH = 'http://www.w3.org/1998/Math/MathML', enc = new TextEncoder(), dec = new TextDecoder();
@@ -55,6 +56,15 @@
   }
   function node(p) { return p.reduce(function (e, i) { return e && e.childNodes[i]; }, root); }
   function top(e) { return e && e.isConnected ? e.getBoundingClientRect().top : null; }
+  /* The first block of the text that begins in sight, below the header and the table of contents; where none does, the
+     innermost one that the upper edge of the reading area meets. */
+  function line(e) {
+    var y = Math.max.apply(null, Array.prototype.map.call(document.querySelectorAll('.top, nav.toc'), function (c) { return c.getBoundingClientRect().bottom; }));
+    var k = e && Array.prototype.find.call(e.querySelectorAll('*'), function (c) { var b = c.getBoundingClientRect(); return b.height && b.top >= y && getComputedStyle(c).display !== 'inline'; });
+    if (k && top(k) < window.innerHeight) return k;
+    while (e && (k = Array.prototype.find.call(e.children, function (c) { return c.getBoundingClientRect().bottom > y; }))) e = k;
+    return e;
+  }
 
   /* ----- the commands ----- */
   function keep(tab, k, v) { try { (tab ? sessionStorage : localStorage).setItem(k, v); } catch (e) { /* the browser keeps nothing */ } }
@@ -96,10 +106,11 @@
   function put(which, b) { var at = X.buffer(which, b.length); new Uint8Array(X.memory.buffer, at, b.length).set(b); }
   function turn(m, bytes, event) {
     put(0, enc.encode(JSON.stringify(m))); if (bytes) put(1, bytes);
-    var at = X.step(), r = JSON.parse(dec.decode(new Uint8Array(X.memory.buffer, at, X.length()))), q = r.q, y = null;
+    var at = X.step(), r = JSON.parse(dec.decode(new Uint8Array(X.memory.buffer, at, X.length()))), q = r.q, y = null, l = null, ly;
     if (q.d && event) event.preventDefault();
     if (q.h) held = node(q.h);
     if (q.m) y = top(held);
+    if (q.r) { l = line(node(q.r)); ly = top(l); }
     patch(root, r.p);
     if (document.body.className !== q.b) document.body.className = q.b;
     document.documentElement.style.setProperty('--side', q.w + 'px');
@@ -108,6 +119,7 @@
       var b = held.getBoundingClientRect(), s = document.getElementById('panel');
       turn({ e: 'held', before: Math.round(y), top: Math.round(b.top), bottom: Math.round(b.bottom), sheet: getComputedStyle(s).position === 'fixed' ? Math.round(s.getBoundingClientRect().top) : null });
     }
+    if (l && l.isConnected) turn({ e: 'moved', before: Math.round(ly), top: Math.round(top(l)) });
     q.c.forEach(function (c) { DO[c[0]].apply(null, c.slice(1)); });
   }
   /* An event during a turn (the browser reports the loss of the keyboard while an element is removed) waits for its end; the way

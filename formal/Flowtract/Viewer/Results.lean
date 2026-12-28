@@ -1400,8 +1400,8 @@ theorem premise_warned (c : Ctx) (D : Delta) (r : Req) (s : String) (hs : s = "i
   unfold reqDiff; dsimp only
   simp only [hp]
   split
-  · exact List.mem_append_left _ (List.mem_append_right _ (.head _))
-  · iterate 7 refine List.mem_append_left _ ?_
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (.head _)))
+  · iterate 8 refine List.mem_append_left _ ?_
     exact List.mem_append_right _ (.head _)
 
 /-- 題名: 差分の概要の「関係する要件」の件数には、入力テーブルの宣言か外部の処理の契約が変わった要件が、すべて入っている

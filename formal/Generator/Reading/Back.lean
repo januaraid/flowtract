@@ -215,15 +215,23 @@ partial def unquote (cs : Txt) : Option String := do
   | '"' :: r => go r ""
   | _ => none
 
-/-- Tries one of several meanings; the reason is kept for the report. -/
-def attempt {α : Type} (act : B α) : B (Except String α) := do
+/-- Tries one of several meanings; the reason is kept for the report. It stays a message (which carries its own
+context) and is written out only by who reports it: most tries fail, their reasons hold whole terms, and all but the
+last are thrown away. Writing them out here took most of the time and of the budget of the readings. -/
+def attempt {α : Type} (act : B α) : B (Except MessageData α) := do
   let s ← (Meta.saveState : MetaM Meta.SavedState)
   let st ← get
   try return .ok (← act) catch ex =>
-    let m ← ex.toMessageData.toString
     (s.restore : MetaM Unit)
     set st
-    return .error m
+    return .error ex.toMessageData
+
+/-- The text a message begins with, without writing out the terms in it. -/
+partial def beginning : MessageData → String
+  | .withContext _ m | .withNamingContext _ m | .nest _ m | .group m | .tagged _ m => beginning m
+  | .compose a b => let s := beginning a; if s.isEmpty then beginning b else s
+  | .ofFormatWithInfos f => f.fmt.pretty
+  | _ => ""
 
 def knowing {α : Type} (f : Fact) (act : B α) : B α := withReader (fun s => { s with facts := f :: s.facts }) act
 def holding {α : Type} (e : Expr) (act : B α) : B α := if Fact.useful e then knowing (.holds e) act else act
@@ -322,12 +330,12 @@ partial def phraseEntry (t : Tree) (ks : List Tree) (ty : Option Expr) : B Expr 
   if es.isEmpty then refuse "words that are in no phrase of the dictionary"
   let one (e : Entry) : B Expr := entryB e ks ty
   if es.size == 1 then return ← one es[0]!
-  let mut why := ""
+  let mut why := m!""
   for e in es do
     match ← attempt (one e) with
     | .ok x => return x
     | .error m => why := m
-  refuse s!"words whose types fit no phrase of the dictionary ({why})"
+  throwError m!"words whose types fit no phrase of the dictionary ({why})"
 
 /-- The term of a phrase with these parts. -/
 partial def entryB (e : Entry) (ks : List Tree) (ty : Option Expr) : B Expr := do
@@ -359,12 +367,12 @@ partial def introB (line : String) (t : Tree) : B Expr := do
   let .node r ks := t | refuse "words that introduce no value"
   let es := (← read).vocabulary.intros.filter fun e => e.introduces == line && ruleKey e.rule == ruleKey r
   if es.isEmpty then refuse "words that introduce no value"
-  let mut why := ""
+  let mut why := m!""
   for e in es do
     match ← attempt (entryB e (kidList ks) none) with
     | .ok x => return x
     | .error m => why := m
-  refuse s!"words whose types fit nothing that introduces a value ({why})"
+  throwError m!"words whose types fit nothing that introduces a value ({why})"
 
 partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
   let s ← read
@@ -552,13 +560,13 @@ partial def codomain (ty : Option Expr) (xs : Array Expr) : B (Option Expr) := d
 partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tree × β)) (ordered prop : Bool)
     (ty : Option Expr) (body : β → Expr → B Expr) : B Expr := do
   let env ← getEnv
-  let mut why := ""
+  let mut why : Option MessageData := none
   for (c, m) in (← read).vocabulary.matchers do
     if m.discrs != ds.length || m.alts != bs.length then continue
     -- words that do not say "the first that applies" are no case distinction whose branches
     -- can overlap
     if m.overlaps && !ordered then
-      why := "branches that can overlap, read as if they could not"
+      why := some m!"branches that can overlap, read as if they could not"
       continue
     let some ci := env.find? c | continue
     let r ← attempt do
@@ -633,8 +641,8 @@ partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tr
       return e
     match r with
     | .ok e => return e
-    | .error m => if why.isEmpty || why.startsWith "another" then why := m
-  refuse s!"a case distinction that is in no definition of the catalog ({why})"
+    | .error m => if why.all fun w => (beginning w).startsWith "another" then why := some m
+  throwError m!"a case distinction that is in no definition of the catalog ({why.getD m!""})"
 
 /-- `a ∧ b`, `a → b`: what `a` says of tables and rows counts in `b`. -/
 partial def joined (a b : Tree) : B (Expr × Expr) := do

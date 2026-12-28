@@ -30,7 +30,7 @@ theorem address_shows (c : Ctx) (n : Nat) (r : Req) (cond : Option Nat) (D : Del
     (c.P.reqs[n]? = some r → c.P.delta = some D → (c.content (.change n)).2 = reqDiffPage c D r) ∧
     (c.P.delta = some D → (c.content .diff).2 = diffPage c D) ∧
     (c.content (.decl name)).2 = c.declPage name ∧ (c.content (.overview s)).2 = c.projectPage ∧
-    (c.content .reqs).2 = reqsPage c.P := by
+    (c.content .reqs).2 = reqsPage c.P (c.kept ONLY) := by
   refine ⟨fun h => ?_, fun h hd => ?_, fun hd => ?_, rfl, rfl, rfl⟩
   · simp only [Ctx.content, h]
   · simp only [Ctx.content, h, hd]
