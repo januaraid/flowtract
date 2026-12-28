@@ -4,6 +4,7 @@
 
 次の表は、`Flowtract.Translate.formsTable` から作る（`formal/scripts/WriteTables.lean`）。読み取りの、スクリプトの部分の構成子（`Shape`、`Control.Prog`）のどれにも、形が付いていて、構成子を足すと、形を決めるまでビルドが通らない。
 `formal/scripts/verify.sh commit` が、この文書の表と比べる。「渡された変換について済」は、`step_said_run` の受け付ける場所と同じであることを証明している（`partRole_form`）。そのほかの状態は、手で書いたものである。
+どの形の「済」にも、下の「どの形にも付く条件」が付く。
 
 <!-- forms -->
 | 形 | 状態 | 条件か、足りないもの |

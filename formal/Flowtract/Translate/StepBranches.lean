@@ -21,6 +21,7 @@ open Flowtract.GoogleSql.Tree (Part Scope State Tables Item Helpers)
 
 意味: `L` が、行が期限で消えうるテーブルで、`ks` が、読んだ文 `cmds` のそれぞれの、検証の対象にした並び `all` の中の番号であること。
 * `rises`、`inside`、`each` — 番号は、`cmds` の文ごとに 1 つあり、順に増える
+* どの番号が、どの文のものかは、この述語だけでは決まらない。読んだ文の番号が `ks` の中にあり、順に増え、その番号の意味で `KeepsLines` が成り立つことは、`step_lines_run` が述べる
 * `tables` — `known` なら、`cmds` の書くテーブルで、ノードの設定、文、宣言のどれかが期限を与えるもの（`Lapses`）は、どれも `L` に入る。`known` は、スクリプトがテーブルの写しで働かないと分かっていること -/
 structure LossPlaces (ages : List Schema.Table) (raw : RawNode) (fades : List String) (update : Bool) (cmds all : List GoogleSql.Tree.Command) (known : Prop) (L : String → Prop) (ks : List Nat) : Prop where
   rises : ks.Pairwise (· < ·)
@@ -31,7 +32,7 @@ structure LossPlaces (ages : List Schema.Table) (raw : RawNode) (fades : List St
 /-- **The rows that can be gone behind a statement**: any row that is old enough at the moment when the list that is verified lets it go, before the next statement.
 
 意味: 文の意味ごとの、その文の後、次の文までに消えていてよい行 `G` が、期限によるものであること。`G` は、変数の値を持つテーブルの行を含まない。番号 `ks` の指す、読んだ文のそれぞれの意味で、`G` の許す行は、`L` のテーブルのもので、
-その文と次の読んだ文の間に、`all` が、そのテーブルの消えうる行を消す所があれば、その時点の世界 `W` で、期限を過ぎていると言える（`GoogleSql.Tree.MayGo`、`GoogleSql.Tree.Fading.May`）。`names` は、`all` の文のそれぞれの名前、`M` は、その名前のノードの意味。 -/
+`G` は、文ではなく文の意味で引くので、同じ意味を持つ 2 つの文には、同じ行の集まりが付く。その文と次の読んだ文の間に、`all` が、そのテーブルの消えうる行を消す所があれば、その時点の世界 `W` で、期限を過ぎていると言える（`GoogleSql.Tree.MayGo`、`GoogleSql.Tree.Fading.May`）。`names` は、`all` の文のそれぞれの名前、`M` は、その名前のノードの意味。 -/
 def Lapsing (L : String → Prop) (ks : List Nat) (names : List String) (all : List GoogleSql.Tree.Command) (W : String → GoogleSql.Core.World) (M : String → Meaning) (G : Meaning → GoogleSql.Tree.Perish) : Prop :=
   (∀ N m r, G N m r → GoogleSql.Tree.ofVariable m = false) ∧ GoogleSql.Tree.MayGo L W names all ks ((GoogleSql.Tree.picksOf names ks).map fun m => G (M m))
 
@@ -461,7 +462,8 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 どの場合にも、`tables`（文から見えるテーブル）と `moved`（名前を後の内容へ替えたノード）は、渡されたノードを作ったときのものである（`Origin`）。スクリプトの無いノードは、
 送るものが 1 つの問い合わせだけである（`OneQuery`）。
 
-述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えること。前の内容を持ち越す操作では、
+述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えること。条件を計算した後、
+その先の部分の最初の文までに、行が消えること（`Parts.Does` の `test` の後には、行の消える所が無い）。同じ意味を持つ 2 つの文の後に、違う行が消えること（`G` は、意味で引く）。前の内容を持ち越す操作では、
 消えうると分かるテーブルとして、そのノードのテーブルだけを挙げる（`Lapses`）。
 
 この定理が成り立たなくなるのは、`Lapses` の挙げるテーブルから、期限を過ぎた行が 2 つの文の間に消える実行の結果を、ノードが許さないときである。`L` と `ks` は、`LossPlaces` が、読んだ文と宣言に結び付けているので、行の消えない場合だけを選んで満たすことはできない。

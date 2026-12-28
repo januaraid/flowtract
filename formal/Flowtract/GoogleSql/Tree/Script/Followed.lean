@@ -51,8 +51,11 @@ def Parts.exactly {α : Type} (R : Parts α) (E : String → Option Bool) (S : M
 
 /-- **What the statements do, and nothing else, is a behaviour that `Parts.Does` accepts**, whatever the script is: also where a condition is a variable, which has no value in
 some states. So a theorem with the premise `R.Does E S G W` speaks about every script, and about all that its statements can do.
+No row goes between a condition and the branch behind it here (`test` leaves the state as it is), and two statements with the same meaning share one set of rows `G`.
 
 題名: 読んだ文と条件に許されることだけをし、許されることはどれもする動作は、どのスクリプトにもあり、読んだとおりの動作として認められる
+
+述べていないこと: 条件を計算した後、その先の部分の最初の文までに、行が期限で消えること。
 
 変数:
 * `R` — 書かれた文と条件の、読んだもの
