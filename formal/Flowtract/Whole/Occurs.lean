@@ -93,6 +93,7 @@ theorem over_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s
 変数:
 * `cs` — プロジェクトの契約
 * `n` — 何も待たないノード
+* `Writes` — 解析器の答えが述べる、スクリプトの場所に書かれたもの。1 つの答えについて 1 通りなら、何でもよい
 * `C`、`F`、`O`、`X` — 時計、引数で決まる関数の値、そのほかの関数の値、外部の処理の答え
 * `H` — 入力テーブルの内容
 * `st` — 実行の前に、対象の名前に在るもの。「なし」は、無いこと
@@ -176,19 +177,19 @@ That `Suits` itself can be met is what the proof of satisfiability shows that ev
 * `sha`、`si`、`cs` — 変換の段の引数と、プロジェクトの契約
 * `j`、`t`、`T`、`sql` — 成果物、その中のテーブルの要素、テーブルの名前、その問い合わせ
 * `C`、`F`、`O`、`X`、`H`、`st`、`look` — `run_occurs` のもの -/
-theorem premises_met {i : Input} {L : Verify.Project} {r : Report} {c : Case} {sha : ByteArray → String} {si : Translate.StepInput} (cs : List ContractDecl) {j t : Adapter.Json} {T sql : String}
+theorem premises_met {i : Input} {L : Verify.Project} {r : Report} {c : Case} {sha : ByteArray → String} {si : Translate.StepInput} (cs : List ContractDecl) {Writes : Scripting} (hwrites : Writes.Settled) {j t : Adapter.Json} {T sql : String}
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hs : Dataform.Plain t T sql) (hal : Dataform.Alone j t) (C : Clock) (F O : Fns)
     (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none) {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object T = objectOf st ∧ look.columns T = columnsOf st)
     (hp : ∀ p ∈ printedPremises i r, Suits i L.contracts c ⟨⟨C, F.mix O⟩, X⟩ ⟨fun _ => C, F, X, fun _ => O⟩ H T st look p)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds ⟨C, fun _ => C⟩ H.kept) :
-    ∃ (speech : Speech) (S : Setup U), Spoken sha si cs (readAs cs) speech T ∧ Sent si speech T S.nodes ∧ S.look = look ∧ S.target = T ∧ S.tables = H ∧ S.Behind ∧ S.Timed Setup.wholly ∧ S.site.start (.table T) = some st ∧
+    ∃ (speech : Speech) (S : Setup U), Spoken sha si cs (readAs cs) Writes speech T ∧ Sent si speech T S.nodes ∧ S.look = look ∧ S.target = T ∧ S.tables = H ∧ S.Behind ∧ S.Timed Setup.wholly ∧ S.site.start (.table T) = some st ∧
       Lawful cs S.look S.nodes S.site S.nature ∧ Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record ∧ (∀ p ∈ printedPremises i r, S.Means i L.contracts c p) ∧ (∀ ts, S.Names ts [] []) ∧
       ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept := by
-  obtain ⟨speech, hspoken⟩ := spoken_some sha si cs (readAs_settled cs) T
+  obtain ⟨speech, hspoken⟩ := spoken_some sha si cs (readAs_settled cs) hwrites
   let n := Dataform.node speech T sql
   obtain ⟨S, rfl, h2, h3, rfl, hb, htm, h4, h5, h6, h7, h8, h9⟩ := run_occurs cs (n := n) rfl C F O X H hw hst hlook
   have hmoment : S.moment = ⟨C, fun _ => C⟩ := by unfold Setup.moment; simp only [(h8 _).2.1]
-  refine ⟨speech, S, hspoken, ⟨j, hc, t, ht, sql, hs, hal, h2⟩, rfl, h3, rfl, hb, htm, h7, h2 ▸ h4, h2 ▸ .inl h5, fun p hp' => ⟨fun d _ => h6 d, ?_⟩, fun ts => ⟨fun t _ => ?_, nofun, nofun, hw⟩, by rw [hmoment]; exact ha⟩
+  refine ⟨speech, S, hspoken T, ⟨j, hc, t, ht, sql, hs, hal, h2⟩, rfl, h3, rfl, hb, htm, h7, h2 ▸ h4, h2 ▸ .inl h5, fun p hp' => ⟨fun d _ => h6 d, ?_⟩, fun ts => ⟨fun t _ => ?_, nofun, nofun, hw⟩, by rw [hmoment]; exact ha⟩
   rotate_left
   · by_cases h : ∃ k u, S.Stands k u
     · obtain ⟨k, u, h⟩ := h; exact .inl ⟨k, _, u, trivial, h, by rw [(h8 u).1]⟩

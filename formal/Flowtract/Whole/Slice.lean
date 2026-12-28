@@ -46,7 +46,7 @@ Not among them: that the statement succeeds, that a row has a property, that the
 * `i`、`L`、`r` — 検証の入力、Lean の環境にある命題と前提の値、報告
 * `sha`、`si`、`format`、`toFile`、`cs` — 変換の段の引数と、プロジェクトの契約
 * `speech` — BigQuery が文字列をどの働きと受け取るか
-* `Says` — 解析器の答えが述べる問い合わせ
+* `Says`、`Writes` — 解析器の答えが述べる問い合わせと、スクリプトの場所に書かれたもの。`Writes` は、ここでは何も決めない
 * `S` — 1 回の実行と、その周り
 * `c` — 実行の場合。大きさについての前提だけが使う -/
 theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Case} {S : Setup U} {si : StepInput} {format : Cli.Format} {toFile : Bool} {cs : List Translate.ContractDecl} {speech : Speech}
@@ -55,7 +55,7 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     (hone : i.translation.nodes.map (·.name) = [i.translation.target]) (hv : ∀ n ∈ i.translation.nodes, n.versions = []) (hx : Adapter.expirationPremise ∉ i.translation.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = i.translation.target → Translate.queryOnly raw = true)
     (htarget : S.target = i.translation.target) (hsent : Sent si speech i.translation.target S.nodes)
-    {Says : Saying} (hsays : ∀ blind text m q, readAs cs blind text m q → Says blind text m q) (hspoken : Spoken sha si cs Says speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
+    {Says : Saying} (hsays : ∀ blind text m q, readAs cs blind text m q → Says blind text m q) {Writes : Scripting} (hspoken : Spoken sha si cs Says Writes speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
     (hh : Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
     (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed Setup.wholly) (hbehind : S.Behind)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
@@ -66,15 +66,15 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
   obtain ⟨cs', q, blind, m, h1, h2, h3, h4, ⟨h5, h5'⟩, -, h6, ⟨h8, h9⟩, h7⟩ := answered_one hstep hc ht hp hone hv hx hq
   cases Except.ok.inj (hcs.symm.trans h1)
   have hh2 := h2 _ (Dataform.ahead_drops (object := S.look.object i.translation.target))
-  obtain ⟨q', he, hsp⟩ : ∃ q', Same q q' ∧ speech.acts (Dataform.ahead i.translation.target (S.look.object i.translation.target)) (Dataform.creating i.translation.target sql) = some [.code (.tables [.create i.translation.target .replace false q'])] := by
-    obtain ⟨as, h, e⟩ := hspoken.heard _ _ _ _ _ hh2 (.table (hsays _ _ _ _ h3))
+  obtain ⟨q', he, hsp⟩ : ∃ q', Same q q' ∧ speech.acts ⟨i.translation.target, .query⟩ (Dataform.ahead i.translation.target (S.look.object i.translation.target)) (Dataform.creating i.translation.target sql) = some [.code (.tables [.create i.translation.target .replace false q'])] := by
+    obtain ⟨as, h, e⟩ := hspoken.heard _ _ _ _ _ _ hh2 (.table (hsays _ _ _ _ h3))
     match as, h with
     | [_], ⟨.refl, _⟩ => exact ⟨q, .refl q, e⟩
     | [_], ⟨.create h, _⟩ => exact ⟨_, h, e⟩
   have hs := Dataform.node_sends hspoken hsp
   have hnode : OneNode i.translation S.look (Dataform.node speech i.translation.target sql) (Dataform.creating i.translation.target sql) m q q' :=
     { makes := hs.only
-      written := Dataform.node_written hspoken (hspoken.resolved _ _ _ _ _ hh2 (.table (hsays _ _ _ _ h3)))
+      written := Dataform.node_written hspoken (hspoken.resolved _ _ _ _ _ _ hh2 (.table (hsays _ _ _ _ h3)))
       same := he
       trees := h5
       kinds := h5'

@@ -251,7 +251,7 @@ def Store.columns (w : Store) (n : String) : Option Columns := match w (.table n
   | some (some (.rows cs _)) => some cs
   | _ => .none
 
-/-- **A job starts with the tables the jobs of the node before it have left, as if it had written them itself.** So their rows go by their age as those of its own tables do: what is gone stays gone, and nothing goes inside an open transaction (`World.Ages`).
+/-- **A job starts with the tables the jobs of the node before it have left, as if it had written them itself.** So their rows go by their age as those of its own tables do, by `World.Ages`: what is gone stays gone.
 
 意味: ジョブの始まりの状態。変数も、一時テーブルも、開いたトランザクションも無い。テーブルは、同じノードの前のジョブが残した `w` のもの。`f` にある関数と手続きは、どれもその名前で見える。 -/
 structure Begins (f w : Store) (t : Nat) (m : Memory) : Prop where

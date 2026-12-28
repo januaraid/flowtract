@@ -429,6 +429,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
 import Flowtract.Whole.Chain
+import Flowtract.Whole.HeardOf
 import Flowtract.Whole.Joined
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtCreation
