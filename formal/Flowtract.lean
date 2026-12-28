@@ -37,6 +37,7 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Keyed
 import Flowtract.Words.Parts.Key
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Placed
@@ -385,6 +386,15 @@ import Flowtract.Verify.Toolbox
 import Flowtract.Verify.ReadNames
 import Flowtract.Verify.Unheld
 import Flowtract.GoogleSql.Tree.Reads
+import Flowtract.GoogleSql.Tree.Say.Read
+import Flowtract.GoogleSql.Tree.Say.Numbers
+import Flowtract.GoogleSql.Tree.Say.Raw
+import Flowtract.GoogleSql.Tree.Say.RawOnly
+import Flowtract.GoogleSql.Tree.KeyedSet
+import Flowtract.GoogleSql.Tree.KeyedPivot
+import Flowtract.GoogleSql.Tree.KeyedWindows
+import Flowtract.GoogleSql.Tree.GroupingMean
+import Flowtract.Translate.AnswerSays
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
@@ -435,6 +445,7 @@ import Flowtract.Whole.SentDbtOptions
 import Flowtract.Whole.SentDbtRead
 import Flowtract.Whole.SentDbtWritten
 import Flowtract.Whole.Texts
+import Flowtract.Whole.Independent
 import Flowtract.Assess.Cause
 import Flowtract.Assess.Roots
 import Flowtract.Purposes
