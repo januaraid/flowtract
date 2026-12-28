@@ -288,7 +288,8 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 -- Part S: MERGE with WHEN NOT MATCHED BY SOURCE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. t is partitioned by a DATE column d that can be NULL and demands a filter,
 -- the source u is a plain table, joined by s.k = t.k.
 --   with WHEN NOT MATCHED [BY TARGET] THEN INSERT and WHEN NOT MATCHED BY SOURCE: refused with d >= a constant or d = a constant in ON, in the condition of BY SOURCE, in WHEN MATCHED, or in all of them;
---     with and without WHEN MATCHED; BY SOURCE with DELETE and with UPDATE. Accepted: ON FALSE with the INSERT and a filter in the condition of BY SOURCE, also (d IS NULL OR d IS NOT NULL).
+--     with and without WHEN MATCHED; BY SOURCE with DELETE and with UPDATE. One of them, ON t.d >= a constant AND s.k = t.k with t.d >= a constant in BY SOURCE, was run once more on the same day and refused again
+--     ("Cannot query over table ... without a filter over column(s) 'd'"). Accepted: ON FALSE with the INSERT and a filter in the condition of BY SOURCE, also (d IS NULL OR d IS NOT NULL).
 --   with WHEN MATCHED and BY SOURCE, no INSERT:
 --     accepted with d >=, = or != a constant, an OR of two equalities, or DATE_TRUNC(d, MONTH) = a constant, in ON and in the condition of BY SOURCE; with the filter in the condition of BY SOURCE only;
 --       with d IS NOT NULL in ON and d >= a constant in the condition of BY SOURCE.

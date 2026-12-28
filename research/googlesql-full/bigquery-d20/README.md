@@ -57,7 +57,9 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 | `WHEN MATCHED` と `BY SOURCE`、`INSERT` なし | `>=`、`=`、`!=`、2 つの `=` の `OR`、`DATE_TRUNC(d, MONTH) =` を、`ON` と `BY SOURCE` の両方に。`BY SOURCE` だけに。`ON` に `d IS NOT NULL`、`BY SOURCE` に `d >= 定数` | どれも受け付けた |
 | 同じ句 | `BY SOURCE` の条件に `d IS NOT NULL`、`d IS NULL`、その 2 つの `OR`。`ON` に `d >= 定数` があるときも | どれも断られた |
 
-そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+同じ日に、`ON t.d >= 定数 AND s.k = t.k` で、`INSERT` と、`t.d >= 定数` を条件に持つ `BY SOURCE` のある文を、もう 1 度試し、断られた（"Cannot query over table … without a filter over column(s) 'd'"）。
+
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`、`ALTER TABLE … SET OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列に関わるものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`RawStmt.demandReasons`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 
