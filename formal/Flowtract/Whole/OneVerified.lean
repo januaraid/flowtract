@@ -241,17 +241,17 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
 
 /-- 意味: 問い合わせ `q` の出力の列が、名前・型・順序のとおり `cs` であること。`CREATE TABLE … AS q` の作るテーブルの列である。 -/
 def _root_.Flowtract.GoogleSql.Tree.Stmt.Columns (q : Stmt) (cs : List OutputColumn) : Prop :=
-  q.output.map (·.1) = cs.map (·.name) ∧ q.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cs.map (·.type))
+  q.shown.Are cs
 
 theorem columns_one {d : Delivered} {cs : List OutputColumn} (ht : d.trees = [(T, .single false q)]) (h : Verify.SqlColumns d T cs) : q.Columns cs := by
   obtain ⟨y, hy, -, h1, h2⟩ := h fun _ => ⟨true, false⟩
   rw [ht] at hy
   simp [GoogleSql.Tree.Stages.nodes, GoogleSql.Tree.Stage.nodes] at hy
   subst hy
-  exact ⟨h1, h2⟩
+  exact ⟨by simpa [Stmt.shown, Function.comp_def] using h1, by simpa [Stmt.shown, List.mapM_map, Function.comp_def] using h2⟩
 
-theorem finds_rows {s : Site} {h : Store} {u : Nat} {rows : List (List GoogleSql.Core.Value)} {out : Except Err (List GoogleSql.Tree.Stored)}
-    (e : h (.table T) = some (some (.rows rows))) : s.Finds h u T out ↔ out = .ok (rows.map GoogleSql.Tree.store) := by
+theorem finds_rows {s : Site} {h : Store} {u : Nat} {cols : Columns} {rows : List (List GoogleSql.Core.Value)} {out : Except Err (List GoogleSql.Tree.Stored)}
+    (e : h (.table T) = some (some (.rows cols rows))) : s.Finds h u T out ↔ out = .ok (rows.map GoogleSql.Tree.store) := by
   constructor
   · rintro ⟨k, h1⟩
     cases k with
@@ -277,12 +277,12 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (ht : i.translation.trees = [(n.name, .single false q)]) (htarget : i.translation.target = n.name) (hq : q.asRead = false)
     (hin : ∀ m ∈ q.scan.mentions, m ∈ i.translation.inputs.map (·.table) ∧ m ≠ n.name) (hlast : lasting n.name = true) (hfade : n.fades = false)
-    {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
-    (hnodes : S.nodes = [n]) (hu : S.Timed) (hbehind : S.Behind)
+    {q' : Stmt} (he : Same q q') (hs : n.Anew S.look q')
+    (hnodes : S.nodes = [n]) {places} (hu : S.Timed places) (hbehind : S.Behind)
     (hl : Lawful cs S.look [n] S.site S.nature) (hfail : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record)
     (hm : ∀ p ∈ printedPremises i r, S.States i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] [])
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
-    S.record.Ended n.name ∧ ∃ t, (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
+    S.record.Ended n.name ∧ ∃ t, S.house (.table n.name) = some (some (.rows q'.shown t)) ∧ (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
   obtain ⟨co, u, h1, hstands, hspeak, h⟩ := one_run hcs c hnodes hl hfail hr hlast hfade hu he hs ht htarget hq
   have hwork : S.nature.full u GoogleSql.Core.workName = none := by
@@ -305,7 +305,8 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     obtain ⟨m, hm, -, h⟩ := hl.fades _ _ _ h
     cases List.mem_singleton.1 hm; rw [hfade] at h; cases h
   rcases h found with ⟨rows, l, e, h2, h3, h4⟩ | ⟨-, h⟩
-  · refine ⟨⟨co, e, l, h1, h3⟩, rows, fun out => finds_rows (last_one hr h1 h3 h4 (hbehind.over _ _ h1 _ _ h3) (unfaded hg (hbehind.holds _))), fun p hp hk => ?_⟩
+  · have hhouse := last_one hr h1 h3 h4 (hbehind.over _ _ h1 _ _ h3) (unfaded hg (hbehind.holds _))
+    refine ⟨⟨co, e, l, h1, h3⟩, rows, hhouse, fun out => finds_rows hhouse, fun p hp hk => ?_⟩
     obtain ⟨rd, h5, h6, h7⟩ := hpost p hp hk
     obtain ⟨t, h8, h9⟩ := h7 _ h2
     cases h8

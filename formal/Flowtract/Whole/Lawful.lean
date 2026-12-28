@@ -96,8 +96,9 @@ def functions (cs : List ContractDecl) (t : Clock) (f : Fns) (e : GoogleSql.Core
 * `content` — ある時刻に、テーブルの内容が 1 つに決まっているなら、文は、その行をそのまま見る。順序は決まっていない。見えるのは、実行するアカウントに見える行である
 * `work` — 再帰の途中の結果を指すために意味論が使う名前 `$recursive` のテーブルは、無い。BigQuery のテーブルの名前は、データセットの名前を含む
 * `fades` — 期限によって行が消えてよいのは、行かテーブルが期限で消えると宣言したノードのテーブルだけである。宣言に無い消え方は、`aged` が起きた実行とする
-* `placed` — 書き方の約束であり、信頼ではない。`start` は、ノードの名前のテーブルとビューのことだけを述べる。それ以外の名前のものは、周りの内容（`Site.outer`）と、関数の意味に入っている
-* `looked` — ツールが実行の前に見たものは、そのとき在ったものである。ノードの名前に、テーブルでもビューでもないものが在れば、`failure` が起きた実行とする -/
+* `placed`、`kinded` — 書き方の約束であり、信頼ではない。`start` は、ノードの名前のテーブルとビューのことだけを述べる。それ以外の名前のものは、周りの内容（`Site.outer`）と、関数の意味に入っている
+* `looked` — ツールが実行の前に見たものは、そのとき在ったものである
+* `plain` — ノードの名前に、テーブルでもビューでもないものが在れば、`failure` が起きた実行とする -/
 structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List Node) (s : Site) (x : Nature U) : Prop where
   forward : ∀ i j, i ≤ j → (x.time i).now ≤ (x.time j).now
   means : ∀ k t i, Alike ((s.world k).meaning t i none) (functions cs (x.time t) (x.fns.mix (x.own k i)) (x.ext k i) k)
@@ -106,10 +107,12 @@ structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List No
   work : ∀ u r, ¬ s.outer u GoogleSql.Core.workName r
   fades : ∀ u n r, s.gone u n r → ∃ m ∈ ns, m.name = n ∧ m.fades = true
   placed : ∀ k, s.start k ≠ none ↔ ∃ n ∈ ns, k = .table n.name
-  looked : ¬ x.departs .failure → look.Fits s.start ns
+  kinded : ∀ n t, s.start (.table n) = some (some t) → t.standing
+  looked : look.Fits s.start
+  plain : ¬ x.departs .failure → ∀ n ∈ ns, look.object n.name ≠ .other
 
 /-- 意味: ノードの送る文が、消す文のほかには、`a` 1 つだけであること。 -/
-def Node.Only (look : Look) (n : Node) (a : Act) : Prop := ∃ js, n.sends look = some js ∧ js.flatten.filter (fun | .drop .. => false | _ => true) = [a]
+def Node.Only (look : Look) (n : Node) (a : Act) : Prop := (n.sends look).Only a
 
 /-- 意味: ノードの送る文が、消す文のほかには、自分のテーブルを問い合わせ `q` から作り直す文 1 つだけであること。前の行は、何も残らない。 -/
 def Node.Makes (look : Look) (n : Node) (q : GoogleSql.Tree.Stmt) : Prop := n.Only look (.code (.tables [.create n.name .replace false q]))
@@ -122,8 +125,9 @@ def Node.Rebuilds (look : Look) (n : Node) : Prop := ∃ q, n.Makes look q
 /-- 意味: ノードの送る文が、自分のテーブルかビューを作り直す 1 つだけで、その問い合わせが `P` を満たすこと。 -/
 def Node.Asks (look : Look) (n : Node) (P : GoogleSql.Tree.Stmt → Prop) : Prop := ∃ q, (n.Makes look q ∨ n.Shows look q) ∧ P q
 
-/-- 意味: ノードの送るどの文についても、BigQuery がどう解くかを正しく述べる答えが分かっていて、文と、その答えの問い合わせが `P` を満たすこと。 -/
-def Node.Written (look : Look) (n : Node) (P : String → Proto.Msg → Prop) : Prop := ∀ x ∈ n.written look, ∃ m, x.2 m ∧ P x.1 (GoogleSql.Tree.createdQuery m)
+/-- 意味: ノードの送りうるどの文字列についても、その中の文を BigQuery がどう解くかを正しく述べる答えが分かっていて、どの文も、その答えの問い合わせとともに、`P` を満たすこと。 -/
+def Node.Written (look : Look) (n : Node) (P : String → Proto.Msg → Prop) : Prop :=
+  ∀ js, (n.sends look).Path js → ∀ ls ∈ js, ∀ l ∈ ls, ∃ as, l.resolves as ∧ ∀ x ∈ as, P x.1 (GoogleSql.Tree.createdQuery x.2)
 
 /-- 意味: `V` が、ノード `ns` の作るビューの、書き方の表であること。ビューの書き方は、それが読むビューの書き方にもよる。 -/
 def Opened (cs : List ContractDecl) (look : Look) (ns : List Node) (V : String → Option GoogleSql.Tree.NamedForm) : Prop :=
@@ -147,7 +151,7 @@ def FormsHold (cs : List ContractDecl) (look : Look) (ns : List Node) (P : Strin
 * `told` — 報告に載る文のものだけを数える。ある文が当たるのに報告に載らないことが無いかどうかは、この定義では分からない -/
 def Departure.Concerns (d : Departure) (cs : List ContractDecl) (look : Look) (ns : List Node) (said : List String) : Prop :=
   match d with
-  | .resent | .scratch => ∃ n ∈ ns, ∀ js, n.sends look = some js → ¬ Once js
+  | .resent | .scratch => ∃ n ∈ ns, ¬ (n.sends look).Once
   | .hidden => ∃ n ∈ ns, ¬ n.Rebuilds look
   | .zone => ∃ n ∈ ns, ¬ n.Written look ZoneFree
   | .datetime => ∃ n ∈ ns, ¬ n.Written look fun sql m => GoogleSql.Tree.writesDatetime sql m = false

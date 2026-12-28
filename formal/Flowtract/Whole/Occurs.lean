@@ -21,17 +21,22 @@ variable {U : Type}
 /-- 意味: ツールが名前 `T` に見るもの。`st` は、そこに在るもの。 -/
 def objectOf : Option Thing → Object
   | some (.view _) => .view
-  | some (.rows _) => .table
+  | some (.rows ..) => .table
   | _ => .absent
+
+/-- 意味: ツールが、在るもの `st` に見る列。 -/
+def columnsOf : Option Thing → Columns
+  | some (.rows cs _) => cs
+  | _ => []
 
 /-- 意味: `st` が、無いことか、テーブルか、ビューであること。 -/
 def Relation : Option Thing → Prop
-  | none | some (.rows _) | some (.view _) => True
+  | none | some (.rows ..) | some (.view _) => True
   | _ => False
 
 open Classical in
 /-- **Every name of the model can be given a moment**, for every record. -/
-theorem timed_some (S : Setup U) : ∃ f, { S with speak := f }.Timed := by
+theorem timed_some (S : Setup U) : ∃ f, { S with speak := f }.Timed Setup.wholly := by
   let f : String → Option String × Nat := fun k =>
     if k = S.target ∧ S.Viewed then (none, S.read)
     else if h : ∃ u, S.Stands (some k) u then (some k, h.choose)
@@ -46,9 +51,13 @@ theorem timed_some (S : Setup U) : ∃ f, { S with speak := f }.Timed := by
       · split
         · rename_i h; exact .inl h.choose_spec
         · rename_i h; exact .inr fun k' u h' => h ⟨(k', u), h'⟩
-  · show (f k).1 = some k
-    unfold f
-    rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_left (show ∃ u, S.Stands (some k) u from h2)]
+  · have h : ∃ u, S.Stands (some k) u := h2
+    have e : f k = (some k, h.choose) := by
+      unfold f
+      rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_left h]
+    show (f k).1 = some k ∧ S.Stands (some k) (f k).2
+    rw [e]
+    exact ⟨rfl, h.choose_spec⟩
 
 /-- Something stands under every name at every moment, in a run of one node. -/
 theorem holds_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s look [n] r) (u : Nat) (x : Key) : ∃ h, r.Holds s u x h := by
@@ -89,8 +98,8 @@ theorem over_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s
 * `st` — 実行の前に、対象の名前に在るもの。「なし」は、無いこと
 * `look` — ツールが実行の前に見たもの -/
 theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : Clock) (F O : Fns) (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none)
-    {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object n.name = objectOf st) :
-    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.target = n.name ∧ S.tables = H ∧ S.Behind ∧ S.Timed ∧ Lawful cs look [n] S.site S.nature ∧ IsRun S.site look [n] S.record ∧ (∀ d, ¬ S.nature.departs d) ∧ S.site.start (.table n.name) = some st ∧
+    {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object n.name = objectOf st ∧ look.columns n.name = columnsOf st) :
+    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.target = n.name ∧ S.tables = H ∧ S.Behind ∧ S.Timed Setup.wholly ∧ Lawful cs look [n] S.site S.nature ∧ IsRun S.site look [n] S.record ∧ (∀ d, ¬ S.nature.departs d) ∧ S.site.start (.table n.name) = some st ∧
       (∀ u, S.nature.full u = H ∧ S.nature.time u = C ∧ ∀ k, S.answers k u = ⟨⟨C, F.mix O⟩, X⟩) ∧ S.world = ⟨fun _ => C, F, X, fun _ => O⟩ := by
   let x : Nature U := ⟨fun _ => C, F, fun _ _ => O, fun _ _ => X, fun _ => O, fun _ => X, fun _ => H, fun _ => False⟩
   let s : Site :=
@@ -113,7 +122,7 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
     congr
     · funext k; cases (f k.node).1 <;> rfl
     · funext k; cases (f k).1 <;> rfl
-  refine ⟨⟨look, [n], s, x, r, n.name, u, h, H, f⟩, rfl, rfl, rfl, rfl, ⟨hu, hh⟩, hf, ⟨fun _ _ _ => Int.le_refl _, fun k t i => .refl _, fun _ => .refl _, fun u m rows h r => ?_, fun u r h => ?_, fun _ _ _ h => h.elim, fun k => ?_, fun _ m hm => ?_⟩, hr, fun _ h => h, hself, fun _ => ⟨rfl, rfl, fun k => by cases k <;> rfl⟩, hw'⟩
+  refine ⟨⟨look, [n], s, x, r, n.name, u, h, H, f⟩, rfl, rfl, rfl, rfl, ⟨hu, hh⟩, hf, ⟨fun _ _ _ => Int.le_refl _, fun k t i => .refl _, fun _ => .refl _, fun u m rows h r => ?_, fun u r h => ?_, fun _ _ _ h => h.elim, fun k => ?_, fun m t h => ?_, fun m => ?_, fun _ m hm => ?_⟩, hr, fun _ h => h, hself, fun _ => ⟨rfl, rfl, fun k => by cases k <;> rfl⟩, hw'⟩
   · show (∃ t, _ ∧ _) ↔ _
     dsimp only
     rw [show H m = some rows from h]
@@ -129,14 +138,27 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
     · rintro ⟨m, hm, rfl⟩
       cases List.mem_singleton.1 hm
       rw [show s.start _ = _ from hself]; exact nofun
+  · by_cases e : m = n.name
+    · subst e
+      cases (hself.symm.trans h)
+      match t, hst with
+      | .rows .., _ | .view _, _ => trivial
+    · cases (ite_eq_right fun h => e (Key.table.inj h) : s.start (.table m) = none).symm.trans h
+  · by_cases e : m = n.name
+    · subst e
+      rw [show s.start _ = _ from hself]
+      match st, hst with
+      | none, _ | some (.view _), _ => exact hlook.1
+      | some (.rows ..), _ => exact hlook
+    · rw [show s.start (.table m) = none from ite_eq_right fun h => e (Key.table.inj h)]; trivial
   · cases List.mem_singleton.1 hm
-    rw [show s.start _ = _ from hself, hlook]
+    rw [hlook.1]
     match st, hst with
-    | none, _ | some (.rows _), _ | some (.view _), _ => rfl
+    | none, _ | some (.rows ..), _ | some (.view _), _ => exact nofun
 
 /-- 意味: 前提 `q` が、時計 `C` と、関数の値と外部の処理の答え `w`、実行の世界 `E`、入力の内容 `H`、実行の前の対象 `st` について述べること。文だけで述べる前提は、ここでは何も求めない。 -/
 def Suits (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) (w : GoogleSql.Core.World) (E : RunWorld) (H : FullTables U) (T : String) (st : Option Thing) : PrintedPremise → Prop
-  | .premise (.existingSchema e) => e.table = T → ∀ l, st = some (.rows l) → ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
+  | .premise (.existingSchema e) => e.table = T → ∀ cs l, st = some (.rows cs l) → cs.Meet e.columns ∧ ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
   | .premise (.inputSchema t) => ∃ rows, H t.table = some rows ∧ (∀ r ∈ rows, r.Fits t.columns) ∧ Verify.schemaHolds t H.kept
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → w.Conforms [(x.apart reader).seen y]
   | .environment kind _ => ∀ E', E.Varies E' → ∀ s, GoogleSql.Core.Closure.SizeFits E' (i.model.at c).nodes (i.model.at c).target H.kept s kind
@@ -159,10 +181,10 @@ That `Suits` itself can be met is what the proof of satisfiability shows that ev
 * `C`、`F`、`O`、`X`、`H`、`st`、`look` — `run_occurs` のもの -/
 theorem premises_met {i : Input} {L : Verify.Project} {r : Report} {c : Case} {sha : ByteArray → String} {si : Translate.StepInput} (cs : List ContractDecl) {j t : Adapter.Json} {T sql : String}
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hs : Dataform.Plain t T sql) (hal : Dataform.Alone j t) (C : Clock) (F O : Fns)
-    (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none) {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object T = objectOf st)
+    (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none) {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object T = objectOf st ∧ look.columns T = columnsOf st)
     (hp : ∀ p ∈ printedPremises i r, Suits i L.contracts c ⟨⟨C, F.mix O⟩, X⟩ ⟨fun _ => C, F, X, fun _ => O⟩ H T st p)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds ⟨C, fun _ => C⟩ H.kept) :
-    ∃ (speech : Speech) (S : Setup U), Spoken sha si cs (readAs cs) speech T ∧ Sent si speech T S.nodes ∧ S.look = look ∧ S.target = T ∧ S.tables = H ∧ S.Behind ∧ S.Timed ∧ S.site.start (.table T) = some st ∧
+    ∃ (speech : Speech) (S : Setup U), Spoken sha si cs (readAs cs) speech T ∧ Sent si speech T S.nodes ∧ S.look = look ∧ S.target = T ∧ S.tables = H ∧ S.Behind ∧ S.Timed Setup.wholly ∧ S.site.start (.table T) = some st ∧
       Lawful cs S.look S.nodes S.site S.nature ∧ Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record ∧ (∀ p ∈ printedPremises i r, S.Means i L.contracts c p) ∧ (∀ ts, S.Names ts [] []) ∧
       ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept := by
   obtain ⟨speech, hspoken⟩ := spoken_some sha si cs T
@@ -183,12 +205,12 @@ theorem premises_met {i : Input} {L : Verify.Project} {r : Report} {c : Case} {s
     cases p with
     | noInterference _ | standardUpdate => trivial
     | existingSchema e =>
-      intro l hl
+      intro cs l hl
       have : e.table = T := by
         obtain ⟨m, hm, e'⟩ := (h4.placed _).1 (by rw [hl]; exact nofun)
         cases List.mem_singleton.1 hm; exact Key.table.inj e'
       rw [this, show S.site.start (.table T) = _ from h7] at hl
-      exact h this l (Option.some.inj hl)
+      exact h this cs l (Option.some.inj hl)
     | inputSchema t =>
       obtain ⟨rows, a, b, e⟩ := h
       exact fun k v _ => ⟨rows, by rw [(h8 v).1]; exact a, b, by rw [(h8 v).1]; exact e⟩

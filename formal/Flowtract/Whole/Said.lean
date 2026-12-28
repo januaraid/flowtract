@@ -65,8 +65,9 @@ theorem always_read {sha : ByteArray → String} {si : StepInput} {format toFile
 /-! ## What concerns a run is printed -/
 
 theorem Node.Only.unique {look : Look} {n : Node} {a b : Act} (h : n.Only look a) (h' : n.Only look b) : a = b := by
-  obtain ⟨js, h1, h2⟩ := h
-  obtain ⟨js', h3, h4⟩ := h'
+  obtain ⟨js, hj⟩ := (n.sends look).path_some
+  obtain ⟨as, h1, h2⟩ := h js hj
+  obtain ⟨as', h3, h4⟩ := h' js hj
   cases h1.symm.trans h3
   exact List.singleton_inj.1 (h2.symm.trans h4)
 
@@ -76,16 +77,15 @@ theorem Node.Makes.no_view {look : Look} {n : Node} {q : GoogleSql.Tree.Stmt} (h
 
 意味: 変換 `d` が、ただ 1 つのノード `n` のものであること。ツールの送る文は `text`、BigQuery の受け取る問い合わせは `q'`、変換の木は `q`、`m` は、`text` を BigQuery がどう解くかを正しく述べる答え。
 
-* `once`、`makes` — 送る文は、消す文のほかには、自分のテーブルを `q'` から作り直す 1 つだけである
-* `written` — 送る文のうち、決まった形でないのは `text` だけであり、`m` は、それを正しく述べる
+* `makes` — 送る文は、消す文のほかには、自分のテーブルを `q'` から作り直す 1 つだけである
+* `written` — 送るどの文字列も、解く名前も値も無いか、`text` であって、`m` がそれを正しく述べる
 * `same` — `q'` は `q` と同じ問い合わせである
 * `trees`、`kinds` — 変換は `q` 1 つから成り、ビューを作らない
 * `noted` — `m` が実行環境に求めることは、どれも前提にある
 * `inputs` — `q` の挙げるテーブルは、どれも入力として宣言されている -/
 structure OneNode (d : Delivered) (look : Look) (n : Node) (text : String) (m : Proto.Msg) (q q' : GoogleSql.Tree.Stmt) : Prop where
-  once : ∃ js, n.sends look = some js ∧ Once js
   makes : n.Makes look q'
-  written : ∃ P : Proto.Msg → Prop, n.written look = [(text, P)] ∧ P m
+  written : ∀ js, (n.sends look).Path js → ∀ ls ∈ js, ∀ l ∈ ls, l.resolves [] ∨ l.resolves [(text, m)]
   same : Same q q'
   trees : d.trees = [(n.name, .single false q)]
   kinds : ∀ x ∈ d.nodes, x.kind = Adapter.kindName .table
@@ -94,11 +94,10 @@ structure OneNode (d : Delivered) (look : Look) (n : Node) (text : String) (m : 
   inputs : ∀ m ∈ q.scan.mentions, m ∈ d.inputs.map (·.table) ∧ GoogleSql.Tree.current m = m
 
 theorem OneNode.has {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {P : String → Proto.Msg → Prop} (hp : P text (GoogleSql.Tree.createdQuery m)) : n.Written look P := by
-  obtain ⟨R, h1, h2⟩ := h.written
-  intro x hx
-  rw [h1] at hx
-  cases List.mem_singleton.1 hx
-  exact ⟨m, h2, hp⟩
+  intro js hj ls hls l hl
+  rcases h.written js hj ls hls l hl with h1 | h1
+  · exact ⟨_, h1, nofun⟩
+  · exact ⟨_, h1, fun x hx => by cases List.mem_singleton.1 hx; exact hp⟩
 
 /-- 意味: ノードが 1 つなら、その文の書き方を、ビューの無い表で読めばよいこと。 -/
 theorem OneNode.forms {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {cs : List Translate.ContractDecl} {P : String → Prop} {Q : GoogleSql.Tree.WrittenForm → Prop}
@@ -145,9 +144,7 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
   | others => exact read _ (h1 Adapter.noInterferencePremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | artifact => exact read _ (h1 Adapter.unmodifiedPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | statements => exact read _ (h1 Adapter.standardStatementsPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-  | resent | scratch =>
-    obtain ⟨js, h3, h4⟩ := hn.once
-    exact absurd h4 (one h js h3)
+  | resent | scratch => exact absurd (.inl ⟨_, hn.makes⟩) (one h)
   | partly | failure => exact read _ (h1 Adapter.completeRunPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | invalid => exact ⟨.sqlValidity, by simp [printedPremises], by simp [Excludes, Departure.Sentence, Departure.Sentence.sentences]⟩
   | aged =>

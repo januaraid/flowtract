@@ -17,15 +17,7 @@ open Verify (Input Case outcome FactsHold printedPremises)
 
 variable {sha : ByteArray → String} {U : Type}
 
-theorem Same.said {q q' : GoogleSql.Tree.Stmt} (h : Same q q') {cs : List OutputColumn} (hc : q.Columns cs) : q'.Columns cs := by
-  have h1 := congrArg (List.map (·.1)) h.columns
-  have h2 := congrArg (List.mapM fun c : String × GoogleSql.Tree.Ty => GoogleSql.Tree.sqlType c.2) h.columns
-  simp only [List.map_map, List.mapM_map, Function.comp_def] at h1 h2
-  exact ⟨h1.symm.trans hc.1, h2.symm.trans hc.2⟩
-
-/-- 意味: 実行の中で、どれかのノードの送る文が、テーブルかビュー `T` を問い合わせ `q` から作り直すこと。`T` の列は、`q` の出力の列になる。 -/
-def Setup.Creates (S : Setup U) (T : String) (q : GoogleSql.Tree.Stmt) : Prop :=
-  ∃ n ∈ S.nodes, ∃ js, n.sends S.look = some js ∧ (.code (.tables [.create T .replace false q]) ∈ js.flatten ∨ .view T q ∈ js.flatten)
+theorem Same.shown {q q' : GoogleSql.Tree.Stmt} (h : Same q q') : q.shown = q'.shown := h.columns
 
 /-- **If the verification is established, every run ends and leaves a table that meets every formalized requirement.**
 
@@ -39,7 +31,7 @@ The classes of the hypotheses:
 * what the names and the stated assumptions of the author stand for: `hn`, `hu`, `ha`. In this pipeline one statement stands, so no reading has a name of its own and no name speaks of the state before the run
 * when the reader looks: `hbehind`, after the run
 
-The conclusion has the form that the general claim needs: a reader finds something, and whatever is found is a table that meets the requirements. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.
+The conclusion has the form that the general claim needs: under the name of the target stands something with columns, a reader finds something there, and whatever is found is a table that meets the requirements. It speaks of what is found and not of the statement that made it, so it can be said of an update, too. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.
 
 Not among them: that the statement succeeds, that a row has a property, that the table is there, or that some result exists. The first run, a run over a table or a view of an earlier run and a full refresh are all runs in this sense.
 
@@ -59,21 +51,24 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     (hsent : Sent si speech i.translation.target S.nodes)
     {Says : Saying} (hsays : ∀ blind text m q, readAs cs blind text m q → Says blind text m q) (hspoken : Spoken sha si cs Says speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
     (hh : Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
-    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed) (hbehind : S.Behind)
+    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed Setup.wholly) (hbehind : S.Behind)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
-    S.record.Ended i.translation.target ∧ ∃ q, S.Creates i.translation.target q ∧
+    S.record.Ended i.translation.target ∧ ∃ x columns, S.house (.table i.translation.target) = some (some x) ∧ x.shown = some columns ∧
       (∃ out, S.site.Finds S.house S.read i.translation.target out) ∧ ∀ out, S.site.Finds S.house S.read i.translation.target out → ∃ t, out = .ok (t.map GoogleSql.Tree.store) ∧
-        ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
+        ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ columns.Are rd.columns ∧ @rd.post S.moment S.tables.kept t := by
   obtain ⟨j, hc, t, ht, sql, hp, -, hnodes⟩ := hsent
   obtain ⟨cs', q, blind, m, h1, h2, h3, h4, ⟨h5, h5'⟩, -, h6, h7⟩ := answered_one hstep hc ht hp hone hv hx hq
   cases Except.ok.inj (hcs.symm.trans h1)
-  obtain ⟨q', he, hsp⟩ := hspoken.created sql blind m q h2 (hsays _ _ _ _ h3)
-  have hs := Dataform.node_sends hspoken hsp S.look
-  have hin : Act.code (.tables [.create i.translation.target .replace false q']) ∈ [making (decide (S.look.object i.translation.target = .view)) i.translation.target q'].flatten := by simp [making]
+  have hh2 := h2 _ (Dataform.ahead_drops (object := S.look.object i.translation.target))
+  obtain ⟨q', he, hsp⟩ : ∃ q', Same q q' ∧ speech.acts (Dataform.ahead i.translation.target (S.look.object i.translation.target)) (Dataform.creating i.translation.target sql) = some [.code (.tables [.create i.translation.target .replace false q'])] := by
+    obtain ⟨as, h, e⟩ := hspoken.heard _ _ _ _ _ hh2 (.table (hsays _ _ _ _ h3))
+    match as, h with
+    | [_], ⟨.refl, _⟩ => exact ⟨q, .refl q, e⟩
+    | [_], ⟨.create h, _⟩ => exact ⟨_, h, e⟩
+  have hs := Dataform.node_sends hspoken hsp
   have hnode : OneNode i.translation S.look (Dataform.node speech i.translation.target sql) (Dataform.creating i.translation.target sql) m q q' :=
-    { once := ⟨_, hs, making_once⟩
-      makes := ⟨_, hs, by unfold making; cases decide (S.look.object i.translation.target = .view) <;> rfl⟩
-      written := ⟨_, rfl, hspoken.resolved sql blind m h2⟩
+    { makes := hs.only
+      written := Dataform.node_written hspoken (hspoken.resolved _ _ _ _ hh2)
       same := he
       trees := h5
       kinds := h5'
@@ -81,10 +76,10 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
       inputs := fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.2⟩ }
   rw [hnodes] at hl hh
   obtain ⟨hrun, hfail, -⟩ := ordinary hstep hcs (fun p hp => (hm p hp).1) hnode hh
-  obtain ⟨g1, t, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 (fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.1⟩) hp.lasts rfl he hs hnodes hu hbehind hl hfail hrun
+  obtain ⟨g1, t, g2, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 (fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.1⟩) hp.lasts rfl he hs hnodes hu hbehind hl hfail hrun
     (fun p hp => (hm p hp).2) hn ha
-  refine ⟨g1, q', ⟨_, hnodes ▸ List.mem_singleton.2 rfl, _, hs, .inl hin⟩, ⟨_, (g3 _).2 rfl⟩, fun out hout => ⟨t, (g3 out).1 hout, fun p hp hk => ?_⟩⟩
+  refine ⟨g1, _, _, g2, rfl, ⟨_, (g3 _).2 rfl⟩, fun out hout => ⟨t, (g3 out).1 hout, fun p hp hk => ?_⟩⟩
   obtain ⟨rd, g5, g6, g7⟩ := g4 p hp hk
-  exact ⟨rd, g5, he.said g6, g7⟩
+  exact ⟨rd, g5, he.shown ▸ g6, g7⟩
 
 end Flowtract.Whole

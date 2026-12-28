@@ -20,7 +20,7 @@ State of 2026-12-29, branch d20-sound. The definitions and the theorem are in `f
 instead of an end state, names and premises defined for a stopped run too, no outcome that disappears.
 
 **Proved to the end: one Dataform table that one query makes anew from external inputs** (`one_table_verified`, Whole/Slice.lean; axioms `propext`, `Classical.choice`, `Quot.sound`). In words: if `verify` ends with 0, then in every run that satisfies the printed premises, the node
-ends (no error, no place without a meaning, no endless run), whoever reads the target afterwards finds something, and whatever is found is a table that satisfies every formalized postcondition and has the columns of the specification. (For a table there is one content only, `one_verified`; for a view whose
+ends (no error, no place without a meaning, no endless run), whoever reads the target afterwards finds something, and whatever is found is a table that satisfies every formalized postcondition and has the columns of the specification. The columns are those of what is found under the name, not of the statement that made it. (For a table there is one content only, `one_verified`; for a view whose
 functions have no fixed value two readers can differ, and the claim is written so that it can be extended to it.) Not covered: more than one node, incremental tables, statements around the query, dbt, views as the target.
 
 **`verify` ends with 0 for pipelines outside this range as well, and this theorem says nothing about them.** There the guarantee rests, as before, on the theorems of chapter 2 and on the stated trust between them.
@@ -38,17 +38,22 @@ Hypotheses and their classes:
 
 Definitions, each with a sentence for a person in the file:
 
-- `Site`, `Store`, `Act`, `Node`, `Job`, `Jobs`, `Course`, `Record`, `IsRun` (Run.lean): the record of a run, a stopped run included. A job begins with an empty memory; what has a dataset stays. A node begins after its dependencies ended. What a reader meets of a node that is not
+- `Site`, `Store`, `Act`, `Line`, `Sending`, `Node`, `Job`, `Jobs`, `Course`, `Record`, `IsRun` (Run.lean): the record of a run, a stopped run included. A table stands there with its columns (name and type) and its rows. A job begins with an empty memory; what has a dataset stays. A node begins after its dependencies ended. What a reader meets of a node that is not
   before it is the content before, after, or either while that node is under way (`Record.Shown`).
+- What a node sends is a `Sending`: jobs one after the other, and between them looks at the warehouse (`Sight`), on which the rest may depend. A look fits what stands at that moment, not before the run; a tool that gives up ends in `Sending.stop`. A job is a list of `Line`s: a text, the acts
+  BigQuery takes it for, and what the analyzer may truly say of it. So the acts and the premises that concern a statement come from the same list, and a text without a known answer concerns every premise.
+- `Code.columns` (Columns.lean): the columns a piece of a script leaves. A straight piece decides them; a piece with branches, loops, handlers or calls may leave whatever some of its statements, in any order, leave. For such an update more is permitted than can happen, so a claim about the columns of
+  its target may not be provable; it is never wrong.
 - `Nature`, `Lawful` (Lawful.lean): everything trusted about the surroundings, table below.
 - `Departure`, `Happens`: what an ordinary run does not do. If one happened, the record may be anything. Only a printed premise excludes it.
 - `Setup.Means` (Means.lean): what a printed premise says of a run, by the kind of the premise, without a default case. None says that a statement succeeds.
 - `Course.stood` records which statement (job, act, place in the script with the round of a loop) stood at which number. `Code.Walk` (GoogleSql/Tree/Script/ReferenceStood.lean) is the script semantics with this record; `walk_run` proves that it permits the same ends. Premises, names and the
   clock are said of these moments only (`Setup.Stands`), and of the reader's moment where the target is a view.
 - `Setup.Names`: which content the author's table names mean: a plain name, a reading with a name of its own, a table before its update. The same name with two contents during a run: every choice is meant. A reading that did not happen says nothing.
-- `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). Open: for a node with several statements, which of them (the names of the versions have to be tied to places).
+- `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). `Setup.Timed` takes a table from the names of the model to a node and the places in it (`Setup.wholly` for nodes of one statement). Open: this table for the versions of a node with several statements.
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
-  written. `Heard` is the answer of this run to the text of a node; there is at most one (`Heard.unique`).
+  written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
+  Only the case of a node of one query is written of both.
 
 Other results:
 

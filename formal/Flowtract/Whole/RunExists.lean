@@ -32,7 +32,7 @@ theorem Store.Few.put {s : Store} (h : s.Few) (n : String) (t : Option Thing) : 
   obtain ⟨l, h⟩ := h
   exact ⟨l, fun k hk => h k (by simpa [Store.put] using hk)⟩
 
-theorem written_few (st : State) : (written st).Few := ⟨[], fun _ h => by simp [written] at h⟩
+theorem written_few (C : String → Columns) (st : State) : (written C st).Few := ⟨[], fun _ h => by simp [written] at h⟩
 
 theorem lookup_mem {α : Type} {n : String} : ∀ {l : List (String × α)} {a : α}, l.lookup n = some a → n ∈ l.map (·.1)
   | (k, x) :: l, a, h => by
@@ -101,9 +101,26 @@ theorem begins_some {f : Store} (h : f.Few) (t : Nat) : ∃ m, Begins f t m := b
 
 variable {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store}
 
-theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Store) (m : Memory), ∃ r S, Job s k clock finds f j a w m cs r S
-  | [], _, _, _ => ⟨_, _, .done .refl⟩
-  | .code c :: cs, a, w, m => by
+theorem columned_some (h : Option (Option Thing)) : ∃ b, Columned h b := by
+  match h with
+  | some (some (.rows cs _)) => exact ⟨some cs, rfl⟩
+  | some none | some (some (.view _)) => exact ⟨none, rfl⟩
+  | none | some (some .other) | some (some (.function _)) | some (some (.procedure _)) => exact ⟨none, trivial⟩
+
+theorem carries_some (W : World) (known) (found : Nat → Store) (m m' : Memory) (K : String → Option Columns) (c) : ∃ K', Carries W known found m m' K K' c := by
+  have h : ∀ n, ∃ a, ∃ b, (if (m.tables.lookup n).isSome = true then b = K n else ∃ i, m.now ≤ i ∧ (i ≤ m'.now ∨ i = m.now) ∧ Columned (found i (.table n)) b) ∧ Code.columns W known n c b a := fun n => by
+    split
+    · obtain ⟨a, h⟩ := Code.columns_some W known n c (K n); exact ⟨a, _, rfl, h⟩
+    · obtain ⟨b, h⟩ := columned_some (found m.now (.table n))
+      obtain ⟨a, h'⟩ := Code.columns_some W known n c b
+      exact ⟨a, b, ⟨_, Nat.le_refl _, .inr rfl, h⟩, h'⟩
+  exact Classical.axiomOfChoice h
+
+theorem keeps_some (m : Memory) (K : String → Option Columns) : ∃ C, Keeps m K C := ⟨fun n => (K n).getD [], fun _ n c h => by simp [h]⟩
+
+theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Store) (K : String → Option Columns) (m : Memory), ∃ r S, Job s k clock finds f j a w K m cs r S
+  | [], _, _, K, m => let ⟨_, h⟩ := keeps_some m K; ⟨_, _, .done .refl h⟩
+  | .code c :: cs, a, w, K, m => by
     by_cases h : c.Forever (s.around k clock finds w) m
     · exact ⟨_, _, .endless fun d => (walk_run.2 (h d)).choose_spec⟩
     obtain ⟨n, h⟩ := Classical.not_forall.1 h
@@ -111,62 +128,90 @@ theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Stor
     obtain ⟨l, ho'⟩ := walk_run (π := []).2 ho
     by_cases h1 : ∃ m', o = .on m'
     · obtain ⟨m', rfl⟩ := h1
-      obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) w m'
-      exact ⟨r, _, .next ho' hr⟩
+      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K c
+      obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) w K' m'
+      exact ⟨r, _, .next ho' hK hr⟩
     by_cases h2 : ∃ m', o = .returned m'
     · obtain ⟨m', rfl⟩ := h2
-      exact ⟨_, _, .returned ho' .refl⟩
+      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K c
+      obtain ⟨C, hC⟩ := keeps_some m' K'
+      exact ⟨_, _, .returned ho' hK hC .refl⟩
     exact ⟨_, _, .stops ho' (fun m' => ⟨fun e => h1 ⟨m', e⟩, fun e => h2 ⟨m', e⟩⟩) fun e => h (e ▸ ho)⟩
-  | .view n q :: cs, a, w, m => by
+  | .view n q :: cs, a, w, K, m => by
     by_cases h : m.saved = none
-    · obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _
-      exact ⟨r, S, .view (q := q) (n := n) h .refl hr⟩
+    · obtain ⟨C, hC⟩ := keeps_some m K
+      obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
+      exact ⟨r, S, .view (q := q) (n := n) h .refl hC hr⟩
     · exact ⟨_, _, .open (Option.isSome_iff_ne_none.2 h) nofun⟩
-  | .drop v n :: cs, a, w, m => by
+  | .drop v n :: cs, a, w, K, m => by
     by_cases h : m.saved = none
-    · by_cases hv : if v then ¬ (((written m.tables).over w).over (finds m.now)).isTable n else ¬ (((written m.tables).over w).over (finds m.now)).isView n
-      · obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _
-        exact ⟨r, S, .drop h .refl hv hr⟩
-      · refine ⟨_, _, .other (Nat.le_refl m.now) ?_ ?_⟩
+    · obtain ⟨C, hC⟩ := keeps_some m K
+      by_cases hv : if v then ¬ (((written C m.tables).over w).over (finds m.now)).isTable n else ¬ (((written C m.tables).over w).over (finds m.now)).isView n
+      · obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
+        exact ⟨r, S, .drop h .refl hC hv hr⟩
+      · refine ⟨_, _, .other (C := C) (Nat.le_refl m.now) ?_ ?_⟩
         · cases v
           · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rw [e]; nofun
-          · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rw [e]; nofun
+          · obtain ⟨_, _, e⟩ := Classical.not_not.1 hv; rw [e]; nofun
         · cases v
-          · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rintro ⟨_, e'⟩; rw [e] at e'; cases e'
-          · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rintro ⟨_, e'⟩; rw [e] at e'; cases e'
+          · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rintro ⟨_, _, e'⟩; rw [e] at e'; cases e'
+          · obtain ⟨_, _, e⟩ := Classical.not_not.1 hv; rintro ⟨_, e'⟩; rw [e] at e'; cases e'
     · exact ⟨_, _, .open (Option.isSome_iff_ne_none.2 h) nofun⟩
 
-theorem Job.few {f w : Store} {j a m cs l i S} (hw : w.Few) (h : Job s k clock finds f j a w m cs (some (l, i)) S) : l.Few := by
+theorem Job.few {f w : Store} {j a K m cs l i S} (hw : w.Few) (h : Job s k clock finds f j a w K m cs (some (l, i)) S) : l.Few := by
   generalize e : some (l, i) = r at h
   induction h with
-  | done | returned => cases e; exact (written_few _).over ((routines_few _ _).over hw)
-  | next _ _ ih => exact ih hw e
+  | done | returned => cases e; exact (written_few _ _).over ((routines_few _ _).over hw)
+  | next _ _ _ ih => exact ih hw e
   | stops | endless | clash | kind | other | «open» => cases e
-  | view _ _ _ ih | drop _ _ _ _ ih => exact ih (((written_few _).over hw).put _ _) e
+  | view _ _ _ _ ih | drop _ _ _ _ _ ih => exact ih (((written_few _ _).over hw).put _ _) e
 
-theorem jobs_some (hf : ∀ i, (finds i).Few) : ∀ (js : List (List Act)) (n : Nat) (w : Store) (t : Nat), w.Few → ∃ r S, Jobs s k clock finds n w t js r S
-  | [], _, _, _, _ => ⟨_, _, .nil⟩
-  | j :: js, n, w, t, hw => by
-    obtain ⟨m, hm⟩ := begins_some (hw.over (hf t)) t
-    obtain ⟨r, S, hr⟩ := job_some (s := s) (k := k) (clock := clock) (finds := finds) (w.over (finds t)) n j 0 w m
-    cases r with
-    | none => exact ⟨_, _, .stops hm hr⟩
-    | some x =>
-      obtain ⟨r, S', h⟩ := jobs_some hf js (n + 1) x.1 x.2 (hr.few hw)
-      exact ⟨r, _, .cons hm hr h⟩
+/-- Whatever stands in the warehouse, a tool that looks at it sees something that fits. -/
+theorem sight_some (s : Store) : ∃ x : Sight, x.Fits s := by
+  refine ⟨⟨fun n => match s (.table n) with | some (some (.rows ..)) => .table | some (some (.view _)) => .view | some (some .other) => .other | _ => .absent,
+    fun n => match s (.table n) with | some (some (.rows cs _)) => cs | _ => [], fun _ => ""⟩, fun n => ?_⟩
+  cases e : s (.table n) with
+  | none => trivial
+  | some t => cases t with
+    | none => simp [e]
+    | some t => cases t <;> simp [e]
 
-theorem Jobs.few {w : Store} {j t js l i S} (hw : w.Few) (h : Jobs s k clock finds j w t js (some (l, i)) S) : l.Few := by
+theorem jobs_some (hf : ∀ i, (finds i).Few) : ∀ (p : Sending) (n : Nat) (w : Store) (t : Nat), w.Few → ∃ r S, Jobs s k clock finds n w t p r S
+  | .done, _, _, _, _ => ⟨_, _, .nil⟩
+  | .stop, _, _, _, _ => ⟨_, _, .stop⟩
+  | .look next, n, w, t, hw => by
+    obtain ⟨x, hx⟩ := sight_some (w.over (finds t))
+    obtain ⟨r, S, h⟩ := jobs_some hf (next x) n w t hw
+    exact ⟨r, S, .look (Nat.le_refl t) hx h⟩
+  | .job ls next, n, w, t, hw => by
+    cases e : actsOf ls with
+    | none => exact ⟨_, .none, .mute e nofun⟩
+    | some as =>
+      obtain ⟨m, hm⟩ := begins_some (hw.over (hf t)) t
+      obtain ⟨r, S, hr⟩ := job_some (s := s) (k := k) (clock := clock) (finds := finds) (w.over (finds t)) n as 0 w (fun _ => none) m
+      cases r with
+      | none => exact ⟨_, _, .stops e hm hr⟩
+      | some x =>
+        obtain ⟨r, S', h⟩ := jobs_some hf next (n + 1) x.1 x.2 (hr.few hw)
+        exact ⟨r, _, .cons e hm hr h⟩
+
+theorem Jobs.few {w : Store} {j t p l i S} (hw : w.Few) (h : Jobs s k clock finds j w t p (some (l, i)) S) : l.Few := by
   generalize e : some (l, i) = r at h
   induction h with
   | nil => cases e; exact hw
-  | cons _ h _ ih => exact ih (h.few hw) e
-  | stops => cases e
+  | look _ _ _ ih => exact ih hw e
+  | cons _ _ h _ ih => exact ih (h.few hw) e
+  | stop | stops | mute => cases e
 
-theorem did_some (s : Site) (look : Look) (n : Node) (c : Course) (hf : ∀ i, (c.finds i).Few) : ∃ o S, n.Did s look { c with stood := S } o := by
-  unfold Node.Did
-  split
-  · exact jobs_some hf _ _ _ _ Store.few_none
-  · exact ⟨_, .none, rfl⟩
+theorem did_some (s : Site) (look : Look) (n : Node) (c : Course) (hf : ∀ i, (c.finds i).Few) : ∃ o S, n.Did s look { c with stood := S } o :=
+  jobs_some hf _ _ _ _ Store.few_none
+
+/-- What a node sends has a course, whatever the tool sees. -/
+theorem Sending.path_some : ∀ p : Sending, ∃ js, p.Path js
+  | .done => ⟨_, .done⟩
+  | .stop => ⟨_, .stop⟩
+  | .look next => let ⟨_, h⟩ := path_some (next ⟨fun _ => .absent, fun _ => [], fun _ => ""⟩); ⟨_, .look h⟩
+  | .job _ next => let ⟨_, h⟩ := path_some next; ⟨_, .job h⟩
 
 /-! ## The nodes one after another -/
 
@@ -288,11 +333,7 @@ theorem Reached.step {s : Site} {look : Look} {ns past : List Node} {r : Record}
     have he : ∀ e l', c.fate = .ended e l' → t < e := fun e l' h => by cases h; exact Nat.lt_succ_self t
     have hd : n.Did s look c (some (l, i)) := ho
     have hof := of c rfl rfl rfl he ⟨i, hd, Nat.lt_succ_self t⟩
-    have few : l.Few := by
-      unfold Node.Did at hd
-      split at hd
-      · exact Jobs.few Store.few_none hd
-      · cases hd
+    have few : l.Few := Jobs.few Store.few_none hd
     have mine : ∀ x m e v, (r.with n.name c).Left (t + 1) x m e v ↔ (m = n.name ∧ e = t + 1 ∧ l x = some v) ∨ r.Left (t + 1) x m e v := by
       intro x m e v
       unfold Record.Left
