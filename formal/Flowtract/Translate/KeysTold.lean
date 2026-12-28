@@ -244,7 +244,7 @@ theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   cases hq : queryOnly e.raw with
   | true =>
     obtain ⟨_, _, hr, -⟩ := hd.read e he
-    obtain ⟨_, _, _, _, _, _, _, hn⟩ := hr.1 hq
+    obtain ⟨⟨_, _, _, _, _, _, hn, _⟩, _⟩ := hr.1 hq
     simp [Done.asks, hn] at ha
   | false =>
     obtain ⟨h1, -, h2⟩ := hd.free e he hq

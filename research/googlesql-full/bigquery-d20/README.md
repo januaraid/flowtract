@@ -59,7 +59,18 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 
 同じ日に、`ON t.d >= 定数 AND s.k = t.k` で、`INSERT` と、`t.d >= 定数` を条件に持つ `BY SOURCE` のある文を、もう 1 度試し、断られた（"Cannot query over table … without a filter over column(s) 'd'"）。
 
-そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`、`ALTER TABLE … SET OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列に関わるものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`RawStmt.demandReasons`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列を読むものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+
+**作ったのと同じスクリプトの中で変える文（U の部）。** 同じ日に、`CREATE OR REPLACE TABLE … PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT …` の後の文を、同じスクリプトで 1 回ずつ試した。
+
+| 文 | 答え |
+|---|---|
+| `MERGE … ON s.k = t.k WHEN MATCHED THEN UPDATE` | 断られた（"Cannot query over table … without a filter over column(s) 'd'"） |
+| `UPDATE … SET v = 20 WHERE k = 1` | 断られた（同じ文面） |
+| 同じ `MERGE` で `ON s.k = t.k AND t.d > '2000-01-01'` | 受け付けた |
+| `MERGE … ON FALSE WHEN MATCHED THEN UPDATE … WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` | 受け付けた |
+
+そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。最後の形に `INSERT` の句を加えたものは試しておらず、断る。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 

@@ -54,7 +54,7 @@ theorem claims_toConfirm (D : GoogleSql.Tree.Decls) (m : Msg) : ∀ t ∈ D.env.
 theorem step_claims {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-        (queryOnly raw = true → ∃ sql tables r m, queryOf cs raw = .ok sql ∧ request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
+        (queryOnly raw = true → ∃ sql tables r m, ReadWith i d ds cs raw tables ∧ queryOf cs raw = .ok sql ∧ request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds i.responses r m ∧
           (∀ t ∈ (d.treeDecls cs).env.claims (GoogleSql.Tree.createdQuery m), (n.name, t) ∈ d.statementPremises) ∧
           GoogleSql.Tree.PassedAsWritten (d.treeDecls cs).env.spelling (GoogleSql.Tree.stated (fun _ => []) (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m))) ∧
         (queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
@@ -67,8 +67,8 @@ theorem step_claims {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, hq, h2, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_, fun h => ?_⟩
-  · obtain ⟨tables, r, m, a1, a2, -, -, -, a3, blind, a4⟩ := hq.1 h
-    exact ⟨sql, tables, r, m, (hf.nodes (e.raw, sql) hm).2.1, a1, a2, fun t ht => he ▸ h2 t (a3 ht) (claims_toConfirm _ _ t ht),
+  · obtain ⟨⟨r, m, a1, a2, -, -, -, a3, blind, a4⟩, -⟩ := hq.1 h
+    exact ⟨sql, e.tables, r, m, hd.readWith hf hed, (hf.nodes (e.raw, sql) hm).2.1, a1, a2, fun t ht => he ▸ h2 t (a3 ht) (claims_toConfirm _ _ t ht),
       GoogleSql.Tree.passedAsWritten_blind (b := blind) fun c hc n k hn i v hs hv => GoogleSql.Tree.unconverted_ok a4 hc hn hs hv⟩
   · obtain ⟨h1, -, h3⟩ := hd.scripted hf hed h
     refine ⟨e.tables, h1, fun path before texts hs z hz => ?_⟩

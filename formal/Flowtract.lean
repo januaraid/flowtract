@@ -67,6 +67,7 @@ import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems
@@ -84,6 +85,7 @@ import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
+import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson

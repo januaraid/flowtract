@@ -9,6 +9,8 @@ import Flowtract.Adapter.Results
 import Flowtract.Translate.MadeApart
 import Flowtract.Translate.Warned
 import Flowtract.Translate.Connected
+import Flowtract.Translate.EvaluationsSound
+import Flowtract.GoogleSql.Tree.AgainOnce
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
@@ -1175,8 +1177,8 @@ def requirements : List Entry := [
             who := "関数を操作で定義しているプロジェクトの、データ開発者"
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
-          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
-          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。表関数の契約が、名前だけに結び付くことは、契約についての前提が述べる（namedAsk）。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
+          technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。step_answered は、呼び出しを、渡された変換の問い合わせがどの場合に呼ぶものとしても述べる。Done.made と Done.answered は、送るどのスクリプトも、最後まで読んだときに残っている名前をすべて含む（Finished）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
+          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。表関数の契約が、名前だけに結び付くことは、契約についての前提が述べる（namedAsk）。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
@@ -1387,9 +1389,9 @@ def requirements : List Entry := [
           technical := [.list [
             "渡された変換の、どの場合のどの文の、どの深さの呼び出しも、契約なしで意味を与える関数の呼び出しか、宣言した契約の関数の呼び出しである（step_calls_known）。",
             "渡された変換は、契約が無ければ型の付かない外部の呼び出しを含めて、全体に型が付いている（step_checked）。",
-            "渡された変換が呼ぶどの外部の処理にも契約があり、契約のうち呼ばれないものは、前提に入らずに分けて挙げられる（step_contracts）。"]]
+            "渡された変換が呼ぶどの外部の処理にも契約があり、契約のうち呼ばれないものは、前提に入らずに分けて挙げられる（step_contracts）。分けて挙げる契約の相手は、どの場合のどのノードの問い合わせも呼ばない（step_unused_uncalled）。"]]
           limits := "step_calls_known の「意味を与える」は、変換が、その呼び出しを、契約なしで、形式モデルの式か集約か窓の計算に直したことである。直した先の意味が、その関数の公式の仕様のとおりであることは述べない。それは信頼する。" },
-        statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracts, ``Flowtract.Translate.step_calls_known] },
+        statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracts, ``Flowtract.Translate.step_unused_uncalled, ``Flowtract.Translate.step_calls_known] },
       { title := "SQL ではなくプログラムが作るテーブルは、そのテーブルを相手とする外部契約があるときにだけ変換され、プログラムの中身からは何も結論しない",
         description := {
           summary := "dbt の Python のモデル、独自の方法で実体化する dbt のモデル、Dataform の実行時にコンパイルされるテーブルは、成果物にある問い合わせの結果ではない。テーブルの行が依存先のテーブルとどういう関係にあるかを、契約が述べる。契約が無ければ、変換しない。"
@@ -1830,6 +1832,59 @@ def requirements : List Entry := [
           limits := "文自身に 2 つの時点が書かれている場合は断らず、BigQuery が受け付けないことを信頼する。断るときの終了コードが 4 であることは、命題では述べない。1 つの文をいくつかの問い合わせに直したときは、問い合わせごとに述べる。"
           trust := "1 つの文に、同じテーブルの 2 つの時点を書いた SQL を、BigQuery が受け付けないこと。" },
         statements := [``Flowtract.Translate.step_moments] },
+      { title := "いくつもの行が 1 つの行を読むどの所でも、読まれる値は計算し直しても同じか、または、1 回だけ計算するという前提が、その所をノードの名前とともに挙げる",
+        description := {
+          summary := "モデルは、結合の両側を 1 回ずつ計算する。BigQuery の文書は、外側の行に依らない副問い合わせが行ごとに計算し直されうると述べる。そこで、計算し直すと値の変わりうる行（ANY_VALUE、同順位のありうる ROW_NUMBER、LIMIT、FLOAT64 の合計などが作るもの）を、結合、UNNEST、外側の行を読む式の中のサブクエリ、行ごとに呼ぶ表関数のどれかで、いくつもの行が読む所には、外部で確認する前提を示す。所ごとに述べるので、ほかの所に前提があるかどうかには依らない。"
+          scene := some {
+            who := "証明の頼るものを確かめるデータ開発者"
+            situation := "1 行の設定を ANY_VALUE で選ぶ副問い合わせを、注文の表に CROSS JOIN していて、どの行も同じ値を持つという要件が証明された"
+            wants := "その証明が、副問い合わせが 1 回だけ計算されることに頼っていると知り、値をテーブルに保存するかどうかを決める" }
+          technical := "ビューを開き（viewsAfter、Views.plan）、条件を下の場所に置いた計画（Rel.push）の、どの演算のどの入力についても、既定の場合を置かずに述べる（Rel.Once、Rel.partsIn）。値が同じであることは、いくつもの行に読まれる列について、同じ実行の同じノードの中のほかの評価と比べて述べる。どの列が読まれるかは、計画の結果から下へ順に決める（Rel.partsIn）。値が使われなくても、失敗しうる式や集計が読む列は、読まれる列に数える。それ以外の列の値が何であっても、読まれる列の結果も、起こりうるエラーも変わらない（Rel.read_decides。演算の入力については Rel.read_decides_input）。前提が挙げるのは、そのノードの文か、文が開くビューに書かれた所であり、計画の所がそれのどこから来たかを WrittenAt と OpensTo が述べる。ただし、下の場所に置かれた条件がどれかは述べない。"
+          limits := "前提が示されたときに、値が実際に違いうることは述べない。前提の中で、同じ書き方の 2 つの所は、1 つの文になりうる。計算し直した行が同じであること（step_read_again）は、どちらの評価も失敗しないときについて述べる。読まれない列が結果とエラーを変えないこと（Rel.read_decides）は、外部の処理を呼ぶ、式の中のサブクエリを、あとで落とす 2 つの行について同じ番号の場所で計算するという選び方には述べない（Rel.Numbered）。外側の行を読まない、式の中のサブクエリの値は、モデルが、もともと、行ごとに計算し直すので、前提の対象にしない（別の条件が述べる）。契約が同じ引数に同じ結果を約束する相手については、証明目標の契約が、変換の読んだ契約と合うこと（ContractsOk）を仮定する。verify は、それを証明目標とともに Lean のカーネルで確かめる。translate だけを使うときは、確かめられていない仮定である。"
+          trust := "上の値の決まらないものが、サブクエリのページの volatile に入るというのは、読み方であり、そのページは述べていない。" },
+        statements := [``Flowtract.Translate.step_read_again, ``Flowtract.GoogleSql.Core.Rel.read_decides, ``Flowtract.GoogleSql.Core.Rel.read_decides_input] },
+      { title := "計算し直すと値の変わりうる 1 つの行を、いくつもの行が読むと書かれた所には、どれにも、1 回だけ計算するという前提を、ノードと所を挙げて示す",
+        description := {
+          summary := "示さない所を、変換が黙って選ぶことはない。前提は、文かビューの SQL に書かれた所を、読まれ方（JOIN など）と、値を変わりうるものにする関数や句の名前と、それらが読むテーブルで挙げる。"
+          scene := some {
+            who := "translate の答えにある前提を読むデータ開発者"
+            situation := "1 つの文が、ANY_VALUE の副問い合わせと、LIMIT の付いた副問い合わせを、それぞれ別の表に結合している"
+            wants := "2 つの所のどちらも前提に挙がっていて、直すか確かめるかを、所ごとに決められる" }
+          limits := "問い合わせの形だけから示すので、同順位の無いことを証明していても、前提は示される。" },
+        statements := [``Flowtract.Translate.step_places_named] },
+      { title := "式の中のサブクエリの値は、外側の行ごとに計算し直した結果を、すべて許される結果に含める",
+        description := {
+          summary := "外側の行を読まないサブクエリも、行ごとに計算し直されうるものとして扱う。例えば、SELECT の一覧に書いた (SELECT ANY_VALUE(x) FROM t) の値は、行ごとに違いうる。"
+          scene := some {
+            who := "全部の行に同じ値を付けるデータ開発者"
+            situation := "無作為に選んだ 1 行の値を、SELECT の一覧のサブクエリで、どの行にも付けた"
+            wants := "どの行の値も同じだという要件は証明できないと知り、値をいったんテーブルに保存してから結合する" }
+          technical := "モデルの計画のサブクエリ（Rel.apply）について、行ごとに好きに決めた選択のどんな組み合わせにも、それを与え、エラーも無い、エンジンの 1 つの選択があることを述べる。"
+          limits := "外側の行を作る問い合わせと、選んだどの選択のサブクエリも、失敗しないときについて述べる。" },
+        statements := [``Flowtract.GoogleSql.Core.Rel.apply_again] },
+      { title := "RAND のように呼ぶたびに値の変わる関数を呼ぶ項目の結合のうち、書き直した結合では、相手の行ごとに計算し直した結果を、すべて許される結果に含める",
+        description := {
+          summary := "BigQuery の文書は、外側の行に依らない副問い合わせが、クエリの計画によって行ごとに計算し直されうると述べる。そこで、このような項目を結合する文は、書き直せるなら、項目を相手の行ごとに計算し直す形で読む。1 回だけ計算した結果も失われない。書き直せない結合では、1 回だけ計算するものとして読み、その前提を示す。"
+          scene := some {
+            who := "無作為に選んだ行を配るデータ開発者"
+            situation := "RAND で選んだ顧客の副問い合わせを、日付の表に CROSS JOIN していて、どの日にも同じ顧客が並ぶという要件を証明しようとした"
+            wants := "文書がそれを保証していないので証明が成立しないと知り、選んだ行をテーブルに保存してから結合する" }
+          technical := "書き直した走査（againJoin）が、文書の許す結果（Again.Ev）と、読んだとおりの結合の結果をすべて持つことを述べる。"
+          limits := "1 つの結合についての命題である。1 回だけ計算した結果が失われないことは、2 つの項目の計画がエラーに出会わないときについて述べる（Exact.converted）。書き直しは文の全体について行い、読んだとおりの文に戻せる（Scan.original_again）。書き直せない結合については、次の条件が述べる。"
+          trust := "副問い合わせが計算し直される単位が、結合の相手の行であるというのは、サブクエリのページの読み方である。" },
+        statements := [``Flowtract.GoogleSql.Tree.againJoin_all] },
+      { title := "計算し直すと値の変わりうる項目（RAND のように呼ぶたびに値の変わる関数、ANY_VALUE、LIMIT、同順位のありうる ROW_NUMBER、FLOAT64 の合計など）を、いくつもの行が読むどの所でも、行ごとに計算し直した結果を、すべて許される結果に含める",
+        description := {
+          summary := "RAND などを呼ぶ項目の、書き直せる結合だけでなく、どの項目のどの所（結合、UNNEST、行ごとに呼ぶ表関数など）でも、1 回だけ計算することに頼らずに検証できるようにする。"
+          scene := some {
+            who := "無作為に選んだ行を配るデータ開発者"
+            situation := "RAND で選んだ顧客の一覧の側を残す LEFT JOIN を書き、変換の答えに、その一覧を 1 回だけ計算するという前提が挙がった"
+            wants := "BigQuery の実行の計画を確かめなくても、どの計画でも要件が成り立つと知る" }
+          confirm := [
+            { what := "その項目の行が、1 回だけ計算されること"
+              how := "行をいったんテーブルに保存してから結合する。そうしないなら、ジョブのクエリの計画で、1 つのステージが行を計算して渡しているかを見る（分かるのは、その実行のことだけである）。" }]
+          notFormal := "まだできていない。書き直していない結合は、1 回だけ計算するものとして読み、その前提を、外部で確認することとして示す。検証の成立は、その前提の下で言えることである。書き直していないのは、次のものである。RAND などを呼ばず、ANY_VALUE、LIMIT、同順位のありうる ROW_NUMBER、FLOAT64 の合計などで値が変わりうる項目の、どの所も。RAND などを呼ぶ項目では、次の所。相手の無い行が残る側にこの項目があるもの（LEFT の左、RIGHT の右、FULL）。両側がこのような項目で、どちらについても書き直せるときの左側。外側の行を読む項目や条件。結合の条件に変数を書いたか、一時関数の中だけで RAND を呼ぶ文の、どの結合も。UNNEST と並べた項目。列や条件の形から書き直せないもの。ビューの中の項目。MERGE と UPDATE の元の表。条件の変数と一時関数については、読んだとおりの文と書き直した文とを比べる検査（VariablesCheck）が、書き直した形も扱えるようにすれば外せる。ANY_VALUE や LIMIT の項目は、行ごとの選択を別にする走査の形（againJoin のもの）を、それらを含む項目にも作れば、同じように書き直せる。相手の無い行が残る側と、両側については、計算し直した行の組をどう残すかを文書から決め、それを表す走査の形を加える。ビューの中の項目と MERGE の元の表については、書き直しを、ビューを開いた後の文と、MERGE を直した問い合わせにも行う。" },
+        statements := [] },
       { title := "INFORMATION_SCHEMA のビューや __TABLES__ の行は、読む文ごとに違いうるものとして扱う",
         description := {
           summary := "これらの行は、パイプラインがテーブルを書くと変わる。2 つの文が読めば、違う行を見ることがあるので、どの文も同じ行を見るとは仮定しない。"
@@ -1924,7 +1979,7 @@ def requirements : List Entry := [
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
           technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。渡された変換のノードは、この検査を、並びとしてそのまま通っている（step_kept_checked）。依存閉包の中のものは、古い行を返してよいと宣言されていない（step_kept_current）。"
-          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことと、検査の記録した計画（Done.plain）が渡された計画と同じであることは、定理になっていない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
+          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことは、定理になっていない。検査が見る計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、同じ SQL への答えを読んだ、書き加えの無い文の計画であり、そのほかでは、渡された計画そのものである（step_kept_checked）。前者が、渡された計画と、書き加えのほかで同じであることは、定理になっていない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
           scene := some {
             who := "集計をマテリアライズドビューに置き、それを読むテーブルを作っているデータ開発者"
             situation := "そのテーブルの要件を検証したいが、途中にマテリアライズドビューがある"
@@ -2230,7 +2285,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "マテリアライズドビューの問い合わせと、読む文に渡る内容の対応"
               how := "translate の出力で、ビューの節の計画がそのビューの SQL のとおりであり、読む文が、そのビューの名前を読んでいることを見る。" }]
-          notFormal := "まだ証明していない。answered_ev の仮定と、検査が記録した計画（Done.plain）が渡された計画であることを、変換の結果から示す証明が残っている。" },
+          notFormal := "まだ証明していない。answered_ev の仮定を、変換の結果から示す証明が残っている。検査した計画が何の計画であるかは、step_kept_checked が述べる。そのどちらかを変換が書き加えたビュー（期限で行が消えること、保存した値と計算した値の違い）で、それが渡された計画と、書き加えのほかで同じであることの証明も残っている。" },
         statements := [] },
       { title := "EXECUTE IMMEDIATE で実行する文字列の文からは、その前にスクリプトが宣言したどの変数も見えない",
         description := {
@@ -6139,7 +6194,7 @@ def requirements : List Entry := [
             who := "正常実行が証明済みという結果を受け取ったデータ開発者"
             situation := "テーブルを作った後に、閲覧の権限を与える文を送っている"
             wants := "権限を与える文の失敗は保証の外にあり、自分で確かめる必要があると、結果を見たその場で知る" } },
-        statements := [``Flowtract.Verify.passed_beside_run, ``Flowtract.GoogleSql.Tree.passOver_noted, ``Flowtract.GoogleSql.Tree.commands_passed, ``Flowtract.GoogleSql.Tree.cutItems_cover, ``Flowtract.GoogleSql.Tree.key_once, ``Flowtract.Translate.references_fit, ``Flowtract.GoogleSql.Tree.shortly_whole, ``Flowtract.GoogleSql.Tree.item_passed, ``Flowtract.Translate.step_passed, ``Flowtract.Translate.step_silent, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.commands_granted, ``Flowtract.GoogleSql.Tree.grantRefusal_allowed, ``Flowtract.GoogleSql.Tree.Script.Passing.done_exact,
+        statements := [``Flowtract.Verify.passed_beside_run, ``Flowtract.GoogleSql.Tree.passOver_noted, ``Flowtract.GoogleSql.Tree.commands_passed, ``Flowtract.GoogleSql.Tree.cutItems_cover, ``Flowtract.GoogleSql.Tree.key_once, ``Flowtract.Translate.references_fit, ``Flowtract.Translate.step_references, ``Flowtract.GoogleSql.Tree.shortly_whole, ``Flowtract.GoogleSql.Tree.item_passed, ``Flowtract.Translate.step_passed, ``Flowtract.Translate.step_silent, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.commands_granted, ``Flowtract.GoogleSql.Tree.grantRefusal_allowed, ``Flowtract.GoogleSql.Tree.Script.Passing.done_exact,
           ``Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix] },
       { title := "画面は、契約に頼る証明済みを無条件の証明済みと違う印と言葉で示し、契約の名前を添え、外部で確認する前提を出どころとともに並べる",
         description := {
