@@ -202,14 +202,14 @@ inductive Uses (ms : List Maker) (own : List Made) : Made → Prop
   | through {o p : Made} {x : Maker} : Uses ms own o → x ∈ ms → x.Makes o → p ∈ x.uses → Uses ms own p
 
 /-- 意味: `a` が、宣言された依存（順序だけのものを含む）をたどって、`b` を待つこと。 -/
-inductive Waits (nodes : List RawNode) : String → String → Prop
-  | direct {n : RawNode} {b : String} : n ∈ nodes → b ∈ n.declaredDeps ++ n.ordering → Waits nodes n.name b
-  | through {a b c : String} : Waits nodes a b → Waits nodes b c → Waits nodes a c
+inductive WaitsOn (nodes : List RawNode) : String → String → Prop
+  | direct {n : RawNode} {b : String} : n ∈ nodes → b ∈ n.declaredDeps ++ n.ordering → WaitsOn nodes n.name b
+  | through {a b c : String} : WaitsOn nodes a b → WaitsOn nodes b c → WaitsOn nodes a c
 
 /-- 意味: 作り手 `x` が、ノード `n` よりも先に終わること。`x` がどのモデルよりも先に動く（dbt の `on-run-start`）か、`n` が `x` を待つこと。`n` 自身の文については、何も言わない（`MadeFirst`）。無効にされた要素への依存は、
 ノードが無いので、その先へはたどらない。 -/
 def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
-  x.entry.first = true ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, Waits nodes d x.entry.name
+  x.entry.first = true ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, WaitsOn nodes d x.entry.name
 
 /-! ## The statements of one node, in the order it sends them
 
@@ -400,7 +400,7 @@ theorem follow_reached {edges : List (String × List String)} {start : List Stri
 theorem from_reached {edges : List (String × List String)} {start : List String} {b : String} (h : b ∈ (linksOf edges).from start) : Reached edges start b :=
   follow_reached _ (fun _ hx => .start hx) (fun _ hx => absurd hx (by simp)) h
 
-theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} (h : Reached (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering)) start b) : b ∈ start ∨ ∃ d ∈ start, Waits nodes d b := by
+theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} (h : Reached (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering)) start b) : b ∈ start ∨ ∃ d ∈ start, WaitsOn nodes d b := by
   induction h with
   | start h => exact .inl h
   | step _ he hb ih =>
