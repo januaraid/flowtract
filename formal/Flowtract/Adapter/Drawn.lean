@@ -10,9 +10,10 @@ decided. The reading is modelled by a node of its own, `<table> (seen by <reader
   contents with itself. Another reader has a node of its own, because it runs at another moment.
 * **Nobody goes back.** Where a reader comes after another reader of the same table by the declared order, it finds what that one found, or what this run makes (`foundBefore`). So no goal is about a run in which the
   earlier reader finds the new contents and the later one the old ones.
-* **Two contents and no third.** The maker sends one statement, whose rows appear at once, and nothing else in the project writes the table. If the maker fails, the table stays as it was: this is the first contents.
+* **Two contents and no third.** The maker sends one statement, whose rows appear at once, and nothing else in the project writes the table. The one exception makes the table without rows where it is missing
+  (`Writer.fills`), and both the reader and the maker wait for it by declared dependencies. If the maker fails, the table stays as it was: this is the first contents.
 * **The first run.** The table can be missing when a reader comes first, and then the reader fails. This is part of the node for the earlier contents (`maybeMissingQuery`), so that normal execution cannot be
-  established as long as no order is declared. That node fails or has the rows this run makes, one choice for all readers: a first run that ends has no other contents.
+  established as long as no order is declared, unless a node that both wait for makes the table where it is missing: then a first run finds a table without rows (`emptyQuery`). Otherwise that node fails or has the rows this run makes, one choice for all readers: a first run that ends has no other contents.
 * **In the list the maker stands before its reader.** The new node depends on the table and on its earlier contents. This is no order that a tool keeps, and nothing is concluded from it
   (`awaited`); that the model still has every end of a parallel run is `Translate.step_unordered`.
 
@@ -28,32 +29,39 @@ def RawNode.oneQuery (n : RawNode) : Bool := n.kind == .table && n.incremental.i
 def onCircle (nodes : List RawNode) (ps : List (String × String)) (p : String × String) : Bool :=
   (reached (edges (orderEdges nodes ++ ps)) (nodes.length + 1) [p.2] {}).contains p.1 || p.1 == p.2
 
-/-- 意味: 順序の決まっていない読み取りを断る理由。`n` は読むノード、`t` はテーブル、`maker` はそれを作るノード、`d` は作者の宣言、`circle` は、ほかの読み取りと合わせて輪ができること。 -/
-def drawnFault? (writers : List Writer) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) (circle : Bool) : Option String :=
+/-- 意味: 順序の決まっていない読み取りを断る理由。`n` は読むノード、`t` はテーブル、`maker` はそれを作るノード、`d` は作者の宣言、`circle` は、ほかの読み取りと合わせて輪ができること。
+`early` は、`n` と `maker` のどちらの依存閉包にもあるノードの名前。その中のノードが、無いときにだけ `t` を作る（`Writer.fills`）のは、断る理由にならない。作った後で、どちらのノードも始まるからである。 -/
+def drawnFault? (early : String → Bool) (writers : List Writer) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) (circle : Bool) : Option String :=
   let order := ". Declare the dependency on " ++ t
-  if !maker.any (·.oneQuery) then some ("the node that makes it is not a table made by one query alone, so that the reader may find it between two statements" ++ order)
+  if writers.any fun w => w.name == n.name && w.fills t && !w.writes t then
+    some ("the node itself makes the table where it is missing (CREATE TABLE IF NOT EXISTS), and nothing makes " ++ t ++ " wait for it. Make " ++ t ++ " depend on " ++ n.name)
+  else if !maker.any (·.oneQuery) then some ("the node that makes it is not a table made by one query alone, so that the reader may find it between two statements" ++ order)
   else if !n.oneQuery then some ("the reader is not a table made by one query alone: a view, an update, an operation and a node with statements before or after its query are not covered yet" ++ order)
   else if d.expires.loses || maker.any (·.expires.loses) then some ("it loses rows by age, so that it has more than two contents during a run" ++ order)
   else if maker.any (·.filterOn.isSome) then some ("it demands a partition filter, and whether the reader has one is not checked here" ++ order)
   else if d.columns.isEmpty || d.columns.any fun c => c.pseudo || c.collation.isSome || c.tooFine then
     some ("the declaration of " ++ d.table ++ " has a pseudo column, a collation or a TIMESTAMP finer than microseconds, or no column at all")
-  else match writers.find? fun w => w.name != t && (w.writes t || w.fills t) with
-  | some w => some (w.name ++ " may write it as well, so that it has more than two contents during a run" ++ order)
+  else match writers.find? fun w => w.name != t && (w.writes t || w.fills t && !early w.name) with
+  | some w => some (if w.writes t then w.name ++ " may write it as well, so that it has more than two contents during a run" ++ order
+      else w.name ++ " makes it where it is missing (CREATE TABLE IF NOT EXISTS), and the declared dependencies do not say that " ++ w.name ++ " runs before both the reader and the node that makes the table. Make both depend on " ++ w.name ++ ", or declare the dependency on " ++ t)
   | none => if circle then some ("this reading and others without an order wait for each other in a circle, so that no list of the nodes has every maker before its reader. Declare the dependency on " ++ t ++ ", or that of another reading of the circle") else none
 
-theorem drawnFault_none {writers : List Writer} {maker : Option RawNode} {d : Schema.Table} {n : RawNode} {t : String} {circle : Bool} (h : drawnFault? writers maker d n t circle = none) :
-    n.oneQuery = true ∧ (∃ m, maker = some m ∧ m.oneQuery = true) ∧ circle = false ∧ ∀ w ∈ writers, w.writes t = true ∨ w.fills t = true → w.name = t := by
+theorem drawnFault_none {early : String → Bool} {writers : List Writer} {maker : Option RawNode} {d : Schema.Table} {n : RawNode} {t : String} {circle : Bool} (h : drawnFault? early writers maker d n t circle = none) :
+    n.oneQuery = true ∧ (∃ m, maker = some m ∧ m.oneQuery = true) ∧ circle = false ∧ ∀ w ∈ writers, (w.writes t = true → w.name = t) ∧ (w.fills t = true → w.name = t ∨ early w.name = true) := by
   unfold drawnFault? at h
   dsimp only at h
   repeat' split at h
   all_goals first | (cases h; done) | skip
   rename_i h1 h2 _ _ _ _ hf h3
-  refine ⟨by simpa using h2, ?_, by simpa using h3, fun w hw ht => ?_⟩
+  refine ⟨by simpa using h2, ?_, by simpa using h3, fun w hw => ?_⟩
   · cases maker with
     | none => simp at h1
     | some m => exact ⟨m, rfl, by simpa using h1⟩
   · have := List.find?_eq_none.1 hf w hw
-    rcases ht with ht | ht <;> simpa [ht] using this
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, Bool.not_eq_true', not_and, not_or, Bool.not_eq_false] at this
+    by_cases e : w.name = t
+    · exact ⟨fun _ => e, fun _ => .inl e⟩
+    · exact ⟨fun h => absurd h (this e).1, fun h => .inr ((this e).2 h)⟩
 
 /-- 意味: ノード `n` の SQL に名前があるテーブルのうち、作るノードとの順序が決まっておらず、作者が前までの内容の列を宣言しているもの。それぞれに、その宣言を付ける。 -/
 def RawNode.drawnReads (o : Order) (nodes : List RawNode) (declared : List Schema.Table) (n : RawNode) : List (String × Schema.Table) :=
@@ -91,13 +99,17 @@ def RawNode.withDrawn (rs : List (String × Schema.Table × Option String)) (n :
            declaredUnsupported := n.declaredUnsupported ++ rs.filterMap fun r => r.2.2.map fun why =>
              ("a read without an order", "the node reads " ++ r.1 ++ ", and no declared order says which of the two runs first. This is not supported here: " ++ why) }
 
-/-- 意味: 順序の決まっていない読み取りのそれぞれに、断る理由を付けたもの。`nodes0` は、プロジェクトのノード、`xs` は、いまのノードと、その読み取り。すでにある、前までの内容を表すノードが、行の無いテーブルとして始まる（`begun`）なら断る。 -/
+/-- 意味: 名前 `w` のノードが、`x` と `y` のどちらの依存閉包にもあること。 -/
+def behindBoth (nodes : List RawNode) (x y w : String) : Bool := (behind nodes x).contains w && (behind nodes y).contains w
+
+theorem behindBoth_sound {nodes : List RawNode} {x y w : String} (h : behindBoth nodes x y w = true) : Earlier (depEdges nodes) w x ∧ Earlier (depEdges nodes) w y := by
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+  exact ⟨reached_sound _ _ _ (fun a ha => .inl (List.mem_singleton.1 ha)) (by simp) _ h1, reached_sound _ _ _ (fun a ha => .inl (List.mem_singleton.1 ha)) (by simp) _ h2⟩
+
+/-- 意味: 順序の決まっていない読み取りのそれぞれに、断る理由を付けたもの。`nodes0` は、プロジェクトのノード、`xs` は、いまのノードと、その読み取り。 -/
 def judged (writers : List Writer) (nodes0 : List RawNode) (xs : List (RawNode × List (String × Schema.Table))) : List (RawNode × List (String × Schema.Table × Option String)) :=
   let ps := xs.flatMap fun x => x.2.map fun r => (x.1.name, r.1)
-  xs.map fun x => (x.1, x.2.map fun r => (r.1, r.2,
-    (drawnFault? writers (nodes0.find? (·.name == r.1)) r.2 x.1 r.1 (onCircle nodes0 ps (x.1.name, r.1))).or
-      (if xs.any fun y => y.1.name == r.2.table && y.1.begun then
-        some ("another node reads what earlier runs left there and makes the table where it is missing. Declare the dependency on " ++ r.1) else none)))
+  xs.map fun x => (x.1, x.2.map fun r => (r.1, r.2, drawnFault? (behindBoth nodes0 x.1.name r.1) writers (nodes0.find? (·.name == r.1)) r.2 x.1 r.1 (onCircle nodes0 ps (x.1.name, r.1))))
 
 /-- **What a reader finds if it does not find what this run makes.** Another reader of the table that comes before it by the declared dependencies has found something already, and nobody goes back behind that. Of
 several such readers the last one counts. Where two of them have no order between themselves, one is taken; the other one stays untied (`Translate.untied`).
@@ -149,12 +161,12 @@ theorem drawnReads_declared {o : Order} {nodes : List RawNode} {declared : List 
 /-- What the list of the readings with their reasons is made of. -/
 theorem judged_from {writers : List Writer} {nodes0 : List RawNode} {xs : List (RawNode × List (String × Schema.Table))} {n : RawNode} {rs : List (String × Schema.Table × Option String)}
     (h : (n, rs) ∈ judged writers nodes0 xs) : ∃ qs, (n, qs) ∈ xs ∧ ∀ r ∈ rs, (r.1, r.2.1) ∈ qs ∧
-      (r.2.2 = none → drawnFault? writers (nodes0.find? (·.name == r.1)) r.2.1 n r.1 (onCircle nodes0 (xs.flatMap fun x => x.2.map fun r => (x.1.name, r.1)) (n.name, r.1)) = none) := by
+      (r.2.2 = none → drawnFault? (behindBoth nodes0 n.name r.1) writers (nodes0.find? (·.name == r.1)) r.2.1 n r.1 (onCircle nodes0 (xs.flatMap fun x => x.2.map fun r => (x.1.name, r.1)) (n.name, r.1)) = none) := by
   obtain ⟨⟨m, qs⟩, hx, e⟩ := List.mem_map.1 h
   cases e
   refine ⟨qs, hx, fun r hr => ?_⟩
   obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hr
-  exact ⟨hq, fun h => (Option.or_eq_none_iff.1 h).1⟩
+  exact ⟨hq, fun h => h⟩
 
 theorem drawnNodes_from {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} {n : RawNode}
     (hn : n ∈ drawnNodes sources writers declared nodes0 nodes) : (∃ n0 ∈ nodes, ∃ rs, n = n0.withDrawn rs) ∨ n ∈ nodes ∨ ∃ d ∈ declared, MadeFrom d n := by
@@ -189,7 +201,7 @@ theorem drawnNodes_from {sources : List String} {writers : List Writer} {declare
 
 /-- **What a drawn reading rests on.**
 
-題名: 順序の決まっていない読み取りを受け付けるのは、読むノードとテーブルを作るノードがどちらも 1 つのクエリでテーブルを作り、作るノードのほかに、そのテーブルに書くと分かる要素がプロジェクトに無く、作者が前までの内容の列を宣言しているときだけである
+題名: 順序の決まっていない読み取りを受け付けるのは、読むノードとテーブルを作るノードがどちらも 1 つのクエリでテーブルを作り、作るノードのほかに、そのテーブルに書くと分かる要素が、両方のノードより先に終わる CREATE TABLE IF NOT EXISTS のほかにはプロジェクトに無く、作者が前までの内容の列を宣言しているときだけである
 
 述べていないこと: 実行するもののすべては成果物から分からない要素が、テーブルに書かないこと（見る内容を表すノードに挙げられ、`seen_node`、外部で確認する前提に名前を書く）。プロジェクトの外の何かが書かないこと。
 
@@ -203,7 +215,8 @@ theorem drawnNodes_from {sources : List String} {writers : List Writer} {declare
 * `t` — 読むテーブル。例: `p.d.t` -/
 theorem drawn_sound {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} (h0 : ∀ m ∈ nodes, m.drawn = []) {n : RawNode}
     (hn : n ∈ drawnNodes sources writers declared nodes0 nodes) {t : String} (ht : t ∈ n.drawn) :
-    n.oneQuery = true ∧ (∃ m ∈ nodes0, m.name = t ∧ m.oneQuery = true) ∧ (∀ w ∈ writers, w.writes t = true ∨ w.fills t = true → w.name = t) ∧ (∃ d ∈ declared, d.table = pastName t) ∧
+    n.oneQuery = true ∧ (∃ m ∈ nodes0, m.name = t ∧ m.oneQuery = true) ∧ (∀ w ∈ writers, (w.writes t = true → w.name = t) ∧
+      (w.fills t = true → w.name = t ∨ Earlier (depEdges nodes0) w.name n.name ∧ Earlier (depEdges nodes0) w.name t)) ∧ (∃ d ∈ declared, d.table = pastName t) ∧
       ∃ s ∈ drawnNodes sources writers declared nodes0 nodes, s.name = seenName t n.name ∧ ∀ w ∈ writers, w.unclear = true → w.name ∈ s.mayWrite := by
   have hn' := hn
   unfold drawnNodes at hn hn' ⊢
@@ -230,7 +243,7 @@ theorem drawn_sound {sources : List String} {writers : List Writer} {declared : 
   obtain ⟨h3, h4⟩ := h2 r hr
   obtain ⟨h5, h6, -⟩ := drawnReads_declared h3
   obtain ⟨k1, ⟨k, k2, k3⟩, -, k4⟩ := drawnFault_none (h4 (Option.isNone_iff_eq_none.1 hnone))
-  refine ⟨k1, ⟨k, List.mem_of_find?_eq_some k2, beq_iff_eq.1 (List.find?_some (p := fun n : RawNode => n.name == r.1) k2), k3⟩, k4, ⟨_, h5, h6⟩, _,
+  refine ⟨k1, ⟨k, List.mem_of_find?_eq_some k2, beq_iff_eq.1 (List.find?_some (p := fun n : RawNode => n.name == r.1) k2), k3⟩, fun w hw => ⟨(k4 w hw).1, fun h => ((k4 w hw).2 h).imp id behindBoth_sound⟩, ⟨_, h5, h6⟩, _,
     List.mem_append_right _ (List.mem_map_of_mem (List.mem_flatMap.2 ⟨_, hx, List.mem_map_of_mem (List.mem_filter.2 ⟨hr, hnone⟩)⟩)), rfl, fun w hw hu => ?_⟩
   exact List.mem_eraseDups.2 (List.mem_map_of_mem (List.mem_filter.2 ⟨hw, hu⟩))
 

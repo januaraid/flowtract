@@ -134,9 +134,18 @@ reading_phrase orItemStmt {V : Type} (x : Parallel.Item V) : "{x}の、読むテ
 reading_phrase orLines {V : Type} (d : Translate.Delivered) (all : List (Parallel.Script V)) (ns : List Translate.CoreNode) (js : List (Parallel.Script V)) (xs : List (Parallel.Item V)) :
     "{d}のノードの並び{ns}を、同じ順に、実際に送る文{js}と、モデルの文{xs}が表す（並行に動くもの：{all}）"
   note "前までの内容を表すノードには、文が無い。見る内容を表すノードには、前までの内容と、いまの内容の、一方を選ぶ文が 1 つある。ほかのノードの文は、どちらでも同じで、実際に送る文は、見る内容の代わりに、始まった時点のもとのテーブルを読む。" := d.Lines all ns js xs
+reading_phrase orDrawnOf (t : String) (ds : List Translate.Done) (e : Translate.Done) : "{ds}に、テーブル{t}の順序の決まっていない読み取りがあり、{e}が、読むノードか、テーブルを作るノードかどうか" := Translate.drawnOf t ds e
+reading_phrase orStarting (d : Translate.Delivered) (n : String) : "{d}の、名前{n}のノードが無ければ作る、順序の決まっていない読み取りのあるテーブル" := d.starting n
+reading_phrase orEases {V : Type} (f : String → V → V) (ts : List String) (k j : Parallel.Job V) :
+    "ノード{k}が、{ts}のそれぞれを、無ければ{f}で変えて作る文を送ることのほかは、ノード{j}と同じである"
+  note "{j}では、その文の所に、何もしない文がある。" := Parallel.Eases f ts k j
+reading_phrase orReadied {V : Type} (f : String → V → V) (st : String → List String) (js : List (Parallel.Job V)) (s : Parallel.Contents V) :
+    "内容{s}のうち、{js}のノードが無ければ作るテーブル（{st}）を、{f}で変えたもの" := Parallel.readied f st js s
+reading_names Flowtract.Parallel.begun_first : "V" => "内容の型", "js" => "替えた後のノードの並び", "g" => "実際のノード", "f" => "内容の変え方", "st" => "作るテーブル", "s" => "実行の前の内容", "c" => "途中の状態",
+  "c'" => "替えた実行の状態", "m" => "作る文のノード", "j" => "読み書きするノード", "t" => "テーブル", "v" => "内容", "u" => "文"
 reading_names Flowtract.Adapter.drawn_sound : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes0" => "プロジェクトのノード", "nodes" => "加えた後のノード", "n" => "読むノード",
   "t" => "読むテーブル", "m" => "作るノード", "w" => "書く要素", "d" => "内容の宣言", "s" => "見る内容のノード"
-reading_names Flowtract.Translate.step_unordered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "V" => "内容の型", "js" => "送られる文", "is" => "モデルの文", "s" => "実行の前の内容",
+reading_names Flowtract.Translate.step_unordered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "V" => "内容の型", "js" => "送られる文", "is" => "モデルの文", "s" => "実行の前の内容", "f" => "内容の変え方", "g" => "実際のノード", "j" => "ノード", "t" => "変えるテーブル", "v" => "変える内容",
   "c" => "途中の状態", "n" => "見る内容のノード", "e" => "モデルの終わりの内容", "x" => "テーブル"
 reading_names Flowtract.Translate.step_seen : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "見る内容のノード", "q" => "問い合わせ", "cols" => "型の並び", "w" => "実行の環境", "db" => "テーブルの内容",
   "m" => "実行名", "A" => "以前の行", "B" => "今回の行", "x" => "終わり方", "t" => "残る行", "r" => "行"

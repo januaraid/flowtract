@@ -1858,7 +1858,8 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     reads := d.reads
     versions := d.versions
     calls := d.calls
-    source := d.source }
+    source := d.source
+    starts := d.begun }
 
 /-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/
 def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
@@ -2667,7 +2668,7 @@ def earlierPremises (drops : Bool) (done : List Done) : List (String × String) 
   (done.filter (Adapter.isSeenName ·.raw.name)).map (fun d =>
     let t := Adapter.pastTable d.raw.name
     let split := if drops then (done.find? (·.raw.name == t)).map fun e => let c := e.raw.clauses.trimAscii.toString; if c.isEmpty then "none" else c else none
-    (d.raw.name, seenNote d.raw.name t d.raw.mayWrite split (untied done d.raw.name))) ++
+    (d.raw.name, seenNote d.raw.name t (done.any fun p => p.raw.name == Adapter.pastName t && p.raw.begun) d.raw.mayWrite split (untied done d.raw.name))) ++
   (done.filter fun d => Adapter.isPastName d.raw.name && !d.raw.unsure).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name) d.raw.begun d.raw.mayWrite (d.raw.between.filter fun b => !done.any (·.raw.name == b)))
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
@@ -3433,11 +3434,16 @@ def begunBy (t : String) (done : List Done) : List String :=
 /-- 意味: 読み終えたノードの文が、ほかのノードのテーブル `t` を読むこと。結果に残らない文が読むもの（`Done.visits`）も数える。 -/
 def Done.touches (x : Done) (t : String) : Bool := x.reads.contains t || (x.raw.name != t && x.visits.any fun v => GoogleSql.Tree.current v.1 == t)
 
+/-- 意味: テーブル `t` に、順序の決まっていない読み取りがあり、`e` が、それを読むノードか、`t` を作るノードであること。 -/
+def drawnOf (t : String) (done : List Done) (e : Done) : Bool :=
+  let mine (n : String) : Bool := Adapter.isSeenName n && Adapter.pastTable n == t
+  !Adapter.isSeenName e.raw.name && (e.raw.declaredDeps.any mine || (e.raw.name == t && done.any fun s => mine s.raw.name))
+
 /-- **The first run finds a table without rows only if every reader is behind the statement that makes it.** The text of the project proposed this when the node for the earlier contents was
 made (`Adapter.pastNodes`); here it is compared with what the statements do. The node that makes the table replaces the one that the statement made, which BigQuery refuses for another partitioning.
 The scripts of that node are compared by `splitFault?`; a node of one query has its form in `Done.form`.
 
-意味: 前までの実行が残した内容を、最初の実行では行の無いテーブルとしたのに、読むノードのどれかの前に、テーブルを作る文が必ず動くとは言えないこと。テーブルを作るノードが、それを違う分割かクラスタ化で作ること。
+意味: 前までの実行が残した内容を、最初の実行では行の無いテーブルとしたのに、読むノードのどれかの前に、テーブルを作る文が必ず動くとは言えないこと。順序の決まっていない読み取りがあれば、テーブルを作るノードの前についても、同じである。テーブルを作るノードが、それを違う分割かクラスタ化で作ること。
 逆に、作る文があるのに、最初の実行にはテーブルが無いとしたこと。どれも、断る理由になる。 -/
 def begunFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if !Adapter.isPastName d.raw.name then none else
@@ -3446,7 +3452,10 @@ def begunFault? (done : List Done) : Option (String × String × String) :=
     if !d.raw.begun then
       (done.find? (·.begun.contains t)).map fun e => (e.raw.name, "the contents of earlier runs", "CREATE TABLE IF NOT EXISTS of " ++ t ++
         " in a statement that was not found when the project was read. Write it as one statement with the name of the dataset and of the table")
-    else ((done.find? fun e => e.touches d.raw.name && !vs.contains e.raw.name).map fun e =>
+    else ((done.find? fun e => drawnOf t done e && !vs.contains e.raw.name).map fun e =>
+        (e.raw.name, "a read without an order", "no declared order says whether " ++ t ++ " is made before or after it is read, and the CREATE TABLE IF NOT EXISTS of that table is not sure to run before " ++ e.raw.name ++
+          ". Make both the reader and the node that makes the table depend on the node that begins with it")).or <|
+      ((done.find? fun e => !Adapter.isSeenName e.raw.name && e.touches d.raw.name && !vs.contains e.raw.name).map fun e =>
         (e.raw.name, "the contents of earlier runs", "it reads what earlier runs left in " ++ t ++ ", and no CREATE TABLE IF NOT EXISTS of that table is sure to run before the read in every run, " ++
           "although the project has such a statement. Write it before the first statement of this node that reads the table, outside IF and outside a transaction, or make this node depend on one that begins with it")).or
       ((done.find? fun e => e.raw.name == t && queryOnly e.raw && done.any fun a => a.replaced.any fun r => r.1 == t && (r.2.isNone || decide (e.form ≠ r.2))).map fun e =>

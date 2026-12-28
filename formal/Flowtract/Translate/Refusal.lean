@@ -1082,7 +1082,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     · cases h
     · split at h
       · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
-      · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
+      · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_or (of_find hd) (of_find hd)) y h
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

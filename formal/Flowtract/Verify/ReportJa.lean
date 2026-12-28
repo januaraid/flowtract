@@ -642,15 +642,16 @@ def earlierTemplate (begun mid may : Bool) : Template where
     if begun then "最初の実行の前には、この表は無い。ここでのどの読み取りよりも必ず先に動く CREATE TABLE IF NOT EXISTS が、行の無い表を作る。" else "最初の実行の前には、この表は無い。").splitOn hole
 
 /-- 意味: 順序の決まっていない読み取りが見る内容についての前提（`Translate.seenNote`）。入るのは、その名前、テーブル、書くかもしれない要素があればその一覧、分割とクラスタ化の句、結び付けていないほかの読み取り。
-`may`、`split`、`untied` は、それぞれがあること。 -/
-def seenTemplate (may split untied : Bool) : Template where
-  en := (Translate.seenNote hole hole (if may then [hole] else []) (if split then some hole else none) (if untied then [hole] else [])).splitOn hole
+`begun` は、無ければ作る文が先にあること、`may`、`split`、`untied` は、それぞれがあること。 -/
+def seenTemplate (begun may split untied : Bool) : Template where
+  en := (Translate.seenNote hole hole begun (if may then [hole] else []) (if split then some hole else none) (if untied then [hole] else [])).splitOn hole
   ja := (hole ++ " について：このノードが表 " ++ hole ++ " を読むのが、この実行がそれを作る前か後かは、宣言された順序からは決まらない。そこで、これは、その表の内容 1 つの全体を表し、前までの実行が残したものか、この実行が作るもののどちらかである。" ++
     "どちらも検証の対象に入る。実行がどちらを見るかは述べない。どの実行の前にも、この表が宣言の列を持つことと、実行の間に、それを作るノードのほかの何もこの表に書かないことを、外部で確認する。" ++
     (if may then "次の要素は、実行するもののすべてが成果物から分からないので、実行の間にこの表に書くかもしれない：" ++ hole ++ "。" else "") ++
     (if split then "ツールは、この名前で在るものが表でないか、分割かクラスタ化が、作るノードの設定と違えば、作り直す前に消す。その間の読み取りは失敗する。実行の前にこの名前で何かが在れば、分割とクラスタ化がちょうど次のとおりの表であることを、外部で確認する：" ++ hole ++ "。" else "") ++
     (if untied then "この読み取りが何を見るかは、次の読み取りが見るものと結び付けていない。1 つの実行では結び付いている：" ++ hole ++ "。そのため、モデルは、どの実行にも無い組み合わせも許す。証明はそれも含めて成り立つ。そのような組み合わせを要する反例は、要求に反する実行があることを示さない。" else "") ++
-    "最初の実行の前には、この表は無く、読み取りが先なら失敗する。").splitOn hole
+    if begun then "最初の実行の前には、この表は無い。この読み取りよりも、表を作るノードよりも、必ず先に動く CREATE TABLE IF NOT EXISTS が、行の無い表を作る。読み取りは、その表を見るかもしれない。"
+    else "最初の実行の前には、この表は無く、読み取りが先なら失敗する。").splitOn hole
 
 /-- 意味: `takenTemplate` の、元の表を、同じスクリプトが書きもするときのもの（`GoogleSql.Tree.thereTakenNote`）。 -/
 def thereTakenTemplate (filter : Bool) : Template where
@@ -780,7 +781,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, earlierTemplate false false false, earlierTemplate false false true, earlierTemplate false true true, earlierTemplate false true false, earlierTemplate true false false, earlierTemplate true false true, earlierTemplate true true true, earlierTemplate true true false,
-    seenTemplate true true true, seenTemplate true true false, seenTemplate true false true, seenTemplate false true true, seenTemplate true false false, seenTemplate false true false, seenTemplate false false true, seenTemplate false false false, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+    seenTemplate false true true true, seenTemplate false true true false, seenTemplate false true false true, seenTemplate false false true true, seenTemplate false true false false, seenTemplate false false true false, seenTemplate false false false true, seenTemplate false false false false, seenTemplate true true true true, seenTemplate true true true false, seenTemplate true true false true, seenTemplate true false true true, seenTemplate true true false false, seenTemplate true false true false, seenTemplate true false false true, seenTemplate true false false false, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of

@@ -35,6 +35,15 @@
 
 `d_circle` には、`mart.r (before)` の宣言も要る。
 
+読む前にテーブルを無ければ作る文と合わせたもの（`mart.mk` が `CREATE TABLE IF NOT EXISTS mart.a` を送る）。
+
+| 入力 | 内容 | 結果 |
+|---|---|---|
+| `db_ok` | 読むノードと作るノードの両方が `mart.mk` に依存する | `verify` 0（最初の実行を含めて成立。証明は `lean/unordered-begun/`） |
+| `db_prev`、`db_two` | 前の文で送る別のテーブルのノード、読むノードが 2 つ | `translate` 0 |
+| `db_reader`、`db_maker` | 片方だけが依存する | `translate` 4（理由と道を示す） |
+| `db_part` | 作るノードと違う分割で作る | `translate` 4 |
+
 ## もう一度行うとき
 
 `Day/` に `Inputs.lean`、`Requirements.lean`、`Proofs.lean` を置いた Lean のプロジェクトを作り、`flowtract instruct --task prove` で `Day/Goals.lean` を作ってから、`flowtract verify` を動かす。対象は `demo-shop.mart.final`、定数は `Day.inputs`、`Day.systems`、`Day.evidence`。

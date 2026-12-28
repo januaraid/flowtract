@@ -106,15 +106,16 @@ theorem JobIn.begun {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
 /-! ## The delivered translation -/
 
 theorem begunFault?_none {done : List Done} (h : begunFault? done = none) {d : Done} (hd : d ∈ done) (hp : Adapter.isPastName d.raw.name = true) (hb : d.raw.begun = true) :
-    (∀ e ∈ done, e.touches d.raw.name = true → BegunBefore done (Adapter.pastTable d.raw.name) e.raw.name) ∧
+    (∀ e ∈ done, (Adapter.isSeenName e.raw.name = false ∧ e.touches d.raw.name = true) ∨ drawnOf (Adapter.pastTable d.raw.name) done e = true → BegunBefore done (Adapter.pastTable d.raw.name) e.raw.name) ∧
       ∀ e ∈ done, e.raw.name = Adapter.pastTable d.raw.name → queryOnly e.raw = true → ∀ a ∈ done, ∀ r ∈ a.replaced, r.1 = Adapter.pastTable d.raw.name → r.2.isSome = true ∧ e.form = r.2 := by
   have := List.findSome?_eq_none_iff.1 h d hd
   simp only [hp, hb, Bool.not_true, Bool.false_eq_true, ite_false, Option.or_eq_none_iff, Option.map_eq_none_iff, List.find?_eq_none] at this
   refine ⟨fun e he hr => ?_, fun e he hn hq a ha r hr ht => ?_⟩
-  · have := this.1 e he
-    rw [hr] at this
-    exact begunBy_sound _ (List.contains_iff_mem.1 (by simpa using this))
-  · have := this.2 e he
+  · refine begunBy_sound _ (List.contains_iff_mem.1 ?_)
+    rcases hr with ⟨h1, h2⟩ | hr
+    · simpa [h1, h2] using this.2.1 e he
+    · simpa [hr] using this.1 e he
+  · have := this.2.2 e he
     simp only [hn, beq_self_eq_true, hq, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
     have := this a ha r hr
     simp only [ht, beq_self_eq_true, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq, not_or, Classical.not_not, Option.isNone_iff_eq_none] at this
@@ -124,7 +125,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-- **Where a missing table is said to have no rows, a statement of the project has made it so.**
 
-題名: 渡された変換が、前までの実行が残した内容を、テーブルの無い実行では行の無いものとするなら、その内容を読むどのノードの読む文よりも先に、テーブルを無ければ作る CREATE TABLE IF NOT EXISTS が必ず動く
+題名: 渡された変換が、前までの実行が残した内容を、テーブルの無い実行では行の無いものとするなら、その内容を読むどのノードの読む文よりも、テーブルを順序なしで読むノードがあればそのノードとテーブルを作るノードよりも先に、テーブルを無ければ作る CREATE TABLE IF NOT EXISTS が必ず動く
 
 そのノードは、`done` の `d` で、`d.raw.begun` が真のもの（`Adapter.emptyQuery`）。作る文を送るノードは、作成、更新、全件更新のどのスクリプトでも、それを送る。文は、IF の中になく、宣言された列だけを持つテーブルを作り、
 そのテーブルを読む文より先にある（`Scope.Makes`）。この文を除いたスクリプトが同じ結果になることは、`begun_script` が述べる。
@@ -150,7 +151,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_begun {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       (∀ p ∈ done, Adapter.isPastName p.raw.name = true → p.raw.begun = true →
-        (∀ e ∈ done, e.touches p.raw.name = true → BegunBefore done (Adapter.pastTable p.raw.name) e.raw.name) ∧
+        (∀ e ∈ done, (Adapter.isSeenName e.raw.name = false ∧ e.touches p.raw.name = true) ∨ drawnOf (Adapter.pastTable p.raw.name) done e = true → BegunBefore done (Adapter.pastTable p.raw.name) e.raw.name) ∧
         ∀ e ∈ done, e.raw.name = Adapter.pastTable p.raw.name → queryOnly e.raw = true → ∀ a ∈ done, ∀ r ∈ a.replaced, r.1 = Adapter.pastTable p.raw.name → r.2.isSome = true ∧ e.form = r.2) ∧
       ∀ a ∈ done, queryOnly a.raw = false → Scripted i d ds f.contracts a.raw a.tables ∧
         ∀ t ∈ a.begun, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path before texts →
