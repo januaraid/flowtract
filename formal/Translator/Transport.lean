@@ -167,7 +167,7 @@ def stepInput (j : Lean.Json) : Except String StepInput := do
   let schema ← Reader.strField j "schema"
   let contracts ← constantIn "contracts" (← Reader.field j "contracts")
   if schema != "flowtract-translate-input/2" then throw ("input document: unknown schema " ++ schema)
-  pure <| StepInput.searched
+  StepInput.searched
        { framework := ← Reader.strField j "framework", dialect := ← Reader.strField j "dialect"
          engine := ← Reader.strField j "engine", target := ← Reader.strField j "target"
          format := ← Reader.strField j "format"
@@ -274,8 +274,9 @@ def writeEffects (operation : String) (j : Lean.Json) : Except String Lean.Json 
 def importSchema (constant : String) (input : ByteArray) : Except String String := do
   let j ← parseStrict "the metadata" input
   let tables ← Assess.Metadata.declare (plain j)
+  let notes := (Assess.Metadata.ofJson (plain j)).notes
   if !Schema.wellFormed tables then
     throw ("the declaration is not well formed (" ++ Schema.wellFormedRule ++ ")")
-  pure (Schema.render constant tables)
+  pure (Schema.render constant tables notes)
 
 end Translator

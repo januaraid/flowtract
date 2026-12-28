@@ -155,8 +155,8 @@ theorem calls_ends {as as' : List α} {ps : List (Param × Argument)} {hs : List
     exact go hc.pass h2
   have hn : none ∉ xs := fun hn => by
     obtain ⟨u, hu, h9⟩ := each_partner (Each.flip h4) _ hn
-    obtain ⟨b, _, hb⟩ := each_partner (Each.flip hc.hand) u.1 (List.mem_map_of_mem hu)
-    exact hb.total m s.1 M hm.1 h9
+    obtain ⟨b, hbm, hb⟩ := each_partner (Each.flip hc.hand) u.1 (List.mem_map_of_mem hu)
+    exact hb.total m s.1 _ M hm.1 (hM b (List.mem_append_left _ hbm)) h9
   rcases hands_ends hc.hand (fun b hb => hM b (List.mem_append_left _ hb)) (by simpa only [List.map_map, Function.comp_def] using hc.names) (by simpa only [List.map_map, Function.comp_def] using hc.fresh) hm.1 hm.2.1
     (Each.map_left (R := fun (u : Handed) r => u.value M m r) (f := fun u : Handed × String => u.1) |>.1 h4) hn with ⟨vs, u, rfl, hl, h9, h10, _, h12, h13⟩ | ⟨u, h9⟩
   · have hl : vs.length = hs.length := by simpa using hl

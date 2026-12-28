@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.GroupingTotal
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Listed
@@ -22,14 +23,14 @@ open Flowtract.Adapter (RawNode)
 /-! ## What a node sends in a case -/
 
 /-- 意味: 場合 `b` にノード `n` が実行するスクリプト `w`。`tables` は、宣言された依存先、`moved` は、更新した後の内容を読むノード。
-* `table` — 実行の前の状態に応じて変わらないノード。
+* `table` — 実行の前の状態に応じて変わらないノード。操作は、ここに入らない。自分のテーブルの前の内容を持ち越さない操作の並びは、`Sends.operation` が述べ、どちらもまとめて `Ran` が述べる。
 * `create` — テーブルが無いとき。全件更新を求められて、宣言が許すときを除く。
 * `update` — テーブルが在るとき。`own` は、作成のスクリプトが残すテーブル。全件更新を求められて、宣言が許すときを除く。
 * `refresh` — 全件更新を求められて、宣言が許すとき。
 * `first`、`again` — 自分のテーブルの前の内容を持ち越す操作（`Origin.keeps`）の、テーブルが無いときと、在るとき。どちらも、操作の同じ SQL を送る。全件更新を
   求められても変わらない。`own` は、テーブルが無いときの文が残すテーブル。`fading` は、文が分割の期限を設定したテーブルを含む（`fadingNode`）。 -/
 inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → Prop
-  | table {texts} : n.incremental = none → jobsOf n [] .create = .ok texts → Chosen desk tables moved n b (tableScript n (startOf n moved tables) texts)
+  | table {texts} : n.incremental = none → n.kind ≠ .operation → jobsOf n [] .create = .ok texts → Chosen desk tables moved n b (tableScript n (startOf n moved tables) texts)
   | create {inc texts} : n.incremental = some inc → ¬(b.refresh = true ∧ inc.fullRefresh = .allowed) → b.present = false → jobsOf n [] .create = .ok texts →
       Chosen desk tables moved n b (createScript n (startOf n moved tables) texts)
   | update {inc creation c s own texts} : n.incremental = some inc → ¬(b.refresh = true ∧ inc.fullRefresh = .allowed) → b.present = true →
@@ -65,10 +66,27 @@ inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (move
       Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
-      operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t) →
+      operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (operationAll n (startOf n moved tables) ws s cs) = true →
       source = .script ns (t.kept (operationOuts n ws)) →
-      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
+      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) ms)
+
+/-- **Every script that a node runs, with the list that is delivered of it.** What is said of the checks of a node is said of `Ran`, and `Sends.ran` ties it to the delivery: a new way to run statements does not build without an answer here.
+
+意味: ノード `n` の、場合 `b` に実行するスクリプト `w` と、渡された変換がそれについて送るとした文の並び `all`。
+* `script` — スクリプトとして実行するもの（`Chosen`）。並びは `Script.commands`
+* `operation` — 自分のテーブルの前の内容を持ち越さない操作（`operationScript`）。並びは `operationCommands` -/
+inductive Ran (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → List GoogleSql.Tree.Command → Prop
+  | script {w cs s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → Ran desk ages tables moved n b w (w.commands (desk w.path) s cs)
+  | operation {texts cs s ws} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts → Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
+      Ran desk ages tables moved n b (operationScript n (startOf n moved tables) ws texts) (operationCommands ages n tables s.fading ((operationScript n (startOf n moved tables) ws texts).all s cs))
+
+/-- 題名: ノードが送るとした文の並びは、どれも、そのノードの実行するスクリプトのものである -/
+theorem Sends.ran {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {source : GoogleSql.Tree.Stage} {b : GoogleSql.Core.Branch} {start outs all ms}
+    (h : Sends desk ages tables moved n source b (.script start outs all ms)) : ∃ w, Ran desk ages tables moved n b w all := by
+  cases h with
+  | script h1 h2 => exact ⟨_, .script h1 h2⟩
+  | operation h1 h2 h3 h4 => exact ⟨_, .operation h1 h2 h3 h4⟩
 
 /-! ## The premises of the comparison -/
 
@@ -116,6 +134,25 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
   · exact key "if" (by decide +kernel) h
   · exact key "$case_with_value" (by decide +kernel) h
   · exact key "error" (by decide +kernel) h
+  · exact key "rand" (by decide +kernel) h
+  · exact key "$less" (by decide +kernel) h
+
+/-- 題名: 総計の行があるかどうかの判定に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+What the row of a grand total is asked with are functions of GoogleSQL that have a semantics, too: `GoogleSql.Tree.openTotal_iff` holds in every case of a translation.
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_totals (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).TotalsOwn := by
+  intro e he hm
+  have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
+  simp only [GoogleSql.Tree.totalNames, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h
+  · exact key "min" (by decide +kernel) h
+  · exact key "$greater" (by decide +kernel) h
   · exact key "rand" (by decide +kernel) h
   · exact key "$less" (by decide +kernel) h
 
@@ -372,10 +409,10 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     generalize hS : GoogleSql.Tree.Stage.single v s = S at ho
     obtain ⟨_, ho⟩ := ho
     cases ho with
-    | only hq hk hi hj hg _ =>
+    | only hq hk hi hj hg hp =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hg
-      exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
+      exact ⟨_, .script (.table hi hp hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
     | query hq => rw [← hS]; exact ⟨_, .query (.inl hq) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | view _ hk => rw [← hS]; exact ⟨_, .query (.inr hk) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | script | update | operation | keeps => cases hS
@@ -387,10 +424,10 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps => cases hS
-    | script hq hk hi hj hg _ =>
+    | script hq hk hi hj hg hp =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hg
-      exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
+      exact ⟨_, .script (.table hi hp hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
     | operation hq hk hi hj hjobs ht hpl hown _ =>
       refine ⟨_, .operation hk hi hj hjobs ht hpl rfl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
       refine .tables ht (fun o ho => ?_) fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)

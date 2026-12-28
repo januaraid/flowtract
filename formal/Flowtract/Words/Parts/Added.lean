@@ -346,7 +346,7 @@ reading_phrase nwTypeRequired (t : Schema.ColType) : "型{t}の中の、REQUIRED
 /-! ## Diagnosis -/
 
 reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) (a : String → Nat → List Nat) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}、除く文の番号は{a}）" := Assess.statementTrees ds p n a
-reading_phrase nwUnreadStatements (n : Adapter.RawNode) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（そのような SQL が無ければ空）" := Assess.unreadStatements n
+reading_phrase nwUnreadStatements (n : Adapter.RawNode) (ds : List String) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（宣言された依存先は{ds}、そのような SQL が無ければ空）" := Assess.unreadStatements n ds
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown

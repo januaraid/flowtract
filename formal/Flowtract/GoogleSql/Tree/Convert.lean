@@ -1241,6 +1241,14 @@ theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : 
   | scalar is o => have h5 := h4.2; rw [hf] at h5; exact ⟨is, o, rfl, of_decide_eq_true h5⟩
   | _ => have h5 := h4.2; rw [hf] at h5; cases h5
 
+/-- 意味: 名前が `name`、目印が `code` の、JavaScript の一時的な関数について宣言されている契約が、何についてのものか。 -/
+def Decls.declaredCode (D : Decls) (name code : String) : DeclaredCode :=
+  match D.externs.filter fun e => GoogleSql.mayName e.contract.callee.fn name with
+  | [] => .none
+  | es => match es.filter fun e => decide (e.contract.callee.variant = code) with
+    | [] => .otherCode
+    | same => .thisCode (same.any (·.repeats))
+
 /-- 意味: 読み取りの段階で分かる、関数を断る理由。変換と同じ表を使う。日付の部分の組み合わせなど、引数を見ないと
 分からないものは、変換が断る。 -/
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
@@ -1383,6 +1391,7 @@ def Decls.env (D : Decls) : Env where
   claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
+  declared := D.declaredCode
   varies := some fun f => drawsAnew f.name || D.externs.any fun e => decide (e.name = f.name) && !e.repeats
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/

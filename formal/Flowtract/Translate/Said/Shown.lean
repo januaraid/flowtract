@@ -91,21 +91,22 @@ open Flowtract.GoogleSql.Tree.Reference (Code Told Scene mark marks)
 open GoogleSql.Core (RunWorld)
 open Flowtract.GoogleSql.Tree.Control (Flow)
 
-/-- 意味: `KeepsTold` のうち、前からあるものを読むとビューがそのたびに計算される世界（`World.Views`）についてのもの。書く名前は、ノードの文 `cmds` が触るテーブルの名前である。 -/
-def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (L : String → Prop) (all : List Command) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (cmds : List Command) (start : GoogleSql.Tree.Names)
+/-- 意味: `KeepsTold` のうち、前からあるものを読むとビューがそのたびに計算される世界（`World.ViewsBut`）についてのもの。書く名前は、ノードの文 `cmds` が触るテーブルの名前である。 -/
+def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (L : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (all : List Command) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (cmds : List Command) (start : GoogleSql.Tree.Names)
     (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
   let S := fun N : Meaning => GoogleSql.Tree.before (T N.moment).stored its start N
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
-    ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool), Overdue L all world W.Gone → W.there = (start.has.lookup ·) → W.Views (fun N => (T N.moment).stored) its start → (∀ M n r, P n = true → ¬ S M n r) →
+    ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool) (S' : Meaning → Tables) (O : GoogleSql.Tree.State), Overdue L all world W.Gone → W.there = (start.has.lookup ·) →
+      Aged D world L Out before start S S' O → W.ViewsBut (fun N => (T N.moment).stored) its start (fun n => ∃ f, Out f ∧ f.table = n) S' → (∀ M n r, P n = true → ¬ S M n r) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene),
-      Told S P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind W (.first F) code.trail p r Γ → ∀ k : Nat,
+      Told S' P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind W (.first F O) code.trail p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
+    (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
-      ∀ m, ¬ code.Run W k { funs := F } (.failed m)
+      ∀ m, ¬ code.Run W k { funs := F, tables := O } (.failed m)
 
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
@@ -139,7 +140,7 @@ theorem step_shown_run (h : step sha i = .done format toFile d) {cs : List Contr
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
-              KeepsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) all is names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)))) := by
+              KeepsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_told_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
@@ -148,15 +149,20 @@ theorem step_shown_run (h : step sha i = .done format toFile d) {cs : List Contr
   refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
   obtain ⟨ws, w1, w2⟩ := k8
   obtain ⟨s', hjobs⟩ := k1.jobs
-  intro world hw normal x q hj hq W P hg hW hV hP hA hZ r hr code F Γ hs k
+  intro world hw normal x q hj hq W P S' O hg hW ha hV hP hA hZ r hr code F Γ hs k
   have out : GoogleSql.Tree.ViewsOut its ws := fun n s hx => by
     rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
     · cases h
     · exact w2 y hy hy'
-  have still := (GoogleSql.Tree.still_of_apart hV out).mono (rd := fun _ => True) (fun _ _ => trivial) (wr := fun n => ∃ c ∈ cmds, n ∈ c.touched) fun n h => by
+  have still := (GoogleSql.Tree.still_of_but hV out fun m hm M r => ((ha.found m).resolve_right fun ⟨_, _, f, hf, e, _⟩ => hm ⟨f, hf, e⟩) M r).mono (rd := fun _ => True) (fun _ _ => trivial) (wr := fun n => ∃ c ∈ cmds, n ∈ c.touched) fun n h => by
     obtain ⟨c, hc, hn⟩ := h
     exact w1 c hc n hn
-  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W P _ _ hg hW still hP hA hZ r hr (fun a ha on => ?_) code F Γ hs k
+  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W P _ _ S' O hg hW ha (fun m hm => ?_) still hP hA hZ r hr (fun a ha on => ?_) code F Γ hs k
+  · cases hO : O.lookup m with
+    | none => exact absurd hO hm
+    | some c =>
+      obtain ⟨c, hc, h⟩ := List.mem_flatMap.1 (ha.opens m c hO).1.1.2.1
+      exact ⟨c, hc, List.mem_append_left _ h⟩
   refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
   obtain ⟨e, he, e1⟩ := hr.of_every a ha on
   obtain ⟨c', hc', e2⟩ := hjobs.stmts_touched hj e (by

@@ -22,6 +22,16 @@ open Flowtract.Proto (Msg Val)
 
 /-! ## Reasons -/
 
+/-- What is declared for a temporary JavaScript function that no contract fits.
+
+意味: 名前の合う契約が無いか、在っても、どれも違うコード（引数の名前と順、読み込むファイルを含む）についてのものか、このコードについてのものが在って、型が違うか。`same` は、
+このコードの契約のどれかが、同じ結果を約束すること。そのときは、`NOT DETERMINISTIC` のためかもしれない。 -/
+inductive DeclaredCode where
+  | none
+  | otherCode
+  | thisCode (same : Bool)
+  deriving DecidableEq, Repr
+
 /-- 意味: 解析器の答えを読めない理由 1 つ。対応範囲の外か、木そのものの不整合。 -/
 inductive ReadRefusal where
   /-- A field that is present and has no rule. -/
@@ -39,9 +49,9 @@ inductive ReadRefusal where
   /-- A call that is declared to the analyzer and for which the specification states no
   usable contract. `form` says which kind of call it is. -/
   | external (form name : String)
-  /-- A temporary JavaScript function without a contract. `contract` is the text to begin one with (`Tree.Template`). `other`: a contract of its name is declared, about another form of
-  it (`ReadRefusal.known`). -/
-  | code (name contract : String) (other : Bool := false)
+  /-- A temporary JavaScript function without a contract. `contract` is the text to begin one with (`Tree.Template`). `variant` stands for its code. `declared`: what is declared under its name
+  (`ReadRefusal.known`). -/
+  | code (name variant contract : String) (declared : DeclaredCode := .none)
   /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
   | constant (text : String)
   /-- A constant whose value the analyzer computed from a text, and that is not known to be the value BigQuery computes (`Tree.Folded`). -/
@@ -97,9 +107,11 @@ def ReadRefusal.describe : ReadRefusal → String
   | .external form n => if "FlowtractScript:".toList.isPrefixOf n.toList then
       "the function " ++ String.ofList (n.toList.drop 16) ++ ", whose definition is in the pipeline, is called in a form that Flowtract does not replace by the body: with SAFE. before the name, or with a hint. Only a plain call has a meaning here"
     else "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
-  | .code n c other =>
-      "Flowtract does not read the code of the temporary JavaScript function " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and " ++ (if other then "the external contract that is declared under its name is about another form of it: another variant (the code, the names and the order of the parameters, or the files that it loads) or other types, or it promises equal results (`same`) for a function that is NOT DETERMINISTIC. A contract written for v0.1.0-dev.6 or an earlier version has no lines for the parameters. Confirm that the function as it is now does what the contract says, and write the contract"
-          else "no external contract is declared for it. Declare one") ++ " with the callee fn := \"" ++ n ++
+  | .code n _ c declared =>
+      "Flowtract does not read the code of the temporary JavaScript function " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and " ++ (match declared with
+          | .otherCode => "the external contract that is declared under its name has another variant: the code, the names or the order of the parameters, or the files that it loads differ. A contract written for v0.1.0-dev.6 or an earlier version has no lines for the parameters. Confirm that the function as it is now does what the contract says, and write the contract"
+          | .thisCode same => "the external contract that is declared for this very code " ++ (if same then "states other types of the parameters or of the result than the function declares, or it promises equal results (`same`) and the function is NOT DETERMINISTIC" else "states other types of the parameters or of the result than the function declares") ++ ". Write the contract"
+          | .none => "no external contract is declared for it. Declare one") ++ " with the callee fn := \"" ++ n ++
       "\", variant := the code (the value of the string behind AS, every space and line break included; before it one line `parameter <name>` for each parameter, in the order written, and for OPTIONS (library = …) before these one line `library <address>` for each file), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code, and other names or another order of the parameters, need a contract of their own. To begin with, promising nothing: " ++ c
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
@@ -125,9 +137,9 @@ def ReadRefusal.describe : ReadRefusal → String
   | .enforced d => d ++ ": dbt compares them before it creates anything, and stops where they differ"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
-/-- 意味: 理由に、その名前の契約が宣言されているかどうかを書き入れたもの。`contracted` は、名前についてそれを答える。スクリプトの読み取りは契約の一覧を持たないので、理由を示すときに書き入れる。 -/
-def ReadRefusal.known (contracted : String → Bool) : ReadRefusal → ReadRefusal
-  | .code n c _ => .code n c (contracted n)
+/-- 意味: 理由に、その関数について何が宣言されているかを書き入れたもの。`declared` は、名前とコードについてそれを答える。スクリプトの読み取りは契約の一覧を持たないので、理由を示すときに書き入れる。 -/
+def ReadRefusal.known (declared : String → String → DeclaredCode) : ReadRefusal → ReadRefusal
+  | .code n v c _ => .code n v c (declared n v)
   | r => r
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/
@@ -140,7 +152,7 @@ structure Refusals where
 def Refusals.all (r : Refusals) : List ReadRefusal := r.first :: r.more
 
 /-- 意味: すべての理由について、`ReadRefusal.known`。 -/
-def Refusals.known (contracted : String → Bool) (r : Refusals) : Refusals := ⟨r.first.known contracted, r.more.map (·.known contracted)⟩
+def Refusals.known (declared : String → String → DeclaredCode) (r : Refusals) : Refusals := ⟨r.first.known declared, r.more.map (·.known declared)⟩
 
 /-- 意味: 2 つの並びをつなぐ。 -/
 def Refusals.append (r s : Refusals) : Refusals := ⟨r.first, r.more ++ s.all⟩

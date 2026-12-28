@@ -2,7 +2,7 @@ import Translator.Transport
 import Flowtract.Verify.Render
 import Flowtract.Verify.End
 import Flowtract.Effects
-import Verifier.Facts
+import Verifier.Judge
 import Verifier.Instructions
 import Flowtract.SelfDescription
 import Verifier.Authoring
@@ -35,6 +35,9 @@ it has built the project. This program
    `proofOutcome`, `draftSetProblems`, `reportJson`, `reportText`, `goalsModule`,
    `Flowtract.Assist.package`, `workPackageJson`. The exit code is `Flowtract.Cli.exitCode`
    of the outcome.
+
+Steps 3 and 4 up to the input of `Verify.outcome` are `Verifier.Judge`, apart from the reports, so that a saved result can identify
+by which rules it was made (`Verifier.Acceptance`).
 
 **This program judges nothing of its own about a proposition.** What it decides itself,
 because no definition of the specification does, is listed here and is the implementer's
@@ -355,15 +358,6 @@ def shellEnd (sh : Shape) (kind message : String) (cause path : String := "") : 
   | "failed" => pure (endOf sh (.failed "see the next line") ("failure of the processing: " ++ message) cause path)
   | other => throw ("input document: unknown kind " ++ other)
 
-open Lean Elab Term in
-/-- The modules of the formal package that hold the roots of the semantics digest. -/
-elab "semantics_modules%" : term => do
-  let env ← getEnv
-  let ms := (SemanticsDigest.roots.filterMap (Kernel.moduleOf env)).eraseDups
-  return toExpr (ms.map (·.toString))
-
-def semanticsModules : List String := semantics_modules%
-
 /-- What the command line decides. -/
 structure Plan where
   mode : Mode
@@ -391,7 +385,7 @@ def Plan.knownFiles (p : Plan) : List String :=
 /-- The files `--save-result` receives if the run has a report. -/
 def Plan.savedFiles (p : Plan) : List String :=
   if (p.inv.get .saveResult).isSome && p.mode == .verify then
-    [Verify.Saved.fileName SavedResults.sha p.target] else []
+    [Verify.Saved.fileName Terms.sha p.target] else []
 
 def pipelineNames : List String :=
   ((Cli.Operation.translate.allowed.filter fun o =>
@@ -473,46 +467,6 @@ def needJ (requests : List Translate.Request) (roundsLeft : Nat) : Json :=
     [ ("schema", .str stepSchema), ("kind", "need"), ("roundsLeft", .num roundsLeft),
       ("requests", .arr ((requests.flatMap Translate.Request.calls).map fun r => Json.mkObj
         [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (Translator.hex r.payload))]).toArray) ]
-
-/-- The configuration of the project, as the shell read it from `flowtract.toml`. -/
-structure ProjectIn where
-  systems : String
-  evidence : String
-  specification : List String
-  proofs : List String
-  goals : String
-  /-- The constant of the contracts (`[catalog] contracts`); the empty text if the project names none. -/
-  contracts : String
-  /-- The constant of the declared schemas (`[catalog] schemas`); the empty text if the project names none. -/
-  schemas : String
-  /-- The source directory of the project (for the texts of a work package only). -/
-  src : String
-  /-- The build directory of the copy of the project in the directory of the run, into
-  which the shell had `lake` compile the project's own modules (resolved). -/
-  build : String
-  /-- The directory of the run in the build area of Flowtract in the project
-  (`.flowtract/build/<run>`, resolved): the copy of the sources of the project and of the
-  packages it names by a local path, and what `lake` compiled of them. -/
-  run : String
-  /-- The directories of the packages whose compiled modules are used as `lake` finds them
-  (resolved): the packages directory of the project and the formal package of Flowtract. -/
-  asFound : List String
-  /-- What each directory of `asFound` is called in a message, in the same order. -/
-  asFoundNames : List String
-  /-- Those of the directories `asFound` that are a package the project names by a local
-  path under the name of the formal package of Flowtract (resolved). A module read from
-  one of them must be a compiled module this program was built with
-  (`Generator.Formal.check`). -/
-  formal : List String
-  /-- The source files the shell copied into the directory of the run, with the SHA-256 of
-  each (`Verify.Saved.SourceFile`): what a saved result records of the sources. -/
-  sources : List Verify.Saved.SourceFile
-
-def ProjectIn.contractsConst (p : ProjectIn) : Option Name :=
-  if p.contracts.isEmpty then none else some p.contracts.toName
-
-def ProjectIn.schemasConst (p : ProjectIn) : Option Name :=
-  if p.schemas.isEmpty then none else some p.schemas.toName
 
 structure StepDoc where
   operation : String
@@ -758,100 +712,12 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
           ["Evidence (facts established about the named theorems):"] ++
             evidence.map fun e => "  " ++ renderJson e)) }
 
-/-- The refusal of something the run would take as the project's own although it does not
-come from a module this run compiled. -/
-def notOfThisRun (what : String) : String :=
-  what ++ " is not in a module of the project itself, which this run had lake compile from the copy of the sources in the build area of Flowtract (.flowtract/build in the project): it comes from a package the project requires or from the Lean distribution. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
-
-/-- What a run knows of the compiled project after loading it. -/
-structure Project where
-  loaded : Kernel.Loaded
-  /-- The modules read from inside the build directory of the build area. -/
-  built : List Name
-  /-- The modules read as the specification (`Kernel.importClosure` of the specification
-  modules and of the modules of the semantics digest). -/
-  spec : NameSet
-  /-- Those of them that are not of the Lean distribution, with their compiled files. -/
-  specificationFiles : List (String × List String)
-
-/-- What is said when compiled modules cannot be loaded. The cause is not identified. -/
-def loadingAdvice : String :=
-  " (the cause was not identified; if the files are there, the system may have had too little free memory, also where physical memory is left: end other programs and run the command again)"
-
-/-- What Lean said when a module could not be loaded: the first line, with the directory of the Lean
-toolchain named as the shell names it, so that no place of the machine stands in a report. -/
-def loadingSaid (e : String) : IO String := do
-  let sysroot ← try pure (← findSysroot).toString catch _ => pure ""
-  let line := (e.splitOn "\n").headD ""
-  return if sysroot.isEmpty then line
-    else (line.replace sysroot "<lean toolchain>").replace (sysroot.replace "\\" "/") "<lean toolchain>"
-
-/-- **Loads the compiled project and applies the rules about where its modules come
-from** (the head of this file). `proofs`: whether the modules of the proofs are loaded too
-(the second phase of the build was run). `own`: whether the modules are loaded into memory
-of this process alone (`Kernel.loadOwn`; the step that judges), or as the runtime maps
-them (`Kernel.load`; the step after the first phase of the build, before any code of a
-proof file has run in this run). -/
-def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (Except End Project) := do
-  let specRoots := (cfg.specification ++ semanticsModules).eraseDups
-  let modules := (specRoots ++ (if proofs then cfg.proofs else [])).eraseDups
-  let loaded ← try
-      let sysroot ← findSysroot
-      if own then Kernel.loadOwn sysroot (modules.map String.toName)
-      else pure (Except.ok (← Kernel.load sysroot (modules.map String.toName)))
-    catch e => pure (Except.error (toString e))
-  let l ← match loaded with
-    | .ok l => pure l
-    | .error e =>
-      return .error (failed p.shape ("the compiled modules of the project could not be loaded: " ++
-        (← loadingSaid e) ++ loadingAdvice))
-  -- the Lean distribution the project selects must be the one this program was built with
-  let dist ← try Kernel.distributionFault? l catch e => pure (some ("the compiled modules of the Lean distribution could not be read: " ++ ((toString e).splitOn "\n").headD ""))
-  if let some fault := dist then
-    return .error (failed p.shape ("the Lean toolchain of the project is not the one this version of Flowtract works with: " ++ fault ++
-      ". The project has to select that toolchain (the file lean-toolchain), and it has to be the one on the PATH of the caller; nothing was verified"))
-  -- which modules were read from the build area (`Kernel.builtModules`)
-  let built ← try Kernel.builtModules l cfg.build cfg.run (cfg.asFound.map System.FilePath.mk) catch e => pure (.error ("moduleNotFound", "where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
-  let built ← match built with
-    | .ok b => pure b
-    | .error (cause, e) => return .error (unusable p.shape e cause)
-  -- a package used as found under the name of the formal package is the one of this tool
-  let formal ← try Generator.Formal.check l.env (cfg.formal.map System.FilePath.mk) ((cfg.asFound.map System.FilePath.mk).zip cfg.asFoundNames) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified", ""))
-  if let some (fault, file) := formal then
-    return .error (unusable p.shape fault "formalPackageNotOfThisTool" file)
-  if let some m := (modules.filter fun m => !semanticsModules.contains m).find? fun m => !built.contains m.toName then
-    return .error (unusable p.shape (notOfThisRun ("the module " ++ m ++ ", which flowtract.toml names under [verify],")) "moduleNotOfThisRun")
-  -- what is read as the specification does not contain a module of the proofs or of the goals
-  let spec := Kernel.importClosure l.env (specRoots.map String.toName) {}
-  if let some m := (cfg.proofs ++ [cfg.goals]).find? fun m => spec.contains m.toName then
-    return .error (unusable p.shape ("the module " ++ m ++ ", which flowtract.toml names under [verify] as a module of the proofs or as the module of the generated goals, is imported by the specification (a module of [verify] specification, directly or through other modules). The specification is built first and without the proofs, so that a proof file cannot take part in what is read as the requirement; a specification that imports the proofs cannot be verified; nothing was verified") "specificationImportsProofs")
-  let files ← try pure (Except.ok (← Kernel.specificationFiles l (specRoots.map String.toName))) catch e => pure (Except.error (toString e))
-  match files with
-  | .ok specificationFiles => return .ok { loaded := l, built, spec, specificationFiles }
-  | .error e =>
-    return .error (failed p.shape ("the compiled files of the specification could not be listed: " ++ ((e.splitOn "\n").headD "")))
-
-/-- **The statements and assumptions that are roots of the identification of the
-specification**: those that the requirement systems name (all systems of the constant, not
-only the one of the target), that the loaded environment has, and that are defined in a
-module read as the specification. The same rule in both steps: after the first phase every
-loaded module is one read as the specification; in the step that judges, a constant that a
-module of the proofs defines is not a root (for the system of the target it is refused by
-its own rule, `constantNotOfSpecification`). -/
-def identityRoots (project : Project) (systems : List Spec.System) : List Name :=
-  ((systems.flatMap fun s => s.statements ++ s.assumptions).eraseDups).filter fun c =>
-    match Kernel.moduleOf project.loaded.env c with
-    | some m => project.spec.contains m
-    | none => false
-
-/-- The identification of what is read as the specification, in the loaded project
-(`Facts.identity` with `identityRoots`). A constant of the schemas that the project does not have is
-left out: an operation about a requirement alone does not need it, and one about a pipeline refuses
-it before. -/
-def identityOf (project : Project) (systemsConst : Name) (contracts schemas : Option Name) (systems : List Spec.System) :
-    IO (Option Facts.Identity) := do
-  try Facts.identity project.loaded systemsConst contracts (schemas.filter project.loaded.env.contains) (identityRoots project systems)
-  catch _ => pure none
+/-- What the judgement is given by this program (`Host`). -/
+def hostOf (p : Plan) : Host End where
+  bad := fun d cause path => unusable p.shape d cause path
+  failed := failed p.shape
+  distribution := Kernel.distributionFault?
+  formal := Generator.Formal.check
 
 /-- **What the requirement system alone decides about a run of a pipeline**, told as soon as the specification is built: there is no
 requirement system for the target, or `Verify.systemFault?` ends the run (`Verify.fault_of_systemFault`: the whole run would end
@@ -881,7 +747,7 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
   let p ← match plan doc.operation doc.options with
     | .ok p => pure p
     | .error e => return .ok (finalJ e)
-  match ← loadProject p doc.project false false with
+  match ← loadProject (hostOf p) doc.project false false with
   | .error e => return .ok (finalJ e)
   | .ok project =>
     let systemsConst := doc.project.systems.toName
@@ -894,11 +760,6 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
       [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>
           Json.mkObj [("module", .str f.1), ("paths", Reader.strs f.2)]).toArray) ])
-
-/-- The refusal of a constant of the requirement system that is defined in a module of the
-proofs. -/
-def notOfSpecification (what : String) : String :=
-  what ++ " is not defined in a module that is read as the specification (a module flowtract.toml names under [verify] specification, or a module that one of them imports): it is defined in a module that is built with the proofs, or in none that was loaded. The requirement systems, the statements and the assumptions are read only from modules that were built before the proofs and without them; nothing was verified"
 
 /-- The command line of the structural check of a requirement, as `instruct` was given it. -/
 def requirementCheckCommand (p : Plan) : String :=
@@ -1032,7 +893,7 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
   let cfg := doc.project
   let answer (s : String) : Json :=
     Json.mkObj [("schema", .str stepSchema), ("kind", "goals"), ("text", .str s)]
-  let .ok project ← loadProject p cfg false true | return answer ""
+  let .ok project ← loadProject (hostOf p) cfg false true | return answer ""
   let .ok systems := Project.readSystems project.loaded.env cfg.systems.toName | return answer ""
   let .ok s := Verify.systemFor p.target systems cfg.systems | return answer ""
   let i : Verify.Input :=
@@ -1051,49 +912,16 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     (reading : Option Adapter.ReadInput := none) : IO End := do
   let target := p.target
   let cfg := doc.project
-  let project ← match ← loadProject p cfg p.proofs true with
+  let prepared ← match ← prepare (hostOf p) cfg p.proofs doc.specificationFiles doc.specificationIdentity with
     | .ok x => pure x
     | .error e => return e
-  let l := project.loaded
-  let built := project.built
-  -- the compiled files read as the specification are those of the first phase of the build
-  let some recorded := doc.specificationFiles
-    | return failed p.shape "the run was started without the list of the compiled files of the specification"
-  if project.specificationFiles != recorded then
-    return unusable p.shape "the compiled files that are read as the specification are not the ones recorded after the first phase of the build (the specification alone, before the proofs were built): since then a module was added to or taken from what the specification imports, or a compiled file of it is found at another place. The build of the proofs must not change the specification; nothing was verified" "specificationChanged"
-  let ownConstant (c : Name) : Bool :=
-    match Kernel.moduleOf l.env c with
-    | some m => built.contains m
-    | none => !l.env.contains c
-  -- of the project and read as the specification: compiled in the first phase, without the proofs
-  let specConstant (c : Name) : Bool :=
-    match Kernel.moduleOf l.env c with
-    | some m => built.contains m && project.spec.contains m
-    | none => !l.env.contains c
+  let l := prepared.project.loaded
+  let systems := prepared.systems
   let systemsConst := cfg.systems.toName
-  if !ownConstant systemsConst then
-    return unusable p.shape (notOfThisRun ("the constant " ++ cfg.systems ++ " of the requirement systems")) "constantNotOfThisRun"
-  if !specConstant systemsConst then
-    return unusable p.shape (notOfSpecification ("the constant " ++ cfg.systems ++ " of the requirement systems")) "constantNotOfSpecification"
-  if let some c := cfg.contractsConst then
-    if !ownConstant c then
-      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.contracts ++ " of the contracts")) "constantNotOfThisRun"
-    if !specConstant c then
-      return unusable p.shape (notOfSpecification ("the constant " ++ cfg.contracts ++ " of the contracts")) "constantNotOfSpecification"
-  let systems ← match Project.readSystems l.env systemsConst with
-    | .ok s => pure s
-    | .error e => return unusable p.shape e
-  -- what this process has loaded as the specification is what the first phase of the build gave
-  let identified : IO (Except End Facts.Identity) := do
-    let some recorded := doc.specificationIdentity
-      | return .error (failed p.shape "the run was started without the identification of the specification")
-    match ← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems with
-    | none =>
-      return .error (failed p.shape "the identification of what is read as the specification could not be computed from the loaded project (a declaration that the requirement systems, a statement, an assumption or the semantics reach could not be read); nothing was verified")
-    | some i =>
-      if i.value == recorded then return .ok i
-      else return .error (unusable p.shape "the specification that this run loaded for its judgement — the requirement systems, the statements, the assumptions and every declaration of the project and of the formal package that they and the definitions of the proof goals refer to, as this program has them in memory — is not the one that the first phase of the build gave (the specification alone, identified before any module of the proofs was built). A compiled file of the specification was changed in between: by the build of the proofs (code that a proof file runs while it is built, or a program it started) or by another program. Nothing was verified" "specificationChanged")
-  -- the Lean named is the one that was loaded: the check above ended the run otherwise
+  let ownConstant := prepared.ownConstant
+  let specConstant := prepared.specConstant
+  let identified := prepared.identified
+  -- the Lean named is the one that was loaded: `prepare` ended the run otherwise
   let toolVersions := [doc.tool, ("lean", Kernel.compiledLean)]
   let moduleOf (c : String) : String := ((Kernel.moduleOf l.env c.toName).map (·.toString)).getD ""
   let origin : Verify.Origin :=
@@ -1122,92 +950,14 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     authorEnd p cfg l systemsConst systems target ownConstant specConstant identified toolVersions
   | _, none => return failed p.shape "an operation about a pipeline was run without a translation"
   | mode, some t =>
-    let s ← match Verify.systemFor target systems cfg.systems with
-      | .ok s => pure s
-      | .error e => return unusable p.shape e
-    let stated ← if p.proofs then
-        match Project.readEvidence l.env cfg.evidence.toName with
-        | .ok es => pure es
-        | .error e => return unusable p.shape e
-      else pure []
-    let evidence ← match Verify.evidenceFor s systems stated with
-      | .ok es => pure es
-      | .error e => return unusable p.shape e
-    if p.proofs && !ownConstant cfg.evidence.toName then
-      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.evidence ++ " of the evidence")) "constantNotOfThisRun"
-    if let some c := (Facts.namedConstants s evidence).find? fun c => !ownConstant c then
-      return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system or the evidence names,")) "constantNotOfThisRun"
-    -- the statements and the assumptions of the requirement system (not what only the evidence names)
-    if let some c := (Facts.namedConstants s []).find? fun c => !specConstant c then
-      return unusable p.shape (notOfSpecification ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfSpecification"
-    let identity ← match ← identified with
-      | .ok i => pure i
+    let judged ← match ← inputOf (hostOf p) cfg prepared p.proofs target ((p.inv.get .dialect).getD "") ((p.inv.get .engine).getD "") toolVersions t with
+      | .ok x => pure x
       | .error e => return e
-    -- the contracts the translation was made with are those of the loaded specification
-    if t.constants.contracts != (if cfg.contracts.isEmpty then none else some cfg.contracts) then
-      return failed p.shape "the translation of this run was made with another constant of contracts than the one the project names"
-    if let some c := cfg.contractsConst then
-      let here ← try Generator.Contracts.read l.env l.own c catch e => pure (.error (toString e))
-      match here with
-      | .error e => return unusable p.shape ("the contracts: " ++ e)
-      | .ok cs =>
-        if !(t.contracts ++ t.unusedContracts).all (fun c => c.made || cs.contains c) then
-          return unusable p.shape ("the contracts that this run loaded for its judgement (the constant " ++ cfg.contracts ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
-    -- and so are the schemas of the input tables; that what is read here is what the constant says is asked of the kernel
-    if t.constants.schemas != cfg.schemas then
-      return failed p.shape "the translation of this run was made with another constant of schemas than the one the project names"
-    let schemasConst := cfg.schemas.toName
-    if !l.env.contains schemasConst then
-      return unusable p.shape ("the constant " ++ cfg.schemas ++ " of the declared schemas is in no module that was loaded as the specification")
-    -- it may be one of a package the specification imports, such as declarations shared by several projects: its content is
-    -- what the kernel compares, and it is a root of the identification, wherever its module is
-    if !(match Kernel.moduleOf l.env schemasConst with | some m => project.spec.contains m | none => false) then
-      return unusable p.shape (notOfSpecification ("the constant " ++ cfg.schemas ++ " of the declared schemas")) "constantNotOfSpecification"
-    let declared ← match Generator.Schemas.read l.env schemasConst with
-      | .ok ts => pure ts
-      | .error e => return unusable p.shape ("the declared schemas: " ++ e)
-    if Generator.Sha256.hex ((Schema.toJson declared).render ++ "\n").toUTF8 != t.constants.schemasSha256 then
-      return unusable p.shape ("the declared schemas that this run loaded for its judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
-    -- every constant of the goal terms of this run is inside that identification
-    let r ← Facts.read l systemsConst s evidence identity.read
-    let unread := Verify.unreadOf t declared (Verify.lookedNames s r.consts)
-    let terms := Facts.termsOf (Verify.modelOf t unread) cfg.contractsConst
-    if let some c := Facts.uncovered l identity terms then
-      return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
-    let allNamed := (s.statements ++ s.assumptions).all l.env.contains
-    let specDigest ← match r.specDigest with
-      | some d => pure d
-      | none =>
-        if allNamed then
-          return failed p.shape "the identification of the requirement system could not be computed"
-        else pure "unavailable"
-    let some base := l.base
-      | return failed p.shape "the modules of the Lean distribution were not loaded for the re-check"
-    -- the certificates of the model term and of the reading, then the facts about the theorems
-    let checked ← try
-        pure (Except.ok (← Facts.facts l base r.tables terms (schemasConst, declared) systemsConst systems s
-          (if p.proofs then some (cfg.evidence.toName, stated) else none) evidence))
-      catch e => pure (Except.error (toString e))
-    let (certificates, facts) ← match checked with
-      | .ok c => pure c
-      | .error e =>
-        return failed p.shape ("the questions to the Lean kernel could not be put: " ++ ((e.splitOn "\n").headD ""))
-    let i : Verify.Input :=
-      { translation := t
-        dialect := (p.inv.get .dialect).getD ""
-        engine := (p.inv.get .engine).getD ""
-        declared
-        unread
-        system := s
-        evidence
-        consts := r.consts
-        specDigest
-        facts
-        certificates
-        projectSemantics := r.projectSemantics.getD "unavailable"
-        toolSemantics := Digest.toolSemantics
-        toolVersions }
-    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := stated.length - evidence.length, titles := ← Facts.titles l (Facts.namedConstants s evidence) } }
+    let i := judged.input
+    let r := judged.read
+    let s := i.system
+    let evidence := i.evidence
+    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [], elsewhere := judged.named - evidence.length, titles := ← Facts.titles l (Facts.namedConstants s evidence) } }
     match mode with
     | .verify =>
       let o := Verify.outcome i

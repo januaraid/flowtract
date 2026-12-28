@@ -134,7 +134,7 @@ def setsDataset (ts : List String) : Bool := ts.any fun t => (wordsOf t).any (·
 
 意味: 要素かノードの送る文 `texts` の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文も読む。文がデータセットを決めうるなら、1 つの部分だけの名前も、プロジェクトの作るものでありうる（`.answered`）とする。 -/
 def usesOfTexts (texts : List String) : List Made :=
-  let texts := withImmediate 3 texts
+  let texts := withImmediate immediateDepth texts
   let os := texts.flatMap usesIn
   if setsDataset texts then os.map fun | .routine f => if (GoogleSql.routineParts f).length = 1 then .answered f else .routine f | o => o else os
 
@@ -198,7 +198,7 @@ counts wherever it stands, if its end is the end of a name the project makes a f
 意味: 要素の文のどこかに書かれた名前のうち、プロジェクトの作る関数か手続きを指しうるもの。1 つの部分だけの名前は、文がデータセットを決めうるときだけ。 -/
 def Writer.mayCall (ends : Option (Std.HashSet String)) (x : Writer) : List Made :=
   if ends.any (·.isEmpty) then [] else
-    let texts := withImmediate 3 (x.texts ++ x.bodies)
+    let texts := withImmediate immediateDepth (x.texts ++ x.bodies)
     let alone := setsDataset texts
     (texts.flatMap fun t => (nameStarts false (wordsOf t)).filterMap fun ws => (pathAt ws).bind fun (n, _) =>
       let ps := GoogleSql.routineParts n
@@ -263,34 +263,12 @@ def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
 A node can make an object itself and use it. Then the names of the nodes say nothing, and the places of the statements decide. The places are those of `RawNode.runs`, for every kind of run. -/
 
 /-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
-def sentAt (t : String) : List (List (List Word)) := (keyStatements 3 t).map (·.2)
-
-/-- 意味: 前の語が `before` の所から、スクリプトの文が始まりうること。`none` は、`;` の後か、文字列の始まり。 -/
-def mayBegin (before : Option Word) : Bool := before.all fun w => w == .sign ':' || ["then", "else", "do", "loop", "repeat", "begin"].any (w.is ·)
-
-/-- **Never too few.** A statement can begin only where `mayBegin` says, `IF` as a statement has a `THEN`, `WHILE` and `FOR` a `DO` before the next `;`. A CASE that is an expression ends with END as well.
-
-意味: 前の語 `before` と後の語 `after` に挟まれた語 `w` が、`END` で終わる部分を始めうること。`.` の後の語は、名前である。 -/
-def opens (before : Option Word) (w : Word) (after : List Word) : Bool :=
-  before != some (.sign '.') && !before.any (·.is "end") && (w.is "begin" || w.is "case" || mayBegin before &&
-    (w.is "loop" || w.is "repeat" || w.is "if" && after.any (·.is "then") || (w.is "while" || w.is "for") && after.any (·.is "do")))
-
-/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。`d` は、並びの前の数、`before` は、直前の語。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
-def openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat
-  | d, _, [] => d
-  | d, before, w :: ws => openBlocks (if w.is "end" && before != some (.sign '.') then d - 1 else if opens before w ws then d + 1 else d) (some w) ws
+def sentAt (t : String) : List (List (List Word)) := (keyStatements immediateDepth t).map (·.2)
 
 /-- **The body of a procedure runs when it is called.** Its statements get a second place, after all others, because the place of the call is not looked for.
 
-意味: 文の並びのうち、手続きの本体の中の文。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
-def bodiesIn : (d : Nat) → List (List (List Word)) → List (List (List Word))
-  | _, [] => []
-  | 0, g :: r =>
-    if g.any (·.any (·.is "procedure")) then
-      let g := g.map (·.dropWhile (!·.is "begin"))
-      g :: bodiesIn (openBlocks 0 none (g.headD [])) r
-    else bodiesIn 0 r
-  | d + 1, g :: r => g :: bodiesIn (openBlocks (d + 1) none (g.headD [])) r
+意味: 文の並びのうち、手続きの本体の中の文（`bodyStatements`）。手続きを作る文は、`BEGIN` から残す。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
+def bodiesIn (d : Nat) (gs : List (List (List Word))) : List (List (List Word)) := bodyStatements id (·.map (·.dropWhile (!·.is "begin"))) d gs
 
 /-- The second procedure and the function stand outside the bodies; a condition and a CASE end nothing. -/
 example : (bodiesIn 0 (sentAt "create procedure d.p() begin if a then select case when b then 1 end; end if; select 2; end; create function d.f() as (1); create procedure d.q() begin select 3; end; call d.p()")).map

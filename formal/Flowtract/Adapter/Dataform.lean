@@ -630,6 +630,24 @@ def runsOf (t : Json) : Runs :=
 def openTexts (r : Runs) : List (String × String) :=
   (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
 
+/-- JavaScript's `trim`, by which the tool decides what it leaves out, removes more characters than `blankText`, such as U+00A0. No SQL consists of characters outside visible ASCII alone, so such a text is
+refused and it need not be said which characters `trim` knows.
+
+意味: 空白だけの文字列ではないが、目に見える ASCII の文字を 1 つも含まない文字列。例: U+00A0 だけのもの。 -/
+def oddBlank (s : String) : Bool := !blankText s && s.toList.all fun c => c.toNat ≤ 0x20 || 0x7f ≤ c.toNat
+
+/-- 意味: `keys` に書かれた SQL のうち、`oddBlank` のもの。 -/
+def oddTexts (o : Json) (keys : List String) : List (String × String) :=
+  keys.flatMap fun k => ((textsOf o k).filter oddBlank).map fun s => ("SQL without any visible ASCII character, which the tool may leave out: " ++ k, Json.quote s)
+
+theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false := by
+  unfold oddTexts at h
+  have h1 := List.map_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 h k hk)
+  simpa using List.filter_eq_nil_iff.1 h1 s hs
+
+/-- 意味: テーブルの前後に送る SQL の書かれるキー。 -/
+def aroundKeys : List String := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"]
+
 /-! ### What is written into the statements of the tool
 
 `partitionBy` and the entries of `clusterBy` are written into the creating statement as they are
@@ -706,7 +724,7 @@ def clauseProblems (t : Json) : List (String × String) :=
     (fun s => (partitionProblem s, Json.quote s)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
-/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
+/-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。論理ビューでは空（どちらかが書かれたビューは断る。`materializedProblems`）。 -/
 def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
   else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
@@ -723,7 +741,7 @@ def writtenOptions (t : Json) : List (String × String) :=
     | some v => if (optionKinds.lookup kv.1).isSome && optionFits kv.1 v then some (kv.1, v) else none
     | none => none
 
-/-- 意味: テーブルを作る文の、分割とクラスタ化の句。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。ビューには書かれない。 -/
+/-- 意味: テーブルを作る文の、分割とクラスタ化の句。設定に書かれたままの文字列で書く。断られるもの（`clauseProblems` など）は除く。論理ビューでは空（どちらかが書かれたビューは断る。`materializedProblems`）。 -/
 def clausesOf (t : Json) : String :=
   if kindOf t = .view then ""
   else storedAs ((((bigqueryOf t).getStr? "partitionBy").filter fun s => (partitionColumn s).isSome).map ("partition by " ++ ·))
@@ -741,7 +759,7 @@ def expirationDays (t : Json) : List Json :=
     (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
 
 /-- 意味: 分割と合わない設定についての報告。`partitionBy` の無いテーブルの `additionalOptions` に、絞り込みの必須化（`require_partition_filter`）が真と書かれていることと、日付か時刻で分割しない
-テーブルに、分割の期限が書かれていること。ツールは設定をそのまま文に書き、BigQuery は、テーブルを作るその文を拒む（どちらも 2026-12-26 に観察した）。ビューには書かれない。 -/
+テーブルに、分割の期限が書かれていること。ツールは設定をそのまま文に書き、BigQuery は、テーブルを作るその文を拒む（どちらも 2026-12-26 に観察した）。論理ビューの設定は `materializedProblems` と `viewOptionFields` が断る。 -/
 def unpartitionedOptions (t : Json) : List (String × String) :=
   (match partitioned t, ((bigqueryOf t).get? "additionalOptions").bind (·.getStr? "require_partition_filter") with
   | false, some v => if v.toLower == "true" then
@@ -805,10 +823,22 @@ def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
 def policyProblems (t : Json) : List (String × String) :=
   ((t.getStr? "onSchemaChange").toList.filter fun s => !schemaPolicies.contains s).map (("unknown value of onSchemaChange", Json.quote ·))
 
-/-- 意味: マテリアライズドビューに書かれた設定のうち、マテリアライズドビューには無いオプションとして送られ、文を失敗させるもの。 -/
+/-- The tool writes the clauses and the options of `bigquery` into the creating statement of every kind of action (`createOrReplace`), and the compiler lets
+`publish(…, {type: "view"}).bigquery({partitionBy: …})` pass.
+
+意味: ビューとマテリアライズドビューに書かれた設定のうち、その種別には無い句かオプションとして送られ、文を失敗させるもの。論理ビューでは `partitionBy` と `clusterBy`、マテリアライズドビューでは、分割の
+あるときの `requirePartitionFilter` と `partitionExpirationDays`。
+
+例: `partitionBy: "d"` と書かれた論理ビューでは、`partitionBy` の 1 つ。 -/
 def materializedProblems (t : Json) : List (String × String) :=
-  if kindOf t = .materializedView ∧ partitioned t ∧ ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? = some true then
-    [Never.materializedFilter.on "true"]
+  if kindOf t = .view then
+    (((bigqueryOf t).getStr? "partitionBy").toList.filter (· ≠ "")).map (fun s => Never.viewPartition.on (Json.quote s)) ++
+      if (textsOf (bigqueryOf t) "clusterBy").isEmpty then [] else [Never.viewCluster.on (", ".intercalate (textsOf (bigqueryOf t) "clusterBy"))]
+  else if kindOf t = .materializedView ∧ partitioned t then
+    (if ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? = some true then [Never.materializedFilter.on "true"] else []) ++
+      match (bigqueryOf t).get? "partitionExpirationDays" with
+      | none | some .null | some (.num "0") => []
+      | some v => [Never.materializedExpiration.on v.render]
   else []
 
 /-- 意味: 増分テーブルの宣言のうち、ツールが更新の文にそのまま書き入れる文字列。書かれた設定の名前と組にして並べる。
@@ -848,9 +878,63 @@ def plainProblems (t : Json) : List (String × String) :=
     | "requirePartitionFilter", v => some ("bigquery.requirePartitionFilter is neither true nor false", v.render)
     | _, _ => none
 
+/-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
+def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
+
+/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、列の説明とポリシータグをスキーマと一緒に送り、BigQuery はそれを断る。 -/
+def describedProblems (t : Json) : List (String × String) :=
+  if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
+
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
-  (materializedProblems t ++ (doubledOptions t ++ plainProblems t) ++ placedProblems (writtenTexts t))
+  (materializedProblems t ++ (doubledOptions t ++ plainProblems t ++ describedProblems t ++ (oddTexts t aroundKeys ++ oddTexts (bigqueryOf t) ["incrementalPredicates"])) ++ placedProblems (writtenTexts t))
+
+/-- 題名: 断られないマテリアライズドビューには、列の記述が無い
+
+変数:
+* `t` — `tables` の要素。例: `materialized` が真の要素 -/
+theorem columns_fit {t : Json} (h : valueProblems t = []) (hk : kindOf t = .materializedView) : describedColumns t = [] := by
+  have h1 : describedProblems t = [] := by
+    simp only [valueProblems, List.append_eq_nil_iff] at h
+    exact h.2.1.2.1.2
+  unfold describedProblems at h1
+  split at h1
+  · cases h1
+  · rename_i e
+    exact Classical.byContradiction fun hn => e ⟨hk, hn⟩
+
+/-- 題名: 断られない論理ビューには、`partitionBy` も `clusterBy` も無く、断られないマテリアライズドビューには、分割の期限も、絞り込みの必須化も無い
+
+CREATE VIEW には分割の句が無く、マテリアライズドビューには、これらのオプションが無い。書かれたまま送られれば、作成の文は、どの実行でも失敗する。
+
+変数:
+* `t` — `tables` の要素。例: `type` が `view` の要素 -/
+theorem layout_fits {t : Json} (h : valueProblems t = []) :
+    (kindOf t = .view → (∀ s, (bigqueryOf t).getStr? "partitionBy" = some s → s = "") ∧ textsOf (bigqueryOf t) "clusterBy" = []) ∧
+    (kindOf t = .materializedView → partitioned t = true → ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? ≠ some true ∧
+      ∀ v, (bigqueryOf t).get? "partitionExpirationDays" = some v → v = .null ∨ v = .num "0") := by
+  have h1 : materializedProblems t = [] := by
+    simp only [valueProblems, List.append_eq_nil_iff] at h
+    exact h.2.1.1
+  unfold materializedProblems at h1
+  refine ⟨fun hk => ?_, fun hk hp => ?_⟩
+  · rw [ite_eq_left hk, List.append_eq_nil_iff] at h1
+    refine ⟨fun s hs => ?_, ?_⟩
+    · have := h1.1
+      rw [hs] at this
+      simpa using this
+    · have := h1.2
+      split at this
+      · rename_i e; exact List.isEmpty_iff.1 e
+      · cases this
+  · rw [ite_eq_right (by rw [hk]; decide), ite_eq_left ⟨hk, hp⟩, List.append_eq_nil_iff] at h1
+    refine ⟨fun e => (by
+      have := h1.1
+      rw [ite_eq_left e] at this
+      exact absurd this (List.cons_ne_nil _ _)), fun v hv => ?_⟩
+    have := h1.2
+    rw [hv] at this
+    split at this <;> simp_all
 
 /-- Both options permit rows older than the base tables. That every run makes the view anew bounds nothing: the documentation does not say
 that a reader sees no content from before the creation.
@@ -957,7 +1041,7 @@ def operationNode (a : Json) : RawNode :=
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
-      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
+      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a ++ oddTexts a ["queries"] }
 
 /-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
 
@@ -1394,12 +1478,21 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
 def materializedPremises (t : Json) : List (String × String) :=
   if kindOf t = .materializedView then
     [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
-    if ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).isEmpty then [] else
-      [("actionDescriptor.columns", "The descriptions of the columns are sent after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
+    -- The call carries the schema as it was read, also where no column is described.
+    if (((t.get? "actionDescriptor").bind (·.getStr? "description")).getD "" == "") && (((t.get? "actionDescriptor").bind (·.get? "bigqueryLabels")).getD (.obj [])).fields.isEmpty then [] else
+      [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
+  else []
+
+/-- The documentation of column-level security names tables only and leaves open what happens to a tag on a column of a view.
+
+意味: ポリシータグの付いた列の記述を持つ論理ビューについて、外で確認する事実。 -/
+def viewPremises (t : Json) : List (String × String) :=
+  if kindOf t = .view ∧ (describedColumns t).any (fun c => !(textsOf c "bigqueryPolicyTags").isEmpty) = true then
+    [("actionDescriptor.columns.bigqueryPolicyTags", "BigQuery accepts policy tags on the columns of this view, which Dataform sets through the API after it has made the view; if it refuses them, the action fails and what waits for it does not run.")]
   else []
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++ viewPremises t ++
   (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.flatMap fun kv => (kv.2.str?).toList.flatMap (computedPremises ("bigquery.additionalOptions." ++ kv.1) kv.1)
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
