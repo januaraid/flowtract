@@ -40,7 +40,7 @@ reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.T
 reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "処理{s}は、{n}の送る 1 つの問い合わせだけから来る（SQL：{sql}、見えるテーブル：{ts}、後の内容へ替えた名前：{moved}、読み方：{desk}、写し取ったビューか：{snap}）" := Translate.OneQuery snap desk ts moved n sql s
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
-reading_phrase diAddedWarning (n : String) : "ノード{n}に、文を書き加えうるという警告" := Translate.addedWarning n
+reading_phrase diAddedWarning (n : String) : "ノード{n}に、行を変える文を書き加えうるという警告" := Translate.addedWarning n
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
@@ -48,6 +48,7 @@ reading_phrase diDueOf (ages : List Schema.Table) (n : Adapter.RawNode) (ts : Li
     "{n}と、期限つきの宣言{ages}と、見えるテーブル{ts}と、文が分割の期限を設定したテーブル{fs}とから決まる、文を加える理由" note "期限で消える行と、ほかの者も書くテーブルと、宣言されたキー。" := Translate.dueOf ages n ts fs
 reading_phrase diExtended (D : Tree.Due) (cs all : List Tree.Command) : "{all}は、{cs}のどの文も、その順に 1 回ずつ含み、そのほかには、{D}によって加える、決まった種類の文だけを含む"
     note "加える文は、期限で消えうる行の削除、ほかの要素も書くテーブルの写し、キーの確認の 3 種類。文が読むか変えるテーブルを、写しか、行の欠けうるものに替えたものも、その文に数える。" := Tree.Extended D cs all
+reading_phrase diAsserted (k : Nat) (cs all : List Tree.Command) : "{all}は、{cs}の前に{k}個、後にいくつかの、確認の文（ASSERT）だけを加えたものである" := Tree.Asserted k cs all
 reading_phrase diColumnNames (s : Tree.Scope) (n : String) : "{s}で見えるテーブル{n}の、列の名前の並び" note "見えなければ「なし」。" := s.columnNames n
 reading_phrase diColumnsAfter (n : String) (now : Option (List String)) (cs : List Tree.Command) : "列の名前が{now}であるテーブル{n}の、{cs}の後の、列の名前の並び" note "無ければ「なし」。" := Tree.columnsAfter n now cs
 reading_phrase diNoSaved (n : String) : "{n}は、ROLLBACK のために行を控えるテーブルの名前でない" := Tree.NoSaved n

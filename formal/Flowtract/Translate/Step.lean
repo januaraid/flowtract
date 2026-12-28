@@ -965,7 +965,7 @@ that somebody else in the project writes too works on a copy of the rows found a
 scan of a query by itself; from the table of the node, and from every declared table that the script changes and nobody else in the project writes, rows go also before the first statement, if the table is there, and after every one.
 
 意味: 外部キーの確認 `w.first` の後に、読んだ文 `cs` を続け、ほかの要素が宣言するキー `w.late` の確認を終わりに加えて、次のように書き換えたもの。`s` は、最後の文の後に見えるもの。プロジェクトのほかの要素も書くテーブル `shared` の行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象と、
-スクリプトだけが変える宣言されたテーブル（`w.changing`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` のまま（`commands_same`）。 -/
+スクリプトだけが変える宣言されたテーブル（`w.changing`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` の前と後に、キーの確認を加えただけのもの（`commands_same`）。 -/
 def Script.commands (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
   let cs := w.all s cs
   GoogleSql.Tree.plannedOf (w.loose t cs) (w.names t cs) (w.age t) (expiringCopies (w.loose t cs) t.tables) (.first (w.table t cs) (w.start.has.lookup ·)) cs
@@ -983,15 +983,15 @@ def Script.placed (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : B
     (expiringCopies (w.loose t cs) t.tables).all (fun f => !GoogleSql.Tree.noCopy (w.loose t cs) f.table || fadingIn t.tables f.table == some f) && (fadingIn t.tables w.before.target).isNone &&
     (w.there.isSome || w.expires == .never || w.start.has.lookup w.before.target == some false || GoogleSql.Tree.unseen w.before.target cs)
 
-/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えず、初めと終わりに確かめるキーも無ければ、文の並びは、読んだもののままである
+/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えなければ、文の並びは、読んだものの前と後に、キーを確かめる文を加えただけのものである
 
 変数:
 * `w` — スクリプト
 * `t` — 依存先のテーブル
 * `s` — 最後の文の後に見えるもの
 * `cs` — 読んだ文の並び -/
-theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (h5 : w.first = []) (h6 : w.late = []) (cs : List GoogleSql.Tree.Command) :
-    w.commands t s cs = cs := by
+theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (cs : List GoogleSql.Tree.Command) :
+    w.commands t s cs = w.all s cs := by
   have h4 : expiringCopies [] t.tables = [] := by
     unfold expiringCopies
     rw [List.filter_eq_nil_iff.2 fun _ _ => by simp, List.map_nil, List.append_nil, h2]
@@ -1003,10 +1003,9 @@ theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} 
     simp [this, Schema.Expiry.loses]
   have h7 : ∀ cs, w.aging t cs = [] := fun cs => by
     rw [Script.aging, List.filter_eq_nil_iff.2 fun x hx => by simp [h0 x hx], List.map_nil]
-  have h8 : w.loose t cs = [] := by rw [Script.loose, h3, h7]; rfl
-  have h9 : w.names t cs = [w.before.target] := by rw [Script.names, Script.changing, h7]; rfl
-  have e : w.all s cs = cs := by rw [Script.all, h5, h6, show s.lastChecks [] = [] from rfl, List.append_nil, List.nil_append]
-  rw [Script.commands, e, h8, h9, h4]
+  have h8 : ∀ cs, w.loose t cs = [] := fun cs => by rw [Script.loose, h3, h7]; rfl
+  have h9 : ∀ cs, w.names t cs = [w.before.target] := fun cs => by rw [Script.names, Script.changing, h7]; rfl
+  rw [Script.commands, h8, h9, h4]
   exact GoogleSql.Tree.plannedOf_never (fun n hn => by rw [List.mem_singleton.1 hn, Script.age, ite_eq_left rfl, h1]) _ _
 
 /-- 意味: 操作が作るか変えるテーブル `x` の期限。文が分割の期限を設定するテーブル `fading` では、分割を読まないので、どの行も消えうる。ほかは、当たる宣言 `ages` の期限か、`x` がノードのテーブルなら、ノードの設定する期限。 -/
@@ -3440,11 +3439,11 @@ def besided (done : List Done) : M Delivered → M Delivered
     else stopFailed "a table that statements around a query write is read by another node of the converted pipeline"
   | .error e => .error e
 
-/-- 意味: ノード `n` がスクリプトを送るときに、Flowtract が文を書き加えうること。期限で行が消えるテーブル、ほかの要素も書くテーブル、前から在るかもしれないキー、ほかの要素の宣言するキー、文の設定する分割の期限の
-どれかがあるときである。`tables` は依存先、`ages` は期限つきで宣言されたテーブル、`fading` は文が分割の期限を設定したテーブル。操作では、書くテーブルを見ずに、多めに数える。 -/
+/-- 意味: ノード `n` がスクリプトを送るときに、Flowtract が、キーの確認のほかの文を書き加えうること。期限で行が消えるテーブル、ほかの要素も書くテーブル、文の設定する分割の期限のどれかがあるときである。
+`tables` は依存先、`ages` は期限つきで宣言されたテーブル、`fading` は文が分割の期限を設定したテーブル。操作では、書くテーブルを見ずに、多めに数える。キーの確認は、最初の文の前と最後の文の後に置く ASSERT で、何も変えず、
+スクリプトについての証明が及ぶ（`Translate.step_branches_run`）ので、数えない。 -/
 def mayAdd (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) : Bool :=
-  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && n.knownFirst.isEmpty && n.late.isEmpty && fading.isEmpty &&
-    (n.kind != .operation || (ages.isEmpty && n.keyedBy.all fun x => x.1 == n.sentFor.getD n.name)))
+  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && fading.isEmpty && (n.kind != .operation || ages.isEmpty))
 
 /-- 意味: `addedNotice` を載せる警告。 -/
 def addedWarning (n : String) : Adapter.Warning := { code := "statements_added", subject := n, confirm := addedNotice, node := n }

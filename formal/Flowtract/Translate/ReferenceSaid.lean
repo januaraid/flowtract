@@ -30,14 +30,14 @@ def partRole (a : Part) : Role := match a.shape with
 def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names)
     (outs : List (String × String)) (T : Tables) (its : List (String × Item)) (ns : List Node) : Prop :=
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
-    (∀ τ σ : String → Nat, Rising is names τ → normal (E.with names fun n => world (τ n) (σ n) n)) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
+    (∀ τ σ : String → Nat, Rising names τ → normal (E.with names fun n => world (τ n) (σ n) n)) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
     ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (GoogleSql.Tree.before T its start) →
     (∀ n k, ∃ k', W.meaning k k none = GoogleSql.Tree.meaning D (world k k' n) n) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
     ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
-        ∃ τ σ, Rising is names τ ∧ ∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
+        ∃ τ σ, Rising names τ ∧ ∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
       ∀ m, ¬ code.Run W k {} (.failed m)
 
 /-- The functions for the length and the digits of a type have their meaning in every world: no contract of the project has their names. -/
@@ -92,8 +92,8 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
-        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
-        (all = cmds → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cmds.length) ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+        (∀ k, GoogleSql.Tree.Asserted k cmds all → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
@@ -101,8 +101,8 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_written_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun hall => ?_⟩
-  obtain ⟨is, i1, i2, k5⟩ := k4 hall
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun k hall => ?_⟩
+  obtain ⟨is, i1, i2, k5⟩ := k4 k hall
   exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits => have k := k5 con E U F g1 g2 g3 g4 g5 its hits; k.2.said k.1 (case_limiting d cs p)⟩
 
 end

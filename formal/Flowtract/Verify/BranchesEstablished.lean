@@ -22,7 +22,7 @@ variable {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {to
 入力テーブルの内容が、パイプラインの実行の間に変わらない場合について述べる（`G`）。`F` は、同じ内容を、読み取りの名前ごとに持つ、証明目標のデータベースである。
 
 残る仮定: `verified_run` の前提と、`step_branches_run` の仮定のうち、パイプラインが失敗しえないことのほかのもの。後者は、テーブルの行が宣言に合うこと、スクリプトの変数の名前のテーブルが無いこと、
-外部の処理が、宣言した列の数の行を返すこと、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`。変換の警告に載らないノードでは成り立つ）、ノードの前までが成功したこと。
+外部の処理が、宣言した列の数の行を返すこと、期限で消える行と写しのための文が加わらず、加わったのは前と後のキーの確認だけであること（`GoogleSql.Tree.Asserted`。変換の警告に載らないノードでは成り立つ）、ノードの前までが成功したこと。
 
 述べていないこと: `step_branches_run` と同じ。
 
@@ -43,18 +43,18 @@ theorem verified_branches (i : Input) (L : Project) (hstep : step sha si = .done
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw (c n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
-        GoogleSql.Tree.Extended (dueOf si.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ i.translation.warnings → all = cmds) ∧
+        GoogleSql.Tree.Extended (dueOf si.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ i.translation.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ∀ (E : RunWorld) (F G : FullTables U), Setting i.translation i.unread L.contracts c E F → i.translation.Holds c (fun _ => G) F →
           (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
           G.Fits (i.translation.inputs ++ i.translation.present c) → (i.translation.declsAt L.contracts c).Fits G.kept →
           G.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → G m = none) → (∀ m, GoogleSql.Tree.Regular (i.translation.caseDecls cs c) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev G.stored (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (c m.name)) (.ok its) →
-            all = cmds →
+            ∀ k, GoogleSql.Tree.Asserted k cmds all →
             KeepsBranches t before texts start outs G.stored (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) its (n.source.nodes n.name (c n.name))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_branches_run hstep hc c hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, fun E F G hs hH ha g1 g2 g3 g4 g5 its hits hall => k4 L.contracts E U G g1 g2 g3 g4 g5 its hits hall fun e he => ?_⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, fun E F G hs hH ha g1 g2 g3 g4 g5 its hits k hall => k4 L.contracts E U G g1 g2 g3 g4 g5 its hits k hall fun e he => ?_⟩
   -- the pipeline cannot fail
   obtain ⟨t, ht⟩ := (verified_run i L hstep hshape hf h c E F hs hH ha).2.1 (.error e) ⟨cs, hc, by
     unfold Delivered.EvAt

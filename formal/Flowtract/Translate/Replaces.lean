@@ -53,7 +53,7 @@ theorem update_swaps {n : RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTa
 題名: 新しい行の属する分割を置き換える dbt の更新は、渡された変換では、宣言した分割のうち新しい行のあるものだけを、新しい行で置き換える
 
 成果物のノード `raw` が、そのような更新（`insert_overwrite` で分割の一覧を書かないもの、`microbatch`、`copy_partitions` を使うもの）を分割 `q` について宣言しているとき、テーブルが在り、全件更新でない場合に送る文は、
-スクリプト `w` のジョブから読んだ文 `cmds` に、期限で消える行、写し、キーの確認の文を加えたもの `all` である。加える文が無ければ（`all = cmds`）、成功するどの実行でも、対象の行のうち、分割が新しい行のどれとも違う行はそのまま残り、
+スクリプト `w` のジョブから読んだ文 `cmds` に、期限で消える行、写し、キーの確認の文を加えたもの `all` である。加わった文が、前の `k` 個と後の、キーの確認だけなら（`GoogleSql.Tree.Asserted`）、`all` の成功するどの実行でも、対象の行のうち、分割が新しい行のどれとも違う行はそのまま残り、
 ほかの行は消え、新しい行はすべて入る（`Swapping.Replaces`）。分割の列と仕方は、宣言と、ノードの出力の列の名前から決まる（`swapOf`、`swapOf_ok`）。分割が NULL の古い行は残る。
 
 述べていないこと: 更新が成功すること。加えた文があるときの、並び全体の結果。後の文が、対象を変えること。`copy_partitions` が分割を 1 つずつ複製する間の、途中の状態。宣言の範囲の外の整数を、BigQuery が 1 つの分割にまとめること。式が分ける値と、
@@ -74,10 +74,10 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
           Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (.script start [(n.name, GoogleSql.Core.after n.name)] all ms) ∧
           jobsOf raw (n.columns.map (·.1)) .incremental = .ok texts ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
           swapOf n.name (n.columns.map (·.1)) q cmds = some x ∧
-          GoogleSql.Tree.Extended (dueOf i.ages raw tables []) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
-          (all = cmds → ∀ (E : RunWorld) (T : GoogleSql.Tree.Tables) its fin,
-            let M := withMeaning (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ms cmds
-            Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M (fin, none) → x.Replaces (E.env n.name) (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M fin) := by
+          GoogleSql.Tree.Extended (dueOf i.ages raw tables []) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+          (∀ k, GoogleSql.Tree.Asserted k cmds all → ∀ (E : RunWorld) (T : GoogleSql.Tree.Tables) its fin,
+            let M := withMeaning (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m)
+            Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (M ms all) (fin, none) → x.Replaces (E.env n.name) (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (M (ms.drop k) cmds) fin) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   obtain ⟨raw, a1, snap, -, a2, -, -, a3, -, sql, tables, moved, -, a5, -, -, -, -, -, -, -, -, -, -, -, told⟩ := facts n hn
@@ -139,10 +139,13 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     generalize w.commands (desk "incremental") s2 cmds = all at sends hlen added
     generalize w.start = start at sends
     refine ⟨start, all, ms, w.before, texts, cmds, s2, x, sends, ht, h2, hx, added.1, fun hq => added.2 (quiet hq), ?_⟩
-    intro hall E T its fin M hrun
-    have hsnd : M.map (·.2) = cmds := by
-      refine List.map_snd_zip ?_
-      rw [List.length_map, hlen, hall]; exact Nat.le_refl _
+    intro k hall E T its fin M hrun
+    obtain ⟨as, bs, cut, checks, short⟩ := hall.cut (Ms := ms.map fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) (by rw [List.length_map, hlen])
+    have hrun : Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ((ms.map fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m).zip all) (fin, none) := hrun
+    rw [cut] at hrun
+    have hrun := hrun.inner checks
+    rw [← List.map_drop] at hrun short
+    have hsnd : (M (ms.drop k) cmds).map (·.2) = cmds := List.map_snd_zip short
     exact swaps_run (d := d) (p := p) hg hs hsnd hrun
 
 end Flowtract.Translate

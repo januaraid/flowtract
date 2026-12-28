@@ -120,7 +120,7 @@ and every meaning come after it. So a run of the script in which every statement
 ノードの番号は、文の順に後戻りしない。スクリプトの変数を指す名前のテーブルは、スクリプトの前には無い。ほかは、`step_branches_run` のとおりである。
 
 検証の対象にした文の並び `all` は、読んだ文 `cmds` のどれをも、その順に 1 回ずつ含み、そのほかには、Flowtract の加える文だけを含む（`GoogleSql.Tree.Extended`、`GoogleSql.Tree.Adds`）。加える理由は、このノードと、
-このノードの文から見えるテーブルの宣言する期限とキーだけである（`dueOf`）。変換の警告（`addedWarning`）が、文を書き加えうると述べていないノードでは、何も加わらない（`all = cmds`）。ただし、`cmds` には、書かれた文の 1 つを
+このノードの文から見えるテーブルの宣言する期限とキーだけである（`dueOf`）。変換の警告（`addedWarning`）が名前を挙げないノードでは、加わるのは、最初の文の前と最後の文の後の、キーを確かめる ASSERT だけである（`GoogleSql.Tree.Asserted`）。結論は、そのような並びについてのものである。`k` は、前に加わった文の数。ただし、`cmds` には、書かれた文の 1 つを
 読んで作った文のすべてが入る。文が変えたテーブルのキーを確かめる ASSERT と、ROLLBACK のために行を控える文も、`cmds` の側にある。
 
 変数:
@@ -140,12 +140,12 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
-        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
-        (all = cmds → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cmds.length) ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+        (∀ k, GoogleSql.Tree.Asserted k cmds all → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            (names.length = cmds.length ∧ names.Nodup ∧ ∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
+            (names.length = all.length ∧ names.Nodup ∧ ∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
@@ -155,11 +155,13 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, fades, a4, a5, ?_⟩
   rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, hsp, ⟨h6, h7⟩, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun hall => ?_⟩
-  subst hall
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun k hall => ?_⟩
   obtain ⟨s, hjobs⟩ := h1.jobs
   obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
-  refine ⟨is, i1, i2, fun con E U F hF hf hb hv hE its hits => ?_⟩
+  have shorter : k + cmds.length ≤ all.length := by obtain ⟨a, b, rfl, rfl, -⟩ := hall; simp only [List.length_append]; omega
+  refine ⟨is.map (k + ·), List.pairwise_map.2 (i1.imp fun h => Nat.add_lt_add_left h k), fun i hi => ?_, fun con E U F hF hf hb hv hE its hits => ?_⟩
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (i2 j hj) k) shorter
   -- the names of the nodes before this one
   have hnd := step_owns h
   rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at hnd
@@ -231,22 +233,28 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     rw [cut _ [] (List.append_nil _).symm]
     exact GoogleSql.Tree.nodes_append.2 (.inr ⟨e, GoogleSql.Tree.nodes_append.2 (.inl ⟨its, hits, he⟩), rfl⟩)
   let M : String → GoogleSql.Tree.Meaning := fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m
-  have e1 : (GoogleSql.Tree.placedAt (fun i => M (names.getD i "")) is vs).map (·.1) = is.map fun i => M (names.getD i "") := List.map_fst_zip (by simp [i3])
-  have e2 : (GoogleSql.Tree.placedAt (fun i => M (names.getD i "")) is vs).map (·.2) = vs := List.map_snd_zip (by simp [i3])
-  have e3 : names.map M = (List.range all.length).map fun i => M (names.getD i "") := by
-    rw [← len]
-    refine List.ext_getElem (by simp) fun i h1 h2 => ?_
-    simp only [List.length_map] at h1
-    simp [List.getD, List.getElem?_eq_getElem h1]
-  obtain ⟨js, ps, rs, b1, b2, b3, b4, b5⟩ := turned_lines h2 h3 (case_helpers d cs p E) (fun m => truths_declared (cs := cs) rfl) M0 turned free starts goes safe
-    (ws := GoogleSql.Tree.placedAt (fun i => M (names.getD i "")) is vs) (e2.symm ▸ i4)
+  let μ : Nat → GoogleSql.Tree.Meaning := fun i => M (names.getD (k + i) "")
+  have e1 : (GoogleSql.Tree.placedAt μ is vs).map (·.1) = (is.map (k + ·)).map fun i => M (names.getD i "") := by
+    rw [List.map_map]; exact List.map_fst_zip (by simp [i3])
+  have e2 : (GoogleSql.Tree.placedAt μ is vs).map (·.2) = vs := List.map_snd_zip (by simp [i3])
+  have e3 : ((names.map M).drop k).zip cmds = GoogleSql.Tree.placedAt μ (List.range cmds.length) cmds := by
+    have e : ((names.map M).drop k).take cmds.length = (List.range cmds.length).map μ := by
+      refine List.ext_getElem (by simp only [List.length_take, List.length_drop, List.length_map, List.length_range]; omega) fun i h1 h2 => ?_
+      simp only [List.length_map, List.length_range] at h2
+      have h3 : k + i < names.length := by omega
+      simp [μ, List.getD, List.getElem?_eq_getElem h3]
+    rw [GoogleSql.Tree.zip_short, e]; rfl
+  obtain ⟨js, ps, rs, b1, b2, b3, b4, b5⟩ := turned_lines hall h2 h3 (case_helpers d cs p E) (fun m => truths_declared (cs := cs) rfl) M0 turned free starts goes safe
+    (ws := GoogleSql.Tree.placedAt μ is vs) (e2.symm ▸ i4)
     (fun x hx => by
       have := List.mem_map_of_mem (f := (·.1)) hx
-      rw [e1] at this
+      rw [e1, List.map_map] at this
       obtain ⟨i, hi, e⟩ := List.mem_map.1 this
-      rw [← e, e3]; exact List.mem_map.2 ⟨i, List.mem_range.2 (i2 i hi), rfl⟩)
-    (by have := i5 (fun i => M (names.getD i "")) fun i => case_helpers d cs p E _
-        rw [e3]; exact this)
+      have h3 : k + i < names.length := by have := i2 i hi; omega
+      rw [← e]
+      simp only [Function.comp_def, List.getD, List.getElem?_eq_getElem h3, Option.getD_some]
+      exact List.mem_map_of_mem (List.getElem_mem h3))
+    (e3 ▸ i5 μ fun i => case_helpers d cs p E _)
   rw [e1] at b3 b4
   exact ⟨js, ps, rs, b1, b2, by simpa using b3, b4, b5⟩
 
@@ -257,7 +265,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 検証の対象にした文の並びは、条件を変数に入れて、分岐を無くしたものである。スクリプトが分岐に沿って成功して終わりうるなら、並びも、同じ行を残して成功しうる。並びが失敗しえないなら、スクリプトも
 失敗しえない。条件が変数を読むだけのスクリプトも含む。
 
-仮定のうち、スクリプトについてのものは、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`。`commands_same`、`operationCommands_same`）だけである。パイプラインが失敗しえないことは、
+仮定のうち、スクリプトについてのものは、加わった文が、前と後のキーの確認だけであること（`GoogleSql.Tree.Asserted`）だけである。期限で消える行と、ほかの者も書くテーブルの写しのための文が加わらず、変換の警告（`addedWarning`）に載らないノードで、成り立つ。パイプラインが失敗しえないことは、
 検証が成立したときに成り立つ（`Verify.verified_branches`）。ほかの仮定は、実行の前のテーブルと、外部の処理についてのものである。
 
 どの場合にも、`tables`（文から見えるテーブル）と `moved`（名前を後の内容へ替えたノード）は、渡されたノードを作ったときのものである（`Origin`）。スクリプトの無いノードは、
@@ -282,18 +290,18 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
-        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            all = cmds →
+            ∀ k, GoogleSql.Tree.Asserted k cmds all →
             (∀ e, ¬ d.Ev cs p E F (.error e)) →
             KeepsBranches t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun con E U F g1 g2 g3 g4 g5 its hits hall normal => ?_⟩
-  obtain ⟨is, -, -, k5⟩ := k4 hall
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun con E U F g1 g2 g3 g4 g5 its hits k hall normal => ?_⟩
+  obtain ⟨is, -, -, k5⟩ := k4 k hall
   exact ((k5 con E U F g1 g2 g3 g4 g5 its hits).2.2 normal).branches
 
 end

@@ -145,6 +145,24 @@ theorem Turned.steps {names : List String} {ns : List Node} {outs : List (String
   | script h1 h2 => obtain ⟨s', a, b⟩ := scriptNodes_steps h1 (h2 its hi); exact ⟨_, _, _, _, s', a, b, h2 its hi⟩
   | tables h1 _ h2 => obtain ⟨a, b⟩ := scriptTables_steps h1 (h2 its hi); exact ⟨_, _, _, _, _, a, b, h2 its hi⟩
 
+/-- 題名: 残りのノードにいつも結果かエラーがあるなら、いくつのテーブルを残すスクリプトでも、途中のどこまで普通に終わっても、次の文に、許される結果かエラーがある
+
+変数:
+* `M` — ノードごとの、関数の意味
+* `T` — スクリプトの外のテーブルの内容
+* `names` — スクリプトのものである名前
+* `its` — スクリプトより前のノードの内容
+* `start` — スクリプトの前に分かっていること
+* `outs` — 残るテーブル
+* `cs` — 文
+* `ns` — 直したノード
+* `ms` — 文ごとの、式を計算するノードの名前 -/
+theorem Turned.lives (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List Node} {outs : List (String × String)} {cs : List Command} {ms : List String}
+    (h : Turned T names ns (.script start outs cs ms)) (hi : ∀ n ∈ names, its.lookup n = none) (hg : Goes T M its ns) :
+    Script.Lives (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) := by
+  obtain ⟨_, _, _, _, _, h1, h2, -⟩ := h.steps hi
+  exact steps_live hP h1 h2 hg
+
 /-- 題名: 残りのノードにいつも結果かエラーがあるなら、いくつのテーブルを残すスクリプトも、許される結果の無い文に着かない
 
 変数:
@@ -159,8 +177,7 @@ theorem Turned.steps {names : List String} {ns : List Node} {outs : List (String
 * `ms` — 文ごとの、式を計算するノードの名前 -/
 theorem Turned.free (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List Node} {outs : List (String × String)} {cs : List Command} {ms : List String}
     (h : Turned T names ns (.script start outs cs ms)) (hi : ∀ n ∈ names, its.lookup n = none) (hg : Goes T M its ns) :
-    ¬ Script.Stuck (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) := by
-  obtain ⟨_, _, _, _, _, h1, h2, -⟩ := h.steps hi
-  exact steps_free hP h1 h2 hg
+    ¬ Script.Stuck (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) :=
+   (h.lives hP hi hg).free
 
 end Flowtract.GoogleSql.Tree

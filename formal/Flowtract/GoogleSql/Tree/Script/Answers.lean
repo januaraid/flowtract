@@ -151,12 +151,19 @@ variable {M : String → Meaning} {its0 its : List (String × Item)} {start s s'
 def Goes (T : Tables) (M : String → Meaning) (its : List (String × Item)) (ns : List Node) : Prop :=
   ∀ a b i1, ns = a ++ b → Nodes.Ev T M its a (.ok i1) → ∃ res, Nodes.Ev T M i1 b res
 
-theorem steps_free (hP : ∀ n, Helpers (M n)) {may : List String} {others : List (String × String)} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {st : State}
+/-- 意味: 並び `cs` の、普通に終わったどの始まりの部分の後にも、次の文に、許される結果かエラーがあること。 -/
+def Script.Lives (E : String → Option Bool) (S : Meaning → Tables) (st : State) (cs : List (Meaning × Command)) : Prop :=
+  ∀ before after M c st', cs = before ++ (M, c) :: after → Script.Ev E S st before (st', none) → ∃ res, Step.Ev M E (S M) st' c res
+
+theorem Script.Lives.free {E S st cs} (h : Script.Lives E S st cs) : ¬ Script.Stuck E S st cs := fun ⟨b, a, M, c, st', h1, _, h2, h3⟩ =>
+  let ⟨res, h4⟩ := h b a M c st' h1 h2; h3 res h4
+
+theorem steps_live (hP : ∀ n, Helpers (M n)) {may : List String} {others : List (String × String)} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {st : State}
     {its : List (String × Item)} {ns : List Node} {ms : List String}, Script.steps may others target final i s cs = .ok (ns, ms, s') → Keeps T its0 start s st its →
-    Goes T M its ns → ¬ Script.Stuck (start.has.lookup ·) (before T its0 start) st (withMeaning M ms cs)
+    Goes T M its ns → Script.Lives (start.has.lookup ·) (before T its0 start) st (withMeaning M ms cs)
   | [], _, _, _, _, _, _, _, h, _, _ => by
     cases h
-    rintro ⟨b, a, M', c, st', h1, -⟩
+    intro b a M' c st' h1
     simp [withMeaning] at h1
   | c :: cs, i, s, s', st, its, ns, ms, h, hk, hg => by
     unfold Script.steps at h
@@ -164,7 +171,7 @@ theorem steps_free (hP : ∀ n, Helpers (M n)) {may : List String} {others : Lis
     obtain ⟨⟨n2, m2, s2⟩, h2, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨b1, f1, e1⟩ := step_ok hP h1 hk
-    rintro ⟨b, a, M', c', st', h3, hm, h4, h5⟩
+    intro b a M' c' st' h3 h4
     cases b with
     | nil =>
       simp only [withMeaning, List.map_cons, List.zip_cons_cons, List.nil_append, List.cons.injEq, Prod.mk.injEq] at h3
@@ -172,15 +179,15 @@ theorem steps_free (hP : ∀ n, Helpers (M n)) {may : List String} {others : Lis
       cases h4
       obtain ⟨res, h6⟩ := hg [] _ its rfl .nil
       rcases nodes_append.1 h6 with ⟨i1, h7, -⟩ | ⟨e, h7, -⟩
-      · obtain ⟨st1, h8, -⟩ := b1 _ h7; exact h5 _ h8
-      · obtain ⟨e', h8⟩ := e1.1 ⟨_, h7⟩; exact h5 _ h8
+      · obtain ⟨st1, h8, -⟩ := b1 _ h7; exact ⟨_, h8⟩
+      · obtain ⟨e', h8⟩ := e1.1 ⟨_, h7⟩; exact ⟨_, h8⟩
     | cons x b =>
       simp only [withMeaning, List.map_cons, List.zip_cons_cons, List.cons_append, List.cons.injEq] at h3
       obtain ⟨rfl, h3⟩ := h3
       cases h4 with
       | next h6 h7 =>
         obtain ⟨i1, h8, h9⟩ := f1 _ h6
-        exact steps_free hP h2 (h9 _ hk) (fun a' b' i2 he h10 => hg (n1 ++ a') b' i2 (by rw [he, List.append_assoc]) (nodes_append.2 (.inl ⟨i1, h8, h10⟩))) ⟨b, a, M', c', st', h3, hm, h7, h5⟩
+        exact steps_live hP h2 (h9 _ hk) (fun a' b' i2 he h10 => hg (n1 ++ a') b' i2 (by rw [he, List.append_assoc]) (nodes_append.2 (.inl ⟨i1, h8, h10⟩))) b a M' c' st' h3 h7
 
 /-- What `Script.nodes` accepted, as the steps it consists of. -/
 theorem scriptNodes_steps {helpers : List String} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}
@@ -214,6 +221,6 @@ theorem Script.free (hP : ∀ n, Helpers (M n)) {helpers : List String} {target 
     (h : Script.nodes helpers start target final cs = .ok (ns, ms)) (hr : start.Right T its) (hg : Goes T M its ns) :
     ¬ Script.Stuck (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) := by
   obtain ⟨s', h1, h2⟩ := scriptNodes_steps h hr
-  exact steps_free hP h1 h2 hg
+  exact (steps_live hP h1 h2 hg).free
 
 end Flowtract.GoogleSql.Tree
