@@ -16,6 +16,64 @@
 
 **述べていないこと。** 有限回の観測で、証明ではない。試していない形（ほかの単位、引数の順、時間帯の引数、`SAFE.` の付いた関数）のことは、分からない。実際に除外されるパーティションの数は、見ていない。
 
+## 分割の式と、絞り込みの残る形（2026-12-28）
+
+[partition-forms.sql](partition-forms.sql) の K、P、I、O、N、C の部の 64 の文と、その後に Q の部の 53 の文を 1 回ずつ、架空の表だけで実行した。答えは、文ごとに同じファイルに書いてある。実行したのは、BigQuery の開発環境を扱う別の作業者で、ここには、その報告を書き写した。
+
+| 部 | 確かめたこと | 数 | 答え |
+|---|---|---|---|
+| K | 条件が無い | 6 | どれも断られた |
+| P | 公式文書が挙げる関数の、確かめていなかった単位と、時間帯の引数 | 28 | 26 は受け付けた。**P27 と P28（`EXTRACT(YEAR FROM ts AT TIME ZONE …)` と `FORMAT_TIMESTAMP('%F', ts, 時間帯)`）は断られた** |
+| I | 取り込みの時刻の疑似列 | 6 | どれも受け付けた |
+| O | 文書が決めていない条件 | 14 | O1〜O7、O9〜O12 は受け付けた。O8（`IS NOT DISTINCT FROM`）、O13、O14 は断られた |
+| N | 整数の範囲の分割 | 4 | N1〜N3 は受け付けた。N4（列の計算）は断られた |
+| C | テーブルを作る分割の式 | 6 | C1〜C3 は断られた。C4〜C6 は受け付けた |
+| Q | 隣の形（ほかの単位、ほかの型の列、長い `OR` と `NOT IN`、行を変える文） | 53 | Q5（`TIMESTAMP_TRUNC(ts, HOUR, 時間帯)`）と、対照の Q50（`OR` の片側が別の列の条件）は断られた。ほかの 51 は受け付けた |
+
+予想と違ったのは、P27、P28、O8、Q5（断られた）と、O12（TIMESTAMP の列の `DATE_TRUNC(ts, DAY)`）、C6（`PARTITION BY DATE_TRUNC(ts, MONTH)`）（受け付けた）である。C6 で作られた表がどう分割されたかは、見ていない。
+
+同じ表で、報告にある 31 の形も 1 回ずつ実行した（報告は形だけを書くので、文は残していない）。
+
+- 受け付けた: `EXTRACT(YEAR FROM ts)` の `=` と `>=`、`EXTRACT(YEAR FROM d) =`、`EXTRACT(YEAR FROM dt) =`、`EXTRACT(DATE FROM ts) >=`、`EXTRACT(DATE FROM ts AT TIME ZONE 'UTC') >=`、`DATE(ts, 'Asia/Tokyo') >=`、`FORMAT_TIMESTAMP` の `'%F'` と `'%Y%m%d'` の `>=`、`TIMESTAMP_TRUNC(ts, MONTH, 'Asia/Tokyo') >=`、`DATE_TRUNC(d, MONTH)` の `=` と 2 つの日付の `IN`、`DATE_TRUNC(d, WEEK(TUESDAY)) =`、`DATE_DIFF(d, 日付, MONTH) = 0`、`TIMESTAMP_DIFF(ts, 時刻, HOUR) < 1000`、`TIMESTAMP_TRUNC(ts, ISOWEEK) =`、`DATE_DIFF(CURRENT_DATE(), d, DAY) <= 30`、`DATE_DIFF(d, CURRENT_DATE(), DAY) >= -30`、`CAST(ts AS DATE) >=`
+- 断られた: `EXTRACT(YEAR FROM ts AT TIME ZONE 'UTC') =`、同じ式の `'Asia/Tokyo'` の `>=`、`DATETIME(ts, 'Asia/Tokyo') >=`、`FORMAT_TIMESTAMP` の `'%Y-%m' =`、`'%d/%m/%Y' =`、`'%Y-%m-%d'` と `'Asia/Tokyo'` の `=`、`FORMAT_DATE` の `'%F' >=`、`'%Y-%m' =`、`'%d/%m/%Y' =`、`FORMAT_DATETIME('%F', dt) >=`、`FORMAT('%t', d) >=`、`CAST(d AS STRING) >=`
+
+**Flowtract での扱い。** 「文書が挙げる関数なら、ほかの引数が定数であれば、どれも要求を満たす」という読み方は、P27 と P28 で否定された。関数、列の型、引数の数と順、単位、書式は、受け付けるのを観察したものだけを認める（`formal/Flowtract/GoogleSql/Tree/Pruned.lean` の `columnForms`）。O と Q の部で受け付けた条件は、文書に無いので、観察だけを根拠に認める。`IS NULL`、`IS NOT NULL`、`!=`、`NOT IN` は、列そのものについてのものに限る（`Expr.columnAlone?`）。`OR` は、どの側も、同じ列だけについての認める条件であるときに限る（`Expr.restricts`）。どの条件の組も試したわけではない。入力テーブルの INT64 の列の条件は、宣言が分割のしかたを書けないので、前提を残す。C6 の形は、文書に無いので、断ったままにする。
+
+**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。どの MERGE も、句は `WHEN MATCHED THEN UPDATE` と `WHEN NOT MATCHED THEN INSERT` の 2 つで、`WHEN NOT MATCHED BY SOURCE` は無い。`UPDATE` は、分割の列を書き換えるものと、2 つだけ、ほかの列 `v` を書き換えるもの（`_PARTITIONTIME` のものと、テーブルをソースに dbt の条件を TIMESTAMP の列で試したものの 1 つ）である。
+
+| ソース | 条件 | 答え |
+|---|---|---|
+| テーブルを読む問い合わせ | dbt が加える `(c IS NULL OR c IS NOT NULL)` を DATE、TIMESTAMP、DATETIME の列で。TIMESTAMP の列では、`ts >=`、`DATE(ts) >=`、`TIMESTAMP_TRUNC(ts, DAY) >=`、`IS NULL`、`IS NOT NULL`、`=` か `IS NULL` も | どれも受け付けた |
+| 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
+
+dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、試していない。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。`INSERT` の無い MERGE で前提を残すのは、拒まれたからではなく、確かめていないからである。
+
+**MERGE の `WHEN NOT MATCHED BY SOURCE`。** DATE の列 `d` で分割したテーブルと、ふつうのテーブルのソースで、1 回ずつ試した（形は partition-forms.sql の S の部）。
+
+| 句 | 条件 | 答え |
+|---|---|---|
+| `INSERT` と `BY SOURCE`（`WHEN MATCHED` はあってもなくても） | `d >= 定数` か `d = 定数` を、`ON`、`BY SOURCE` の条件、`WHEN MATCHED`、そのすべてに | どれも断られた |
+| 同じ句で `ON FALSE` | `BY SOURCE` の条件に絞り込み。`(d IS NULL OR d IS NOT NULL)` も | 受け付けた |
+| `WHEN MATCHED` と `BY SOURCE`、`INSERT` なし | `>=`、`=`、`!=`、2 つの `=` の `OR`、`DATE_TRUNC(d, MONTH) =` を、`ON` と `BY SOURCE` の両方に。`BY SOURCE` だけに。`ON` に `d IS NOT NULL`、`BY SOURCE` に `d >= 定数` | どれも受け付けた |
+| 同じ句 | `BY SOURCE` の条件に `d IS NOT NULL`、`d IS NULL`、その 2 つの `OR`。`ON` に `d >= 定数` があるときも | どれも断られた |
+
+同じ日に、`ON t.d >= 定数 AND s.k = t.k` で、`INSERT` と、`t.d >= 定数` を条件に持つ `BY SOURCE` のある文を、もう 1 度試し、断られた（"Cannot query over table … without a filter over column(s) 'd'"）。
+
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列を読むものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+
+**作ったのと同じスクリプトの中で変える文（U の部）。** 同じ日に、`CREATE OR REPLACE TABLE … PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT …` の後の文を、同じスクリプトで 1 回ずつ試した。
+
+| 文 | 答え |
+|---|---|
+| `MERGE … ON s.k = t.k WHEN MATCHED THEN UPDATE` | 断られた（"Cannot query over table … without a filter over column(s) 'd'"） |
+| `UPDATE … SET v = 20 WHERE k = 1` | 断られた（同じ文面） |
+| 同じ `MERGE` で `ON s.k = t.k AND t.d > '2000-01-01'` | 受け付けた |
+| `MERGE … ON FALSE WHEN MATCHED THEN UPDATE … WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` | 受け付けた |
+
+そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。最後の形に `INSERT` の句を加えたものは試しておらず、断る。
+
+**述べていないこと。** 有限回の観測で、証明ではない。
+
 ## 根拠の見つからなかった規則の観測（2026-12-28）
 
 [grounds.sql](grounds.sql) は、公式文書に根拠が見つからなかった規則と、それを確かめる文である。答えは [answers.json](answers.json) の `grounds` にある。
@@ -81,3 +139,27 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 | 対照：`SELECT DIV(1, 0)` | 失敗した | |
 
 有限回の観測で、証明ではない。
+
+## `ML.DISTANCE` と `VECTOR_SEARCH` の観測（2026-12-28）
+
+架空の値と小さな表だけを使い、1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `vectors` にある。
+
+| 番号 | 確かめたこと | 答え |
+|---|---|---|
+| D1 | `ML.DISTANCE`。INT64 の `[最大の値, 1]` と `[最小の値, 2]`、NUMERIC の 9e28 と -9e28、BIGNUMERIC の 5e38 と -5e38 を、`EUCLIDEAN`、`MANHATTAN`、`COSINE` で | どれも値を返した。`COSINE` は 2.0 |
+| D2 | `ML.DISTANCE`。長さの違うベクトル、NULL の要素、種類が NULL、`COSINE` で空のベクトルかゼロベクトル | どれも失敗した |
+| D3 | `ML.DISTANCE`。空のベクトル 2 つの `EUCLIDEAN` | 0 |
+| D4 | `ML.DISTANCE`。ベクトルが NULL | NULL |
+| D5 | `ML.DISTANCE`。小文字の `'cosine'`、`STRUCT(key, value)` の配列 | 受け付けた |
+| V1 | `VECTOR_SEARCH` の結果の列 | `query`、`base`、`distance` の順 |
+| V2 | 検索の表に同じ内容の行が 2 つ、`top_k` は 2 | 4 行。行ごとに 2 行 |
+| V3 | `top_k => 0` | 0 行 |
+| V4 | `top_k => NULL`。検索の表は 2 行、探される表は 5 行 | 10 行。上限が無い |
+| V5 | どちらかの表に、NULL のベクトルか空のベクトル | 失敗した |
+| V6 | 探される表を、絞り込みのある副問い合わせで渡す | 受け付けた |
+| V7 | `top_k` にスクリプトの変数 | BigQuery が断る（Invalid top_k argument of VECTOR_SEARCH, should be a literal value or query parameter） |
+
+**Flowtract での扱い。** `ML.DISTANCE` のページは、どの型で計算するかも、成功する条件も述べていない。失敗しないとするのは、確かめた大きさまでである（`Core.DistanceKind.bounded`）。D3 と、D5 の小文字は、失敗しうるとしたままにした。
+`VECTOR_SEARCH` では、`top_k` が NULL か 0 以下のとき、行数の上限を述べない（`Core.topKOf`）。成功するとは仮定しない。変数の `top_k` は断る。
+
+**述べていないこと。** 有限回の観測で、証明ではない。D1 より大きい要素の数、索引を使う検索、公式のページの述べない引数の組み合わせは、試していない。モデルを使う表関数の設定に変数を書けるかどうかは、文書に無く、実行もしていない。

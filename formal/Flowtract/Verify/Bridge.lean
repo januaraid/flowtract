@@ -53,7 +53,7 @@ def contractPremise (all : List GoogleSql.Core.Contract) (c : ContractDecl) : Pr
   origin := .contract
   tables := []
   presence := .either
-  pred E _ := ∀ x, all[c.index]? = some x → E.Conforms [c.seen x]
+  pred E _ := ∀ x, c.of? all = some x → E.Conforms [c.seen x]
 
 /-- **The premise on the capacity of the execution environment.** The goals speak about the runs in which every
 measured size fits into INT64; as a premise on world and input it says that there is such a run.

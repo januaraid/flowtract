@@ -38,15 +38,11 @@ theorem lastChecks_adds {s : GoogleSql.Tree.Scope} {late} : ∀ d ∈ s.lastChec
     · cases hd; exact ⟨rfl, rfl⟩
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 hd; exact ⟨rfl, rfl⟩
 
-theorem losses_grown (e : String → Schema.Expiry) : ∀ (l : List String) (cs : List Command), Grown cs (l.foldl (fun cs t => GoogleSql.Tree.withLoss [] (e t) t none cs) cs)
-  | [], cs => .refl cs
-  | t :: l, cs => (GoogleSql.Tree.withLoss_grown [] (e t) t cs none).trans (losses_grown e l _)
-
 /-- What is written into the statements of an operation for expirations creates and drops nothing. -/
 theorem operationCommands_grown {ages : List Schema.Table} {n : Adapter.RawNode} {tables : List Schema.Table} {fading : List String} {cs : List Command} :
     Grown cs (operationCommands ages n tables fading cs) := by
-  unfold operationCommands
-  exact (GoogleSql.Tree.withLoss_grown _ _ _ cs none).trans ((losses_grown (fun _ => .anyRow) _ _).trans (losses_grown (declaredExpiry ages) _ _))
+  have h := GoogleSql.Tree.frames_grown (operationFrames ages n tables fading cs)
+  rwa [show (operationFrames ages n tables fading cs).map (·.read) = cs from GoogleSql.Tree.planOf_read cs _] at h
 
 /-- **No table an operation changes is left out.**
 
@@ -72,12 +68,12 @@ theorem operationCommands_grown {ages : List Schema.Table} {n : Adapter.RawNode}
 theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
     (h : step sha i = .done format toFile d) : ∃ rep ds cs₀, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs₀ ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-      (queryOnly raw = false → raw.kind = .operation → n.source.isUpdate = false → ∃ tables texts cs s, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ jobsOf raw [] .create = .ok texts ∧
+      (queryOnly raw = false → raw.kind = .operation → n.source.isUpdate = false → ∃ tables texts cs s, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok texts ∧
         Jobs (deskOf ds i.responses cs₀ (d.treeDecls cs₀).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) texts cs s ∧
         AllListed n.name cs ((n.source.others n.name).map (·.1))) := by
   obtain ⟨rep, ds, cs₀, h1, h2, h3, hn⟩ := step_origin h
   refine ⟨rep, ds, cs₀, h1, h2, h3, fun n hm => ?_⟩
-  obtain ⟨raw, hr, e, snap, -, -, sql, tables, moved, -, hd, ho⟩ := hn n hm
+  obtain ⟨raw, hr, e, snap, -, -, sql, tables, -, hd, hw, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hk hu => ?_⟩
   generalize n.source = src at ho hu ⊢
   cases ho with
@@ -85,8 +81,8 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
   | view _ hc => rw [hk] at hc; cases hc
   | script _ _ _ _ _ hc | only _ _ _ _ _ hc => exact absurd hk hc
   | update | keeps => cases hu
-  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht hown hall =>
-    refine ⟨tables, texts, cs, s, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
+  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht _ hown hall =>
+    refine ⟨tables, texts, cs, s, hd, hw, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc
     rcases GoogleSql.Tree.touches_outside htc (temps := []) hc with h | h | h | h

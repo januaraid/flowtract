@@ -99,15 +99,14 @@ theorem difference_none {own after : GoogleSql.Tree.ScopeTable} (h : own.differe
 
 /-- The scripts of a node with what `checkScopes` was given. -/
 theorem step_passes {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       AllPass (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw tables := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hq => ?_⟩
-  obtain ⟨tables, ha, -, hp⟩ := hd.free e hed hq
-  exact ⟨tables, ha.1, hp⟩
+  exact ⟨e.tables, (hd.scripted hf hed hq).1, (hd.free e hed hq).2.2⟩
 
 /-- **A copied table takes over nothing that is known and not modelled.**
 
@@ -133,7 +132,7 @@ theorem step_passes {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `joined` — ソースの行に値を足す変数のテーブル
 * `source` — 元のテーブルの名前。例: `p.d.s` -/
 theorem step_copied {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl c joined source, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (.create c, joined) → c.source? = some source → HandsOverNothing raw tables source := by
@@ -169,7 +168,7 @@ INSERT が値を与えない列には、既定の値が入る。更新の文は�
 * `after` — スクリプトの後の、ノードのテーブル
 * `k` — 列の番号 -/
 theorem step_defaults {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ (raw.kind ≠ .operation → s.fading = []) ∧
           ∀ own again, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw "incremental" (.start raw.name (some own) (aroundTables raw tables)) again →
@@ -240,7 +239,7 @@ dbt は copy_partitions で、中間テーブルの分割を、対象のテー�
 * `x` — 置き換えたテーブルの名前と、文が書いた分割とクラスタ化 -/
 theorem step_copy_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → raw.copySource.isSome = true →
-      ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∃ tables, Scripted i d ds cs raw tables ∧
         ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
           ∃ commands s after, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ s.table? raw.name = some after ∧
             after.steady = true ∧ after.laid.1.1 ≠ [] ∧ ∀ x ∈ s.replaced, x.1 = raw.name → x.2 = some after.laid := by

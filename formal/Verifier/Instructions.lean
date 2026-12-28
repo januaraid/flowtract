@@ -729,9 +729,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "end " ++ evidenceNs.toString)) ++
      ["",
       "The `sorry`s mark what is left to you; a proof that still contains one is not accepted. A proposition that needs an assumption only because the pipeline could fail without it: that assumption belongs to normal execution and is a common one; its owner decides."]
+  -- what a proof may use of external processing: the contracts of the project, the properties from the documentation, or both
+  let bases := ", or ".intercalate
+    ((if i.translation.contracts.all (·.made) then [] else ["its contract, which the project declares in `" ++ all ++ "`"]) ++
+      (if i.translation.contracts.any (·.made) then
+        ["for a call of VECTOR_SEARCH without a contract of the project, the properties taken from the BigQuery documentation that are listed below (the project declared nothing there; `the contract` means these properties, which permit a failure of every call, so that normal execution cannot be proved with them)"] else []))
   let contracts := section_ "Contracts of external processing"
     (if i.model.contracts.isEmpty then ["The SQL calls no external function or model."] else
-      ["The SQL calls processing whose inside Flowtract does not know. What a proof may use of it is its contract, which the project declares in `" ++ all ++ "`, and nothing else: not that the same input gives the same result, not that a value is not NULL, not the number of rows, not that it succeeds, unless the contract says so. The goals are about every answer the contract permits. A failure the contract permits makes normal execution unprovable unless the SQL cannot run into it.",
+      ["The SQL calls processing whose inside Flowtract does not know. What a proof may use of it is " ++ bases ++ ", and nothing else: not that the same input gives the same result, not that a value is not NULL, not the number of rows, not that it succeeds, unless the contract says so. The goals are about every answer the contract permits. A failure the contract permits makes normal execution unprovable unless the SQL cannot run into it.",
        ""] ++
       i.translation.contracts.map (fun c => "* " ++ contractStatement all i.translation.reader c) ++
       ["",
@@ -740,6 +745,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        "For a processing that gives exactly one row per input row (`rowwise` with `rows := { min := 1, max := some 1 }`), `Rel.rowwise_once` and `Rel.rowwise_once_map` turn this into: every input row once, with values the contract permits added.",
        "For a processing that takes a whole table (`table`; also a program that makes a table), `Rel.table_rows` says that the rows are its answer. That the rows of a table have the declared types, whatever else the contract says, is `Closure.Steps.fits`, read with `Decls.Fits.typed`.",
        "**Do not change a contract in order to make a proof pass**: the rule `contractSaysWhatIsKnown` below."])
+  let outside := section_ "To be confirmed outside, about single statements"
+    (["These are no hypotheses of a goal, and no proof shows them. `verify` lists them among the outside premises; where one does not hold, a statement of the pipeline can fail or do something else than the model says. Tell the people who own the SQL (`model.statementPremises` in the package):", ""] ++
+      i.translation.statementPremises.map fun x => "* " ++ x.1 ++ ": " ++ x.2)
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
@@ -898,7 +906,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        | some d => ["* Declared contracts (`" ++ all ++ "`): `" ++ d ++ "`"]
        | none => [])
   lines (withContents (head, [])
-    ([], [columns, goals, meaning, contracts, files, hints, evidence, rules, counterexamples, check, unformalized, notJudged, unavailable, identity])
+    ([], [columns, goals, meaning, contracts] ++ (if i.translation.statementPremises.isEmpty then [] else [outside]) ++ [files, hints, evidence, rules, counterexamples, check, unformalized, notJudged, unavailable, identity])
     (["The definitions here are authoritative; the same texts are in the formal package (`.lake/packages/flowtract-formal`) and, machine-readable, in `" ++ info.packageFile ++ "`."],
       [model, statements, library, lemmas]))
 

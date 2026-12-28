@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Local
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.GoogleSql.Tree.Pruned — does every read of a table filter on its partitioning column
@@ -13,15 +14,20 @@ statement has one is written in the statement, so it is decided here and is no p
 `Scan.pruned` says yes only for a closed list of forms (`Expr.onlyColumn?`), compared with a value that is fixed before the query runs (`Expr.beforehand`). For another form it says no,
 which means that it is not known: the premise stays. Each entry of the lists carries its ground. In more detail:
 
-* **The page**, as it was read on 2026-12-28, names the column alone and functions of the column that keep the pruning of partitions; that they also satisfy a demanded filter is observed, not written.
-* **Observation** (BigQuery with `require_partition_filter`, a finite number of single statements, no proof). On 2026-12-28 every form of `columnForms` the page names, 37 functions of `settledFns` and nine units
-  were accepted (`research/googlesql-full/bigquery-d20`). Before, on 2026-12-26 and 2026-12-27, accepted were also `DATE(c)` of a DATETIME, `DATE(c, zone)` and `CAST(c AS DATE)` of a TIMESTAMP, `BETWEEN`, a list with
+* **The page**, as it was read on 2026-12-28, names the column alone and functions of the column that support partition pruning "if their additional arguments are constant". This says nothing certain about a demanded
+  filter: BigQuery refused `EXTRACT(YEAR FROM c AT TIME ZONE …)` and `FORMAT_TIMESTAMP(…, c, zone)` with constant arguments, and accepted both functions without the zone (P27, P28). So a function, the type of
+  the column, the units and the number and order of the arguments are taken only as they were tried.
+* **Observation** (BigQuery with `require_partition_filter`, a finite number of single statements, no proof; `research/googlesql-full/bigquery-d20`, where the letters and numbers below are explained). Every entry of
+  `columnForms`, 37 functions of `settledFns` and the conditions of `Expr.columnAlone?` were accepted. Accepted on 2026-12-26 and 2026-12-27 were also `BETWEEN`, a list with
   `IN`, the constant on the left, and as the value `CAST(NULL AS TIMESTAMP)`, `SAFE_CAST('x' AS DATE)`, `CAST(FORMAT_DATE(…) AS DATE)` and `STRUCT(… AS x).x`.
   Accepted too were six conditions that put these forms into other comparisons, one with a variable as the argument (R4/R5), and the statements of C1 to C14 and U4 to U9 on tables partitioned by hour or by month, 35 in all (R6).
-  Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `RANGE_BUCKET(c, …)` of an INT64, and a
-  comparison with `RAND()` or a scalar subquery.
-* **Not tried, so not accepted**: `WEEK` with another day than MONDAY, a truncation to a second or shorter, the other units of the additions and differences, a difference with the column second, and a time zone as a
-  further argument (but for `DATE(c, zone)`).
+  Refused were, beside P27 and P28: `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `DATETIME(c, zone)`,
+  `FORMAT_TIMESTAMP` with another format, `TIMESTAMP_TRUNC(c, HOUR, zone)` (Q5; by DAY, MONTH and YEAR it was accepted), `FORMAT_DATE`, `FORMAT_DATETIME`, `FORMAT` and `CAST(c AS STRING)`, `EXTRACT(MONTH FROM c)`, `c + INTERVAL …`, `RANGE_BUCKET(c, …)` and `c + 1` of an INT64,
+  `c IS NOT DISTINCT FROM …`, and a comparison with `RAND()` or a scalar subquery.
+* **Taken together without a statement for each pair**: a form of the column with any of `comparisons`, any value of `Expr.beforehand` in the place of a constant, the conditions on the column alone (`Expr.columnAlone?`) with each type
+  a partitioning column can have, the sides of an OR (`Expr.restricts`), and any place where a filter can stand: WHERE, and in a MERGE also ON and the condition of WHEN NOT MATCHED BY SOURCE (the ON of a JOIN does not count). The clauses and the source of a MERGE have a say too (`Dml.filters`), and
+  in the condition of WHEN NOT MATCHED BY SOURCE fewer forms count (`Expr.nullTests`).
+* **Not tried, so not accepted**: the units that `columnForms` leaves out, and `IS NULL` and the like of a function of the column.
 
 So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: `DATE` of a DATE or of a number.
 -/
@@ -81,25 +87,38 @@ structure ColumnForm where
   type : String
   args : List Slot
 
-/-- 意味: 分割の列の絞り込みと BigQuery が認める、列の関数の形の一覧と、それぞれの根拠。関数、列の型、引数の形、単位、書式は、試したものだけである。`settled` の引数には、試した値に限らず、値が実行の前に決まっているどの式も入る。
+/-- 意味: 日付についての関数が取る単位。1 日より短くないもののすべて。 -/
+def dateUnits : List Core.TimePart := Core.TimePart.all.filter (·.isDate)
+
+/-- 意味: `TIMESTAMP_TRUNC` が取る単位のすべて。 -/
+def timeUnits : List Core.TimePart := Core.TimePart.all.filter fun p => p.isTime || p.isDate
+
+/-- 意味: 分割の列の絞り込みと BigQuery が認める、列の関数の形の一覧と、それぞれの根拠。関数、列の型、引数の数と順、単位、書式は、試したものだけである。`settled` の引数には、試した値に限らず、値が実行の前に決まっているどの式も入る。
 どの比較に使うかと、テーブルの分割の単位は、ここでは限らない（いくつかを試した。bigquery-d20 の C と R4 から R6）。 -/
 def columnForms : List (Grounded ColumnForm) :=
   [{ rule := ⟨"date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "DATE(c) = a date and IN UNNEST of a computed array (C14)"] },
    { rule := ⟨"date", "DATETIME", [.column]⟩, grounds := [.seen "DATE(c) of a DATETIME; CAST(c AS DATE) and DATETIME_TRUNC of one were refused, and the page names none of the three"] },
    { rule := ⟨"date", "TIMESTAMP", [.column, .settled]⟩, grounds := [.seen "DATE(c, zone); the page names DATE only without a zone"] },
-   { rule := ⟨"date_trunc", "DATE", [.column, .unit [.day, .week .sunday, .week .monday, .isoweek, .month, .quarter, .year, .isoyear]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (DAY, WEEK(MONDAY) and ISOYEAR: U1 to U3); WEEK with another day was not tried"] },
-   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit [.minute, .hour, .day, .week .sunday, .week .monday, .isoweek, .month, .quarter, .year, .isoyear]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (HOUR, WEEK, MONTH and YEAR before; the others: U4 to U9); a second and shorter, WEEK with another day and a zone were not tried"] },
-   { rule := ⟨"date_add", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C1, and R4/R5 with a variable for the number, by DAY; no other unit was tried"] },
-   { rule := ⟨"date_diff", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C2, and R4/R5 with CURRENT_DATE(), by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"date_sub", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C3, by DAY; no other unit was tried"] },
+   { rule := ⟨"date_trunc", "DATE", [.column, .unit dateUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (DAY, WEEK(MONDAY) and ISOYEAR: U1 to U3; WEEK with the other days: P1 to P5)"] },
+   { rule := ⟨"date_trunc", "TIMESTAMP", [.column, .unit [.hour, .day, .month]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (O12, Q7, Q8); the page names the function without the type"] },
+   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (from MINUTE on: U4 to U9, and HOUR, WEEK, MONTH and YEAR before; WEEK with the other days and the short ones: P6 to P9, Q1 to Q4)"] },
+   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit [.day, .month, .year], .settled]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units with a zone (P10, one more, Q6); by HOUR it was refused (Q5)"] },
+   { rule := ⟨"date_add", "DATE", [.column, .settled, .unit [.day, .week .sunday, .month, .quarter, .year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C1, P11 to P14), and R4/R5 with a variable for the number"] },
+   { rule := ⟨"date_diff", "DATE", [.column, .settled, .unit [.day, .week .sunday, .week .monday, .isoweek, .month, .quarter, .year, .isoyear]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C2, P16 to P18, Q12 to Q15), and R4/R5 with CURRENT_DATE()"] },
+   { rule := ⟨"date_diff", "DATE", [.settled, .column, .unit [.day, .month]]⟩, grounds := [.seen "each of these units (O10, Q27), and with CURRENT_DATE(); the page does not speak of this order"] },
+   { rule := ⟨"date_sub", "DATE", [.column, .settled, .unit [.day, .week .sunday, .month, .quarter, .year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C3, P15, Q9 to Q11)"] },
    { rule := ⟨"$extract", "DATE", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C4; the page names no other part"] },
-   { rule := ⟨"datetime_diff", "DATETIME", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C5, by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"timestamp_add", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C6, by DAY; no other unit was tried"] },
-   { rule := ⟨"timestamp_diff", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C7, by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"timestamp_sub", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C8, by DAY; no other unit was tried"] },
-   { rule := ⟨"$extract_date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C9; with a zone it was not tried"] },
-   { rule := ⟨"$extract", "TIMESTAMP", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C10; the page names no other part but DATE; with a zone it was not tried"] },
-   { rule := ⟨"format_timestamp", "TIMESTAMP", [.text ["%F", "%Y-%m-%d", "%Y%m%d"], .column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C11 to C13; the page names no other format; with a zone it was not tried"] }]
+   { rule := ⟨"$extract", "DATETIME", [.column, .unit [.year]]⟩, grounds := [.seen "EXTRACT(YEAR FROM c) = a number; the page does not name it for a DATETIME"] },
+   { rule := ⟨"datetime_diff", "DATETIME", [.column, .settled, .unit [.second, .minute, .hour, .day, .week .sunday, .month, .year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C5, P19, P20, Q16 to Q19)"] },
+   { rule := ⟨"datetime_diff", "DATETIME", [.settled, .column, .unit [.day]]⟩, grounds := [.seen "Q29, by DAY; the page does not speak of this order"] },
+   { rule := ⟨"timestamp_add", "TIMESTAMP", [.column, .settled, .unit [.microsecond, .second, .minute, .hour, .day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C6, P21, P22, Q20, Q21)"] },
+   { rule := ⟨"timestamp_diff", "TIMESTAMP", [.column, .settled, .unit [.microsecond, .millisecond, .second, .minute, .hour, .day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C7, P24, P25, Q24 to Q26)"] },
+   { rule := ⟨"timestamp_diff", "TIMESTAMP", [.settled, .column, .unit [.hour, .day]]⟩, grounds := [.seen "each of these units (O11, Q28); the page does not speak of this order"] },
+   { rule := ⟨"timestamp_sub", "TIMESTAMP", [.column, .settled, .unit [.second, .minute, .hour, .day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (C8, P23, Q22, Q23)"] },
+   { rule := ⟨"$extract_date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C9"] },
+   { rule := ⟨"$extract_date", "TIMESTAMP", [.column, .settled]⟩, grounds := [.seen "P26, with two zones"] },
+   { rule := ⟨"$extract", "TIMESTAMP", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C10; the page names no other part but DATE. With a zone it was refused (P27)"] },
+   { rule := ⟨"format_timestamp", "TIMESTAMP", [.text ["%F", "%Y-%m-%d", "%Y%m%d"], .column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C11 to C13; the page names no other format, and two others were refused, and so was a zone (P28)"] }]
 
 /-- 意味: 分割の列の型変換のうち、BigQuery が絞り込みと認めるもの（変換の前と後の型）と、その根拠。 -/
 def columnCast : Grounded (String × String) where
@@ -141,20 +160,70 @@ def membership : Grounded String where
   rule := "$in_array"
   grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "DATE(c) IN UNNEST(GENERATE_DATE_ARRAY(…)) (C14); TIMESTAMP_TRUNC(c, HOUR) and DATE_TRUNC(c, MONTH) IN UNNEST([…]) in a MERGE"]
 
-/-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを、実行の前に決まっている値（`Expr.beforehand`）と比べるものの、その列。 -/
+/-- 意味: 文書が述べず、観察だけによって絞り込みと認める、列そのものについての条件の、解析器での名前（`GoogleSQL:` を除いたもの）と、その根拠。形は `Expr.columnAlone?` が述べる。 -/
+def columnAlone : Grounded (List String) where
+  rule := ["$is_null", "$not", "$not_equal"]
+  grounds := [.seen "one statement each; the page does not say that they meet the demand. IS NULL of a column of each type and of both pseudo columns (O1, O2, Q30, Q34, Q38, Q43), IS NOT NULL (O3, Q31, Q35, Q39, Q42, Q52), != a value for each type (O7, Q32, Q36, Q40, Q53), NOT IN with one and with two values (O9, Q44)"]
+
+/-- 意味: 関数 `f` を引数 `as` で呼ぶ条件が、列そのものについての次の条件のどれかなら、その列の識別番号。値は、実行の前に決まっているものに限る。
+* `c IS NULL` と `c IS NOT NULL`
+* `c != 値`（左右は逆でもよい）
+* `c NOT IN (値, …)` -/
+def Expr.columnAlone? (f : Fn) (as : List Expr) : Option ColId :=
+  if !columnAlone.rule.any (fun n => f.name == "GoogleSQL:" ++ n) then none else
+    match as with
+    | [.col c false] => if f.name = "GoogleSQL:$is_null" then some c.id else none
+    | [.call g _ (.col c false :: vs)] =>
+      if f.name = "GoogleSQL:$not" ∧ (g.name = "GoogleSQL:$is_null" ∧ vs.isEmpty ∨ g.name = "GoogleSQL:$in" ∧ !vs.isEmpty ∧ vs.all (·.beforehand)) then some c.id else none
+    | [a, b] =>
+      if f.name = "GoogleSQL:$not_equal" then match a, b with
+        | .col c false, v => if v.beforehand then some c.id else none
+        | v, .col c false => if v.beforehand then some c.id else none
+        | _, _ => none
+      else none
+    | _ => none
+
+/-- 意味: 関数 `f` を引数 `as` で呼ぶ、`AND` でも `OR` でもない条件が、1 つの列だけを、実行の前に決まっている値（`Expr.beforehand`）と比べるものか、`Expr.columnAlone?` に当たるものなら、その列の識別番号。 -/
+def Expr.compared? (f : Fn) (as : List Expr) : Option ColId :=
+  if f.name = "GoogleSQL:" ++ membership.rule then
+    match as with
+    | [a, b] => if b.beforehand then a.onlyColumn? else none
+    | _ => none
+  else if comparisons.rule.any (fun n => f.name == "GoogleSQL:" ++ n) then
+    match as with
+    | [a, b] => if b.beforehand then a.onlyColumn? else if a.beforehand then b.onlyColumn? else none
+    | a :: bs => if bs.all (·.beforehand) then a.onlyColumn? else none
+    | [] => none
+  else Expr.columnAlone? f as
+
+/-- What was tried with OR (one SELECT each, 2026-12-28; the page does not say that such a condition meets the demand): `c IS NULL OR c IS NOT NULL` for every type (O4, Q31, Q35, Q39), two and three
+equalities (O5, Q33, Q37, Q41, Q45), an equality or IS NULL (O6), two ranges (Q46), a range or IS NULL (Q47), two ranges of two comparisons joined by AND (Q48), and two functions of the column (Q49). Not
+every pair of conditions was tried. With a condition on another column on one side BigQuery refused it (Q50).
+
+意味: 条件が、どの部分でも絞る列の識別番号。`AND` か `OR` でつないだ条件では、そのどれもが絞る列である。 -/
+def Expr.restricts : Expr → List ColId
+  | .call f _ as => if f.name = "GoogleSQL:$and" ∨ f.name = "GoogleSQL:$or" then every as else (Expr.compared? f as).toList
+  | _ => []
+where
+  every : List Expr → List ColId
+    | [] => []
+    | a :: as => if as.isEmpty then a.restricts else a.restricts.filter (every as).contains
+
+/-- In the condition of `WHEN NOT MATCHED BY SOURCE` BigQuery refused `c IS NULL`, `c IS NOT NULL` and the two joined by OR, and accepted `c >= …`, `c = …`, `c != …`, an OR of two equalities and
+`DATE_TRUNC(c, MONTH) = …` (2026-12-28, once each). `NOT IN` was not tried there, nor any of these joined by AND with another filter, so all of them leave the premise.
+
+意味: 条件を `AND` と `OR` で分けたどれかの部分が、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` であるときの、その列の識別番号。 -/
+def Expr.nullTests : Expr → List ColId
+  | .call f _ as => if f.name = "GoogleSQL:$and" ∨ f.name = "GoogleSQL:$or" then every as else if f.name = "GoogleSQL:$not_equal" then [] else (Expr.columnAlone? f as).toList
+  | _ => []
+where
+  every : List Expr → List ColId
+    | [] => []
+    | a :: as => a.nullTests ++ every as
+
+/-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件では、そのどれか 1 つが絞る列、`OR` でつないだ条件では、どの側もがその列だけについてのものである列（`Expr.restricts`）。 -/
 def Expr.prunes : Expr → List ColId
-  | .call f _ as =>
-    if f.name = "GoogleSQL:$and" then every as
-    else if f.name = "GoogleSQL:" ++ membership.rule then
-      match as with
-      | [a, b] => if b.beforehand then a.onlyColumn?.toList else []
-      | _ => []
-    else if comparisons.rule.any (fun n => f.name == "GoogleSQL:" ++ n) then
-      match as with
-      | [a, b] => if b.beforehand then a.onlyColumn?.toList else if a.beforehand then b.onlyColumn?.toList else []
-      | a :: bs => if bs.all (·.beforehand) then a.onlyColumn?.toList else []
-      | [] => []
-    else []
+  | .call f ty as => if f.name = "GoogleSQL:$and" then every as else (Expr.call f ty as).restricts
   | _ => []
 where
   every : List Expr → List ColId
@@ -462,17 +531,6 @@ def Scan.entriesOpen (ws : List (String × List Col × List OpenRead)) : List (S
     Scan.entriesOpen ((n, s.head.all, (rs.find? (·.nested)).toList ++ (rs.find? (!·.nested)).toList) :: ws) es
 end
 
-/-- 意味: ノードの処理の、条件なしでどの実行でも送られる文のうち、名前 `t` のテーブルを、列 `key` で絞らずに読むと分かるものがあること。`own` なら、テーブルはノード自身のもので、式の中の副問い合わせだけを見る。
-更新の文を問い合わせに変えたものは、自分のテーブルを、文に書かれていないところでも読むからである。ビューは、絞り込みを読み手に任せられるので、見ない。`COPY` と `CLONE` の元の読み取りも、
-BigQuery が絞り込みなしで受け付けるので（2026-12-26 に観察した）、見ない。 -/
-def Stage.readsOpen (own : Bool) (x : Stage) : Bool :=
-  let statement (n : Node) := !n.isView && n.gate.isNone && !n.stmt.scan.isCopy && (n.stmt.scan.openReads t key []).any fun r => r.nested || !own
-  match x with
-  | .single true _ | .cached _ => false
-  | .single false s => statement ⟨"", false, s, none⟩
-  | .script s _ => s.any statement
-  | .update c u r => (everyCase c u r).any statement
-
 end
 
 theorem OpenRead.under_idle {h : Head} {a : Expr} {r x : OpenRead} (hu : r.under h a = some x) (hn : r.nested = false) : a.idle r.carried = true := by
@@ -522,8 +580,38 @@ theorem Expr.onlyColumn?_cast {ty : Ty} {c : Col} {s : Bool} {i : ColId} (h : (E
   unfold Expr.onlyColumn? at h
   split at h <;> simp_all [columnCast]
 
-/-- 意味: `OR` でつないだ条件は、どの列も絞らない。 -/
-theorem Expr.prunes_or (f : Fn) (ty : Ty) (as : List Expr) (h : f.name = "GoogleSQL:$or") : (Expr.call f ty as).prunes = [] := by
-  simp [Expr.prunes, comparisons, membership, h]
+theorem Expr.restricts_every {i : ColId} : ∀ {as : List Expr}, i ∈ Expr.restricts.every as → ∀ a ∈ as, i ∈ a.restricts
+  | [], h, _, _ => by simp [Expr.restricts.every] at h
+  | [a], h, b, hb => by
+    simp only [Expr.restricts.every, List.isEmpty_nil, ite_true] at h
+    rw [List.mem_singleton.1 hb]; exact h
+  | a :: c :: as, h, b, hb => by
+    rw [Expr.restricts.every] at h
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false, List.mem_filter, List.contains_iff_mem] at h
+    rcases List.mem_cons.1 hb with rfl | hb
+    · exact h.1
+    · exact Expr.restricts_every h.2 b hb
+
+/-- 意味: `OR` でつないだ条件が、列 `i` を絞るとされるなら、そのどの側も、どの部分でも列 `i` を絞る条件である（`Expr.restricts`）。1 つの側でもほかの列についての条件を含めば、絞るとはされない。 -/
+theorem Expr.prunes_or {f : Fn} {ty : Ty} {as : List Expr} {i : ColId} (h : f.name = "GoogleSQL:$or") (hi : i ∈ (Expr.call f ty as).prunes) :
+    ∀ a ∈ as, i ∈ a.restricts := by
+  simp only [Expr.prunes, Expr.restricts, h] at hi
+  exact Expr.restricts_every (by simpa using hi)
+
+-- What was seen to be accepted, and beside each what was refused or not tried.
+#guard
+  let c (t : String) : Expr := .col ⟨1, "t", "c", .simple t⟩ false
+  let call (n : String) (as : List Expr) : Expr := .call ⟨"GoogleSQL:" ++ n, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩ (.simple "BOOL") as
+  let now := call "current_date" []
+  let null := call "$is_null" [c "DATE"]
+  let same := call "$equal" [c "DATE", now]
+  let less := call "$less" [c "DATE", now]
+  let other := call "$equal" [.col ⟨2, "t", "v", .simple "INT64"⟩ false, now]
+  [null, call "$not" [null], call "$or" [null, call "$not" [null]], call "$or" [same, same, same], call "$not_equal" [now, c "DATE"], call "$not" [call "$in" [c "DATE", now, now]],
+     call "$and" [call "$or" [less, null], other], call "$or" [call "$and" [less, less], same]].all (·.prunes.contains 1) &&
+    [call "$or" [same, other], call "$or" [same, call "$and" [less, other]], call "$or" [], call "$not" [same], call "$is_null" [call "date" [c "TIMESTAMP"]],
+     call "$is_not_distinct_from" [c "DATE", now]].all (·.prunes == []) &&
+    [null, call "$not" [null], call "$or" [null, call "$not" [null]], call "$and" [less, null]].all (·.nullTests.contains 1) &&
+    [less, call "$or" [same, same], call "$not_equal" [now, c "DATE"]].all (·.nullTests == [])
 
 end Flowtract.GoogleSql.Tree

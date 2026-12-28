@@ -306,7 +306,7 @@ External obligations (not established by Lean):
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The statements around a view that write a table are a node of their own, which the model runs before the
     view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
-    other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
+    other entry, the constant texts of its EXECUTE IMMEDIATE included, is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
     listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
@@ -442,7 +442,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`), and of the whole list of statements that a node with a script or an operation sends, as they were read, that every run
+    in which such rows go, wherever Flowtract writes a loss, is among what the delivered trees permit (`Translate.step_meanwhile`): in every scan by itself, before the first statement and after every
+    statement, from every such table that is there. Which rows can go is stated by the declarations and settings alone (`Translate.Goes`), and proved is that every such row is one these runs let go (`Translate.Given.goes`, `Translate.goes_target`,
+    `Translate.Script.age_found`, `Translate.operationAge_found`); shared by both sides, and so trusted, are the calendar, the 24 hours and where one written statement ends (`Tree.Command.isBeside`). The same is proved of a node of one query and of a logical view (`Translate.Origin.view_permitted`); of a materialized view, and of a view sent with other statements, only for the statement by itself. That the target of a statement that
+    changes rows loses none while the statement runs is an inference, no page says it, and it is listed for confirmation (`Adapter.expirationAsks`): if it is not so, a MERGE could insert where a match would have updated, and no proof covers that run; that the partition column holds a date or a time is asked of the run, except of an input whose content is as declared; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
     takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
@@ -681,7 +685,7 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
-  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  Four functions of BigQuery it does not know, MAX_BY, MIN_BY, CONTAINS_SUBSTR and ML.DISTANCE, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
@@ -772,13 +776,15 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
-  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or a statement whose whole text has an accepted form;
+  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or only conversions of written values in the statement whose texts have an accepted form;
   trusted: that a NULL without that mark is no result of a cast); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
-  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). The names and the conversions are taken from the syntax tree the same analyzer gives for the same text
+  (`GoogleSql.Tree.marksOf`), of which no node is left out (`GoogleSql.Tree.nodes_all`): a field that by the descriptors can hold a name, a type or a text either has its content stated, or its node is not known, and such a node is never taken for none (`GoogleSql.Tree.content_settled`, `GoogleSql.Tree.unknown_all`). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
   statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant,
-  a call or a table is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  a call or a table is its place in the text, in the answer and in the syntax tree alike; that `GoogleSql.Tree.settledFields` says rightly what a field holds, and that among the kinds without such a field those of `GoogleSql.Tree.literalKinds`, `conversionKinds` and `typedOnly` are all that are a value or a conversion; that a constant without
+  a place was computed from a conversion the syntax tree shows (`GoogleSql.Tree.conversions`); and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
   is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
@@ -829,8 +835,9 @@ formal model. What it rests on and does not establish:
   provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
   input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
   CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
-  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
-  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). Where something is added,
+  every run of the list of the statements as they were read, with rows that expire wherever they can and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
+  branches in such a run: where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
@@ -907,6 +914,11 @@ formal model. What it rests on and does not establish:
   are keys, too); BigQuery did the same in the three forms observed, once each (the call written again, the alias, the position). References are evaluations of their own: the same page
   says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
   that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
+  The model computes each side of a join once, except a side that calls a function with a new value at every call or one whose contract states no equal results: that side is computed again for
+  every row of the other one (`GoogleSql.Tree.againJoin_all`), where the join can be written so (`GoogleSql.Tree.againFits`), no row of that side stays without a partner, and it is not the left one of two such sides of which the right one can be written so. Where the plan does not show that another
+  evaluation gives the same values in the columns that are read (ANY_VALUE, ROW_NUMBER, LIMIT, a sum of FLOAT64 and the like, `GoogleSql.Core.Rel.loose`), that one evaluation is made is a stated
+  premise of the node, which names the place: a side of a join, what stands beside an UNNEST, the rows around a subquery that reads them, the rows a table function is called for
+  (`GoogleSql.Core.Rel.placesIn`). For every place where several rows read one row, either another evaluation gives the same values there or such a premise names it (`Translate.step_read_again`, said of every operator). That "volatile" on the page on subqueries includes these cases is a reading of the page.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
   after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
   casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
@@ -916,7 +928,7 @@ formal model. What it rests on and does not establish:
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
-  STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
+  STRUCT may have been cast, by how the conversions around it are written that name a STRUCT type, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
   accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or a zone of which the core states the rule at that time. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); the clocks of the names of `GoogleSql.Core.zoneRows` from 1970 on, for each up to a stated year, at most 2026 (copied by
@@ -1106,6 +1118,9 @@ formal model. What it rests on and does not establish:
   the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`). Where
   contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
   an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
+  Where the project states no contract for `VECTOR_SEARCH`, two properties are taken from its reference page (`GoogleSql.Core.searchedRule`, `Translate.withSearches`) and trusted like those of a contract: each row pairs a row of either table, and a row of the query table is in at most `top_k`
+  rows. Not assumed: that the rows are the nearest ones (a search with a vector index is approximate), a lower number of rows, the distance, equal rows for equal calls, success. The shapes of the calls are read off the answers of the analyzer before the conversion starts, outside `Translate.step`: a shape read wrongly fits no
+  call, so that the statement is refused (`GoogleSql.Tree.shapeFits`), and the contract that was used is among the premises and in what identifies the goals.
   `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
   stronger than the function, or a requirement in disguise, is judged by people.
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts
@@ -1282,13 +1297,13 @@ formal model. What it rests on and does not establish:
   removed, and these modules are compiled from the copy of their sources in a directory
   of the run that is new, empty and named as no directory of an earlier run was. Used as
   `lake` finds them, and not copied: the packages the manifest names at a fixed revision
-  of a repository, and the formal package of Flowtract (a part of the tool, which a
-  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  of a repository, and the formal package of Flowtract (a part of the tool; its cold build was measured at 35 s and 158 MB on one
   machine against about 11 s for a whole run, which is why it is not copied; that
   exemption is the implementer's judgement). The name of a package identifies nothing:
-  a package named by a local path under the name of the formal package is used as found
-  only when every compiled module the project loads from it has the size and the 64-bit
-  hash of the compiled module the loading program was built with
+  however the project obtains it, every compiled module it loads that has the name of a
+  module of the formal package has to have the size and the 64-bit
+  hash of the compiled module the loading program was built with, and a package named by a local
+  path under the name of the formal package may hold no other module
   (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
   unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
   was read neither from the directory of the run nor from one of these places. (From
@@ -1443,6 +1458,22 @@ formal model. What it rests on and does not establish:
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.
+* **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
+  compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what
+  it compiled for the package (`Setup.placement`). `lake` uses such a module when its record names the hash of the
+  source, options, toolchain and imports it finds, and unpacks it without compiling; it does not compile it to compare.
+  So **that these modules are what the published source compiles to is no longer re-derived on the user's computer** at
+  the first run, as it was while every project compiled them; it rests on the build of the release, like the programs of
+  the release itself, which were compiled from the same modules. Unchanged, in every run: every loaded module of the
+  package has the size and the 64-bit hash of the one the verifier was built with (`Generator.Formal.check`; not a
+  cryptographic hash), the semantics digest is computed from what was loaded and compared with the tool's, the kernel
+  checks again every declaration a theorem or a goal refers to, and the axioms are collected. A file damaged on the way is found
+  when it is placed, by the digest the file VERSION of the release states (computed by the shell); one damaged later, by the build or, for what the
+  verification loads (the `.olean` files), by that comparison; a changed file no verification reads is not found. Anyone can derive the
+  modules again: remove `.lake/packages/flowtract-formal/.lake/build` of a project and run `lake build` there — `lake`
+  then compiles the package from the source at its tag —, and the next `flowtract verify` accepts them only if they are,
+  by size and hash, the modules the tool was built with. The shell copies them under another name and renames that when
+  all are there; that it looks at the paths and moves the directories as `Setup` says is trusted.
 * **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
   modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
   `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory

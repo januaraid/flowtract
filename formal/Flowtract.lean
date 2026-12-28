@@ -8,6 +8,7 @@ import Flowtract.Viewer.Operations
 import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 import Flowtract.Viewer.DiffSound
+import Flowtract.ReadingBasis
 import Flowtract.Viewer.ChangeSound
 import Flowtract.Viewer.Entry
 import Flowtract.Words.Parts.ViewDiff
@@ -37,9 +38,11 @@ import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Premview
+import Flowtract.Words.Parts.Placed
 import Flowtract.Words.Parts.Knowable
 import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
+import Flowtract.Words.Parts.Contr
 import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
@@ -64,6 +67,7 @@ import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems
@@ -71,6 +75,7 @@ import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
+import Flowtract.Words.Parts.Marks
 import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.Rewrites
 import Flowtract.Words.Parts.Settings
@@ -80,6 +85,7 @@ import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
+import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
@@ -197,6 +203,7 @@ import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
+import Flowtract.Adapter.Once
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -293,6 +300,7 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Goes
 import Flowtract.Adapter.Relations
 import Flowtract.Translate.Asked
 import Flowtract.Translate.Ends

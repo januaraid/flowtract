@@ -138,6 +138,7 @@ def zoneTable : List ZoneEntry := ([
       "kll_quantiles.merge_point_float64"]⟩,
     ⟨"Aggregate functions; Statistical aggregate functions; Bit functions; Approximate aggregate functions", .plain, ["countif", "sum", "avg", "logical_or", "logical_and", "string_agg", "bit_and", "bit_or", "bit_xor", "stddev_pop", "stddev_samp", "var_pop", "var_samp", "corr",
       "covar_pop", "covar_samp", "approx_top_sum"]⟩,
+    ⟨"The ML.DISTANCE function (BigQuery ML reference): numbers and text only", .plain, ["ml.distance"]⟩,
     ⟨"Numbering functions; Navigation functions", .plain, ["row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile", "percentile_cont"]⟩] : List ZoneEntry).map fun e => { e with names := e.names.map ("GoogleSQL:" ++ ·) }
 
 /-- 意味: 関数 `n` の、既定のタイムゾーンの使い方。表に無ければ「なし」。 -/

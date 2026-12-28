@@ -380,6 +380,13 @@ theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
 
 /-! ## Dataform -/
 
+-- Every partition dbt writes into a creating statement is one of `GoogleSql.partitionForms`, for a column of the declared type; only a DATE column by the hour is none, and is refused (`Never.dateByHour`).
+#guard ["date", "timestamp", "datetime"].all fun t => ["hour", "day", "month", "year"].all fun u =>
+  let text := ({ field := "c", dataType := t, granularity := u } : PartitionSpec).rendered ""
+  ((Dataform.partitionBy? text).any fun p => p.1 == "c" && p.2 == Schema.PartitionUnit.ofName? u) == !(t == "date" && u == "hour") &&
+    Dataform.partitionTypes text == [t.toUpper]
+#guard Dataform.partitionBy? "range_bucket(c, generate_array(0, 100, 10))" == some ("c", none)
+
 /-- 意味: Dataform の `tables` の要素 `t` に書かれた設定のうち、ツールが文にそのまま書き入れる文字列が、どれも、書き入れる場所を終わらせないこと。更新の宣言の文字列、分割の式、
 クラスタ化の列、`additionalOptions` の値について言う。分割とクラスタ化では、決まった形で読めることである。 -/
 def Dataform.TextsAlone (t : Json) : Prop :=
@@ -555,7 +562,7 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
 
 ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
+述べていないこと: 文字列から見つけられない書き込み（定数だけからできていない EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
 
 変数:
 * `i` — シェルが渡した成果物

@@ -144,7 +144,6 @@ variable {sha : ByteArray → String} {i : StepInput}
 * `e` — それを読むノードか、テーブルを作るノード
 * `a` — 作る文を送るノード
 * `t` — `a` が、無ければ作るテーブル。例: `p.mart.final`
-* `tables` — 解析のときに宣言した表
 * `path`、`before`、`texts` — 実行の種類、最初の文の前に見えるもの、ジョブの文字列
 * `z` — 作る文
 * `r` — テーブルと、作る文が求める分割とクラスタ化 -/
@@ -153,16 +152,16 @@ theorem step_begun {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       (∀ p ∈ done, Adapter.isPastName p.raw.name = true → p.raw.begun = true →
         (∀ e ∈ done, e.touches p.raw.name = true → BegunBefore done (Adapter.pastTable p.raw.name) e.raw.name) ∧
         ∀ e ∈ done, e.raw.name = Adapter.pastTable p.raw.name → queryOnly e.raw = true → ∀ a ∈ done, ∀ r ∈ a.replaced, r.1 = Adapter.pastTable p.raw.name → r.2.isSome = true ∧ e.form = r.2) ∧
-      ∀ a ∈ done, queryOnly a.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw ∧
-        ∀ t ∈ a.begun, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw path before texts →
-          ∃ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw path) 0 before texts z ∧ z.Begins (d.treeDecls f.contracts).env t := by
+      ∀ a ∈ done, queryOnly a.raw = false → Scripted i d ds f.contracts a.raw a.tables ∧
+        ∀ t ∈ a.begun, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path before texts →
+          ∃ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw path) 0 before texts z ∧ z.Begins (d.treeDecls f.contracts).env t := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).2).2
   refine ⟨f, ds, done, hf.report, hds, hd, fun p hp h1 h2 => begunFault?_none hc hp h1 h2, fun a ha hq => ?_⟩
-  obtain ⟨tables, hs, hall⟩ := hd.scripts ha hq
-  refine ⟨tables, hs, fun t ht path before texts hsent => ?_⟩
+  obtain ⟨hs, -, hall⟩ := hd.scripted hf ha hq
+  refine ⟨hs, fun t ht path before texts hsent => ?_⟩
   obtain ⟨cs, s, hj, hk, -⟩ := hall path before texts hsent
   have h0 : before.begun = [] := by
     cases hsent <;> rfl

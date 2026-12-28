@@ -9,6 +9,8 @@ It builds nothing. It expects, in this checkout, what the release workflow (or a
     target/release/flowtract                 built with FLOWTRACT_RELEASE_TAG and FLOWTRACT_RELEASE_COMMIT set to
                                              the values given here, and with the analyzer bundle
     formal/.lake/build/bin/flowtract-{model,read,translate,verify}
+    formal/.lake/build/{lib/lean,ir}         the compiled modules of the formal package; those a verification reads
+                                             are packed into the archive (scripts/release_modules.py)
 
 and it needs `lean`, `cargo` and `rustc` on PATH (the toolchains the executables were built with): the
 licence files of the Lean distribution and of the Rust standard library are copied from them, and the list
@@ -67,6 +69,7 @@ from check_lean_programs import problems as lean_program_problems  # noqa: E402
 # distribution/THIRD-PARTY-NOTICES.md. scripts/release_check.py uses the same list and the same table.
 LEAN_RUNTIME = ROOT / "distribution" / "licenses" / "lean-runtime"
 LEAN_RUNTIME_LICENCES = ["GPL-3.0.txt", "gcc-COPYING.RUNTIME.txt", "mingw-w64-runtime-COPYING.txt"]
+import release_modules  # noqa: E402
 LICENCE_FILE = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|authors)", re.I)
 
 
@@ -335,6 +338,17 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
             if key in analyzer:
                 value = analyzer[key]
                 lines.append((label, ", ".join(value.split()) if isinstance(value, str) else json.dumps(value, sort_keys=True, separators=(",", ":"))))
+    # the compiled modules of the formal package, which `flowtract init` and `flowtract upgrade` place
+    roots = sorted(set(identity["semanticsModules"]) | release_modules.user_roots(stage / "examples"))
+    leantar = prefix / "bin" / ("leantar" + suffix)
+    count, digest = release_modules.pack(stage, stage.parent / "modules", roots, leantar, fail)
+    # they are the ones the verifier of this archive accepts, and not of another state of formal/.lake/build
+    others = json.loads(run([str(stage / "bin" / ("flowtract-verify" + suffix)), "--not-of-tool", str(ROOT / "formal" / ".lake" / "build" / "lib" / "lean")],
+                            env=env, stdin="".join(f"{m}\n" for m in sorted(release_modules.closure(roots))).encode("utf-8")))
+    if others:
+        fail(f"{len(others)} compiled modules in formal/.lake/build are not the ones bin/flowtract-verify was built with ({', '.join(others[:5])}): build formal/ again as a whole")
+    lines += [("package-modules", str(count)), ("package-modules-sha256", digest)]
+    lines.append(("package-module-roots", ", ".join(roots)))
     for file in EXECUTABLES:
         lines.append((f"sha256 bin/{file}{suffix}", sha256(stage / "bin" / (file + suffix))))
     text = "".join(f"{k}: {v}\n" for k, v in lines)
