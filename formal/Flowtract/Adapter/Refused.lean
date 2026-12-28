@@ -82,6 +82,14 @@ def materializedExpiration : Never :=
     ground := "the documented options of a materialized view do not contain partition_expiration_days, and the tool writes it into the statement"
     grounds := [optionList "materialized view", .source "cli/api/dbadapters/execution_sql.ts (createOrReplace)" Studied.Product.dataform.text] }
 
+/-- After the run the tool sends the descriptions and policy tags of columns with the schema, in one call. For a materialized view BigQuery refuses it: the view is made, the action fails, and what waits for it does not run. -/
+def materializedColumns : Never :=
+  { reason := "actionDescriptor.columns (descriptions or policy tags of columns) on a materialized view: the tool sends them after it has made the view, BigQuery refuses the change of the schema, and the action fails. Leave the columns out, or make the action a table"
+    kinds := ["materialized view"], by_ := .bigQuery
+    ground := "BigQuery documents that single columns of a materialized view cannot have descriptions, and refuses the call that the tool makes"
+    grounds := [.states "materialized-views-intro (limitations: descriptions for individual columns)", .source "cli/api/dbadapters/bigquery.ts (setMetadata)" Studied.Product.dataform.text,
+      .seen "2026-12-29, one call of tables.patch with a column description: Schema update for materialized views is not supported"] }
+
 /-- 意味: 論理ビューに書かれた、行の置き方の設定 `key` の規則。`clause` は、それが文に加える句。 -/
 def viewLayout (key clause : String) : Never :=
   { reason := "bigquery." ++ key ++ " on a view: the tool writes " ++ clause ++ " into CREATE VIEW, which has no such clause, and the statement fails. Remove it, or make the action a table or a materialized view"
@@ -106,7 +114,7 @@ def viewLacks : List String :=
 
 /-- 意味: 受け付けられない設定の規則の一覧。 -/
 def nevers : List Never :=
-  [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter, .materializedExpiration,
+  [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter, .materializedExpiration, .materializedColumns,
     .viewPartition, .viewCluster, .viewHistory] ++
   (["require_partition_filter", "partition_expiration_days", "default_rounding_mode", "enable_change_history"].map fun k =>
     .option ("bigquery.additionalOptions." ++ k) k ["materialized view"]) ++

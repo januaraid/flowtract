@@ -336,6 +336,9 @@ reading_phrase knWarningJson (w : Adapter.Warning) : "{w}の種類、対象、�
 reading_noun knFullRefreshText : "SQL が全件更新の指定に依存しないという前提の文" := Adapter.fullRefreshPremise
 reading_noun knRetryText : "途中で止まったジョブが送り直されないという前提の文" := Adapter.retryPremise
 reading_noun knEmptyText : "Dataform が列を比べるために一時的に作る空のテーブルを、ほかの何も使わないという前提の文" := Adapter.emptyTablePremise
+reading_noun knPlainObjectsText : "Dataform の作るテーブルとビューの名前に、ツールの知らない種類のものが無いという前提の文" := Adapter.plainObjectsPremise
+reading_noun knViewOverViewText : "dbt の作る論理ビューの名前に、ビューでないものが無いという前提の文" := Adapter.viewOverViewPremise
+reading_phrase knStandsByName (n : Adapter.RawNode) : "{n}が、名前に在るものをツールが見てから、テーブルか論理ビューを作るノードであるかどうか" := n.standsByName
 reading_phrase knMakesEmpty (n : Adapter.RawNode) : "{n}が、Dataform が更新の前に空のテーブルを作って列を比べるノードであるかどうか" := n.makesEmpty
 reading_noun knCompileStateText : "コンパイル結果が申告した状態のものであるという前提の文" := Adapter.compileStatePremise
 reading_noun knCompileSameText : "SQL がコンパイルと実行の間で変わらないという前提の文" := Adapter.compileSamePremise

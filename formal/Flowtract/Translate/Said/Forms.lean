@@ -6,7 +6,7 @@ import Flowtract.Translate.Sends
 # Flowtract.Translate.Said.Forms — the nodes permit the written script, for the forms of `Told`
 
 `step_said_run` speaks of the forms of `Reference.Says`; `step_told_run` of those of `Reference.Told`, which has them all as a part (`Told.said`): blocks, handlers that always fail, CASE x WHEN, SET of several variables, statements with
-checks, functions, WHILE, REPEAT, LOOP, FOR, transactions, and a RETURN at the end (`Code.trail`). It begins where a script begins, with nothing written by the
+checks, functions, WHILE, REPEAT, LOOP, FOR, transactions, and RETURN outside loops and the statements of a handler (`Code.trail`). It begins where a script begins, with nothing written by the
 script, but with the tables from before that can lose rows (`Scene.first F O`); rows of these, of inputs and of earlier nodes can expire on the way (`Aged`).
 
 What it asks besides what `step_said_run` asks:
@@ -112,7 +112,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 題名: 渡された変換のどのノードについても、`Told` の形のスクリプトでは、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
 
-`step_said_run` の形に、ブロック、必ず失敗するハンドラー、CASE x WHEN、いくつもの変数の SET、検査の付く文、関数、繰り返し、トランザクション、最後の RETURN を加えたものである。
+`step_said_run` の形に、ブロック、必ず失敗するハンドラー、CASE x WHEN、いくつもの変数の SET、検査の付く文、関数、繰り返し、トランザクション、RETURN（後に文の無いものと、IF の成り立つ側で終わるもの）を加えたものである。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

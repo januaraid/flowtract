@@ -101,10 +101,10 @@ theorem KeptAt.meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = 
 * `d` — 渡された変換 -/
 theorem step_keys_meanwhile {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ tables moved b w p,
-        Chosen (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw b w → HoldsMeanwhile (d.caseDecls cs p) (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ ages tables moved b w all p,
+        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → HoldsMeanwhile (d.caseDecls cs p) (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_keys_hold h
-  exact ⟨rep, ds, cs, h1, h2, h3, fun raw hr tables moved b w p hc => (h4 raw hr tables moved b w hc).meanwhile rfl⟩
+  exact ⟨rep, ds, cs, h1, h2, h3, fun raw hr ages tables moved b w all p hc => (h4 raw hr ages tables moved b w all hc).meanwhile rfl⟩
 
 /-! ## The check before a reading -/
 
@@ -142,10 +142,12 @@ def ReadsMeanwhile (D : Decls) (w : Script) (t : String) (k : TableKey) : Prop :
     Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t → (∀ r, k.refers = some r → GoogleSql.Tree.Drawn (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 r.1) →
       ∃ cols, w.before.columns? t = some cols ∧ GoogleSql.Tree.KeyKept k cols (T0 t) fun p pcols prows => w.before.columns? p = some pcols ∧ prows = T0 p
 
+/-- 意味: スクリプト `w` の最初の確認 `w.first` に、テーブル `t` のキー `k` を確かめるものが在ること。 -/
+def AsksKey (w : Script) (t : String) (k : TableKey) : Prop := ∃ cols ask, w.before.columns? t = some cols ∧ w.before.checkOf t cols k = some ask ∧ ask ∈ w.first
+
 theorem reads_meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option GoogleSql.Tree.ScopeTable} {w : Script}
     (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h5 : n.readKeys = raw.readKeys)
-    {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) : ReadsMeanwhile D w t k := by
-  intro W E S A T0 gone still st C xs ys st' hx hr o1 o2 l1 l2
+    {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) : AsksKey w t k ∧ ReadsMeanwhile D w t k := by
   obtain ⟨cols, hcols⟩ := columns_seen (n := raw) (existing := existing) ht
   rw [← h1] at hcols
   have hq : ∃ ask, w.before.checkOf t cols k = some ask := by
@@ -164,7 +166,7 @@ theorem reads_meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = e
     refine List.mem_append_right _ (List.mem_filterMap.2 ⟨(t, k), List.mem_eraseDups.2 hk, ?_⟩)
     show ((Scope.start raw.name existing (aroundTables raw tables)).columns? t).bind (fun cols => (Scope.start raw.name existing (aroundTables raw tables)).checkOf t cols k) = _
     rw [← h1, hcols]; exact hask
-  refine ⟨cols, hcols, ?_⟩
+  refine ⟨⟨cols, ask, hcols, hask, hin⟩, fun W E S A T0 gone still st C xs ys st' hx hr o1 o2 l1 l2 => ⟨cols, hcols, ?_⟩⟩
   obtain ⟨x1, x2, rfl, e1, -⟩ := List.map_eq_append_iff.1 hx
   have near := hr.near hD
   obtain ⟨st1, r1, -⟩ := GoogleSql.Tree.Script.Near.split (ws := x1.map fun x => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read)) (us := x2.map fun x => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read))
@@ -177,20 +179,20 @@ theorem reads_meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = e
   · rw [List.map_map, show ((·.2) ∘ fun x : Timed => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read)) = (·.read) from rfl, e1]
     exact hin
 
-theorem chosen_reads {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script}
-    (hc : Chosen desk tables moved raw b w) {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) : ReadsMeanwhile D w t k := by
+theorem ran_reads {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
+    (hc : Ran desk ages tables moved raw b w all) {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) :
+    AsksKey w t k ∧ ReadsMeanwhile D w t k := by
   cases hc with
-  | table | create | update | refresh | fresh | rebuild => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
-  | first | again => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
+  | operation => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
+  | script hc =>
+    cases hc with
+    | table | create | update | refresh | fresh | rebuild => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
+    | first | again => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
 
 /-! ## Every reading -/
 
-theorem chosen_holds {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script}
-    (hc : Chosen desk tables moved raw b w) : HoldsMeanwhile D desk raw w := by
-  refine HoldsAlong.meanwhile hD ?_
-  cases hc with
-  | table | create | update | refresh | fresh | rebuild => exact holds_along rfl rfl rfl rfl rfl
-  | first | again => exact holds_along rfl rfl rfl rfl rfl
+theorem ran_holds {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
+    (hc : Ran desk ages tables moved raw b w all) : HoldsMeanwhile D desk raw w := (ran_along hc).meanwhile hD
 
 /-- 意味: 証明したこと（`HoldsMeanwhile`、`EndsMeanwhile`）が、ノード `a` の書くテーブル `t` のキー `k` に及ぶこと。`t` が前後の文の書くテーブルなら、ほかの要素が書かない。`done` のどれかから見て行が期限で消えうる参照先のテーブルを、`a` は書かない。 -/
 def InReach (done : List Done) (a : Done) (t : String) (k : TableKey) : Prop :=
@@ -273,13 +275,13 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → leansOn (e.nears done) t k = true →
         (e.writesTo t = true ∧ InReach done e t k ∧
-          ∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w →
+          ∀ p ages moved b w all, Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) ages e.tables moved e.raw b w all →
             HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
         (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
-          ((∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
+          ((∀ p ages moved b w all, Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) ages e.tables moved e.raw b w all → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
           ∃ earlier a later, before = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
             (a.barsKey t k = true ∨ (InReach done a t k ∧
-              (∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.tables moved a.raw b w →
+              (∀ p ages moved b w all, Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) ages a.tables moved a.raw b w all →
                 HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw w) ∧
               Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
               ∀ path begins texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path begins texts →
@@ -299,12 +301,12 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
   unfold keyAsked at h6
   split at h6
   · rename_i hq
-    exact .inl ⟨hq, reaches_ok h6, fun p moved b w hc => chosen_holds rfl hc⟩
+    exact .inl ⟨hq, reaches_ok h6, fun p ages moved b w all hc => ran_holds rfl hc⟩
   · rename_i hq
     refine .inr ⟨by simpa using hq, ?_⟩
     rcases Bool.or_eq_true_iff.1 h6 with hf | hf
     · simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at hf
-      exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p moved b w hc => chosen_reads rfl hc hf.1.1 hf.1.2 fun r hr => (hf.2 r hr).2⟩
+      exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p ages moved b w all hc => (ran_reads rfl hc hf.1.1 hf.1.2 fun r hr => (hf.2 r hr).2).2⟩
     · obtain ⟨hf, hl⟩ := Bool.and_eq_true_iff.1 hf
       refine ⟨fun r hr => by simpa using (Option.all_eq_true _ _).1 hf r hr, .inr ?_⟩
       obtain ⟨later, a, earlier, e1, h7, h8, h9⟩ := askedLast_ok hl
@@ -321,7 +323,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
         rw [hn] at h10
         exact absurd h10.1.2 (by decide)
       obtain ⟨n1, -, n2⟩ := h2.free a hm hq
-      refine ⟨h8.2, fun p moved b w hc => chosen_holds rfl hc, n1.1, fun path begins texts hs => ?_⟩
+      refine ⟨h8.2, fun p ages moved b w all hc => ran_holds rfl hc, n1.1, fun path begins texts hs => ?_⟩
       obtain ⟨cs, s, hj, k1, k2⟩ := kept_at n1 n2 hs t k
       refine (Bool.or_eq_true_iff.1 (h10.2 _ k1)).imp (fun h p => (k2 h).meanwhile rfl) fun h => ?_
       obtain ⟨g1, g⟩ := ends_gone hs hj h

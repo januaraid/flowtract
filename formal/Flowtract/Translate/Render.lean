@@ -334,10 +334,10 @@ def sizeStatement (k : SizeKind) : String := Ask.full [sizeAsk k]
 /-- 意味: `clockStatement` が、外部で確認するよう求めること。 -/
 def clockAsks : List Ask :=
   [
-    { en := "Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
-      ja := "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。" },
-    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others."
-      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に読むノードの文より前には始まらない。" } ]
+    { en := "Every statement of this run that uses the current date or time, the statement that makes the target, and, if the target is a view, every query that reads it after the run, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
+      ja := "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、対象がビューなら実行の後にそれを読むどの問い合わせも、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。" },
+    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node depends on, directly or through others. A query that reads the target after the run begins after them."
+      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に依存するノードの文より前には始まらない。実行の後に対象を読む問い合わせは、これらの後に始まる。" } ]
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
 def clockStatement : String := Ask.full clockAsks

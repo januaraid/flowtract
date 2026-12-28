@@ -23,6 +23,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.
+  Both change nothing about the order of the run. Until now such a target ended with 3.
+- **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a
+  `CASE x` with statements behind it (`CASE WHEN x = …` is read), and one in the ELSE part while the THEN part goes on; statements that are refused under a condition (CREATE among them) are refused behind such an IF, too.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
   there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
   statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
@@ -35,11 +39,18 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
+  a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
+  not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
+  runs. For tables, and for objects without a contract, the premise is as before.
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
 - **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
   BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
+- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
+  the text `"true"` as `enforced` of a contract, a hook without `sql`, and every other member with a declared type inside an object of a dbt or Dataform artifact. dbt itself
+  refuses such a `transaction` and `enforced` when it parses a project.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.
@@ -63,6 +74,12 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
   form to write.
+- **Descriptions and policy tags of columns on a Dataform materialized view are refused (4).** Dataform sends them after it has made the view, and BigQuery refuses the call (`Schema update for
+  materialized views is not supported`), so that the action fails and what waits for it does not run. Until now this was listed for confirmation outside. Leave the columns out, or make the action a table.
+  A description or labels of the view itself stay accepted; that BigQuery accepts that call is listed for confirmation outside.
+- That BigQuery accepts policy tags on the columns of a Dataform view that is not materialized is listed for confirmation outside.
+- SQL texts of a Dataform artifact (operations before and after a query, `incrementalPredicates`, `operations`) that contain no visible ASCII character and are not plain blank space, such as a lone
+  no-break space, are refused (4). Dataform leaves some of them out. Remove the text.
 - **Contracts for functions that the project itself makes have to be written anew.** Where a statement of the closure makes a function of a dataset whose body Flowtract does
   not read (JavaScript, Python, remote, a parameter of ANY TYPE, a query in the body, a table function), the `variant` of its contract states that statement
   (`docs/translate-guide.md` chapter 5). Without it, or with another statement, the refusal (4) prints the form to write.

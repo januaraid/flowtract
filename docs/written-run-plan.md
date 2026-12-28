@@ -59,6 +59,10 @@ theorem verified_written (i : Input) (L : Project)
 | 期限で消える行のために加えた文が、書かれたスクリプトの結果を失わせない | 仮定ではなくなった | 済み：`WearPlan.conveys`。期限つきの依存先の内容の形は、変換が `wearsKnown` を計算する | 済。形の分からないノードは、警告 `works_on_copy` が名前を挙げる |
 | ほかの者も書くテーブルの写しで働かない | `copyWarning n.name ∉ d.warnings` | 定理（写しを加える形。3 の 3 の残り） | 残る。それまで、警告 `works_on_copy` がノードの名前を挙げる |
 | 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | 仮定ではなくなった | 済み：読むだけのテーブルは `Elapsed`、前から在る対象のテーブルは `Opened`、書かれたスクリプトの側は 2 つを合わせた `Aged`（`step_written_run` から `step_live_run` まで）。行が期限を過ぎていることは `Elapsed` の中と `Overdue` が述べる | 済。写しで働きうるノード（警告 `works_on_copy`）では、行の消えない実行だけを述べる |
+| 欠けている行、消える行は、期限を宣言したテーブルの、宣言した期限を過ぎた行だけである | `Aged.found`（中の `Elapsed`）、`Overdue` | 示す前提（`Adapter.expirationPremise`：宣言のほかに古さで消えるものは無く、期限は宣言より短くなく、行は文の始まりから 24 時間以内に読む） | 済。`Aged.opens` は世界について何も求めない（前から在る行を状態に置くという定めで、内容から決まる） |
+| 開いているトランザクションの間に、行が期限で消えない | `Code.Run` の `World.Ages`、`World.still` | 示す前提（`transactionNote`）と信頼境界（公式文書のスナップショット分離） | 済 |
+| 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 残る。`timely_all` と一緒に扱う |
+| 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`gathers_trail`。1 つの文から読んだもの（ブロック、ハンドラー、`CASE x`、CALL、繰り返しの組み立て）が `Gathers` の形であることは、`statementFlow` の式から見て取れるが、定理は、文の並びと、IF と CASE の分岐の並びについてだけ | 残りは、`Told` を計算するときに合わせて扱う |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、断る（`viewsFault?`） |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |

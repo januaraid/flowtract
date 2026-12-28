@@ -42,7 +42,7 @@ theorem OfJobs.sent {desk : String → Desk} {ages tables : List Schema.Table} {
   | operation _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
   | script hc =>
     cases hc with
-    | table _ hj => exact ⟨_, rfl, .create (made hj)⟩
+    | table _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
     | create _ _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
     | first _ _ _ hj => exact ⟨_, rfl, .create (made hj)⟩
     | update hi _ _ hj hcr ho ht =>

@@ -294,7 +294,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   -- a contract is there and does not help: the conversion takes no call with `SAFE.` under a contract
   | .call n form => if D.externs.any (·.name = n) && (form.splitOn "written with SAFE.").length > 1 then .matter .safeCall else Walk.ofCalled D n
   -- a contract with this name is there, and it is about another form of the function
-  | .code n _ other => if other then .matter .contractMismatch else Walk.ofCalled D n
+  | .code n _ _ declared => if declared = .none then Walk.ofCalled D n else .matter .contractMismatch
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
   | .constant _ | .folded _ => .matter .constantForm
   | .spelled .. | .written .. => .matter .spelling
@@ -416,6 +416,18 @@ def Project.loose? (p : Project) (n : RawNode) (part : Part) (fn : String) : Opt
 /-- 意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` に、契約を勧めない理由。作るものが依存閉包の外にあるか（`Project.outside?`）、使う前に確かに作られるとは分からないか（`Project.loose?`）。 -/
 def Project.blocked? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option String :=
   ((p.outside? n fn).map fun m => "the call " ++ Translate.elsewhereText fn m (p.turns.contains m)).or (p.loose? n part fn)
+
+/-- 意味: ノード `n` が使うモデル `model` を、プロジェクトの別の要素が作りうるために、契約があっても変換が断る理由。先に終わると決まらないか、先に終わるがどの種類の実行でも作るとは分からないこと。
+変換と同じ定義（`Adapter.isBefore`、`Adapter.provides`）で調べ、同じ文で述べる。無ければ「なし」。 -/
+def Project.modelMade? (p : Project) (n : RawNode) (model : String) : Option String :=
+  let o : Adapter.Made := .model model
+  match p.makers.filter fun x => x.makes o && x.entry.name != n.origin with
+  | [] => none
+  | ms =>
+    let links := Adapter.waitLinks p.content.nodes
+    let before := links.from (n.declaredDeps ++ n.ordering)
+    ((ms.find? fun x => !Adapter.isBefore before x).map fun x => Translate.lateMakerText o x.entry.name (Adapter.turnOf links p.content.nodes n x.entry)).or <|
+      (ms.find? fun x => !Adapter.provides p.content.nodes x o).map fun x => Translate.looseMakerText o x.entry.name
 
 /-- 意味: これまでの答えの中の `VECTOR_SEARCH` の呼び出しの形 `made` から作った契約を、加えたもの。 -/
 def Project.with (p : Project) (made : List Translate.Searched) : Project := { p with contracts := Translate.withSearches p.contracts made }
@@ -1121,7 +1133,7 @@ def definitionsMade (t : Translate.Desk) (texts : List String) : List (String ×
 /-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
 def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) : List Obstacle :=
   match found with
-  | some (m, e, place) => ((e.known D.env.contracted).all.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe ++ place, []⟩ : Obstacle)).eraseDups
+  | some (m, e, place) => ((e.known D.env.declared).all.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe ++ place, []⟩ : Obstacle)).eraseDups
   | none =>
     match stop with
     | .stopped (.unsupported (.artifact l)) _ =>
@@ -1350,7 +1362,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           converted := false
           wanted := q.wanted.map (Wanted.withDefinition defs)
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++
-            (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.1.all.filterMap fun | .code _ c _ => some c | _ => none).getD [] }, reasons)
+            (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.1.all.filterMap fun | .code _ _ c _ => some c | _ => none).getD [] }, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
@@ -1430,13 +1442,19 @@ theorem reference_listed {p : Project} {n : RawNode} {parts : List PartReport} {
   · exact h
   · exact List.mem_append_right _ h
 
-/-- One missing contract is one obstacle: where another one already names the model, nothing is added.
+/-- One missing contract is one obstacle: where another one already names the model, nothing is added. A model that the project itself can make is another matter: a contract alone does not
+help, since the conversion would refuse the next moment (`Translate.makerFault?`), so its obstacle always stands (`blocked`).
 
-意味: 宣言された依存先 `models` のそれぞれがモデルであり、要るのは契約であることを述べる妨げ。`found` の、契約が無いことによる妨げのどれかが名前を挙げるモデルは除く。 -/
-def modelObstacles (models : List String) (parts : List PartReport) (found : List Obstacle) : List Obstacle :=
+意味: 宣言された依存先 `models` のそれぞれがモデルであり、要るのは契約であることを述べる妨げ。`found` の、契約が無いことによる妨げのどれかが名前を挙げるモデルは除く。
+`blocked` が、契約があっても変換が断る理由を述べるモデルは、除かずに、その理由を述べる。宣言された依存先でなくても、問い合わせの呼び出しが挙げるものは、入る。 -/
+def modelObstacles (blocked : String → Option String) (models : List String) (parts : List PartReport) (found : List Obstacle) : List Obstacle :=
   let names (t d : String) : Bool := ((Feature.upper t).splitOn (Feature.upper d)).length > 1
-  (models.filter fun d => !found.any fun o => o.cls == .additionalDefinition && names o.detail d).map fun d =>
-    ⟨.matter .missingContract, (parts.find? fun q => q.wanted.any (·.models.any (GoogleSql.mayName d))).map (·.part), .artifact,
+  let part (d : String) : Option Part := (parts.find? fun q => q.wanted.any (·.models.any (GoogleSql.mayName d))).map (·.part)
+  let called := (parts.flatMap fun q => q.wanted.flatMap (·.models)).eraseDups.filter fun m => !models.any (GoogleSql.mayName · m)
+  let made := (models ++ called).filterMap fun d => (blocked d).map (d, ·)
+  (made.map fun x => ⟨.matter .dependencies, part x.1, .artifact, x.2 ++ ". An external contract of the function that is called with the model is needed as well", []⟩) ++
+  (models.filter fun d => !made.any (·.1 == d) && !found.any fun o => o.cls == .additionalDefinition && names o.detail d).map fun d =>
+    ⟨.matter .missingContract, part d, .artifact,
       "the declared dependency " ++ d ++ " is a model: the SQL names it behind MODEL. It has no columns to declare. What is needed is an external contract of the function that is called with it, which names the function and the model", []⟩
 
 /-- 意味: 診断 `parts` のクエリのどれかが自分のテーブル `n` を読み、その列が作成のクエリから分からないこと。更新のクエリが、作成のクエリの作る列のテーブルを読むことと、変換が読み終えた前後の文は除く。 -/
@@ -1476,7 +1494,7 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
   -- the statements are refused for the same read
   let statements := statements.filter fun o => !depends.any fun d => d.detail == o.detail || (d.feature.ownRead && o.feature.ownRead)
   let found := artifactObstacles n ++ externalObstacles p n ++ depends ++ statements
-  let found := found ++ modelObstacles models parts (found ++ parts.flatMap (·.obstacles))
+  let found := found ++ modelObstacles (p.modelMade? n) models parts (found ++ parts.flatMap (·.obstacles))
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside p n (parts.filter (·.part != .statements)), models, parts
     own := found

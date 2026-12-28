@@ -2570,7 +2570,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", its code, or the name of a parameter, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, a code that begins neither with the word library nor with the word parameter, and names without a line break"
   if isJavaScript language then
     let callee := tempCallee s.target name ((code.bind (codeKey? names options)).getD "")
-    refuse (.code callee.fn (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
+    refuse (.code callee.fn callee.variant (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -3783,7 +3783,8 @@ of the answer `m` itself, or the premise would go with it.
 文字列で書いた DATETIME についての前提は、`SET` があっても残る。`SET` がオプションの影響を消すとは、文書が述べていない。 -/
 def Scope.environment (s : Scope) (sql : String) (m : Msg) : List String :=
   let p := s.placed sql m
-  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise] else []) ++
+  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise]
+    else if s.zone.isNone && writesStamp sql m then [stampPremise] else []) ++
     datetimeNotes sql m
 
 /-- What a node notes of the views it may read (`Translate.zoneFault?`). It is nothing to confirm, and no report shows it.

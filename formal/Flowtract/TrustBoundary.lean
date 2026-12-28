@@ -171,8 +171,8 @@ External obligations (not established by Lean):
   computes so, and a plan without a ground is not modelled; that none was seen in the statements `GoogleSql.Core.uncountedErrors` lists is an aid only. No page excludes it either, and so
   every translation in which one is conceivable says so as an outside premise, with the nodes (`Translate.droppedPremise`). What is conceivable is `GoogleSql.Core.Rel.Uncounted`: a function that fails on some rows, over
   an operator that may drop rows or adds the value of a subquery or of a call that leaves out rows of its group or partition, or itself called so that rows of its group are left out. Of the nodes that run such a query none is missing (`Translate.step_dropped`), and wherever an
-  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). **Not counted, and told only in general, by a sentence of that premise that names no node**: a function computed
-  over the rows of several groups or partitions together. Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). A function computed over the rows of several
+  groups, partitions or outer rows together is not in `Uncounted`; so the premise is printed for every node whose statement calls an aggregate or window function that can fail, or an external table function, whatever rows it is given (`GoogleSql.Tree.WrittenForm.folds`, `Translate.step_written_forms`); that the others never fail is proved (`GoogleSql.Tree.agg_never`, `place_never`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
@@ -851,7 +851,7 @@ formal model. What it rests on and does not establish:
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
   No statement and no condition has to have a result in every state, so this speaks of scripts with variables too; that its premise can be met for every script is `GoogleSql.Tree.Parts.exactly_does`.
-  For scripts of DECLARE and SET, statements on tables, IF, CASE, RAISE, blocks, handlers that never end normally, loops, FOR over rows that are the same at every time, a RETURN at the end, a default time zone
+  For scripts of DECLARE and SET, statements on tables, IF, CASE, RAISE, blocks, handlers that never end normally, loops, FOR over rows that are the same at every time, a RETURN with nothing behind it or in the THEN part of an IF (what follows is read in the ELSE part, `GoogleSql.Tree.Reference.run_trail`), a default time zone
   that is a constant, EXECUTE IMMEDIATE of a text that can be computed (with INTO only where every column has the type of its variable), and CALL of a procedure of the script (none of them with a FLOAT64 variable), and for read statements that meet `GoogleSql.Tree.Reference.Matched`, everything the script can do as it is written the list permits, or it permits a failure (`GoogleSql.Tree.Reference.straight_sim`,
   `GoogleSql.Tree.Reference.sim_permits`), with one time for every statement and no statement before the one ahead of it; for the nodes of a delivered
   translation whose script is one job, which the answer does not name as one that can work on a copy of a table (the warning `works_on_copy`), this holds, with what Flowtract adds for rows that can expire, also where somebody writes an input table that the script only reads between two of its statements, of the nodes a goal is made of, in one world for the whole run (`Translate.step_written_run`; premises: nobody else changes the other tables that statements around a query write while they run, `Translate.Delivered.Moments`, where the answer names each of these tables, in a premise or in the warning `written_alone` (`Translate.step_alone_named`), and the inputs do not change where one statement was read as several, where the answer names the node, `statement_in_parts`; that the
@@ -1534,6 +1534,18 @@ formal model. What it rests on and does not establish:
 * **The Lean rendering.** That the Lean source of `Delivered.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.
+
+## The run of a pipeline, from the artifact to the tables (`Flowtract.Whole`)
+
+`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
+What it supposes of the outside is written as definitions, so that it can be read and judged:
+
+* `Whole.Sent`: which texts the tool sends for an entry of the artifact. Not covered: the first job that writes to a dataset that does not exist, which the tool wraps in a block that creates the dataset.
+* `Whole.Spoken`: that the official analyzer reads a text as BigQuery does. What its answer says is a parameter of the theorem (`Says`). **Open:** as long as nothing but the reading of Flowtract (`Whole.readAs`) is known to satisfy it, that this reading gives every part of an answer the right meaning is trusted, too.
+* `Whole.Lawful`: the surroundings of a run — what functions mean, that a statement sees the rows of a table whose content is settled, that rows go by age only where a node declares it, that the tool found what was there.
+* `Whole.Departure`: what an ordinary run does not do. None of it is trusted not to happen; a printed premise has to exclude it (`Whole.concerned_printed`). For whom a premise is printed rests in one place on trust: that a call of a function does not use the default time zone is taken from the table made from the pages of the GoogleSQL reference (`GoogleSql.Tree.zoneTable`),
+  as said above under the default time zone. What else is not proved about when a premise is printed is open work and no trust; it is listed in `docs/whole-run-design.md`, "Open in the statement".
+* `Whole.Setup.Behind`: whoever reads the table afterwards reads it when every node has ended, and finds there what the record of the run says stands at that moment.
 -/
 
 namespace Flowtract

@@ -217,8 +217,8 @@ def existingRowsJa : String :=
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
   [
-    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order."
-      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
+    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order, with their names in the same upper and lower case."
+      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で、列名の大文字と小文字も同じに、持つ表である。"
       more := "This is what the SQL of the node makes; the real table was not looked at."
       moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
     { en := "Every column of it is NULLABLE, an array is REPEATED, and so are the fields inside a column. No column, and no field or element inside one, has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write."
@@ -388,8 +388,8 @@ def zoneReadingAsks : List Ask :=
   [
     { en := "Every query that reads the target view, and for a materialized view every refresh whose rows an answer can rest on, earlier ones included, runs or ran with the default time zone UTC as well: neither the project it runs in nor its organization has the option default_time_zone with another zone, and nobody sets another one for its job, session or script (SET @@time_zone)."
       ja := "対象のビューを読むどのクエリも、マテリアライズドビューでは、答えのもとになりうる行を保存したどの更新も（前に行われたものを含む）、既定のタイムゾーンが UTC の環境で実行する。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しない（SET @@time_zone）。"
-      more := "The value of the view depends, or may depend, on the default time zone, and that default is the one of the statement that reads the view, not of the statement that created it. For a reader with another default nothing is proved. A view whose SQL names the time zone needs no such premise."
-      moreJa := "ビューの値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。" } ]
+      more := "The value of the view depends, or may depend, on the default time zone, and that default is the one of the statement that reads the view, not of the statement that created it. For a reader with another default nothing is proved. This matters only if the SQL of the view, or of a view it reads, takes the time zone from the default somewhere: a TIMESTAMP or a current date or time without a time zone of its own, or a DATETIME written as text."
+      moreJa := "ビューの値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。別の既定で読む人については、何も証明していない。これが結果に関わるのは、このビューか、このビューの読むビューの SQL に、タイムゾーンを既定から取るところ（タイムゾーンを書かない TIMESTAMP や現在の日付・時刻、文字列で書いた DATETIME）があるときだけである。" } ]
 
 /-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
 known from the artifacts, and the model evaluates the view in UTC.

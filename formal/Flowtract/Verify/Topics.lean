@@ -175,6 +175,8 @@ def readingTopics : List (String × Topic) :=
     (Adapter.ownMacrosPremise, .macros),
     (Adapter.retryPremise, .retry),
     (Adapter.emptyTablePremise, .update),
+    (Adapter.plainObjectsPremise, .execution),
+    (Adapter.viewOverViewPremise, .execution),
     (Adapter.compileStatePremise, .compileState),
     (Adapter.compileSamePremise, .compileState),
     (Adapter.fullRefreshPremise, .refreshFlag),
@@ -182,6 +184,7 @@ def readingTopics : List (String × Topic) :=
     (Adapter.completeRunPremise, .execution),
     (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
+    (GoogleSql.Tree.stampPremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone),
     (Adapter.undeclaredExpirationPremise, .expiration),
@@ -319,8 +322,9 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   iterate 6 (rw [h]; in_topics)
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h | h <;> (rw [h]; in_topics)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h <;> (rw [h]; in_topics)
-    · (rw [List.mem_singleton.1 h]; in_topics)
   · split at h
     · cases h
     · (rw [List.mem_singleton.1 h]; in_topics)
@@ -344,6 +348,6 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
   simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
-  rcases ht with h | h <;> (rw [h]; in_topics)
+  rcases ht with h | h | h <;> (rw [h]; in_topics)
 
 end Flowtract.Verify.ModelConditions

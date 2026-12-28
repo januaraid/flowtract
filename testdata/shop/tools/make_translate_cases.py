@@ -214,7 +214,7 @@ SQL_CASES = [
     ("timestamp-literal-factory-zone.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE TIMESTAMP '2020-01-01 00:00:00 Factory' IS NULL"},
      VALID_ORDERS, "The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL.", UNSUPPORTED),
     ("undeclared-dependency.json", {"valid_orders": "SELECT customer_id FROM `flowtract-fixture.raw.customers`"},
-     VALID_ORDERS, "mart.valid_orders reads raw.customers, which is not among its declared dependencies.", INPUT),
+     VALID_ORDERS, "mart.valid_orders reads raw.customers, a declared source that is not among its declared dependencies.", DELIVERED),
     ("declared-not-read.json", {"customer_revenue": "SELECT customer_id FROM `flowtract-fixture.staging.stg_customers`"},
      P + "mart.customer_revenue", "mart.customer_revenue reads staging.stg_customers only; mart.valid_orders stays among its declared dependencies.", DELIVERED),
     ("declared-not-read-unsupported.json", {"stg_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", "daily_revenue": "SELECT 1 AS one"},
