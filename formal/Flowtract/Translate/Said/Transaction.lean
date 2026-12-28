@@ -7,7 +7,7 @@ import Flowtract.Translate.Rollback
 `made_restored` has every field from what the conversion checks, but one, which it asks for as `fresh`: that a statement between BEGIN and ROLLBACK writes no variable from before BEGIN. The conversion refuses these statements where it cuts the
 script (`kept_variables`: SET, SET @@time_zone and CALL with OUT or INOUT; `Cut.outsideOnly?`: EXECUTE IMMEDIATE, so INTO too). That the statements read of a cut write no other variable is not stated here.
 
-`heldName` is wider than `isScriptVar`, which does not hold of the names of the copies. To use it, the contents before the script must have no table of such a name, as `KeepsWritten` has it for `isScriptVar`.
+`heldName` is wider than `isScriptVar`, which does not hold of the names of the copies. That neither the table of the node nor a declared table has such a name is checked in the conversion (`Desk.apart`, `Desk.apart_held`).
 -/
 
 namespace Flowtract.Translate
@@ -15,15 +15,6 @@ namespace Flowtract.Translate
 open Flowtract.GoogleSql.Tree (Saved Original Meaning ReadStmt ofVariable)
 open Flowtract.GoogleSql.Tree.Reference (Restored Scope read_changes)
 open Flowtract.GoogleSql.Tree.Control (Flow)
-
-/-- 意味: Flowtract が名前を付けたテーブルの名前であること。スクリプトの変数のものか、`ROLLBACK` のために行を控えるもの（`Saved.nameAt`）である。 -/
-def heldName (n : String) : Bool := isScriptVar n || "flowtract_saved_".toList.isPrefixOf n.toList
-
-theorem heldName_saved (k : Nat) : heldName (Saved.nameAt k) = true := by
-  have : "flowtract_saved_".toList.isPrefixOf (Saved.nameAt k).toList = true := by
-    rw [Saved.nameAt, String.toList_append, List.isPrefixOf_iff_prefix]
-    exact List.prefix_append ..
-  rw [heldName, this, Bool.or_true]
 
 /-- 題名: 控える文と、戻す文と、元に戻すテーブルのほかは変えない文から成るトランザクションを読んだものは、`ROLLBACK` の形（`Restored`）である
 

@@ -119,7 +119,7 @@ D. Premises against hypotheses (today all premises are strings; `PrintedPremise.
 | operation (five sentences) | none | "sent as one job": `Sent`; partitions, no view under the name: "the engine accepts"; inputs do not show written rows: `outer`; expiration of a table: `Runs` |
 | target (view, materialized, stale), versions, zone of the reading | `isZone`; rest none | about the moment and content the reader finds: `Site.finds`, `outer` |
 | statement passed over succeeds | `World.Confirmed` | not tied |
-Hypotheses with no printed sentence: `Rises` between nodes, the analyzer answers for the text (trust text only), copies/several jobs/split (warnings, B3), sizes for ALL plans (A4: more than the sentence says), `World.read m t` = the parse of the computed text.
+Hypotheses with no printed sentence: `World.Ages` between nodes, the analyzer answers for the text (trust text only), copies/several jobs/split (warnings, B3), sizes for ALL plans (A4: more than the sentence says), `World.read m t` = the parse of the computed text.
 
 E. Trust, already stated, that stays: analyzer's answers mean the text; meaning of the resolved tree; kernel facts; answer belongs to request; transport; compiled Lean; one moment per statement.
 

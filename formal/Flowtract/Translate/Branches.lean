@@ -223,8 +223,8 @@ theorem followed_permit {before : Scope} {js : List (ReadJob Part)} {ps : List (
 theorem Written.branches {t : Desk} {before : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t 0 before texts ws)
     (hf : t.follows before texts = true) : BranchesKept t before texts := by
   obtain ⟨js, ps, a1, a2, rfl⟩ := h.readJobs
-  rw [Desk.follows_of a1, Bool.and_eq_true] at hf
-  have hf := hf.2
+  rw [Desk.follows_of a1, Bool.and_eq_true, Bool.and_eq_true] at hf
+  have hf := hf.1.2
   refine ⟨js, ps, a1, a2, h, hf, fun _ => addedIn_own hf, fun M0 Ms hl hT => ?_⟩
   exact followed_permit hf a2.flat M0 hl hT
 

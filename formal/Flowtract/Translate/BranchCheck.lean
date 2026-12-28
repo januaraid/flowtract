@@ -1,7 +1,6 @@
-import Flowtract.GoogleSql.Tree.Script.Checked
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Readings
-import Flowtract.Translate.Scripts
+import Flowtract.Translate.Said.Shape
 
 /-!
 # Flowtract.Translate.BranchCheck — the check of the statements written for the branches of a script
@@ -14,38 +13,6 @@ does not pass (`Script.read`, `operationStep`).
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Scope Original ReadStmt ReadJob Part Target stmtsOf)
-
-/-! ## Reading once more -/
-
-/-- 意味: ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだもの。文ごとの並びと、最後の文の後に見えるもの。答えが無いか、読めなければ「なし」。 -/
-def Desk.entries (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → Option (List (List ReadStmt) × Scope)
-  | _, s, [] => some ([], s)
-  | k, s, it :: its =>
-    match t.statement j k s it with
-    | .error _ => none
-    | .ok r => match answerOf t.ds t.responses t.node r with
-      | .ok (some (m, _)) => match t.reads s it m, (widened s it).original t.env s (t.view it m) with
-        | .ok (_, s'), .ok (os, ds) => match (widened s it).behind s os with
-          | .ok gs => (t.entries j (k + 1) s' its).map fun y => (gs.map (⟨(s.hiding it.hides).types, ds, ·⟩) :: y.1, y.2)
-          | .error _ => none
-        | _, _ => none
-      | _ => none
-
-/-- 意味: スクリプトを順に読み、ジョブごとに、分岐の無い並びと、その要素ごとの、読んだ文を返す。読めなければ「なし」。 -/
-def Desk.readJobs (t : Desk) : Nat → Scope → List String → Option (List (ReadJob Part))
-  | _, _, [] => some []
-  | j, s, text :: texts =>
-    match t.parse j text with
-    | .error _ => none
-    | .ok r => match answerOf t.ds t.responses t.node r with
-      | .ok (some (m, _)) => match GoogleSql.Tree.Script.grouped t.served (t.joined j) text m with
-        | .error _ => none
-        | .ok (ops, gs) =>
-          let its := gs.map List.flatten
-          match t.entries j 0 s its.flatten with
-          | none => none
-          | some (es, s') => (t.readJobs (j + 1) s'.nextJob texts).map fun js => (ops, (GoogleSql.Tree.chunks (its.map (·.length)) es).map List.flatten) :: js
-      | _ => none
 
 /-! ## The names of the variables -/
 
@@ -119,11 +86,25 @@ def Desk.plain (t : Desk) : Nat → List String → Bool
         | .ok (ops, gs) => GoogleSql.Tree.straight ops (gs.map List.flatten) && t.plain (j + 1) texts
       | _ => false
 
-/-- 意味: 依存先のテーブルにも、スクリプトの対象にも、スクリプトの変数を指す名前（`isScriptVar`）のものが無いこと。 -/
-def Desk.apart (t : Desk) (before : Scope) : Bool := (before.target :: t.tables.map (·.table)).all (!isScriptVar ·)
+/-- 意味: Flowtract が名前を付けたテーブルの名前であること。スクリプトの変数のものか、`ROLLBACK` のために行を控えるもの（`Saved.nameAt`）である。後のものは、`flowtract_saved_` の後ろが数字だけの名前で、部分が 1 つである。例: データセットの名前が `flowtract_saved_` で始まるテーブル `p.flowtract_saved_x.t` は、入らない。 -/
+def heldName (n : String) : Bool :=
+  isScriptVar n || "flowtract_saved_".toList.isPrefixOf n.toList && (n.toList.drop "flowtract_saved_".toList.length).all Char.isDigit
 
-/-- 意味: 変数と同じ名前のテーブルが無く（`Desk.apart`）、ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。 -/
-def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.apart before && (t.plain 0 texts || (t.readJobs 0 before texts).any (followed before))
+theorem heldName_saved (k : Nat) : heldName (GoogleSql.Tree.Saved.nameAt k) = true := by
+  unfold heldName GoogleSql.Tree.Saved.nameAt
+  have : (toString k).toList.all Char.isDigit = true := List.all_eq_true.2 fun c hc =>
+    Nat.isDigit_of_mem_toDigits (b := 10) (n := k) (by decide) (by decide) (by rwa [Nat.toString_eq_repr, Nat.toList_repr] at hc)
+  rw [String.toList_append, List.drop_left, this, Bool.and_true, List.isPrefixOf_iff_prefix.2 (List.prefix_append ..), Bool.or_true]
+
+/-- 意味: 依存先のテーブルにも、スクリプトの対象にも、Flowtract が付ける名前（`heldName`）のものが無いこと。 -/
+def Desk.apart (t : Desk) (before : Scope) : Bool := (before.target :: t.tables.map (·.table)).all (!heldName ·)
+
+theorem Desk.apart_held {t : Desk} {before : Scope} (h : t.apart before = true) : heldName before.target = false ∧ ∀ x ∈ t.tables, heldName x.table = false := by
+  have h := List.all_eq_true.1 h
+  exact ⟨by simpa using h _ List.mem_cons_self, fun x hx => by simpa using h _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hx))⟩
+
+/-- 意味: 変数と同じ名前のテーブルが無く（`Desk.apart`）、ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。さらに、書かれたスクリプトの形の検査（`Desk.shaped`）を通ること。 -/
+def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.apart before && (t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)) && t.shaped before texts
 
 /-- 意味: 並び `ops` のうち、検査が通らない最初の要素の番号（`k` から数える）。どれも通れば、最後の後の番号。断る理由に書くためだけに使う。 -/
 def firstUnlike (N : GoogleSql.Tree.Added.Names) (tables : List Target) : Nat → GoogleSql.Tree.Stand → List (GoogleSql.Tree.Control.Op Part) → List (List ReadStmt) → Nat
@@ -149,8 +130,17 @@ def Desk.stopsAt (t : Desk) (before : Scope) (texts : List String) : Option Goog
           | _ => none
   go 0 { tables := startTables before js } (texts.zip js)
 
-/-- The message for a script whose branches the check does not cover. -/
+/-- The message for a script that the check of its shape does not cover. `why` is what stopped it. -/
+def shapeText (why : String) : String :=
+  "a script whose statements Flowtract could not compare with the script as it is written, so that nothing would say that they do the same. What stopped the comparison: " ++ why ++
+    ". This is a limit of its own check and no error of the script. Ways out: write the script without the form that is named, for example the statements of a procedure or of a computed text in the script itself; where a node only makes one table, " ++
+    "write its query as a table without a script. That Flowtract compares this form as well is work that is still open"
+
+/-- The message for a script whose branches or whose shape the check does not cover. -/
 def Desk.branchesText (t : Desk) (before : Scope) (texts : List String) : String :=
+  match t.apart before && (t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)), t.shapes before texts with
+  | true, .error why => shapeText why
+  | _, _ =>
   "a script with IF, CASE, a loop or RAISE, where Flowtract could not confirm that the statements it writes for the branches do what the script does. This is a limit of its own check and no error of the script. " ++
     (match t.stopsAt before texts with
     | some it => "The check stopped at the statement or condition " ++ GoogleSql.Tree.clipped false 200 it.whole ++ (it.place.map (" (" ++ · ++ ")")).getD ""
@@ -210,7 +200,7 @@ theorem Desk.plain_straight {t : Desk} : ∀ {texts : List String} {j : Nat} {s 
 
 /-- Where the script can be read, the answer is that of the check. -/
 theorem Desk.follows_of {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
-    t.follows before texts = (t.apart before && followed before js) := by
+    t.follows before texts = (t.apart before && followed before js && t.shaped before texts) := by
   unfold Desk.follows
   rw [hj, Option.any_some]
   by_cases h : t.plain 0 texts = true

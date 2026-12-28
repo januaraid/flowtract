@@ -56,6 +56,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - A saved result is also compared by the rules by which the verifier accepted its proofs (`acceptance`), identified by the content of these rules. A result of
   `v0.1.0-dev.6` does not record them, so it is never shown as agreeing; verify again to renew it.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- **One more premise where an ALTER depends on it.** A node that keeps its table between runs and sends `ALTER COLUMN … SET DATA TYPE` or `ALTER COLUMN … DROP NOT NULL` now also lists for confirmation outside that the lengths and NOT NULL of
+  the table that is there are exactly those its creating statements write. Until now only "no stricter limits" was asked for, and BigQuery refuses such a statement also where they are looser. For every other table the sentence is as before.
+- The warning `statements_added` names one thing the proof about expiring rows still assumes: at one moment the current time is the same for every statement.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The premise that sizes fit into INT64 says where: wherever the engine may evaluate them in the run, in whatever permitted order, also on rows that a condition or a join
   drops, whichever permitted result it chooses (`RAND`, `ANY_VALUE`, `LIMIT` without a total order), and whichever permitted answer an external call gives. Until now it spoke of the numbers that a COUNT "gives in this run". The hypothesis of the goals is the

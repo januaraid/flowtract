@@ -522,7 +522,20 @@ FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に�
 手続きの引数に渡す値も同じ。断られた値は、`DATE '2020-01-01'`、`NUMERIC '1.6'`、`ARRAY<STRING>[]`、`STRUCT(1 AS a)` のように、型の分かる形で書けば扱える。
 ブロックか手続きが終わると、その中で宣言した変数は見えない。終わった変数を読む文は、条件によって実行されないときも断る。
 
-**文字列の実行、手続き、トランザクション。** スクリプトの文では、次のものも扱う。
+**スクリプトの照合と、いま断る形。** `translate` は、分岐の有無によらず、どのスクリプトについても、読んだ文を、書かれたスクリプトの形に戻して比べる。比べられないものは、理由（`What stopped the comparison`）を挙げて断る（4）。
+次の形は、比べる計算がまだ無いので、いまはどれも断る。この章のほかの所にある、これらの形の規則は、比べられるようになったときに当てはまる。要件は残っていて、比べる計算を足せば受け付ける。
+
+| いま断る形 | 逃げ道 |
+|---|---|
+| `ROLLBACK TRANSACTION` | 戻す条件を先に調べ、書く前に `IF` で分ける。`COMMIT` で終わるトランザクションは扱う |
+| `EXECUTE IMMEDIATE`（契約によるものも） | 文字列の中の文を、スクリプトに直接書く |
+| `CREATE PROCEDURE` と `CALL`（契約によるものも） | 本体を、呼ぶ所に直接書く |
+| `SET @@time_zone` | 関数ごとに `DATE(ts, 'Asia/Tokyo')` のように時間帯を書く |
+| 列を足すか、消すか、名前か型を変える `ALTER TABLE` | `CREATE OR REPLACE TABLE … AS SELECT` で書く |
+| 本体に問い合わせのある関数、`ANY TYPE` の引数を持つ関数を、スクリプトの中で作る `CREATE FUNCTION` | 本体を、使う文に直接書く |
+| `CREATE TABLE FUNCTION` | 本体を、使う文に直接書く |
+
+**文字列の実行、手続き、トランザクション。** スクリプトの文では、次のものも扱う（いま断るものは、上の表にある）。
 
 - `EXECUTE IMMEDIATE`。文字列が、文字列の定数、値の分かっている変数、`||`、`CONCAT`、整数の `+` と `-`、`CAST(… AS STRING)`、`REPLACE`、`(SELECT …)`（テーブルを読まず、列が 1 つ）、`%s`・`%d`・`%03d` だけの `FORMAT` から作られるとき。`%T` と、`DATE`・`NUMERIC`・`BOOL` の変数は読まない。文字列の値は、`ASSERT` として
   正常実行の証明の対象にもなる。値の分かっている変数とは、`STRING` か `INT64` で、値が、`DECLARE … DEFAULT`、`SET`（`SET (a, b) = (…, …)` も）、テーブルを読まない `EXECUTE IMMEDIATE 'SELECT …' … INTO`、
@@ -623,6 +636,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 - `ALTER TABLE IF EXISTS …` に、`ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`SET DATA TYPE` か、主キー・外部キーを加える操作・消す操作を書いた文は断る（4）。BigQuery が、テーブルが在っても無くても拒む（有限回の観測。外部キーを加える操作とキーを消す操作は試しておらず、主キーを加える操作と同じとみなす）。`DROP NOT NULL`、`SET DEFAULT`、`DROP DEFAULT`、`SET OPTIONS` には書ける。列につける `IF EXISTS`・`IF NOT EXISTS` も書ける
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
+  前から在るテーブルの `SET DATA TYPE` と `DROP NOT NULL` では、列の長さと `NOT NULL` が、作成の文の書くものとちょうど同じであることも前提になる（長さの無い列に長さを付ける文や、`NOT NULL` の無い列から外す文を、BigQuery は断る）。ほかの文だけなら、前提は、書かれた制限より厳しくないことだけである。
   1 つの文に並べられるのは、加える操作だけ、消す操作だけ、名前を変える操作だけ、`ALTER COLUMN` の設定だけである。`ADD COLUMN` と `DROP COLUMN` の並びと、2 つ以上の `SET DATA TYPE` は、公式文書に例が無いので断る（4）。文を分ければよい。
   A から Z のほかの文字の大文字と小文字だけが、テーブルの列と違う名前（`É` と `é`）も断る。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
