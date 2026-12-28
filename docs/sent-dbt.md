@@ -1,6 +1,6 @@
 # What dbt sends: reading of the official source
 
-Written on 2026-12-28 by the implementer (P1-8 of phase 20), before the definition `Whole/SentDbt.lean`. Not reviewed and not approved. This is a reading of source code: nothing was run, no text was compared by a program, and BigQuery was not used.
+Written on 2026-12-28 by the implementer (P1-8 of phase 20). Not reviewed and not approved. Chapters 1 and 2 are a reading of source code: dbt was not run for them, and BigQuery was not used. The definition made from it is `formal/Flowtract/Whole/SentDbt.lean`, the comparison with what Flowtract writes `SentDbtWritten.lean`; chapter 4 says what is proved and what is open.
 
 **Source.** The released packages dbt-core 1.12.8, dbt-bigquery 1.12.5, dbt-adapters 1.25.0 and dbt-common 1.39.0 from PyPI (the versions of `testdata/shop/artifacts/real/PROVENANCE.md`), not a checkout of the Git tags. That both hold the same files was not checked. Line numbers are of these packages.
 
@@ -43,6 +43,14 @@ Written on 2026-12-28 by the implementer (P1-8 of phase 20), before the definiti
 | incremental | other, no full refresh | pre-hooks; **update** (next table); post-hooks; grants; docs; API drop of the intermediate table if one was made for the comparison | `incremental.sql`:126-176 |
 | seed with rows | absent or a table | hooks (both kinds); API drop if there; load job; `alter table … set OPTIONS(…)`; grants; docs; hooks (both kinds) | GL`seed.sql`:17-59, MAT`seed.sql`:17-40 |
 | seed without rows | absent or a table | as before, with a `create table` job instead of the load | MAT`seed.sql`:2-24 |
+| snapshot | no table (view, materialized view, external) | dbt stops before the hooks | GL`materializations/snapshots/snapshot.sql`:10-18 |
+| snapshot | absent | hooks (`transaction: false`, then the others); a query for the columns of what follows; `create or replace table … as ( select *, … from ( q ) sbq );`; grants; docs; hooks (the others, then `transaction: false`) | `snapshot.sql`:21-38, 82-105; `helpers.sql`:237-252 |
+| snapshot | a table | hooks as before; API check of the types; with `check` or `new_record` a query for the columns of the query; job that makes the intermediate table; missing columns added by API; a query for its columns; `merge …`; grants; docs; hooks; API drop of the intermediate table before the last hooks | `snapshot.sql`:40-105; `helpers.sql`:41-230; `snapshot_merge.sql`:7-34; `strategies.sql`:51-190 |
+| materialized view | absent | hooks (both kinds); one job `create materialized view if not exists … partition by … cluster by … OPTIONS(…) as q`; grants; docs; hooks (both kinds) | GL`materializations/models/materialized_view.sql`:1-121, BQ`relations/materialized_view/create.sql`:1-11 |
+| materialized view | one is there, its settings unchanged, no full refresh | the same with `call bq.refresh_materialized_view('…')` as the job. **A changed query is not noticed** | `materialized_view.sql`:44-83 |
+| materialized view | one is there, settings changed | `on_configuration_change: apply`: `alter materialized view … set OPTIONS(…)`, or drop and create in one job if partitioning or clustering changed; `continue`: nothing and **no hook inside a transaction**; `fail`: dbt stops | `materialized_view.sql`:55-83, 84-121 |
+| materialized view | one is there with full refresh, or a view | one job: drop, then create | GL`relations/replace.sql`:7-50 |
+| materialized view | a table | rename to a backup, create, drop the backup; read, but not written in the definition | the same |
 | on-run-start, on-run-end | — | each hook one job, in order; after a failure the rest are not sent | CORE`run.py`:1157-1256, 122-141 |
 
 The full-refresh question is `config.full_refresh` if set, else the flag (GL`materializations/configs.sql`:6-12). If on-run-start fails, the nodes are skipped unless the project switches `skip_nodes_if_on_run_start_fails` off (default true: CORE`contracts/project.py`:374; `task/runnable.py`:701-705).
@@ -66,12 +74,12 @@ The full-refresh question is `config.full_refresh` if set, else the flag (GL`mat
 - **Creation text** (BQ`adapters.sql`:1-41): `declare _dbt_max_partition …` if an incremental model's query contains that name (`common.sql`:1-13, `incremental.sql`:30-43); header; `create or replace table`; columns and constraints of an enforced contract; `partition by`; `cluster by`; `OPTIONS(…)`, written also when empty; `as ( q );`. Under a contract the query is wrapped, and two more jobs ask for the columns first (GL`relations/column/columns_spec_ddl.sql`:35-74).
 - **View text** (`adapters.sql`:69-82): header; `create or replace view`; `OPTIONS(…)`; `as q;`.
 - **Options**: IMPL:1275-1348. The intermediate table has the description, labels, tags, key and an expiration of 12 hours; not the partition filter, partition expiration or change history.
-- **Hooks**: one job each, trimmed; an empty one is not sent (GL`materializations/hooks.sql`:1-15). Models of the kinds table, view and incremental send only hooks **without** `transaction: false`; those with it are never sent. Seeds, snapshots and materialized views send both kinds, and before the first hook with `transaction: false` a job `commit;`, **also when that hook is empty** (lines 3-7 stand before the check).
+- **Hooks**: one job each, trimmed; an empty one is not sent (GL`materializations/hooks.sql`:1-15). Models of the kinds table, view and incremental send only hooks **without** `transaction: false`; those with it are never sent. Seeds, snapshots and materialized views send both kinds, and before the first hook with `transaction: false` a job `commit;`, **also when that hook is empty** (lines 3-7 stand before the check). BigQuery refuses this job, because no transaction is open (observed by the coordinating session on 2026-12-28, not here), so every run of such a node fails.
 - **Grants**: nothing without a configuration. If the relation was there: one query of the present grants, then one job with all `revoke` and `grant` statements that are needed; else only the grants (GL`adapters/apply_grants.sql`:42-55, 123-171).
 - **Docs**: API calls only (BQ`adapters.sql`:108-145).
 - **Comment**: dbt puts a comment before every text (dbt-adapters `base/connections.py`:390-393, CONN:341).
 
-**Not covered here, named**: microbatch (the statements of one batch are those of insert_overwrite; which batches a run has is in no artifact), snapshots, materialized views, Python models and materializations of a project or package, functions, clone and copy, partitioning by ingestion time, Iceberg tables. After the latest version of a versioned model dbt also writes a view under the name without the version (CORE`run.py`:278-348); it is a relation of its own.
+**Not covered here, named**: microbatch (the statements of one batch are those of insert_overwrite; which batches a run has is in no artifact), a materialized view over a table, Python models and materializations of a project or package, functions, clone and copy, partitioning by ingestion time, Iceberg tables. After the latest version of a versioned model dbt also writes a view under the name without the version (CORE`run.py`:278-348); it is a relation of its own.
 
 ## 3. Comparison with `RawNode.jobs`
 
@@ -81,11 +89,23 @@ Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Db
 
 | | case | dbt | Flowtract | effect |
 |---|---|---|---|---|
-| F1 | snapshot with a hook `{"sql": "", "transaction": false}` (empty or only white space) | sends a job `commit;` | accepts the snapshot and writes no job: `Dbt.snapshotHooks` leaves blank hooks out with the reason that they are not sent | if BigQuery refuses `commit;` outside a transaction, every run of the snapshot fails while a verification can be established. That BigQuery refuses it was not checked. Repair: refuse blank hooks of this kind too |
+| F1, **repaired** (64f95db1) | snapshot with a hook `{"sql": "", "transaction": false}` (empty or only white space) | sends a job `commit;` | accepted the snapshot and wrote no job | a verification could be established although every run of the snapshot fails. Now refused (4), with the way out: remove the hook, or leave `transaction: false` out |
 | F2 | view model, something that is no view under its name, no full refresh | sends the pre-hooks and stops | writes the creation of the view | no wrong rows are claimed for a run that ends, but the premise that names it speaks of a **statement** that fails because it cannot replace what is there. Here dbt sends no such statement. The theorem about the whole path needs a premise that says it: under the name of a view model there is nothing or a view, or the run asks for a full refresh |
-| F3 | incremental model with `on_schema_change` other than `ignore` | writes the columns of the merge in the order of the intermediate table | in the order of the existing table | same meaning, other text: the theorem needs the columns as a parameter that the relation fixes, or equality up to their order |
+| F3 | incremental model with `on_schema_change` other than `ignore` | writes the columns of the merge in the order of the intermediate table | in the order of the existing table | same meaning, other text: a named difference. The theorem takes the list dbt uses. A snapshot has the same difference: its merge lists the columns in the order of the intermediate table |
 
-**Settings sent for one kind of node and accepted silently for another** (found for Dataform: partitioning and clustering of a plain view). Looked for in dbt by comparing the options and clauses of the macros with `Dbt.configFields`, `optionShapes` and `expiryProblems`: `partition_by`, `cluster_by`, `require_partition_filter`, `partition_expiration_days` and `kms_key_name` of a view are not sent (BQ`adapters.sql`:69-82, IMPL:1342-1348) and are read as not sent; `enable_change_history` of a view stops dbt and is refused; `partition_expiration_days` of a table without partitioning by time is sent (IMPL:1322-1323) and refused; `require_partition_filter` is sent only with `partition_by` (1315-1319) and read so; `grant_access_to` is used for views and materialized views only. No case of this kind was found for table, view and incremental. Seeds and snapshots were looked at less closely, materialized views not.
+**Settings sent for one kind of node and accepted silently for another** (found for Dataform: partitioning and clustering of a plain view). Looked for in dbt by comparing the options and clauses of the macros with `Dbt.configFields`, `optionShapes` and `expiryProblems`: `partition_by`, `cluster_by`, `require_partition_filter`, `partition_expiration_days` and `kms_key_name` of a view are not sent (BQ`adapters.sql`:69-82, IMPL:1342-1348) and are read as not sent; `enable_change_history` of a view stops dbt and is refused; `partition_expiration_days` of a table without partitioning by time is sent (IMPL:1322-1323) and refused; `require_partition_filter` is sent only with `partition_by` (1315-1319) and read so; `grant_access_to` is used for views and materialized views only. No case of this kind was found for table, view and incremental. For snapshots `sql_header` and `require_partition_filter` are refused; for materialized views only the settings `OPTIONS` takes are read. No case was found there either.
+
+**Hooks with `transaction: false`, per kind.** Snapshot: every such hook refused, empty or not (`Dbt.snapshotHooks`). Seed: any hook refused. Materialized view: every such hook refused, the empty one included (`Dbt.outsideHookProblems`). Functions: any hook refused. Table, view, incremental: dbt never sends them; read as not sent, with the warning `hook_not_run`.
+
+**A hook that makes or drops the target.** dbt fills its cache before on-run-start and does not notice what a hook does. Samples with altered artifacts, `read` only (2026-12-28, not committed): an on-run-start hook that drops, or creates, the target; a pre-hook of the model that does so with its own table; a post-hook of another model that drops the target. **None is refused and none gives a warning**; all end with 0.
+
+- The model's own pre-hook: Flowtract writes the hook and then the job for the state at the start, which is what dbt does. After a drop the update fails in both. One exception: a pre-hook of a *view* model that drops a table of the same name. dbt still stops (F2); Flowtract takes the run as one that ends.
+- on-run-start and hooks of other nodes are outside the closure. Only the general premise covers them, that nothing outside the closure writes a table of it. It says nothing about *when* the state was looked up.
+- Proposed: the premise below speaks of the state **when the run starts, before every hook**. Also possible: a warning that names a project hook whose text can write the table of a dbt node (`Writer.writes` can tell).
+
+**Queries that only ask for columns** (snapshots, contracts, comparison of columns) are jobs of their own and can fail. They read the same query over the same tables as the job after them, and ask for no row; that they fail only where that job does is the reasoning the product already uses for contracts, not a theorem.
+
+**Proposed sentence for the report** (F2; dbt only, only where a node of the closure is a view): "If something stands under the name of this view when the run starts, before any hook, it is a view, or the run asks for a full refresh." It is a statement about what earlier runs left. For tables that keep their content it should be one sentence with what is said today about the declared partitioning and clustering. Not built: it needs a clause in `Setup.Means`, which is being changed elsewhere.
 
 ### Intended, and in the way of "equal up to white space"
 
@@ -101,16 +121,33 @@ The texts of `RawNode.jobs` are made to be analysed. Equality up to white space 
 | I6 | declarations added by Flowtract: the time span of a batch, the unknown flag about NULL keys | `windowDeclarations`, `nullsFlagDeclaration` |
 | I7 | not written: grants, queries for the columns of a contract, the view without the version, API drops, docs | head of `Script.lean` |
 
-## 4. Proposal for the definition and the theorem
+## 4. The definition and what is proved
 
-Implementer's proposal, not carried out.
+Implementer's work, not reviewed and not approved.
 
-1. `Whole/SentDbt.lean` states chapter 2 as a relation between the entries of the compile results, the facts about the warehouse and a list of steps; a step is a job with its text or an API call (drop, copy, load, description). Its facts are: what stood under the name when the cache was filled, whether that is replaceable, the columns at the moment they are asked, the flag, and the flag about NULL keys. A case dbt stops in is a list of steps and the mark that it stopped, so that the relation is total; the cases named above are "not covered".
-2. The theorem compares the **steps**, not the raw texts: hooks and headers up to `SameScript` (`Whole/Texts.lean`: the same tokens without white space, comments and closing semicolons, where a gap between two signs or beside `.`, `@`, `-` counts); every other difference gets a lemma of its own; I1 to I4 through one stated correspondence of a creation (same name, clauses, query, and the same set of options); I5 as a theorem about meaning with the premise about partitions that the report already shows; I7 as steps that change no row and no column.
-3. I3 can go away by writing `OPTIONS` as dbt does, in its order and also when empty. That changes texts people see and is therefore only proposed.
+**Definition** (`Whole/SentDbt.lean`; imports the JSON values of Flowtract and nothing else, so no function that plans or writes a statement). `Settings` is what dbt holds of a node, `World` what it finds in the warehouse, `Step` a job, a question, or a call that is no SQL. `sends` gives for every node and every state either a list of steps, with the reason if dbt stops itself, or the name of a case that is not covered: microbatch, partitioning by the time of ingestion, a materialized view over a table, a snapshot with a contract or a strategy of the project, and what `Settings.foreign` names (Python, Iceberg, functions, the view without the version).
+
+**Proved** (`Whole/SentDbtWritten.lean`), if the declaration Flowtract read and the settings of dbt say the same (`Agrees`, `SameSnapshot`), for both values of the flag about NULL keys:
+
+| what Flowtract writes | against dbt | theorem |
+|---|---|---|
+| the jobs that update an incremental model: append, merge, insert_overwrite dynamic and static, with and without comparison of the columns | the same jobs, statements and order, letter by letter, but for the `OPTIONS` of the intermediate table; the columns are those dbt lists | `update_written` |
+| the jobs that update a snapshot | the same, with the same exception and the same condition; the columns of the query and of `check_cols` are in the table | `SameSnapshot.jobs_written` |
+| the query that creates a snapshot | letter by letter | `SameSnapshot.creation_written` |
+| the statement that creates the table of a model | `SameText`, with one and the same `OPTIONS` clause in both; its parts are closed texts by hypothesis | `creation_written` |
+
+Also proved of the definition: over something that is no view and without full refresh, dbt sends nothing but the pre-hooks of a view model and stops (`view_stops`), otherwise it does not stop by itself (`view_goes_on`); an incremental model over a view makes the table (`incremental_over_view`).
+
+**Open.** The theorem asked for, "for every node the reader accepts", is **not** reached:
+
+1. When `Settings` are the settings of an entry of the manifest is not defined, and no theorem shows `Agrees` or `SameSnapshot` for what `Adapter.Dbt` reads. Until then the theorems speak of declarations, not of artifacts.
+2. No theorem from `DbtUpdate.jobs` to `RawNode.jobs` (hooks, joining the statements of a job).
+3. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1 (views; `Core.Stage` keeps a view as its query and not as a table), I3, I4, I5, the time span of I6, and I7.
+4. Seeds and materialized views are defined, not compared by a theorem.
 
 ## 5. What was not examined
 
 - Whether a contract column that differs from the query only in letter case is handled as dbt does (`columns_spec_ddl.sql`:59).
-- The texts of snapshots line by line, and materialized views beyond their hooks.
+- The statements that add, drop and change columns under `on_schema_change`: a step without its text.
+- What `translate` and `verify` answer for the samples of chapter 3: only `read` was run.
 - Anything a macro of a project overrides: an outside premise, as before.
