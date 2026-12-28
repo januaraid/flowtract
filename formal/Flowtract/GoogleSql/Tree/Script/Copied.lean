@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Both
-import Flowtract.GoogleSql.Tree.Script.Placed
+import Flowtract.GoogleSql.Tree.Script.Frames
 import Flowtract.GoogleSql.Tree.Script.Shared
 
 /-!

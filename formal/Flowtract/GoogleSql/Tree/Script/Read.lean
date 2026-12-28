@@ -14,6 +14,7 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
+import Flowtract.GoogleSql.Tree.Script.Placed
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Added
@@ -4060,6 +4061,14 @@ def Scope.innerB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
     | some b => f.innerB env env.withVariables checkDepth b (s.withCalls env m).2
     | none => f.handsOver
 
+/-- **Every call that is replaced, against its function** (`Script.Placed`).
+
+意味: 文の答え `m` の、置き換える関数の呼び出しのどれでも、置いた本体が、呼ばれる関数の本体の列の番号を付け替え、スクリプトが決めたタイムゾーンを書き入れただけのものであることの検査。文が
+作る関数では、書かれた本体に、置き換えた本体より大きい番号の列が無いことも見る。`s` は文の前に、`s'` は後に見えるもの。 -/
+def Scope.calledB (env : Env) (s s' : Scope) (m : Msg) : Bool :=
+  sitesB env checkDepth (s.withCalls env m).2 &&
+    s'.funs.all fun f => decide (f ∈ s.funs) || (functionBody? (s.withCalls env m).1).all fun b => decide (lastColumn b ≤ lastColumn f.body)
+
 /-! ## What a statement that may not run can change -/
 
 deriving instance DecidableEq for ScopeTemplate, Target, Saved
@@ -4141,6 +4150,12 @@ def unconfirmed (m : Msg) : String × String :=
       "an integer literal there; or EXECUTE IMMEDIATE with a parameter there whose value the script itself determines")
   else ("a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly", "values computed into variables of their own before the statement")
 
+/-- 意味: 関数の呼び出しに置いた本体を確かめられないときの、理由と、代わりの書き方。`zone` は、文の呼び出しに書き入れるタイムゾーンである。スクリプトが決めていないときと、関数を作る文では、書き入れるものは無く、番号の付け替えだけが確かめられていない。 -/
+def bodyUnclear (zone : Option ZoneSet) : String × String :=
+  match zone with
+  | none => ("a body in which Flowtract cannot confirm that it changed nothing but the numbers of the columns", "the expression of the body written in the place of the call")
+  | some _ => ("a body in which Flowtract cannot confirm that it wrote the time zone of SET @@time_zone into it correctly", "the time zone written in the body")
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ実行する文には、条件が付く（`Script.Item.behind`）。そのような文が、後の文の読み方を決めるもの（`Scope.Holds`）を変えるなら断る。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
@@ -4156,6 +4171,9 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
   if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
     notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
+  if s.calledB env x.2 (unplaced (s.placed it.sql m)) = false then
+    notCovered "a call of a function of the script" (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).1
+      (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).2
   if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
@@ -4407,6 +4425,7 @@ structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg
   closed : Script.closed (z.1.map Original.command) = true
   aimed : it.aimed s os = true
   inner : s.innerB env z.2 (unplaced (s.placed it.sql m)) = true
+  called : s.calledB env z.2 (unplaced (s.placed it.sql m)) = true
   follows : Script.Item.follows s os = true
   holds : it.gate ≠ none → s.Holds z.2
 
@@ -4450,10 +4469,11 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
   obtain ⟨c5, h⟩ := refuse_passed h
   obtain ⟨c6, h⟩ := refuse_passed h
   obtain ⟨c7, h⟩ := refuse_passed h
+  obtain ⟨c8, h⟩ := refuse_passed h
   exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
-    Bool.not_eq_false _ ▸ c6, fun hg => by
+    Bool.not_eq_false _ ▸ c6, Bool.not_eq_false _ ▸ c7, fun hg => by
       obtain ⟨g, hg⟩ := Option.ne_none_iff_exists'.1 hg
-      exact Scope.holdsB_ok (by simpa [hg] using c7)⟩, (Except.ok.inj h).symm⟩
+      exact Scope.holdsB_ok (by simpa [hg] using c8)⟩, (Except.ok.inj h).symm⟩
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
@@ -4557,6 +4577,109 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   | some b =>
     rw [h9] at h8
     exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
+
+/-- 意味: 残した呼び出し `sites` と、その定義 `ds` が、順に対応し、名前が互いに違い、どれも、見えていた関数 `fs` の呼び出しで、定義の意味が、その関数の意味（`CallSite.Means`）であること。 -/
+def SitesMean (env : Env) (fs : List ScopeFun) (zone : Option ZoneSet) (sites : List CallSite) (ds : List (String × FunDef)) : Prop :=
+  (ds.map (·.1)).Nodup ∧ ds.map (·.1) = sites.map (·.name) ∧ ∀ s ∈ sites, s.From fs zone ∧ ∃ d, (s.name, d) ∈ ds ∧ s.Means env d
+
+theorem sites_mean {env : Env} {n : Nat} {fs : List ScopeFun} {zone : Option ZoneSet} {sites : List CallSite} {ds : List (String × FunDef)} (h : sitesB env n sites = true)
+    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites ds := by
+  simp only [sitesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  have e : ds.map (·.1) = sites.map (·.name) := mapV_same (fun s x hx => by
+    unfold CallSite.definition at hx
+    obtain ⟨_, _, hx⟩ := bind_ok.1 hx
+    obtain ⟨_, _, hx⟩ := bind_ok.1 hx
+    cases hx; rfl) hd
+  refine ⟨e ▸ h.1, e, fun s hs => ⟨hf s hs, ?_⟩⟩
+  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.2 s hs)
+  obtain ⟨b, h3, h4⟩ := mapV_to hd s hs
+  rw [h1] at h4
+  cases h4
+  exact ⟨d, h3, h2⟩
+
+/-- **Every call of a function of the script that is replaced means what the function means.** `item_rewritten` says that the statement with the bodies put in permits what the statement with the
+calls permits, by the definitions `ds`; this says that each of these definitions is the body of the function, on parameters of the types that the arguments have, under the default time zone that
+the script set (`Meaning.under`). The calls are those that the rules of this specification replace; a function that the analyzer expands itself (an argument of ANY TYPE, a query in the body) is not among
+them. The body meant is `ScopeFun.body`: its TIMESTAMP constants were turned back into calls before (`Scope.placed`, `statedExpr`), which is no part of this theorem.
+
+題名: 読めた文の、スクリプトの関数の呼び出しで、この仕様の規則が置き換えるもののどれでも、置いた本体は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_called {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    ∃ os ds ws bs, it.original env s m = .ok (os, ds) ∧ it.behind s os = .ok ws ∧ s.rewritten x.2 it.hides ds ws bs = true ∧ x.1 = bs.map Original.command ∧
+      SitesMean env s.funs (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone) (s.withCalls env (unplaced (s.placed it.sql m))).2 ds := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  refine ⟨os, ds, ws, z.1, p.original, p.gated, ?_, rfl, ?_⟩
+  · have h1 := p.rewritten
+    unfold Scope.rewritten Scope.types at h1 ⊢
+    rwa [← Scope.unzoned_vars z.2] at h1
+  · have h1 := p.called
+    rw [Scope.calledB, Bool.and_eq_true] at h1
+    have h2 := p.original
+    unfold Script.Item.original at h2
+    obtain ⟨_, _, h2⟩ := bind_ok.1 h2
+    obtain ⟨_, h3, h2⟩ := bind_ok.1 h2
+    obtain ⟨_, h2⟩ := refuse_passed h2
+    cases h2
+    exact sites_mean h1.1 (keptCalls_from _ _ _ _) h3
+
+/-- The definition by which `item_inner` speaks of a new function is the one by which `item_called` speaks of its calls.
+
+題名: 読めた文が作った関数の本体は、後の呼び出しを述べる定義（`ScopeFun.written`）と同じ番号の引数の上で、書かれた本体と比べてある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `f` — 関数
+* `kept` — 書かれた本体 -/
+theorem item_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {f : ScopeFun} {kept : Msg} (h : it.read env s m = .ok x) (hf : f ∈ x.2.funs)
+    (hn : f ∉ s.funs) (hk : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept) : f.stated env (freeAfter kept f.body) f.body = f.written env := by
+  obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  have e : z.2.unzoned.funs = z.2.funs := by simp only [Scope.unzoned]; split <;> rfl
+  have h1 := p.called
+  rw [Scope.calledB, Bool.and_eq_true] at h1
+  have h2 := List.all_eq_true.1 h1.2 f (e ▸ hf)
+  rw [hk] at h2
+  simp only [Bool.or_eq_true, decide_eq_true_eq, hn, false_or, Option.all_some] at h2
+  unfold ScopeFun.written freeAfter
+  rw [Nat.max_eq_right h2]
+
+/-- **The two replacements together**, where the script has set no time zone: the calls inside the body of a function, when the function was made, and later the call of the function itself. Under a
+time zone they are proved one by one (`item_inner`, `item_called`) and not joined: that needs the fact that one more column, which nothing reads, changes no outcome of a body.
+
+題名: スクリプトがタイムゾーンを決めていないとき、関数の書かれたとおりの本体に許される結果は、どれも、後の呼び出しの代わりに置いた本体にも許される
+
+書かれたとおりの本体の中の呼び出しは、呼び出しのまま残り、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 関数を作る文の前に見えるもの
+* `it` — 関数を作る文
+* `m` — 解析器の答え
+* `x` — 関数を作る文がすることと、次の文の前に見えるもの
+* `kept` — 書かれた本体
+* `c` — 後の文の、関数の呼び出し
+* `d` — その呼び出しの代わりに置いた本体の定義 -/
+theorem item_inner_called {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {kept : Msg} {c : CallSite} {d : FunDef} (h : it.read env s m = .ok x)
+    (hf : c.fn ∈ x.2.funs) (hn : c.fn ∉ s.funs) (hk : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 = some kept) (hz : c.zone = none) (hd : c.Means env d) :
+    ∃ k ds, c.fn.stated env.withVariables (freeAfter kept c.fn.body) kept = .ok k ∧ mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2 = .ok ds ∧
+      ∀ (M : Meaning) (vs : List Core.Value) (res : Except Core.Err Core.Value), k.Ev (M.reading ⟨fun _ => none, ds⟩) vs res → d.Ev M vs res := by
+  unfold CallSite.Means at hd
+  rw [hz] at hd
+  obtain ⟨e, h1, h2⟩ := hd
+  rcases item_inner h hf hn with ⟨b, h3, h4⟩ | ⟨h3, -⟩
+  · rw [hk] at h3; cases h3
+    obtain ⟨k, ds, h5, h6, h7⟩ := h4 e ((item_written h hf hn hk).trans h1)
+    exact ⟨k, ds, h5, h6, fun M vs res hv => (h2 M vs res).2 (h7 M vs res hv)⟩
+  · rw [hk] at h3; cases h3
 
 /-- 題名: 条件か RAISE のために Flowtract が書いた文は、読めたなら、その役目のとおりの形の 1 つの文だと確かめてある
 

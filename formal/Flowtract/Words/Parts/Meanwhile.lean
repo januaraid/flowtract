@@ -4,7 +4,7 @@ import Flowtract.Words.Parts.Meta
 import Flowtract.Translate.Meanwhile
 
 /-!
-# Words for a run of the statements as they were read (`Translate.Meanwhile`, `Tree.Script.Placed`)
+# Words for a run of the statements as they were read (`Translate.Meanwhile`, `Tree.Script.Frames`)
 
 Each entry was written after reading its definition.
 -/

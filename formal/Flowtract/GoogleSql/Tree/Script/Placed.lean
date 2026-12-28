@@ -1,565 +1,361 @@
-import Flowtract.GoogleSql.Tree.Script.Fades
+import Flowtract.GoogleSql.Tree.RenumberCalls
+import Flowtract.GoogleSql.Tree.RenumberMean
+import Flowtract.GoogleSql.Tree.Script.Inner
+import Flowtract.GoogleSql.Tree.Script.UnderZone
 
 /-!
-# Flowtract.GoogleSql.Tree.Script.Placed — where the statements of a script are told that rows go
+# Flowtract.GoogleSql.Tree.Script.Placed — the body that stands for a call is the body of the function
 
-`Script.worn_ev` is about statements to which losses were added at given places. Here it is shown which places these are.
+The definition of a kept call (`CallSite`) has the body of the function with other column numbers, and with the time zone of the script written in. The function itself has a definition of its
+own, `ScopeFun.written`: the body as the function was made, read on its parameters. `CallSite.statedB` compares the two, for every call that is replaced, and refuses what it cannot confirm.
+The functions that the analyzer expands itself have no such call.
+`FunDef.ev_renumber`, `FunDef.zoned_named` and `FunDef.zoned_held` say what a yes means, `CallSite.stated_means` joins them: the call has the outcomes of the function on the values of the arguments, under the default time zone that the script set.
 
-* `withLoss_frames`, `withLoss_again`: what `withLoss` writes, once or for one table after another, is a list of such additions (`Frame`).
-* `Frame.timed`: whatever moments the written statements have, they are the moments of a run in which rows go (`Script.Worn`).
-* `Command.leaves_tracks`: `withLoss` knows the table whenever the script has made it or changed it, with the columns it has. So nothing is left out while the table is there.
+The other half, that the statement with the bodies put in means the statement with the calls, is `Script.Variables`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (Value Err SqlType Each World)
+open Proto (Msg Val)
+open Core (Value Err)
 
-/-- 意味: 読んだ文 1 つと、それに書き加えたもの。時点を除いて、`Block` と同じ。 -/
-structure Frame where
-  read : Command
-  within : List (List Fading)
-  after : List (Target × Fading)
+variable {M : Meaning}
 
-/-- 意味: 書き加えた後の文の並び。 -/
-def Frame.written (f : Frame) : List Command := f.read.lossyAll f.within :: f.after.map fun x => x.1.loseRows x.2
+/-! ## Definitions with other column numbers -/
 
-/-- 意味: `Block` から、時点を除いたもの。 -/
-def Block.frame (b : Block) : Frame := ⟨b.read, b.within, b.after.map fun x => (x.table, x.fading)⟩
+/-- 意味: 関数の定義の、引数と本体の列の番号を付け替えたもの。 -/
+def FunDef.renumber (π : Renumber) (d : FunDef) : FunDef := ⟨d.params.map (·.renumber π), d.type, d.body.renumber π⟩
 
-/-! ## What `withLoss` writes -/
-
-/-- 意味: 在るテーブル `now` が、期限 `e` で失いうる行。 -/
-def goes (e : Schema.Expiry) (now : Option Target) : List (Target × Fading) := (now.bind fun t => (t.fading e).map (t, ·)).toList
-
-theorem goes_written (e : Schema.Expiry) (now : Option Target) : (goes e now).map (fun x => x.1.loseRows x.2) = lossNow e now := by
-  cases now with
-  | none => rfl
-  | some t => simp only [goes, lossNow, Option.bind_some]; cases t.fading e <;> rfl
-
-/-- 意味: 読んだ文 `cs` に、`withLoss` が書き加えるもの。 -/
-def framesOf (es : List Fading) (e : Schema.Expiry) (n : String) : Option Target → List Command → List Frame
-  | _, [] => []
-  | now, c :: cs => ⟨c, [(now.bind (Target.fading e)).toList ++ es], if c.isBeside then [] else goes e (c.leaves n now)⟩ :: framesOf es e n (c.leaves n now) cs
-
-theorem framesOf_read {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) (now : Option Target), (framesOf es e n now cs).map (·.read) = cs
-  | [], _ => rfl
-  | c :: cs, now => by rw [framesOf, List.map_cons, framesOf_read cs]
-
-theorem withLoss_frames {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) (now : Option Target),
-    (framesOf es e n now cs).flatMap Frame.written = withLoss es e n now cs
-  | [], _ => rfl
-  | c :: cs, now => by
-    rw [framesOf, List.flatMap_cons, withLoss_frames cs, withLoss, Frame.written]
-    simp only [List.cons_append]
-    congr 2
-    split
-    · rfl
-    · exact goes_written ..
-
-/-- 意味: 行が消える前のテーブル `n` が `now` のとき、`x` の行が消えた後の `n`。 -/
-def goesOn (n : String) (now : Option Target) (x : Target × Fading) : Option Target := if x.1.name = n then some x.1 else now
-
-/-- 意味: すでに書き加えた DELETE のそれぞれの後に、テーブル `n` の消えうる行のことを、さらに書き加えたもの。 -/
-def between (e : Schema.Expiry) (n : String) : Option Target → List (Target × Fading) → List (Target × Fading)
-  | _, [] => []
-  | now, x :: xs => x :: (goes e (goesOn n now x) ++ between e n (goesOn n now x) xs)
-
-/-- 意味: すでに書き加えたものに、テーブル `n` の消えうる行のことを、さらに書き加えたもの。 -/
-def again (e : Schema.Expiry) (n : String) : Option Target → List Frame → List Frame
-  | _, [] => []
-  | now, f :: fs =>
-    ⟨f.read, f.within ++ [(now.bind (Target.fading e)).toList], (if f.read.isBeside then [] else goes e (f.read.leaves n now)) ++ between e n (f.read.leaves n now) f.after⟩ ::
-      again e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
-
-theorem again_read {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) (now : Option Target), (again e n now fs).map (·.read) = fs.map (·.read)
-  | [], _ => rfl
-  | f :: fs, now => by rw [again, List.map_cons, List.map_cons, again_read fs]
-
-theorem Command.lossyAll_beside (ess : List (List Fading)) (c : Command) : (c.lossyAll ess).isBeside = c.isBeside := c.lossyAll_ind fun es c => by
-  induction c with
-  | gated f c ih => exact ih
-  | _ => rfl
-
-theorem Command.lossyAll_leaves (ess : List (List Fading)) (c : Command) (n : String) (now : Option Target) : (c.lossyAll ess).leaves n now = c.leaves n now :=
-  c.lossyAll_ind (f := fun c => c.leaves n now) fun es c => by
-    have out : ∀ q : Stmt, (q.lossy es).output = q.output := fun q => by unfold Stmt.lossy; split <;> rfl
-    induction c with
-    | gated f c ih => exact ih
-    | create n m p q => simp only [Command.lossy, Command.leaves, out]
-    | _ => rfl
-
-theorem Target.loseRows_lossy (t : Target) (f : Fading) (es : List Fading) : (t.loseRows f).lossy es = t.loseRows f := by
-  have : (f.test t.cols false).rename (losses es) = f.test t.cols false := by
-    unfold Fading.test
-    split
-    · exact (Aging.cond_plain ..).1 _
-    · with_unfolding_all rfl
-  simp only [Target.loseRows, Command.lossy, Dml.lossy_eq, Dml.rename, this]
-
-theorem withLoss_append {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (a b : List Command) (now : Option Target),
-    withLoss es e n now (a ++ b) = withLoss es e n now a ++ withLoss es e n (a.foldl (fun now c => c.leaves n now) now) b
-  | [], _, _ => rfl
-  | c :: a, b, now => by simp only [List.cons_append, withLoss, withLoss_append a b, List.append_assoc, List.foldl_cons]
-
-theorem between_written {e : Schema.Expiry} {n : String} : ∀ (xs : List (Target × Fading)) (now : Option Target),
-    (between e n now xs).map (fun x => x.1.loseRows x.2) = withLoss [] e n now (xs.map fun x => x.1.loseRows x.2) ∧
-      (xs.map fun x => x.1.loseRows x.2).foldl (fun now c => c.leaves n now) now = xs.foldl (goesOn n) now
-  | [], _ => ⟨rfl, rfl⟩
-  | x :: xs, now => by
-    obtain ⟨h1, h2⟩ := between_written xs (goesOn n now x)
-    refine ⟨?_, h2⟩
-    rw [between, List.map_cons, List.map_append, goes_written, h1, List.map_cons, withLoss, Target.loseRows_lossy]
-    rfl
-
-/-- 題名: 書き加えた後の並びに、別のテーブルの消えうる行のことをさらに書き加えた並びも、読んだ文のそれぞれに書き加えたものである
+/-- 題名: 関数の定義の列の番号を付け替えても、引数の値に許される結果は変わらない
 
 変数:
-* `e` — 期限
-* `n` — さらに書き加えるテーブルの名前
-* `fs` — 読んだ文と、すでに書き加えたもの
-* `now` — 最初の文の前のテーブル -/
-theorem withLoss_again {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) (now : Option Target),
-    (again e n now fs).flatMap Frame.written = withLoss [] e n now (fs.flatMap Frame.written)
-  | [], _ => rfl
-  | f :: fs, now => by
-    obtain ⟨h1, h2⟩ := between_written (e := e) (n := n) f.after (f.read.leaves n now)
-    rw [again, List.flatMap_cons, List.flatMap_cons, withLoss_append, withLoss_again fs]
-    congr 1
-    · simp only [Frame.written, withLoss, Command.lossyAll_beside, Command.lossyAll_leaves, List.map_append, h1, List.append_nil]
-      congr 1
-      · simp only [Command.lossyAll, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      · congr 1
-        split
-        · rfl
-        · exact goes_written ..
-    · simp only [Frame.written, List.foldl_cons, Command.lossyAll_leaves, h2]
+* `π` — 番号の付け替え
+* `d` — 関数の定義
+* `vs` — 引数の値
+* `res` — 結果 -/
+theorem FunDef.ev_renumber (π : Renumber) (d : FunDef) (vs : List Value) (res : Except Err Value) : (d.renumber π).Ev M vs res ↔ d.Ev M vs res := by
+  have h := Expr.ev_renumber π M (.mk (fun _ _ => False) []) .empty (.of (d.params.map (·.id)) vs) d.body res
+  rw [of_renumber, empty_renumber, List.map_map] at h
+  simp only [FunDef.Ev, FunDef.renumber, List.length_map, List.map_map]
+  exact and_congr_right fun _ => h
 
-/-! ## The moments -/
+/-- 意味: 2 つの定義が同じであることの検査。`n` は、深さの上限。 -/
+def FunDef.sameB (n : Nat) (d e : FunDef) : Bool := decide (d.params = e.params) && decide (d.type = e.type) && Expr.same n d.body e.body
 
-section
-variable {D : Decls} {W : String → World} {S : String → Tables}
+theorem FunDef.sameB_eq {n : Nat} {d e : FunDef} (h : d.sameB n e = true) : d = e := by
+  simp only [FunDef.sameB, Bool.and_eq_true, decide_eq_true_eq] at h
+  cases d; cases e
+  simp only [FunDef.mk.injEq]
+  exact ⟨h.1.1, h.1.2, Expr.same_eq _ _ _ h.2⟩
 
-/-- 意味: 名前 `ms` に、時点 `W` の消えることを割り当てたもの。 -/
-def timedLosses (W : String → World) (ms : List String) (xs : List (Target × Fading)) : List Loss := (ms.zip xs).map fun p => ⟨W p.1, p.1, p.2.1, p.2.2⟩
+/-! ## Definitions under a time zone -/
 
-theorem timedLosses_written : ∀ {ms : List String} {xs : List (Target × Fading)}, ms.length = xs.length →
-    (timedLosses W ms xs).map (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (xs.map fun x => x.1.loseRows x.2) ∧
-      (timedLosses W ms xs).map (fun x => (x.table, x.fading)) = xs
-  | [], [], _ => ⟨rfl, rfl⟩
-  | m :: ms, x :: xs, h => by
-    obtain ⟨h1, h2⟩ := timedLosses_written (ms := ms) (xs := xs) (Nat.succ.inj h)
-    simp only [timedLosses, withMoment, List.zip_cons_cons, List.map_cons] at h1 h2 ⊢
-    exact ⟨by rw [h1]; rfl, by rw [h2]⟩
+/-- 意味: 書き入れたタイムゾーンの読み方。名前が文に書かれていれば定数、計算したものなら引数の列。 -/
+def ZoneSet.place : ZoneSet → ZoneAt
+  | .named z => .text z
+  | .held => .read false
 
-theorem withMoment_append {M : String → Meaning} {a b : List Command} : ∀ {ms : List String}, ms.length = (a ++ b).length →
-    withMoment S M ms (a ++ b) = withMoment S M (ms.take a.length) a ++ withMoment S M (ms.drop a.length) b := by
-  intro ms h
-  unfold withMoment
-  rw [← List.map_append, ← List.zip_append (by simp at h ⊢; omega), List.take_append_drop]
+/-- 意味: タイムゾーンの列 `zc` のうち、書き入れた定義の引数に残るもの。計算したタイムゾーンだけが残る。 -/
+def ZoneSet.handed (zc : Col) : ZoneSet → List Col
+  | .named _ => []
+  | .held => [zc]
 
-/-- **The moments of the written statements are moments of a run in which rows go.**
+/-- 意味: 定義 `d` が、最後の引数がタイムゾーンである定義 `e` の本体に、タイムゾーンを書き入れたものであること。名前が文に書かれていれば定数を書き入れ、最後の引数は無くなる。起点を省いた `TIMESTAMP_BUCKET` に起点を書き入れることは、`k` のときだけ認める。 -/
+def FunDef.zonedB (k : Bool) (n : Nat) (z : ZoneSet) (e d : FunDef) : Bool :=
+  match e.params.getLast? with
+  | none => false
+  | some zc => decide (e.type = d.type) && !(e.params.dropLast.any fun c => decide (c.id = zc.id)) &&
+    decide (d.params = e.params.dropLast ++ z.handed zc) &&
+    Expr.zonedB k zc n (.read false) z.place e.body d.body
 
-題名: 書き加えた後の文のそれぞれが、どの時点を持つとしても、その並びは、読んだ文を行い、その間に行が消える実行の、時点の付いた並びである
+/-- 意味: 定義の本体に、起点を省いた `TIMESTAMP_BUCKET` が無いこと。 -/
+def FunDef.noOrigin (d : FunDef) : Bool := d.body.noOrigin
 
-変数:
-* `D` — 解析木の宣言
-* `W` — 名前ごとの、実行の間に決まる値。時点を含む
-* `fs` — 読んだ文と、書き加えるもの
-* `ms` — 書き加えた後の文のそれぞれの名前 -/
-theorem Frame.timed : ∀ {fs : List Frame} {ms : List String}, ms.length = (fs.flatMap Frame.written).length →
-    ∃ bs : List Block, bs.map Block.frame = fs ∧ ∀ S : String → Tables, bs.flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
-  | [], ms, _ => ⟨[], rfl, fun _ => by unfold withMoment; simp⟩
-  | f :: fs, ms, h => by
-    rw [List.flatMap_cons] at h ⊢
-    obtain ⟨bs, h1, h2⟩ := Frame.timed (fs := fs) (ms := ms.drop f.written.length) (by simp at h ⊢; omega)
-    have h3 : (ms.take f.written.length).length = f.written.length := by simp at h ⊢; omega
-    cases h4 : ms.take f.written.length with
-    | nil => rw [h4] at h3; cases h3
-    | cons m ms1 =>
-      rw [h4] at h3
-      have h5 := fun S => timedLosses_written (D := D) (W := W) (S := S) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
-      refine ⟨⟨W m, m, f.read, f.within, timedLosses W ms1 f.after⟩ :: bs, by rw [List.map_cons, h1]; simp only [Block.frame, (h5 fun _ _ _ => True).2], fun S => ?_⟩
-      rw [withMoment_append h, ← h2 S, h4, List.flatMap_cons, Block.written]
-      simp only [(h5 S).1]
-      rfl
-end
+/-- Where the body has no such bucket, a yes of the check is one that writes no origin. -/
+theorem FunDef.zonedB_without {n : Nat} {z : ZoneSet} {e d : FunDef} {π : Renumber} (h : (e.renumber π).zonedB true n z d = true) (hn : e.noOrigin = true) :
+    (e.renumber π).zonedB false n z d = true := by
+  unfold FunDef.zonedB at h ⊢
+  split at h
+  · cases h
+  · rw [Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, (Tree.zonedB_without n).1 ((Expr.calls_renumber π _ e.body).trans hn) h.2⟩
 
-/-! ## Nothing is left out -/
-
-/-- **What makes an addition complete**, for the table `n` with the expiration `e`, whatever else was added.
-
-意味: 読んだ文のどれについても、(1) その前にテーブル `n` が在るなら（`now`）、その消えうる行が、走査で欠けていてもよいとされ、(2) その文が次の文の一部でなく、その後に `n` が在るなら、その消えうる行が消えることが、
-書き加えてあること。 -/
-def Trails (e : Schema.Expiry) (n : String) : Option Target → List Frame → Prop
-  | _, [] => True
-  | now, f :: fs => (∀ g, now.bind (Target.fading e) = some g → g ∈ f.within.flatten) ∧
-      (f.read.isBeside = false → ∀ x ∈ goes e (f.read.leaves n now), x ∈ f.after) ∧ Trails e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
-
-/-- 意味: `withLoss` が知っているテーブルの名前が、`n` であること。 -/
-def Calls (n : String) (now : Option Target) : Prop := ∀ t, now = some t → t.name = n
-
-theorem Calls.leaves {n : String} {now : Option Target} (h : Calls n now) (c : Command) : Calls n (c.leaves n now) := by
-  induction c with
-  | gated f c ih => exact ih
-  | dml t d => simp only [Command.leaves]; split; (intro u hu; cases hu; assumption); exact h
-  | create m mode p q | empty m mode p cs =>
-    simp only [Command.leaves]
-    split
-    · split
-      · exact h
-      · intro u hu; cases hu; rfl
-    · exact h
-  | drop m q => simp only [Command.leaves]; split; (intro u hu; cases hu); exact h
-  | _ => exact h
-
-theorem Calls.goes {n : String} {now : Option Target} (h : Calls n now) {e : Schema.Expiry} {x : Target × Fading} (hx : x ∈ goes e now) : now = some x.1 ∧ x.1.name = n ∧ x.1.fading e = some x.2 := by
-  cases now with
-  | none => cases hx
-  | some t =>
-    simp only [Tree.goes, Option.bind_some, Option.mem_toList, Option.map_eq_some_iff] at hx
-    obtain ⟨g, h1, rfl⟩ := hx
-    exact ⟨rfl, h t rfl, h1⟩
-
-theorem Calls.goesOn {n : String} {now : Option Target} (h : Calls n now) (x : Target × Fading) : Calls n (goesOn n now x) := by
-  unfold Tree.goesOn; split
-  · intro u hu; cases hu; assumption
-  · exact h
-
-theorem Calls.foldl {n : String} : ∀ (xs : List (Target × Fading)) {now : Option Target}, Calls n now → Calls n (xs.foldl (Tree.goesOn n) now)
-  | [], _, h => h
-  | x :: xs, _, h => Calls.foldl xs (h.goesOn x)
-
-/-- Rows that go change neither the columns nor whether the table is there. -/
-theorem goesOn_goes {n : String} {e : Schema.Expiry} {now : Option Target} (h : Calls n now) : (goes e now).foldl (goesOn n) now = now := by
-  cases now with
-  | none => rfl
-  | some t =>
-    simp only [goes, Option.bind_some]
-    cases t.fading e with
-    | none => rfl
-    | some g => simp only [Option.map_some, Option.toList_some, List.foldl_cons, List.foldl_nil, goesOn, h t rfl, ite_true]
-
-theorem goesOn_other {n m : String} {e : Schema.Expiry} {now now' : Option Target} (h : Calls n now) (hm : n ≠ m) : (goes e now).foldl (goesOn m) now' = now' := by
-  cases h1 : goes e now with
-  | nil => rfl
-  | cons x xs =>
-    have h2 : (goes e now).length ≤ 1 := by unfold goes; cases now.bind _ <;> simp
-    rw [h1] at h2
-    have : xs = [] := List.length_eq_zero_iff.1 (by simp at h2; exact List.length_eq_zero_iff.2 h2)
-    subst this
-    have h3 := (h.goes (e := e) (x := x) (h1 ▸ .head _)).2.1
-    simp only [List.foldl_cons, List.foldl_nil, goesOn, h3, ite_eq_right hm]
-
-theorem between_goesOn {n : String} {e : Schema.Expiry} : ∀ (xs : List (Target × Fading)) {now : Option Target}, Calls n now →
-    (between e n now xs).foldl (goesOn n) now = xs.foldl (goesOn n) now
-  | [], _, _ => rfl
-  | x :: xs, now, h => by
-    rw [between, List.foldl_cons, List.foldl_append, goesOn_goes (h.goesOn x), between_goesOn xs (h.goesOn x)]; rfl
-
-theorem between_other {n m : String} {e : Schema.Expiry} (hm : n ≠ m) : ∀ (xs : List (Target × Fading)) {now now' : Option Target}, Calls n now →
-    (between e n now xs).foldl (goesOn m) now' = xs.foldl (goesOn m) now'
-  | [], _, _, _ => rfl
-  | x :: xs, now, now', h => by
-    rw [between, List.foldl_cons, List.foldl_append, goesOn_other (h.goesOn x) hm, between_other hm xs (h.goesOn x)]; rfl
-
-theorem between_mem {n : String} {e : Schema.Expiry} {y : Target × Fading} : ∀ (xs : List (Target × Fading)) {now : Option Target}, y ∈ xs → y ∈ between e n now xs
-  | x :: xs, now, h => by
-    rcases List.mem_cons.1 h with rfl | h
-    · exact .head _
-    · exact .tail _ (List.mem_append_right _ (between_mem xs h))
-
-/-- 題名: `withLoss` は、テーブルが在ると知っているどの文の間にも、消えうる行のことを書き加える
-
-変数:
-* `es` — 読む走査で行が欠けていてもよいテーブル
-* `e` — 期限
-* `n` — テーブルの名前
-* `cs` — 読んだ文
-* `now` — 最初の文の前のテーブル -/
-theorem framesOf_follows {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) {now : Option Target}, Calls n now → Trails e n now (framesOf es e n now cs)
-  | [], _, _ => trivial
-  | c :: cs, now, h => by
-    refine ⟨fun g hg => by simp [hg], fun hb x hx => by simpa [hb] using hx, ?_⟩
-    have : ∀ b : Bool, (if b then [] else goes e (c.leaves n now)).foldl (goesOn n) (c.leaves n now) = c.leaves n now := by
-      intro b; cases b
-      · exact goesOn_goes (h.leaves c)
-      · rfl
-    simp only [this]
-    exact framesOf_follows cs (h.leaves c)
-
-theorem again_follows {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) {now : Option Target}, Calls n now → Trails e n now (again e n now fs)
-  | [], _, _ => trivial
-  | f :: fs, now, h => by
-    refine ⟨fun g hg => by simp [hg], fun hb x hx => by simp only [hb]; exact List.mem_append_left _ hx, ?_⟩
-    have : ∀ b : Bool, (if b then [] else goes e (f.read.leaves n now)).foldl (goesOn n) (f.read.leaves n now) = f.read.leaves n now := by
-      intro b; cases b
-      · exact goesOn_goes (h.leaves _)
-      · rfl
-    simp only [List.foldl_append, this, between_goesOn f.after (h.leaves _)]
-    exact again_follows fs ((h.leaves _).foldl _)
-
-/-- 題名: 別のテーブルのことをさらに書き加えても、すでに書き加えたものは、欠けない
-
-変数:
-* `e`、`n` — さらに書き加える期限と、テーブルの名前
-* `e'`、`m` — すでに書き加えた期限と、テーブルの名前
-* `fs` — 読んだ文と、すでに書き加えたもの -/
-theorem again_keeps {e e' : Schema.Expiry} {n m : String} (hm : n ≠ m) : ∀ (fs : List Frame) {now now' : Option Target}, Calls n now → Trails e' m now' fs →
-    Trails e' m now' (again e n now fs)
-  | [], _, _, _, _ => trivial
-  | f :: fs, now, now', h, ⟨h1, h2, h3⟩ => by
-    refine ⟨fun g hg => ?_, fun hb x hx => List.mem_append_right _ (between_mem _ (h2 hb x hx)), ?_⟩
-    · rw [List.flatten_append]; exact List.mem_append_left _ (h1 g hg)
-    · have : ∀ b : Bool, (if b then [] else goes e (f.read.leaves n now)).foldl (goesOn m) (f.read.leaves m now') = f.read.leaves m now' := by
-        intro b; cases b
-        · exact goesOn_other (h.leaves _) hm
-        · rfl
-      simp only [List.foldl_append, this, between_other hm f.after (h.leaves _)]
-      exact again_keeps hm fs ((h.leaves _).foldl _) h3
-
-/-- 意味: 文が、変数として `n` を設定すること。 -/
-def Command.assigns (n : String) : Command → Bool
-  | .set ns _ => ns.contains n
-  | .gated _ c => c.assigns n
-  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ | .query .. => false
-
-/-- **What `withLoss` knows of a table is what the script did to it.**
-
-意味: スクリプトの文がテーブル `n` に行を残していれば（状態 `st`）、`now` は、そのテーブルを、残した行の列の型で知っている。文が `n` を消していれば、`now` は「なし」。`now` がテーブルを知っているなら、`n` は確かに在る。 -/
-structure Tracks (E : String → Option Bool) (n : String) (now : Option Target) (st : State) : Prop where
-  made : ∀ rows, st.lookup n = some (some rows) → ∃ t, now = some t ∧ ∀ r ∈ rows, Core.Row.write r t.types = some r
-  gone : st.lookup n = some none → now = none
-  there : ∀ t, now = some t → ∀ p, st.has E n p = some true
-
-theorem tracks_start {E : String → Option Bool} {n : String} {now : Option Target} (h : ∀ t, now = some t → E n = some true) : Tracks E n now [] :=
-  ⟨nofun, nofun, fun t ht p => by simp only [State.has, List.lookup]; rw [h t ht]; rfl⟩
-
-section
-variable {M : Meaning} {E : String → Option Bool} {T : Tables} {st st' : State} {n : String} {now : Option Target}
-
-theorem Command.leaves_types {c : Command} (hc : c.sound = true) (ha : c.assigns n = false) (hr : ∀ m p, c.creates = some (m, .keep, p) → m = n → now = none) :
-    ∀ k ∈ c.writes.zip c.types, k.1 = n → ∃ t, c.leaves n now = some t ∧ t.types = k.2 := by
-  induction c with
-  | gated f c ih =>
-    simp only [Command.sound, Bool.and_eq_true] at hc
-    refine ih hc.1 ha fun m p h => ?_
-    cases c <;> first | (cases h; done) | exact absurd hc.2 (by simp [Command.kept])
-  | dml t d => intro k hk h; cases List.mem_singleton.1 hk; exact ⟨t, by simp only [Command.leaves]; exact ite_eq_left h, rfl⟩
-  | create m mode p q =>
-    intro k hk h
-    cases List.mem_singleton.1 hk
-    have h2 : (decide (mode = .keep) && now.isSome) = false := by
-      by_cases hm : mode = .keep
-      · subst hm; rw [hr m p rfl h]; rfl
-      · simp [hm]
-    refine ⟨_, by simp only [Command.leaves, ite_eq_left h, h2]; rfl, ?_⟩
-    simp only [Target.types, fresh_types, Stmt.types, List.filterMap_map]
-    rfl
-  | empty m mode p cs =>
-    intro k hk h
-    cases List.mem_singleton.1 hk
-    have h2 : (decide (mode = .keep) && now.isSome) = false := by
-      by_cases hm : mode = .keep
-      · subst hm; rw [hr m p rfl h]; rfl
-      · simp [hm]
-    refine ⟨_, by simp only [Command.leaves, ite_eq_left h, h2]; rfl, ?_⟩
-    simp only [Target.types, fresh_types]
-  | drop | assert | query => intro k hk; cases hk
-  | set ns q =>
-    intro k hk h
-    have := (List.of_mem_zip hk).1
-    simp only [Command.assigns, List.contains_eq_mem, decide_eq_false_iff_not] at ha
-    exact absurd (h ▸ this) ha
-
-theorem Command.leaves_apart {c : Command} (hw : n ∉ c.writes) (hd : n ∉ c.dropped) : c.leaves n now = now := by
-  induction c with
-  | gated f c ih => exact ih hw hd
-  | dml t d => simp only [Command.leaves]; exact ite_eq_right fun h => hw (by simp [Command.writes, h])
-  | create m mode p q | empty m mode p cs => simp only [Command.leaves]; exact ite_eq_right fun h => hw (by simp [Command.writes, h])
-  | drop m q => simp only [Command.leaves]; exact ite_eq_right fun h => hd (by simp [Command.dropped, h])
-  | _ => rfl
-
-/-- 題名: 文 1 つの後も、`withLoss` は、スクリプトが残したテーブルを、その列の型で知っている
-
-変数の名前と、テーブル `n` の名前は違うとする（`ha`）。`IF NOT EXISTS` の付いた CREATE TABLE では、テーブルが在るかどうかが分かっているとする（`hk`）。変換は、分からないものを断る。
-
-変数:
-* `c` — 文。`hc`: 翻訳できる形である
-* `now` — 文の前に知っているテーブル
-* `st`、`st'` — 文の前と後の状態 -/
-theorem Command.leaves_tracks {c : Command} (hc : c.sound = true) (ha : c.assigns n = false) (hk : ∀ p, c.creates = some (n, .keep, p) → st.has E n p ≠ none)
-    (h : Step.Ev M E T st c (.ok st')) (ht : Tracks E n now st) : Tracks E n (c.leaves n now) st' := by
-  cases h with
-  | run h1 h2 =>
-    rename_i rs
-    obtain ⟨ks, k1, k2, k3, k4⟩ := command_typed hc h2 (names := c.writes) rfl
-    have e1 : c.writes.zip (rs.map some) = ks.map fun k => (k.1, some k.2.2) := by rw [← k1, ← k3, List.map_map, List.zip_map']; rfl
-    have e2 : c.writes.zip c.types = ks.map fun k => (k.1, k.2.1) := by rw [← k1, ← k2, List.zip_map']
-    have l1 := lookup_map_append (f := fun k : String × List SqlType × List (List Value) => some k.2.2) (g := (·.1)) (n := n) (l := st) (ks := ks)
-    rw [← e1] at l1
-    cases h3 : ks.find? (fun k => k.1 = n) with
-    | some k =>
-      have h4 := List.mem_of_find?_eq_some h3
-      have h5 : k.1 = n := by simpa using List.find?_some h3
-      obtain ⟨t, h6, h7⟩ := Command.leaves_types (n := n) (now := now) hc ha (fun m p h hm => by
-        cases h8 : now with
-        | none => rfl
-        | some t =>
-          have h9 := (runs_iff (c := c) (E := E) (st := st) (fun n q he => by subst he; exact h1)).1 h1 _ _ _ h
-          rcases h9 with h9 | h9
-          · cases h9
-          · exact absurd (hm ▸ ht.there t h8 p) h9) (k.1, k.2.1) (e2 ▸ List.mem_map_of_mem h4) h5
-      rw [h3] at l1
-      exact ⟨fun rows hr => by rw [l1] at hr; cases hr; exact ⟨t, h6, by rw [h7]; exact k4 k h4⟩, fun hr => (by rw [l1] at hr; cases hr),
-        fun _ _ p => by simp only [State.has, l1, Option.isSome_some]⟩
-    | none =>
-      have h4 : n ∉ c.writes := fun h => by
-        rw [← k1] at h
-        obtain ⟨k, h5, h6⟩ := List.mem_map.1 h
-        simpa [h6] using List.find?_eq_none.1 h3 k h5
-      have h5 : n ∉ c.dropped := fun h => by
-        cases c with
-        | drop => exact h1
-        | gated f c =>
-          simp only [Command.sound, Bool.and_eq_true] at hc
-          cases c <;> first | (cases h; done) | exact absurd hc.2 (by simp [Command.kept])
-        | _ => cases h
-      rw [h3] at l1
-      replace l1 : (c.writes.zip (rs.map some) ++ st).lookup n = st.lookup n := l1
-      rw [Command.leaves_apart h4 h5]
-      exact ⟨fun rows hr => ht.made rows (l1 ▸ hr), fun hr => ht.gone (l1 ▸ hr), fun t h p => by have := ht.there t h p; simp only [State.has, l1] at this ⊢; exact this⟩
-  | keep h1 h2 =>
-    rename_i m p
-    by_cases hm : m = n
-    · subst hm
-      have go : Tracks E m (if now.isSome then now else c.leaves m now) st := by
-        cases h3 : now with
-        | some t => rw [h3] at ht; exact ht
-        | none =>
-          rw [h3] at ht
-          have h5 : st.has E m p = some true := by
-            cases h6 : st.has E m p with
-            | none => exact absurd h6 (hk p h1)
-            | some b => cases b with | true => rfl | false => exact absurd h6 h2
-          refine ⟨fun rows h => (by obtain ⟨t, h4, _⟩ := ht.made rows h; cases h4), fun h => ?_, fun _ _ p' => ?_⟩
-          · simp only [State.has, h, Option.isSome_none] at h2
-            exact absurd rfl h2
-          · unfold State.has at h5 ⊢
-            split at h5 <;> rename_i h7
-            · exact h5
-            · cases h8 : E m with
-              | none => rw [h8] at h5; cases p <;> cases h5
-              | some b => rw [h8] at h5; exact h5
-      cases c <;> cases h1
-      all_goals
-        cases h3 : now with
-        | some t => rw [h3] at go; simpa [Command.leaves] using go
-        | none => rw [h3] at go; exact go
-    · rw [Command.leaves_apart]
-      · exact ht
-      · cases c <;> cases h1 <;> simpa [Command.writes] using fun h => hm h.symm
-      · cases c <;> cases h1 <;> exact nofun
-  | drop h1 =>
-    rename_i m q
-    simp only [Command.leaves]
-    by_cases hm : m = n
-    · subst hm
-      rw [ite_eq_left rfl]
-      exact ⟨fun rows h => by simp [List.lookup] at h, fun _ => rfl, nofun⟩
-    · rw [ite_eq_right hm]
-      have : ((m, none) :: st).lookup n = st.lookup n := by rw [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm hm)]
-      exact ⟨fun rows hr => ht.made rows (this ▸ hr), fun hr => ht.gone (this ▸ hr), fun t h p => by have := ht.there t h p; simp only [State.has, ‹List.lookup n _ = _›] at this ⊢; exact this⟩
-end
-
-section
-variable {D : Decls} {E : String → Option Bool} {S : String → Tables} {st st1 : State} {n : String} {e : Schema.Expiry}
-
-theorem Losses.tracks {xs : List Loss} (h : Losses D S st xs st1) : ∀ {now : Option Target}, Tracks E n now st →
-    Tracks E n ((xs.map fun x => (x.table, x.fading)).foldl (goesOn n) now) st1 := by
-  induction h with
-  | nil => intro now h; exact h
-  | @cons st x xs rows st' h1 _ ih =>
-    intro now ht
-    rw [List.map_cons, List.foldl_cons]
-    refine ih ?_
-    unfold goesOn
-    split
-    · rename_i hn
-      have hn : x.table.name = n := hn
-      subst hn
-      have : ((x.table.name, some rows) :: st).lookup x.table.name = some (some rows) := by simp [List.lookup]
-      refine ⟨fun r hr => ?_, fun hr => (by rw [this] at hr; cases hr), fun _ _ p => by simp only [State.has, this, Option.isSome_some]⟩
-      rw [this] at hr; cases hr
-      obtain ⟨_, _, _, _, _, _, h5⟩ := h1
-      exact ⟨_, rfl, h5⟩
-    · rename_i hn
-      have : ((x.table.name, some rows) :: st).lookup n = st.lookup n := by rw [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm hn)]
-      exact ⟨fun rows hr => ht.made rows (this ▸ hr), fun hr => ht.gone (this ▸ hr), fun t h p => by
-        have h2 := ht.there t h p; simp only [State.has, this] at h2 ⊢; exact h2⟩
-
-/-- **Nothing is left out**: wherever the script has made or changed the table, every scan of the next statement is told that rows can be missing, and after every statement they can go.
-
-題名: 行が期限で消えるテーブルをスクリプトが作るか変えた後では、そのテーブルを読む走査のどれでも、また、文のどの間と最後の文の後でも、消えうる行が消えることが、書き加えてある
-
-`b` は、実行のどこかで行う文、`st1` はその前の状態、`st2` はその文の直後の状態。結論の 1 つ目は、`b` の前に行があるときの、`b` の走査について、2 つ目は、`b` の後に行があるときの、`b` の直後についてである。
-次の文の一部である計算（`Command.isBeside`）の直後には書き加えない。1 つの文だからである。
-
-述べていないこと: スクリプトがまだ作っても変えてもいないテーブルについて。最初の文の前から在ると分かっているテーブル（`now`）には、`Trails` が、最初の文から書き加えることを言う。
-
-変数:
-* `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
-* `E` — スクリプトの前にテーブルが在るかどうかについて、分かっていること
-* `S` — 文ごとの、スクリプトの前のテーブルの内容
-* `n` — テーブルの名前。例: `p.mart.events`
-* `e` — その期限
-* `now` — 最初の文の前のテーブル
-* `bs`、`b`、`rest` — 読んだ文と、書き加えたもの。`hf`: 書き加えるものは `withLoss` のとおりである
-* `hc` — 書き加えた文は、翻訳できる形である
-* `ha` — `n` は変数の名前でない
-* `hk` — `IF NOT EXISTS` の付いた CREATE TABLE では、テーブルが在るかどうかが分かっている -/
-theorem placed_complete (hD : Aging.Free D) {b : Block} {rest : List Block} {st2 : State} : ∀ {bs : List Block} {st : State} {now : Option Target},
-    Calls n now → Trails e n now ((bs ++ b :: rest).map Block.frame) → Tracks E n now st →
-    (hc : ∀ x ∈ bs ++ [b], (x.read.lossyAll x.within).sound = true) → (ha : ∀ x ∈ bs ++ [b], x.read.assigns n = false) →
-    (hk : ∀ pre x post s, bs ++ [b] = pre ++ x :: post → Script.Worn D E S st pre (s, none) → ∀ p, x.read.creates = some (n, .keep, p) → s.has E n p ≠ none) →
-    Script.Worn D E S st bs (st1, none) → Step.Worn D E S st1 b (.ok st2) →
-    (∀ rows, st1.lookup n = some (some rows) → ∃ t : Target, t.name = n ∧ (∀ r ∈ rows, Core.Row.write r t.types = some r) ∧ ∀ g, t.fading e = some g → g ∈ b.within.flatten) ∧
-      (b.read.isBeside = false → ∀ rows, st2.lookup n = some (some rows) →
-        ∃ t : Target, t.name = n ∧ (∀ r ∈ rows, Core.Row.write r t.types = some r) ∧ ∀ g, t.fading e = some g → ∃ x ∈ b.after, x.table = t ∧ x.fading = g) := by
-  have one : ∀ {x : Block} {s s' : State} {now}, (x.read.lossyAll x.within).sound = true → x.read.assigns n = false → (∀ p, x.read.creates = some (n, .keep, p) → s.has E n p ≠ none) →
-      Step.Worn D E S s x (.ok s') → Tracks E n now s → Tracks E n (x.read.leaves n now) s' := by
-    intro x s s' now h1 h2 h3 h4 h5
-    have h2' : (x.read.lossyAll x.within).assigns n = false := by
-      rw [Command.lossyAll_ind (f := fun c => c.assigns n) fun es c => ?_]
-      · exact h2
-      · induction c with
-        | gated f c ih => exact ih
-        | _ => rfl
-    have := Command.leaves_tracks h1 h2' (fun p h => h3 p ((Command.lossyAll_creates _).symm.trans h)) (Step.worn_ev hD h4) h5
-    rwa [Command.lossyAll_leaves] at this
-  intro bs
-  induction bs with
+theorem of_last {ids : List ColId} {i : ColId} : ∀ {vs : List Value} {v : Value}, vs.length = ids.length → i ∉ ids →
+    Asn.of (ids ++ [i]) (vs ++ [v]) i = some v ∧ ∀ j, j ≠ i → Asn.of (ids ++ [i]) (vs ++ [v]) j = Asn.of ids vs j := by
+  induction ids with
   | nil =>
-    intro st now hn hf ht hc ha hk h1 h2
-    cases h1
-    obtain ⟨f1, f2, -⟩ := hf
-    have ht2 := one (hc b (.head _)) (ha b (.head _)) (hk [] b [] _ rfl .done) h2 ht
-    refine ⟨fun rows hr => ?_, fun hb rows hr => ?_⟩
-    · obtain ⟨t, h3, h4⟩ := ht.made rows hr
-      exact ⟨t, hn t h3, h4, fun g hg => f1 g (by rw [h3]; exact hg)⟩
-    · obtain ⟨t, h3, h4⟩ := ht2.made rows hr
-      refine ⟨t, hn.leaves _ t h3, h4, fun g hg => ?_⟩
-      have h5 := f2 hb (t, g) (by show _ ∈ goes e (b.read.leaves n now); rw [h3]; simp [goes, hg])
-      obtain ⟨x, h6, h7⟩ := List.mem_map.1 h5
-      cases h7
-      exact ⟨x, h6, rfl, rfl⟩
-  | cons x bs ih =>
-    intro st now hn hf ht hc ha hk h1 h2
-    cases h1 with
-    | next h3 h4 h5 =>
-      obtain ⟨-, -, f3⟩ := hf
-      have h6 := one (hc x (.head _)) (ha x (.head _)) (hk [] x _ _ rfl .done) h3 ht
-      exact ih ((hn.leaves _).foldl _) f3 (h4.tracks h6) (fun y h => hc y (.tail _ h)) (fun y h => ha y (.tail _ h))
-        (fun pre y post s h7 h8 => hk (x :: pre) y post s (by rw [List.cons_append, h7]; rfl) (.next h3 h4 h8)) h5 h2
+    intro vs v h _
+    cases vs with
+    | nil => exact ⟨by simp [Asn.of], fun j hj => by simp [Asn.of, hj]⟩
+    | cons => cases h
+  | cons k ks ih =>
+    intro vs v h hi
+    cases vs with
+    | nil => cases h
+    | cons u us =>
+      rw [List.mem_cons, not_or] at hi
+      obtain ⟨h1, h2⟩ := ih (v := v) (Nat.succ.inj h) hi.2
+      refine ⟨by simp only [List.cons_append, Asn.of, hi.1, ite_false, h1], fun j hj => ?_⟩
+      simp only [List.cons_append, Asn.of]
+      split
+      · rfl
+      · exact h2 j hj
+
+theorem FunDef.zonedB_split {k : Bool} {n : Nat} {z : ZoneSet} {e d : FunDef} (h : e.zonedB k n z d = true) : ∃ cs zc, e.params = cs ++ [zc] ∧ zc.id ∉ cs.map (·.id) ∧
+    d.params = cs ++ z.handed zc ∧
+    Expr.zonedB k zc n (.read false) z.place e.body d.body = true := by
+  unfold FunDef.zonedB at h
+  split at h
+  · cases h
+  · rename_i zc hz
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.any_eq_false] at h
+    have hs : e.params.dropLast ++ [zc] = e.params := by
+      obtain ⟨ys, hy⟩ := List.getLast?_eq_some_iff.1 hz
+      rw [hy, List.dropLast_concat]
+    refine ⟨e.params.dropLast, zc, hs.symm, fun hm => ?_, h.1.2, h.2⟩
+    obtain ⟨c, hc, h1⟩ := List.mem_map.1 hm
+    exact h.1.1.2 c hc h1
+
+/-- 題名: 名前の分かるタイムゾーンを書き入れた本体に許される結果は、それを既定のタイムゾーンとしたときの、書かれたとおりの本体に許される結果である
+
+変数:
+* `k` — 起点を省いた TIMESTAMP_BUCKET を認めるかどうか
+* `n` — 検査の深さの上限
+* `z` — タイムゾーンの名前
+* `e` — 書かれたとおりの本体の定義。最後の引数は、既定のタイムゾーン
+* `d` — 書き入れた定義
+* `vs` — 引数の値
+* `res` — 結果 -/
+theorem FunDef.zoned_named {k : Bool} {n : Nat} {z : String} {e d : FunDef} (h : e.zonedB k n (.named z) d = true) (vs : List Value) (res : Except Err Value) :
+    (e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res → d.Ev M vs res) ∧
+      (M.PlainCasts ∧ (k = true → M.OriginHolds (some (.str z))) → d.Ev M vs res → e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res) := by
+  obtain ⟨cs, zc, h1, h2, h3, h4⟩ := FunDef.zonedB_split h
+  simp only [ZoneSet.handed, ZoneSet.place, List.append_nil] at h3 h4
+  have hr (hl : vs.length = cs.length) : ZoneRows zc (some (.str z)) (.read false) (.text z) .empty (.of (e.params.map (·.id)) (vs ++ [some (.str z)])) .empty (.of (d.params.map (·.id)) vs) := by
+    obtain ⟨h5, h6⟩ := of_last (vs := vs) (v := some (.str z)) (by rw [List.length_map]; exact hl) h2
+    rw [h1, h3, List.map_append]
+    exact ⟨fun _ _ => rfl, fun i hi => (h6 i hi).symm, h5, rfl⟩
+  constructor
+  · rintro ⟨hl, hv⟩
+    have hl' : vs.length = cs.length := by rw [h1] at hl; simpa using hl
+    exact ⟨h3 ▸ hl', (((zonedB_both n).1 _ _ (hr hl') h4).1).ev hv⟩
+  · rintro hM ⟨hl, hv⟩
+    rw [h3] at hl
+    exact ⟨by rw [h1]; simp [hl], (((zonedB_both n).1 _ _ (hr hl) h4).2 hM).ev hv⟩
+
+/-- 題名: スクリプトが計算したタイムゾーンを引数として渡す本体に許される結果は、その値を既定のタイムゾーンとしたときの、書かれたとおりの本体に許される結果である
+
+変数:
+* `k` — 起点を省いた TIMESTAMP_BUCKET を認めるかどうか
+* `n` — 検査の深さの上限
+* `e` — 書かれたとおりの本体の定義。最後の引数は、既定のタイムゾーン
+* `d` — タイムゾーンを読むように書き直した定義
+* `vs` — 引数の値
+* `v` — タイムゾーンの値
+* `res` — 結果 -/
+theorem FunDef.zoned_held {k : Bool} {n : Nat} {e d : FunDef} (h : e.zonedB k n .held d = true) (vs : List Value) (v : Value) (hl : vs.length + 1 = e.params.length)
+    (res : Except Err Value) :
+    (e.Ev (M.under v) (vs ++ [v]) res → d.Ev M (vs ++ [v]) res) ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → d.Ev M (vs ++ [v]) res → e.Ev (M.under v) (vs ++ [v]) res) := by
+  obtain ⟨cs, zc, h1, h2, h3, h4⟩ := FunDef.zonedB_split h
+  simp only [ZoneSet.handed, ZoneSet.place] at h3 h4
+  have hl' : vs.length = cs.length := by rw [h1] at hl; simpa using hl
+  have hr : ZoneRows zc v (.read false) (.read false) .empty (.of (e.params.map (·.id)) (vs ++ [v])) .empty (.of (d.params.map (·.id)) (vs ++ [v])) := by
+    have h5 := (of_last (vs := vs) (v := v) (by rw [List.length_map]; exact hl') h2).1
+    rw [h1, h3, List.map_append]
+    exact ⟨fun _ _ => rfl, fun _ _ => rfl, h5, h5⟩
+  have hp : d.params = e.params := h3.trans h1.symm
+  exact ⟨fun hv => ⟨hp ▸ hv.1, (((zonedB_both n).1 _ _ hr h4).1).ev hv.2⟩, fun hM hv => ⟨hp ▸ hv.1, (((zonedB_both n).1 _ _ hr h4).2 hM).ev hv.2⟩⟩
+
+/-! ## The definition of a function, and of a call of it -/
+
+/-- 意味: 式の中の、既定のタイムゾーンを読む所（`@@time_zone`）を、式 `z` に置き換えたもの。 -/
+def zoneRead (z : Msg) (m : Msg) : Msg :=
+  mapUnless (fun _ => false) (fun m => match m with
+    | .mk "googlesql.AnyResolvedExprProto" [("resolved_system_variable_node", [.msg (.mk "googlesql.ResolvedSystemVariableProto" _)])] => z
+    | _ => m) m
+
+/-- 意味: スクリプトの関数の定義。作ったときの本体を、引数の列の上で読んだもの。引数の列の番号は、本体の番号のすぐ後から始まる。 -/
+def ScopeFun.written (env : Env) (f : ScopeFun) : V FunDef := f.stated env (lastColumn f.body + 1) f.body
+
+/-- 意味: `ScopeFun.written` と同じ定義に、既定のタイムゾーンを、最後の引数として加えたもの。本体の `@@time_zone` は、その引数を読む。 -/
+def ScopeFun.writtenIn (env : Env) (f : ScopeFun) : V FunDef := do
+  let text := ty.write (.simple "STRING")
+  let col := argumentColumn (lastColumn f.body + 1 + f.params.length) "zone" text
+  let zc ← colRule.parse col
+  let d ← f.stated env (lastColumn f.body + 1) (zoneRead (columnRead col text) f.body)
+  .ok { d with params := d.params ++ [zc] }
+
+/-- The invented number of the output of a `WITH` is at most a little above those of the variables, so 1,000 numbers are kept free for them. If they were not enough, the comparison would fail.
+
+意味: 本体の列の番号を `k` だけ進める付け替え。本体に現れない、ずっと後の番号が、空いた所に来る。 -/
+def ScopeFun.moved (f : ScopeFun) (k : Nat) : Renumber :=
+  .turn 0 (lastColumn f.body + f.params.length + 1000) (lastColumn f.body + f.params.length + 1000 + k) (Nat.zero_le _) (Nat.le_add_right ..)
+
+/-- **The body of one replaced call, against the function.**
+
+意味: 残した呼び出し `s` の定義が、呼ばれる関数の定義の、列の番号を付け替え、スクリプトが決めたタイムゾーンを書き入れただけのものであることの検査。 -/
+def CallSite.statedB (env : Env) (n : Nat) (s : CallSite) : Bool :=
+  match s.definition env with
+  | .error _ => false
+  | .ok (_, d) => match s.zone with
+    | none => match s.fn.written env with
+      | .ok e => (e.renumber (s.fn.moved s.shift)).sameB n d
+      | .error _ => false
+    | some z => match s.fn.writtenIn env with
+      | .ok e => (e.renumber (s.fn.moved s.shift)).zonedB true n z d
+      | .error _ => false
+
+/-- **What a replaced call means.**
+
+意味: 残した呼び出し `s` の定義 `d` の意味が、呼ばれる関数の意味であること。引数の値に許される結果は、スクリプトがタイムゾーンを決めていなければ、関数の定義に許される結果である。
+決めていれば、それを既定のタイムゾーンとしたときの、関数の定義に許される結果である。計算したタイムゾーンは、呼び出しの最後の引数である。逆の向きは、型の変換の代わりになる関数が値だけで決まる意味 `M` で成り立つ。
+それには、本体に起点を省いた `TIMESTAMP_BUCKET` が無いか、起点の計算が失敗しない（`Meaning.OriginHolds`）ことも要る。 -/
+def CallSite.Means (env : Env) (s : CallSite) (d : FunDef) : Prop :=
+  match s.zone with
+  | none => ∃ e, s.fn.written env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (res : Except Err Value), d.Ev M vs res ↔ e.Ev M vs res
+  | some (.named z) => ∃ e, s.fn.writtenIn env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (res : Except Err Value),
+      (e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res → d.Ev M vs res) ∧
+        (M.PlainCasts → (M.OriginHolds (some (.str z)) ∨ e.noOrigin = true) → d.Ev M vs res → e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res)
+  | some .held => ∃ e, s.fn.writtenIn env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (v : Value) (res : Except Err Value), vs.length + 1 = e.params.length →
+      (e.Ev (M.under v) (vs ++ [v]) res → d.Ev M (vs ++ [v]) res) ∧
+        (M.PlainCasts → (M.OriginHolds v ∨ e.noOrigin = true) → d.Ev M (vs ++ [v]) res → e.Ev (M.under v) (vs ++ [v]) res)
+
+/-- 題名: 検査を通った呼び出しの定義は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+
+変数:
+* `env` — 本体を読むときに尋ねること
+* `n` — 検査の深さの上限
+* `s` — 残した呼び出し -/
+theorem CallSite.stated_means {env : Env} {n : Nat} {s : CallSite} (h : s.statedB env n = true) : ∃ d, s.definition env = .ok (s.name, d) ∧ s.Means env d := by
+  unfold CallSite.statedB at h
+  split at h
+  · cases h
+  · rename_i nm d hd
+    have hn : nm = s.name := by
+      unfold CallSite.definition at hd
+      obtain ⟨_, _, hd⟩ := bind_ok.1 hd
+      obtain ⟨_, _, hd⟩ := bind_ok.1 hd
+      cases hd; rfl
+    subst hn
+    refine ⟨d, hd, ?_⟩
+    unfold CallSite.Means
+    split at h
+    · rename_i hz
+      rw [hz]
+      split at h
+      · rename_i e he
+        exact ⟨e, he, fun M vs res => by rw [← FunDef.sameB_eq h]; exact FunDef.ev_renumber ..⟩
+      · cases h
+    · rename_i z hz
+      rw [hz]
+      split at h
+      · rename_i e he
+        cases z with
+        | named z =>
+          refine ⟨e, he, fun M vs res => ?_⟩
+          have h1 := FunDef.zoned_named (M := M) h vs res
+          refine ⟨by simpa only [FunDef.ev_renumber] using h1.1, fun hM hO => ?_⟩
+          rcases hO with hO | hn
+          · simpa only [FunDef.ev_renumber] using h1.2 ⟨hM, fun _ => hO⟩
+          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_named (M := M) (FunDef.zonedB_without h hn) vs res).2 ⟨hM, nofun⟩
+        | held =>
+          refine ⟨e, he, fun M vs v res hl => ?_⟩
+          have hl' : vs.length + 1 = (e.renumber (s.fn.moved s.shift)).params.length := by simpa [FunDef.renumber] using hl
+          have h1 := FunDef.zoned_held (M := M) h vs v hl' res
+          refine ⟨by simpa only [FunDef.ev_renumber] using h1.1, fun hM hO => ?_⟩
+          rcases hO with hO | hn
+          · simpa only [FunDef.ev_renumber] using h1.2 ⟨hM, fun _ => hO⟩
+          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_held (M := M) (FunDef.zonedB_without h hn) vs v hl' res).2 ⟨hM, nofun⟩
+      · cases h
+
+/-! ## Every replaced call -/
+
+mutual
+/-- 意味: `rebuild` が、`f` のどの 1 歩でも保たれる性質 `P` を、全体でも保つこと。 -/
+theorem rebuild_keeps {σ : Type} {f : σ → Msg → Msg × σ} {P : σ → Prop} (hf : ∀ n m, P n → P (f n m).2) : ∀ (m : Msg) (n : σ), P n → P (rebuild f m n).2
+  | .mk _ fs, n, h => hf _ _ (rebuildF_keeps hf fs n h)
+theorem rebuildF_keeps {σ : Type} {f : σ → Msg → Msg × σ} {P : σ → Prop} (hf : ∀ n m, P n → P (f n m).2) : ∀ (fs : List (String × List Val)) (n : σ), P n → P (rebuildF f fs n).2
+  | [], _, h => h
+  | (_, vs) :: rest, n, h => rebuildF_keeps hf rest _ (rebuildV_keeps hf vs n h)
+theorem rebuildV_keeps {σ : Type} {f : σ → Msg → Msg × σ} {P : σ → Prop} (hf : ∀ n m, P n → P (f n m).2) : ∀ (vs : List Val) (n : σ), P n → P (rebuildV f vs n).2
+  | [], _, h => h
+  | .msg m :: vs, n, h => rebuildV_keeps hf vs _ (rebuild_keeps hf m n h)
+  | .int _ :: vs, n, h | .nat _ :: vs, n, h | .str _ :: vs, n, h | .bool _ :: vs, n, h | .enum _ :: vs, n, h | .bytes _ :: vs, n, h | .double _ :: vs, n, h
+  | .float _ :: vs, n, h => rebuildV_keeps hf vs n h
 end
+
+/-- 意味: 残した呼び出し `s` が、関数 `fs` のどれかの呼び出しを、タイムゾーン `zone` の下で残したもので、引数の型が、関数の引数の型と同じであること。 -/
+def CallSite.From (fs : List ScopeFun) (zone : Option ZoneSet) (s : CallSite) : Prop :=
+  s.zone = zone ∧ s.fn ∈ fs ∧ ∃ args, callIn? fs s.call = some (s.fn, args) ∧ args.length = s.fn.params.length ∧
+    ∀ a ∈ args.zip s.fn.params, (typeOf 8 a.1).map ty.parse = some (.ok a.2.2)
+
+theorem callIn?_from {fs : List ScopeFun} {m : Msg} {f : ScopeFun} {args : List Msg} (h : callIn? fs m = some (f, args)) :
+    f ∈ fs ∧ args.length = f.params.length ∧ ∀ a ∈ args.zip f.params, (typeOf 8 a.1).map ty.parse = some (.ok a.2.2) := by
+  unfold callIn? at h
+  split at h
+  · simp only [bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, _, _, _, _, g, hg, h⟩ := h
+    obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.1 h
+    cases h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    refine ⟨List.mem_of_find?_eq_some hg, hc.1.2, fun a ha => ?_⟩
+    have := List.all_eq_true.1 hc.2 a ha
+    split at this
+    · rename_i h1; rw [h1, of_decide_eq_true this]
+    · cases this
+  · cases h
+
+theorem keptCalls_from (fs : List ScopeFun) (zone : Option ZoneSet) (once : Msg → Msg → Bool) (m : Msg) : ∀ s ∈ (keptCalls fs zone once m).2, s.From fs zone := by
+  unfold keptCalls
+  split
+  · intro s hs; cases hs
+  · refine rebuild_keeps (P := fun x : Nat × List CallSite => ∀ s ∈ x.2, s.From fs zone) (fun n m' h => ?_) m _ (fun s hs => by cases hs)
+    unfold keepCall
+    split
+    · exact h
+    · rename_i f args hc
+      intro s hs
+      rcases List.mem_append.1 hs with hs | hs
+      · exact h s hs
+      · obtain ⟨h1, h2, h3⟩ := callIn?_from hc
+        cases List.mem_singleton.1 hs
+        exact ⟨rfl, h1, args, hc, h2, h3⟩
+
+/-- **The kept call hands over exactly the arguments that were written, each computed once.**
+
+題名: 関数の呼び出しを残したものは、書かれた引数を、書かれた順に、それぞれ 1 度だけ計算して渡す
+
+計算の要る引数は、呼び出しを囲む `WITH` の変数になり、呼び出しはその列を読む。計算したタイムゾーンは、最後に渡す。
+
+変数:
+* `fs` — スクリプトの関数
+* `zone` — スクリプトが決めたタイムゾーン
+* `once` — 本体が引数を 1 度だけ読むことの検査
+* `x` — 使った番号と、それまでに残した呼び出し
+* `m` — 呼び出し
+* `f` — 呼ばれる関数
+* `args` — 書かれた引数 -/
+theorem keepCall_hands {fs : List ScopeFun} {zone : Option ZoneSet} {once : Msg → Msg → Bool} {x : Nat × List CallSite} {m : Msg} {f : ScopeFun} {args : List Msg}
+    (h : callIn? fs m = some (f, args)) : ∃ (ps : List Placed) (still : Msg → Bool) (name : String) (types : List Msg),
+      ps.map (·.arg) = args ∧ ps.map (·.name) = f.params.map (·.1) ∧
+      (let values := (ps.map fun p => if still p.arg then p.arg else columnRead p.col p.type) ++ if zone = some .held then [ZoneSet.held.msg] else []
+        let call := if types.isEmpty then valueMsg name (ty.write f.type) else callMsg name types values (ty.write f.type) false
+        let computed := ps.filter fun p => !still p.arg
+        (keepCall fs zone once x m).1 = if computed.isEmpty then call else withMsg (ty.write f.type) (computed.map fun p => (p.col, p.arg)) call) := by
+  have hl := (callIn?_from h).2.1
+  unfold keepCall
+  rw [h]
+  refine ⟨(args.zip f.params).zipIdx.map fun y => ⟨y.1.2.1, y.1.1, argumentColumn (x.1 + lastColumn f.body + 1 + y.2) y.1.2.1 (ty.write y.1.2.2), ty.write y.1.2.2⟩,
+    fun a => isStill a || x.2.any fun s => s.still && keepCall.isCallOf s.name a, _, _, ?_, ?_, rfl⟩
+  · rw [List.map_map, Function.comp_def]
+    show (List.map (fun y : ((Msg × (String × Ty)) × Nat) => y.1.1) _) = _
+    rw [show (fun y : ((Msg × (String × Ty)) × Nat) => y.1.1) = Prod.fst ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst, List.map_fst_zip (Nat.le_of_eq hl)]
+  · rw [List.map_map, Function.comp_def]
+    show (List.map (fun y : ((Msg × (String × Ty)) × Nat) => y.1.2.1) _) = _
+    rw [show (fun y : ((Msg × (String × Ty)) × Nat) => y.1.2.1) = (fun q : Msg × (String × Ty) => q.2.1) ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst,
+      show (fun q : Msg × (String × Ty) => q.2.1) = Prod.fst ∘ Prod.snd from rfl, ← List.map_map, List.map_snd_zip (Nat.le_of_eq hl.symm)]
+
+/-- 意味: 残した呼び出し `sites` のどれもが `CallSite.statedB` を通り、名前が互いに違うことの検査。 -/
+def sitesB (env : Env) (n : Nat) (sites : List CallSite) : Bool := decide (sites.map (·.name)).Nodup && sites.all (·.statedB env n)
 
 end Flowtract.GoogleSql.Tree
