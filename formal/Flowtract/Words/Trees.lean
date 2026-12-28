@@ -67,7 +67,7 @@ reading_phrase treeNameReasons (p : Tree.Spellings) (sql : String) (m : Proto.Ms
 reading_phrase treeUnplacedCalls (p : Tree.Spellings) (m : Proto.Msg) : "{m}の呼び出しのうち、{p}で結果の列の順序が決まっていないものと、その関数の名前の一覧" := Tree.unplacedCalls p m
 reading_phrase treeOrderReasons (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}を解析した{m}を、結果の列の順序に依りうるために断る理由" := Tree.orderReasons p sql m
 reading_phrase treeByName (fs : List String) (n : Nat) (sql : String) : "{sql}が、{fs}の関数の呼び出し{n}個の結果を、列の名前だけで読むかどうかの判定値" := Tree.byName fs n sql
-reading_phrase treeWholeRow (m c : Proto.Msg) : "{m}に、呼び出し{c}の結果の 1 行の全体を値にする式がありうるかどうかの判定値" := Tree.wholeRow m c
+reading_phrase treeWholeRow (m c : Proto.Msg) : "{m}に、呼び出し{c}の結果の 2 つ以上の列の名前を要素に持つ構造体を作る式があるかどうかの判定値" := Tree.wholeRow m c
 
 /-! ## Constants as they are written -/
 

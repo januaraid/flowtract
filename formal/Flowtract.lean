@@ -64,6 +64,7 @@ import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
+import Flowtract.Words.Parts.Sound
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
@@ -325,6 +326,8 @@ import Flowtract.Translate.Relations
 import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
+import Flowtract.Translate.Told
+import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Reach

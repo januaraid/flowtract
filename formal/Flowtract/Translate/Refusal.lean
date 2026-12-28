@@ -1111,6 +1111,17 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
     repeat' split at h
     all_goals first | (cases h; exact hm) | cases h
 
+/-- The reason that something a node uses can be made by an entry that is not before it, or that two names differ in letter case only, names a node of the pipeline. -/
+theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
+    ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
+  unfold makerFault?
+  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm)
+    (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)))
+  unfold caseFault?
+  split
+  · intro _ e; cases e
+  · exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+
 theorem refuses_besided {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (besided done m) := by
   unfold besided
   split
@@ -1163,7 +1174,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
           · split
             · rename_i n c t hq
               exact refuses_unsupported _ _ _ (placed _ (of_or (P := fun y : String × String × String => y.1 ∈ f.static.tr.closure)
-                (cachedFault_named hd hc) (crossFault_named hd) _ hq) _)
+                (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
               · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))

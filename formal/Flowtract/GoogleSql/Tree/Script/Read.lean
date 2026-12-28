@@ -421,6 +421,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
+* `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
+* `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
 * `touched` — ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい（`Command.touched`） -/
 structure Scope where
   target : String
@@ -453,6 +455,8 @@ structure Scope where
   owed : List (List String × KeyFact) := []
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
+  sure : List String := []
+  met : List (Needed × List String) := []
   touched : List String := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
@@ -4312,7 +4316,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、どの道でも作った関数と手続き（`sure`。条件の付いた文は、加えない）、使うもの（`met`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4764,6 +4768,17 @@ def Script.Item.added (it : Script.Item) : Bool := match it.kind with
   | .declare .. => Adapter.addedDeclarations.contains it.whole
   | _ => false
 
+/-- **What a statement uses, whatever form it is written in.** The callees, the models and the tables are taken from the answer. The analyzer puts the body of a template in the place of a call, so there the answer
+does not show the call; every template whose name stands in the statement counts (`namedIn`).
+
+意味: 文 `it` が使うもののすべて。`m` は、解析器の答え。契約の述べる効果で置き換えた処理では、契約を引いた名前も。 -/
+def Script.Item.uses (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Needed :=
+  ((match it.kind with | .noted _ _ answered _ => answered.map Needed.outside | _ => []) ++ (namedIn s.templates it.sql).map (Needed.script ·.name) ++ neededOf env.spelling m).eraseDups
+
+/-- 意味: 文 `it` が、実行されれば必ず作る関数と手続きの名前。条件の付いた文は、実行されないことがあるので、空。`m` は、解析器の答え。作ったものを消す文は、読めない。 -/
+def Script.Item.makes (it : Script.Item) (m : Msg) : List String :=
+  if it.gate.isSome then [] else (match it.kind with | .noted _ made _ _ => made | _ => []) ++ (creationsOf m).filterMap createdName?
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -4792,6 +4807,8 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
+          sure := s.sure ++ it.makes m
+          met := s.met ++ (it.uses env s m).map (·, s.sure)
           touched := s.touched ++ x.1.flatMap Command.touched
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
@@ -4908,7 +4925,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf, sure := s.sure ++ it.makes m, met := s.met ++ (it.uses env s m).map (·, s.sure)
       touched := s.touched ++ (z.1.map Original.command).flatMap Command.touched }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
@@ -4937,6 +4954,19 @@ theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     x.2.visits = s.visits ++ x.1.flatMap s.visitsOf := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
+
+/-- 題名: 文を読むと、それまでの文が使うものに、この文の使うもののすべてが、文の前に確かに作られた関数と手続きの名前とともに加わり、確かに作られたものには、この文が必ず作るものが加わる
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_met {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.met = s.met ++ (it.uses env s m).map (·, s.sure) ∧ x.2.sure = s.sure ++ it.makes m := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  exact ⟨rfl, rfl⟩
 
 theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     x.2.touched = s.touched ++ x.1.flatMap Command.touched := by
