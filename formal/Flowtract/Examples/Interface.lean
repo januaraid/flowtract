@@ -215,10 +215,10 @@ as the output directory, a file name is a plain name, and nothing is sent anywhe
 theorem writes_explicit :
     let ver : Invocation := ⟨.verify, [(.project, "proj"), (.out, "out")]⟩
     let bad : Invocation := ⟨.verify, [(.project, "proj"), (.out, "proj")]⟩
-    allowed ⟨ver⟩ (.createFile "out" "report.json") = true ∧
-    allowed ⟨ver⟩ (.replaceFile "out" "report.json") = false ∧
-    allowed ⟨bad⟩ (.createFile "proj" "report.json") = false ∧
-    allowed ⟨ver⟩ (.createFile "out" "../report.json") = false ∧
-    allowed ⟨ver⟩ (.network "example.invalid") = false := by decide
+    allowed ⟨ver, []⟩ (.createFile "out" "report.json") = true ∧
+    allowed ⟨ver, []⟩ (.replaceFile "out" "report.json") = false ∧
+    allowed ⟨bad, []⟩ (.createFile "proj" "report.json") = false ∧
+    allowed ⟨ver, []⟩ (.createFile "out" "../report.json") = false ∧
+    allowed ⟨ver, []⟩ (.network "example.invalid") = false := by decide
 
 end Flowtract.Examples.Interface
