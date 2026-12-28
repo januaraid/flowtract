@@ -314,10 +314,14 @@ def unmodifiedPremise : String := Ask.full unmodifiedAsks
 /-- 意味: `noInterferencePremise` が、外部で確認するよう求めること。 -/
 def noInterferenceAsks : List Ask :=
   [
-    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
-      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
+    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function. For a function, a procedure or a model that an external contract describes and that the closure does not make itself, only the next condition is asked."
+      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。外部契約が述べ、依存閉包が自分で作らない関数、手続き、モデルについては、次の条件だけを求める。"
       more := "With a masking, a later statement would read other values than were written. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" } ]
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" },
+    { en := "A function, a procedure or a model that an external contract describes and that the closure does not make itself is there before every run of the closure, the first included, and nothing creates, replaces, alters or drops it, or a function or a model that it uses in turn, during a run or while a view of the closure is read. Every version of it that a run or such a reading meets satisfies the contract: the columns and types of its results and whatever else the contract promises."
+      ja := "外部契約が述べ、依存閉包が自分で作らない関数、手続き、モデルは、初回を含むどの実行の前からも在り、実行の間と、依存閉包のビューを読む間は、何物も、それと、それが使う関数やモデルを、作ったり、置き換えたり、変えたり、消したりしない。実行かビューの読み取りが使うどの版も、契約を満たす（結果の列と型と、契約が約束するほかのすべて）。"
+      more := "Between runs it may be replaced, for example when a model is trained again: a proof holds for every behaviour that the contract permits, chosen anew in every run, and no contract promises equal results in two runs."
+      moreJa := "実行と実行の間に置き換えるのは、かまわない（モデルの再学習など）。証明は、契約の許すどの振る舞いについても成り立ち、振る舞いは実行ごとに別でよい。2 つの実行の結果が等しいことを約束する契約は無い。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks
