@@ -71,6 +71,8 @@ import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysTold
+import Flowtract.Translate.KeysFound
+import Flowtract.Translate.CallsFound
 import Flowtract.Translate.KeysAlong
 import Flowtract.Translate.KeysAsked
 import Flowtract.Translate.Rollback
@@ -2088,7 +2090,7 @@ def requirements : List Entry := [
           summary := "BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。片方のつもりで書いた文が、もう片方を読むものとして検証されないように、取り違えうる文は断る。"
           technical := [.list [
             "渡された変換のどのスクリプトのどの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う 2 つの名前は無い。本体を読んだ関数に、同じ名前の契約は無い。文が挙げるテーブルと呼ぶ関数は、名前のとおりに書かれている（step_names_clear）。文字列として実行する文と、手続きの本体の文も含む。",
-            "どのプロジェクトで実行しても、プロジェクトの定義する関数を指しうる、書かれた呼び出しは、プロジェクトから、大文字と小文字まで名前のとおりに書いてある（step_called_exactly）。",
+            "どのプロジェクトで実行しても、プロジェクトの定義する関数を指しうる、書かれた呼び出しは、プロジェクトから、大文字と小文字まで名前のとおりに書いてある（step_called_exactly）。その呼び出しは文字列から探すが、構文木に在る、見える関数か契約の関数を指しうる呼び出しが、その中から漏れることは無い（step_calls_found）。",
             "2 つの名前を比べる検査が何も見つけなければ、大文字と小文字だけが違う 2 つの名前は無い（firstOnlyCase?_none）。"]]
           limits := "列の名前については述べない。BigQuery は、列の名前の大文字と小文字を区別しない。ASCII の外の文字の、大文字と小文字だけの違いは、ここでは数えない。"
           trust := "解析器が、答えの中で、テーブルと関数の名前の書かれた場所を正しく述べること。"
@@ -2096,7 +2098,7 @@ def requirements : List Entry := [
             who := "似た名前の 2 つの関数を使うデータ開発者"
             situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
             wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
-        statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.Translate.step_called_exactly, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+        statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.Translate.step_called_exactly, ``Flowtract.Translate.step_calls_found, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
       { title := "ツールが文に書き込むテーブルの名前は、BigQuery でも、読み取った名前そのものを表し、違う名前のテーブルと取り違えられない。そうでない名前のノードやソースは、対応範囲外になる",
         description := {
           summary := "Dataform と dbt は、設定に書かれた名前を、そのまま逆引用符で囲んで文に書く。その中の `\\` は、別の文字を表す書き方の始まりである。`order\\x73` という名前のテーブルを作る文は、実際には orders に書く。そのような名前は受け付けない。"
@@ -2844,7 +2846,19 @@ def requirements : List Entry := [
           limits := "文の並びについての命題は、最初の確認と、読んだ文の並びを述べる。期限で行が消えることは、別の条件が扱う。スクリプトの前のテーブルの行は、キーのあるテーブルでも、指すテーブルでも、どの文が読んでも同じとする（Lasting）。実行の間にほかの誰かが書くことは述べない。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。最初から最後までの命題（step_keys_hold）は、次のキーが在ることを数えない。強制される契約の外部キーの、テーブルを作った直後のもの。CREATE TABLE IF NOT EXISTS に書いた主キー。前の文が、どれかのテーブルに同じ名前のキーを加えた後の、ADD CONSTRAINT IF NOT EXISTS のキー。契約の述べる処理が書いたテーブルに加えるキー。キーの宣言を漏れなく見つけることは、別の条件が扱う。最初の文の前の確認についての命題は、ノードの書くテーブルで、プロジェクトのほかの要素が書かないものに、前の実行の後にほかの誰も行を加えず、変えないことを仮定する。外部で確認する前提に挙げるものである。確認が通ればキーが守られるという命題（key_checked、reference_checked）は、キーの列の値が、NULL か、等しさが値の同一を表す型のものであること（KeyCells）を仮定する。キーの列の型は、変換が限る。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。ノードの始まりにもう無いとするのは、作り直しからそのノードまでの間に、ほかのどの要素も宣言し直さないと、成果物の述べる順序から分かるときだけである（ended_entries）。順序が分からない要素が同じキーを宣言するなら、最初の文の前にも、どの文の間にも確かめる。順序は、宣言が文字列にある要素について調べる。手続きの本体の宣言は、呼ぶものの宣言としても数え、どの要素が呼ぶかは調べずに、順序の分からないものとする。実行がその順序で進むことは仮定する。依存閉包の外の要素が、パイプラインの SQL の書かないテーブルに宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーを宣言しうる文も挙げる。ノードの書くテーブルの外部キーで、依存先でないテーブルを指すものは、挙げずに、変換を断る。成果物に文が見えない要素の宣言するキーは、分からない。"
           trust := "BigQuery の最適化が頼るのが、宣言されたキーだけであること。" },
         statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_keys_told, ``Flowtract.Translate.asked_kept, ``Flowtract.Translate.step_keys_first, ``Flowtract.Translate.step_keys_hold, ``Flowtract.Adapter.ended_entries, ``Flowtract.Adapter.anytime_entries, ``Flowtract.Translate.assert_lossy] },
-      { title := "プロジェクトの文と設定が宣言するキーは、書かれた形によらず、漏れなく見つける",
+      { title := "依存閉包の中の文が宣言し、最後の文の後にも在るキーは、前の実行から残りうるテーブルか、ほかのテーブルの作り方の元になるテーブルのものなら、プロジェクトの文字列から漏れなく見つけてある。そうでない変換は渡さない",
+        description := {
+          summary := "見つけなかったキーについては、確認も、前提も、断りも出ない。閉包の中の文については、文字列から見つけたキーを、解析器の答えに現れる宣言と照らし、足りないものがあれば断る。"
+          scene := some {
+            who := "主キーを、見慣れない形の ALTER TABLE で宣言しているデータ開発者"
+            situation := "増分更新のテーブルに前の実行から残るキーを、Flowtract が見落とせば、行がキーを破っても誰も気づかない"
+            wants := "見落としたまま検証が成立することは無いと知る" }
+          technical := [.list [
+            "どのキーが在るかは、読んだ文の答えだけから言う（KeyStanding）。文字列から見つける規則（Adapter.declaredKeys）は、命題のその側に現れない。だから、規則が閉包の中の宣言を落とし、変換がそれを断らなければ、命題は偽になる（step_keys_found）。",
+            "どの文も行を読まないテーブルのキーは、見つけていなくても、どの実行も最後に確かめるなら、渡す。"]]
+          limits := "途中で失敗した実行が残したキーと、契約の述べる処理が宣言するキーは述べない。スクリプトの中で消すキーと、文が作り直すテーブルのキーは、別の命題（step_keys_hold）が、答えから数えて扱う。CREATE TABLE IF NOT EXISTS に書いた主キーなど、答えだけからは在ると言えないキーも述べない。" },
+        statements := [``Flowtract.Translate.step_keys_found] },
+      { title := "依存閉包の外の文と、プロジェクトの設定が宣言するキーは、書かれた形によらず、漏れなく見つける",
         description := {
           summary := "見つけなかったキーについては、確認も、前提も、断りも出ない。いまは、文字列に決まった形で書かれたキーを読み、読み切れない文を要素とともに挙げるが、それで漏れが無いことは証明していない。"
           scene := some {
@@ -2856,7 +2870,7 @@ def requirements : List Entry := [
               how := "プロジェクトの SQL と設定を PRIMARY KEY、FOREIGN KEY、REFERENCES で検索し、見つけた宣言のそれぞれを、作業パッケージの目標と、報告の前提の並びに照らす" }]
           technical := [.list [
             "証明していないのは、次の 3 つである。要素の文字列を文と語に分け、キーの形を見つけること（keysIn、copiesIn）。書かれた名前から、宣言するテーブルと指すテーブルを決めること（KeyNames.tables、KeyNames.parentsOf）。読み切れない文を、どれも挙げること（Writer.keysUnread）。",
-            "依存閉包の中の文は、解析器の答えからも読む。前の実行から残るテーブルに、答えにだけ現れるキーが在れば断る（lateKey?）。閉包の外の要素の文は、解析器に渡していないので、この照合が無い。"]]
+            "依存閉包の中の文は、解析器の答えと照らしてある（前の条件）。閉包の外の要素の文は、解析器に渡していないので、この照合が無い。"]]
           notFormal := "閉包の外の文について、宣言されたキーが何であるかを、見つける規則とは別に述べる定義が無い。規則そのもので述べれば、何も保証しない。閉包の外の要素の文も解析器に渡し、答えに現れるどのキーも見つけたものの中にあることを確かめて、答えの読み取りとつなげれば、命題にできる。" },
         statements := [] },
       { title := "計算した文字列の中にだけ現れるキーも、定数の文に書かれたキーと同じように確かめる",
@@ -3340,9 +3354,9 @@ def requirements : List Entry := [
             who := "証明の検査を信頼してよいかを確かめるレビュー担当者"
             situation := "検証の成立は、公理の記録に許可した 3 つしか無いことに依っている"
             wants := "記録そのものを、何が確かめているかを知る" }
-          technical := "検証器は、定数の参照をたどる定義 axiomsFrom を、そのまま実行する。環境の知らない定数に届いたときは、一覧を作らず、検査の失敗とする。"
+          technical := "検証器は、定数の参照をたどる定義 axiomsFrom を、そのまま実行する。環境の知らない定数に届いたときは、一覧を作らず、検査の失敗とし、報告には「not listed」と書く。カタログは、すべての定理の一覧を、定義 axiomTable で一度に作る。"
           trust := "環境にある定数のそれぞれについて、公理であるかどうかと、型と中身がどの定数を挙げるかを、検証器のプログラムが Lean の関数で正しく読み取ること。できた一覧を、そのまま事実に書くこと。" },
-        statements := [``Flowtract.Verify.axiomsFrom_exact, ``Flowtract.Verify.established_reaches] }],
+        statements := [``Flowtract.Verify.axiomsFrom_exact, ``Flowtract.Verify.axiomTable_exact, ``Flowtract.Verify.established_reaches] }],
     theorems := [] },
   { id := "REQ-14",
     title := "検証結果は、実際に検証した仕様・実装・ツールの版に結びつき、報告は、何についての結果かを特定する情報を持つ",

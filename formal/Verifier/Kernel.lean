@@ -235,16 +235,8 @@ def specificationFiles (l : Loaded) (roots : List Name) : IO (List (String × Li
       out := (m.toString, ← compiledFiles m) :: out
   return (out.toArray.qsort fun a b => a.1 < b.1).toList
 
-/-- What a declaration refers to: the constants of its type and body, and what belongs to
-it (an inductive type with the types defined with it and its constructors, a constructor
-with its type, a recursor with its types). -/
-def refsOf (ci : ConstantInfo) : List Name :=
-  ci.getUsedConstantsAsSet.toList ++
-    match ci with
-    | .inductInfo v => v.all ++ v.ctors
-    | .ctorInfo v => [v.induct]
-    | .recInfo v => v.all
-    | _ => []
+/-- What a declaration refers to. -/
+abbrev refsOf (ci : ConstantInfo) : List Name := Generator.referred ci
 
 /-- The declarations outside the distribution that the constants `work` reach and that are not `known`: in the
 re-checked environment. What a declaration in it refers to is in it too, because the kernel accepted the declaration there; so
@@ -331,15 +323,10 @@ def replay (baseEnv : Environment) (consts : Std.HashMap Name ConstantInfo) :
     return .ok (.ofKernelEnv k)
   catch e => return .error (toString e)
 
-/-- What the environment holds of a constant: whether it is an axiom, and what it refers to. This is all the walk for axioms is told, and what stays trusted of it.
-A declaration of an environment never changes when others are added, so what was told stays right while the environment grows. -/
-def constantOf (env : Environment) (n : Name) : Option Verify.Constant :=
-  (env.find? n).map fun ci => (ci matches .axiomInfo _, refsOf ci)
-
 /-- The axioms the constant reaches in `env`: the definition of the specification, run as it is (`Verify.axiomsFrom_exact`: none is missing). `none`: a constant
-it reaches is not in `env`. `known`: what was read of `env` before. The bound is the largest number that is computed with directly; no walk comes near it. -/
+it reaches is not in `env`, or the bound is reached. `known`: what was read of `env` before. The bound is a number that is computed with directly on every system; no walk comes near it. -/
 def axiomsOf (env : Environment) (n : Name) (known : Verify.Known := {}) : Option (List Name × Verify.Known) :=
-  Verify.axiomsFrom (constantOf env) 4611686018427387903 n known
+  Verify.axiomsFrom (Generator.constantOf env) 4611686018427387903 n known
 
 /-- The list of the assumption constants named, as a term. -/
 def assumptionsExpr (as : List Name) : Expr :=

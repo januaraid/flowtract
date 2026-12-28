@@ -366,12 +366,32 @@ the text. An author's statement with the same text does the same.
 意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
 def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if (t.own.lookup it.whole).isSome then GoogleSql.Tree.undecorated m else m
 
-/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。 -/
+/-- 意味: 書かれた関数の名前から、先頭の `SAFE.` を除いたもの。`Adapter.calledPaths` の挙げる名前と同じ形になる。 -/
+def bareCall (n : String) : String := if n.toLower.startsWith "safe." then (n.drop 5).toString else n
+
+/-- **The text is searched for the calls that matter, and the syntax tree says which there are.** Before the analyzer is asked, only the text is there: which functions a statement calls decides what it is
+told (`declaredTwice?`, `miswritten?`, `usedTemplates`, `unsaidCall?`). A call that the search misses would leave those checks silent, so the answer is compared with what was found.
+
+意味: 文 `sql` の構文木（`Tree.writtenCalls`）が挙げる呼び出しのうち、`names` のどれかを指しうるのに、文字列から見つけた名前（`Adapter.calledPaths`）に無いもののために、断る理由。名前の読めない呼び出しも、見つからないものとする。`names` が空なら、無い。 -/
+def missedCalls (names : List String) (sql : String) (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
+  if names.isEmpty then [] else
+  let called := Adapter.calledPaths sql
+  (GoogleSql.Tree.writtenCalls m).filterMap fun w =>
+    if w.name.all fun x => names.any (GoogleSql.mayName (bareCall x)) && !called.contains (bareCall x) then
+      some (.value "script" "a call" ("a call of " ++ w.name.getD "a function without a readable name" ++ " that is not written as a name with the bracket directly after it")
+        "the name of the function, and then its arguments in brackets, as in project.dataset.name(…)")
+    else none
+
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。どの文でも、文の前に見える関数か契約の関数の呼び出しが、文字列から漏れなく見つかっていることを確かめる（`missedCalls`）。 -/
 def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
-  GoogleSql.Tree.withReasons (if (t.own.lookup it.whole).isSome then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) (readItem t.env s it (t.view it m))
+  GoogleSql.Tree.withReasons (if (t.own.lookup it.whole).isSome then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) <|
+    GoogleSql.Tree.withReasons (missedCalls (s.callable ++ t.contracts.map (·.callee.fn)) (widened s it).sql (t.view it m)) (readItem t.env s it (t.view it m))
 
 theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
-    readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
+    readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 (GoogleSql.Tree.withReasons_ok.1 h).2).2
+
+theorem Desk.reads_calls {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
+    missedCalls (s.callable ++ t.contracts.map (·.callee.fn)) (widened s it).sql (t.view it m) = [] := (GoogleSql.Tree.withReasons_ok.1 (GoogleSql.Tree.withReasons_ok.1 h).2).1
 
 theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     (widened s it).read t.env s (t.view it m) = .ok x := readItem_ok (Desk.reads_item h)
@@ -388,7 +408,8 @@ theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql m c := by
-  obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
+  have h1 := (GoogleSql.Tree.withReasons_ok.1 h).1
+  have h2 := Desk.reads_item h
   unfold Desk.view at h2
   split at h2
   · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok (List.append_eq_nil_iff.1 h1).1

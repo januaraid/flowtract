@@ -65,7 +65,7 @@ reading_phrase vrWitnessHolds (i : Verify.Input) (L : Verify.Project) (en : Veri
 reading_phrase vrEntryGoal (e : Verify.Entry) : "{e}に割り当てた証明目標"
   note "証拠が指す命題について、今回の実行で生成した目標。指す命題が無ければ値なし。" := e.goal
 reading_phrase vrEntryDigest (e : Verify.Entry) : "{e}の証明の定理の識別値" := e.proofDigest
-reading_phrase vrFactAxioms (f : Verify.TheoremFact) : "{f}に記録された、依存する公理の一覧" := f.axioms
+reading_phrase vrFactAxioms (f : Verify.TheoremFact) : "{f}に記録された、依存する公理の一覧（作れなかったときは値なし）" := f.axioms
 reading_phrase vrFactDigest (f : Verify.TheoremFact) : "{f}の定理の識別値" := f.digest
 
 reading_phrase vrEntryAcceptedValue (e : Verify.Entry) : "{e}の証明が今回の証明目標の証明として受理されたかの記録" := e.proofAccepted

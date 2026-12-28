@@ -162,7 +162,7 @@ def Gathered.extraction (g : Gathered) : Extraction := { modules := [], decls :=
 everything its names reach, so nothing of it is read a second time. -/
 def extended (env : Environment) (own : Name → Bool) (source : Generator.Source) (before : Gathered) (roots : List Name) : IO Gathered := do
   let t : Generator.Target :=
-    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}", axioms := false }
+    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}" }
   let act : MetaM (NameSet × Array Decl) := (gather t own roots before.seen before.decls).run' {}
   let ((seen, decls), _) ← act.run'.toIO
     { fileName := "<verify>", fileMap := default, maxHeartbeats := 0 } { env }

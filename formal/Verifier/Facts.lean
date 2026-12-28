@@ -282,7 +282,7 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
     (g : Verify.GoalTerm) (data : Option Expr := none)
     (rows : Option Verify.WitnessRows := none) : StateT Checked IO Verify.TheoremFact := do
   let absent : Verify.TheoremFact :=
-    { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := [] }
+    { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := none }
   if !l.env.contains name then return absent
   let cur := (← get).env
   let data := data.getD t.tree
@@ -305,9 +305,9 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
                else if digest.isNone then
                  .failed ("the content identity of the theorem " ++ name.toString ++ " could not be computed")
                else if axioms.isNone then
-                 .failed ("the axioms that " ++ name.toString ++ " rests on could not be listed: it reaches a constant that the re-checked environment does not have")
+                 .failed ("the axioms that " ++ name.toString ++ " rests on could not be listed: it reaches a constant that the re-checked environment does not have, or the walk through its constants did not end within its bound")
                else .yes
-             axioms := axioms.getD [] }
+             axioms }
   | .error message =>
     let unanswered ← Kernel.noAnswer message
     return { name, present := true, digest := digest.getD "", goal := g
@@ -316,7 +316,7 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
                  .failed ("the kernel gave no answer for " ++ name.toString ++ ": " ++
                    (message.splitOn "\n").getLast!)
                else .no
-             axioms := ((Kernel.axiomsOf l.env name).map (·.1)).getD [] }
+             axioms := (Kernel.axiomsOf l.env name).map (·.1) }
 
 /-- The fact of a satisfiability theorem, and what it shows about the rows of the input tables as far as
 the kernel accepts it (`Verify.certShown`). -/
@@ -358,7 +358,7 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Digest.Tables) (t : Kern
           let proof ← theoremFact l x t e.proof want.proof (cx.map fun d => quoteTree d.toTree)
           let none' : Verify.TheoremFact :=
             { name := e.witness, present := false, digest := "", goal := want.witness
-              typeMatches := .no, replayed := .no, axioms := [] }
+              typeMatches := .no, replayed := .no, axioms := none }
           return some { proof, witness := none', usedWitness := none, counterexample := cx, unread := match read with | .ok _ => "" | .error m => m }
         let proof ← theoremFact l x t e.proof want.proof
         let (witness, witnessRows) ← witnessFact l x t e.witness want.witness

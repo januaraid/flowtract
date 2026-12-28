@@ -626,7 +626,7 @@ def theoremFactJson (f : TheoremFact) : Json :=
       | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
     ("kernelAccepted", .str (match f.replayed with
       | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
-    ("axioms", strs (f.axioms.map (·.toString))),
+    ("axioms", match f.axioms with | some l => strs (l.map (·.toString)) | none => .str "not listed"),
     ("axiomsAllowed", .bool f.clean)]
 
 /-- 意味: 宣言されたテーブルの、値のモデルに残した列の名前（宣言の順）。反例のデータの行は、この列を
@@ -1016,9 +1016,9 @@ def candidateProblems (i : Input) (en : Entry) : List String :=
         | .yes, .no, some _ => ["the theorem " ++ name ++ " does not prove the refutation of this run: " ++ i.goalLean f.proof.goal ++ ", with `model` the model of the compiled artifacts given in this run. It may be about another model (for example the implementation before a change), another statement, other assumptions (the input must satisfy every assumption stated for the proposition), other contracts or other data"]
         | .yes, .failed d, _ => ["the theorem " ++ name ++ ": the comparison of its type with the refutation of this run gave no answer (" ++ d ++ ")"]
         | _, _, _ => []) ++
-      (if f.proof.clean then [] else
+      (if f.proof.barred.isEmpty then [] else
         ["the theorem " ++ name ++ " depends on axioms that are not allowed: " ++
-          ", ".intercalate ((f.proof.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))]))
+          ", ".intercalate (f.proof.barred.map (·.toString))]))
 
 /-- 意味: 証拠の、前提の両立の証明が示した、入力テーブルの行の有無。両立の証明が受理されていないとき、入力テーブルが無いとき、反例の
 証拠のときは「なし」。 -/
@@ -2130,9 +2130,9 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
         [role ++ " " ++ name ++ " does not prove the goal of this run: " ++ mismatchText i f]
       | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
       | _, _ => []) ++
-    (if f.clean then [] else
+    (if f.barred.isEmpty then [] else
       [role ++ " " ++ name ++ " depends on axioms that are not allowed: " ++
-        ", ".intercalate ((f.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))])
+        ", ".intercalate (f.barred.map (·.toString))])
 
 /-- The lines of a stated cause in the text report. -/
 def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
@@ -2328,8 +2328,7 @@ def entryLines (i : Input) (en : Entry) : List String :=
     ["      " ++ role ++ " `" ++ f.name.toString ++ "`: in the project " ++ (if f.present then "yes" else "no") ++
       "; accepted by the kernel " ++ checkWord f.replayed ++
       "; it proves the goal of this run " ++ checkWord f.typeMatches ++
-      "; axioms: " ++ (if f.axioms.isEmpty then "none" else ", ".intercalate (f.axioms.map (·.toString))) ++
-      (if f.clean then "" else " (NOT ALLOWED)")]
+      "; axioms: " ++ f.axiomsShown]
   match en.fact with
   | none => ["      evidence naming `" ++ en.evidence.proof.toString ++ "`: nothing was asked about it"]
   | some f =>
