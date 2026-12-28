@@ -123,7 +123,7 @@ The texts of `RawNode.jobs` are made to be analysed. Equality up to white space 
 
 | | difference | place |
 |---|---|---|
-| I1 | a view is written as `create or replace table` | `RawNode.textWith` |
+| I1 | a view is written as `create or replace table`. **Not the same in general**: a table stores a NULL array as the empty one and `-0.0` as `0.0`, and fails on an array with a NULL element; a view keeps all three | `RawNode.textWith` |
 | I2 | settings added for the analysis (`contractOptions`), and `OPTIONS` of the intermediate table left out | `wholeText`, `DbtUpdate.temporary` |
 | I3 | `options (…)` in small letters, its entries in another order, and left out when empty | `optionsText`, `Dbt.optionsOf` |
 | I4 | the primary key of a column is written behind the columns; foreign keys are left out | `contractColumns`, `Dbt.keysOf` |
@@ -170,11 +170,19 @@ Also proved of the definition: over something that is no view and without full r
    - `microbatch`, `copy_partitions`, and snapshots (`SameSnapshot`) are open.
    - The definition covers a range of `partition_by` only as three numbers; anything else is named as not covered.
 2. **From the update to the run of a node: done for update runs** (`Whole/SentDbtJobs.lean`, `node_update`). For a table that is there, without a full refresh: the texts that `RawNode.jobs` of the node `modelNode` reads joins are the pre-hooks, the update and the post-hooks, job by job; dbt sends the same, but for `OPTIONS` of the intermediate table (I2) and the grants (I7). Hypotheses beside those of point 1:
-   - I11, the texts of the hooks: dbt takes blanks off both ends, Flowtract does not; the value of the Jinja is a parameter of the definition (`hpre`, `hpost`).
-   - The statements of a job are compared as a list of texts. That joining them (`scriptText`, and dbt's own line ends and `;`) gives the same script (`SameScript`) is not proved.
-   - Creation and full refresh have `creation_written` for the statement only, not the step to `RawNode.jobs`.
-3. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1 (views; `Core.Stage` keeps a view as its query and not as a table), I3, I4, I5, the time span of I6, and I7.
-4. Seeds and materialized views are defined, not compared by a theorem.
+   - I11, the texts of the hooks: dbt takes blanks off both ends (the `strip` of Python, which also takes U+00A0 and U+3000), Flowtract does not; a hook of nothing but such characters is refused; the value of the Jinja is a parameter of the definition (`hpre`, `hpost`).
+   - The statements of a job are compared as a list of texts. The joining is proved for creation and full refresh (point 3), not put together with `node_update`.
+3. **Creation and full refresh: done for models of the kind `incremental`** (`Whole/SentDbtCreation.lean`, `node_created`, `node_refreshed`). The scripts that `RawNode.jobs` of the node `modelNode` reads gives, hooks included and joined, are those of the definition up to white space, comments and empty statements (`SameJobs`), if both
+   have the same `OPTIONS` clause; the second half of each theorem gives the scripts of dbt with its own clause (I2, I3) and with the grants (I7). The full refresh takes the query and the `sql_header` of the result compiled with the flag. Hypotheses beside those of point 1 (`Accepted`): the parts are closed texts (`ClosedTexts`, `ClosedJob`), the hooks
+   are the same texts after the Jinja (I11). On one invented entry (merge, clustering, a label, a header, a hook; not committed) all of them hold together (2026-12-28). Not covered: models of the kind `table`; a `full_refresh: true` model, which Flowtract reads as a table.
+4. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1, I3, I4, I5, the time span of I6, and I7. For I1 there is none without a condition on the rows (table above). A lemma about the API drop may ask only of the target and of
+   the tables the query reads that their rows do not fade, not of every table.
+5. Seeds and materialized views are defined, not compared by a theorem.
+
+**What "the same text" means here.** `SameText` ignores white space and comments between the parts of a text, and nothing else (`same_parts`): names, words and strings are the same character by character, letter case included, and a blank is compared where it decides the reading (`my-project`, `>=`). The query, the header and the hooks of the author
+stand in both texts as they are; what may differ are the words of the tool and the blanks around them. Names are never folded.
+
+**`sql_header` over the compile results.** `changedProblems` does not compare it; the creation, the update and the full refresh each take the one of their own result (`Dbt.headerOf`), as dbt does. So no equality is needed for the product. `entry_written` and `node_update` are stated for one entry and still ask for it (point 1).
 
 ## 5. What was not examined
 

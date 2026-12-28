@@ -407,7 +407,9 @@ import Flowtract.Assess.Refused
 import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
+import Flowtract.Whole.Joined
 import Flowtract.Whole.SentDbt
+import Flowtract.Whole.SentDbtCreation
 import Flowtract.Whole.SentDbtEntry
 import Flowtract.Whole.SentDbtJobs
 import Flowtract.Whole.SentDbtRead

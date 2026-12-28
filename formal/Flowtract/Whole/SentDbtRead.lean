@@ -19,6 +19,7 @@ theorem bind_ok {α β : Type} {x : Read α} {f : α → Read β} {b : β} (h : 
 
 /-- 意味: 設定を読めたときに、設定のどの項目がどう読まれたか。 -/
 structure Parts (e : Json) (s : Settings) : Prop where
+  this : need "an entry without relation_name" ((e.getStr? "relation_name").filter fun s => s.endsWith "`") = .ok s.this
   kind : kindOf e = .ok s.kind
   covered : covered e s.kind = .ok ()
   partition : partitionOf e = .ok (s.partition, s.ingestion)
@@ -36,7 +37,7 @@ structure Parts (e : Json) (s : Settings) : Prop where
 
 theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) : Parts e s := by
   unfold Settings.ofEntry at h
-  obtain ⟨_, _, h⟩ := bind_ok h
+  obtain ⟨_, h0, h⟩ := bind_ok h
   obtain ⟨_, h1, h⟩ := bind_ok h
   obtain ⟨_, h2, h⟩ := bind_ok h
   obtain ⟨_, h3, h⟩ := bind_ok h
@@ -56,9 +57,29 @@ theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h
   all_goals
     obtain ⟨_, _, h⟩ := bind_ok h
     cases h
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl⟩
+    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl⟩
 
 /-! ## The settings one by one -/
+
+/-- 題名: 対象のテーブルの名前は、dbt の規則でも Flowtract の規則でも、同じに読まれ、空でない
+
+変数:
+* `e` — マニフェストの記録
+* `x` — 名前。例: `` `p`.`d`.`t` `` -/
+theorem this_read {e : Json} {x : String} {why : String} (h : need why ((e.getStr? "relation_name").filter fun s => s.endsWith "`") = .ok x) : Adapter.Dbt.relationOf e = x ∧ x ≠ "" := by
+  unfold Adapter.Dbt.relationOf
+  cases hr : e.getStr? "relation_name" with
+  | none => rw [hr] at h; cases h
+  | some r =>
+    rw [hr] at h
+    simp only [Option.filter] at h
+    split at h
+    · rename_i hb
+      cases h
+      refine ⟨rfl, ?_⟩
+      rintro rfl
+      revert hb; decide +kernel
+    · cases h
 
 theorem setting_config (e : Json) (k : String) : setting e k = ((Adapter.Dbt.configOf e).get? k).filter (!·.isNull) := by
   unfold setting Adapter.Dbt.configOf
@@ -525,6 +546,40 @@ theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)
       refine List.map_congr_left fun x _ => ?_
       cases x.getStr? "name" <;> rfl
 
+/-- 意味: dbt の規則で読んだ契約 `c` が、列 `cs` とキーの指定 `keys` と同じことを述べること。契約が無ければ、列も無い。 -/
+def SameContract (c : Option Contract) (cs : List Adapter.ContractColumn) (keys : List String) : Prop :=
+  match c with
+  | none => cs = []
+  | some c => cs ≠ [] ∧ c.selected = cs.map (·.name) ∧ c.declared = (cs.map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ keys
+
+/-- 題名: 契約の列とキーは、dbt の規則で読んでも、Flowtract の規則で読んでも、同じである。強制されない契約は、どちらも読まない
+
+変数:
+* `e` — マニフェストの、モデルの記録
+* `c` — dbt の規則で読んだ契約。強制されなければ「なし」 -/
+theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Adapter.Dbt.kindOf e = .incremental) (hc1 : Adapter.Dbt.contractProblems e = [])
+    (hc2 : Adapter.Dbt.foreignProblems e = []) (hc : Adapter.Dbt.enforced e = true → KeysApart e) :
+    SameContract c (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e) := by
+  cases c with
+  | none =>
+    have he : Adapter.Dbt.enforced e = false := by
+      unfold contractOf at hct
+      split at hct
+      · rename_i hb; unfold bne at hb; rw [flag_contract] at hb; simpa using hb
+      · obtain ⟨_, _, hct⟩ := bind_ok hct
+        obtain ⟨_, _, hct⟩ := bind_ok hct
+        cases hct
+    show Adapter.Dbt.contractOf e = []
+    unfold Adapter.Dbt.contractOf; simp [he]
+  | some c =>
+    have he : Adapter.Dbt.enforced e = true := by
+      rw [← flag_contract]
+      unfold contractOf at hct
+      split at hct
+      · cases hct
+      · rename_i hb; simpa [bne] using hb
+    exact contract_read hct hk hc1 hc2 (hc he)
+
 /-! ## The whole declaration -/
 
 /-- **One entry, read twice, says the same.** `hc` leaves the keys out that the two write in other places (`KeysApart`), `hh` a header of white space, which dbt sends and Flowtract does not write.
@@ -547,32 +602,7 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
   obtain ⟨p1, p2⟩ := partition_read P.partition hk
   have hst := strategy_read (hkind ▸ P.strategy) hm
-  have hcon : match s.contract with
-      | none => Adapter.Dbt.contractOf e = []
-      | some c => Adapter.Dbt.contractOf e ≠ [] ∧ c.selected = (Adapter.Dbt.contractOf e).map (·.name) ∧
-          c.declared = ((Adapter.Dbt.contractOf e).map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ Adapter.Dbt.keysOf e := by
-    have hct := P.contract
-    cases hx : s.contract with
-    | none =>
-      rw [hx] at hct
-      have he : Adapter.Dbt.enforced e = false := by
-        unfold contractOf at hct
-        split at hct
-        · rename_i hb; unfold bne at hb; rw [flag_contract] at hb; simpa using hb
-        · obtain ⟨_, _, hct⟩ := bind_ok hct
-          obtain ⟨_, _, hct⟩ := bind_ok hct
-          cases hct
-      show Adapter.Dbt.contractOf e = []
-      unfold Adapter.Dbt.contractOf; simp [he]
-    | some c =>
-      rw [hx] at hct
-      have he : Adapter.Dbt.enforced e = true := by
-        rw [← flag_contract]
-        unfold contractOf at hct
-        split at hct
-        · cases hct
-        · rename_i hb; simpa [bne] using hb
-      exact contract_read hct hk hc1 hc2 (hc he)
+  have hcon := contract_both P.contract hk hc1 hc2 hc
   have hmb : Adapter.Dbt.microbatch e = false := by
     unfold Adapter.Dbt.microbatch
     rcases hst with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]

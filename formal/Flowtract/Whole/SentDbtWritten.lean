@@ -231,53 +231,6 @@ theorem update_written {d : DbtUpdate} {s : Settings} (h : Agrees d s) {t : Dest
 
 open GoogleSql.Lex (Piece lex isSealed isBlank)
 
-/-- 意味: 空白だけからなる、空でない文字の並び。 -/
-def Blank (g : List Char) : Prop := g ≠ [] ∧ ∀ c ∈ g, isBlank c = true
-
-theorem lex_blank {b : List Char} : ∀ {g : List Char}, (∀ c ∈ g, isBlank c = true) → lex (g ++ b) = g.map (fun c => ⟨.blank, [c]⟩) ++ lex b
-  | [], _ => rfl
-  | c :: g, h => by
-    have hf : GoogleSql.Lex.first (c :: (g ++ b)) = (.blank, 1) := by simp [GoogleSql.Lex.first, h c (by simp)]
-    rw [List.cons_append, GoogleSql.Lex.lex_cons, hf, List.map_cons, List.cons_append]
-    simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
-    rw [lex_blank fun x hx => h x (by simp [hx])]
-
-theorem endsBefore_blank (p : Piece) {c : Char} (h : isBlank c = true) : p.endsBefore c = true := by
-  have hc : c ∈ GoogleSql.Lex.blanks := by simpa [isBlank] using h
-  have h1 : (!GoogleSql.Lex.isNameChar c && c != '\'' && c != '"') = true ∧ c ≠ '-' ∧ c ≠ '*' := by
-    have hall : ∀ c ∈ GoogleSql.Lex.blanks, (!GoogleSql.Lex.isNameChar c && c != '\'' && c != '"') = true ∧ c ≠ '-' ∧ c ≠ '*' := by decide
-    exact hall c hc
-  unfold Piece.endsBefore
-  split
-  · exact h1.1
-  · exact h1.1
-  · simp [h1.2.1, h1.2.2]
-  · rfl
-
-theorem lex_apart {a g b : List Char} (ha : isSealed (lex a) = true) (hg : Blank g) : lex (a ++ (g ++ b)) = lex a ++ (g.map (fun c => ⟨.blank, [c]⟩) ++ lex b) := by
-  rw [GoogleSql.Lex.lex_append a.length (Nat.le_refl _) ha, lex_blank hg.2]
-  intro p d _ hd
-  obtain ⟨hne, hall⟩ := hg
-  cases g with
-  | nil => exact absurd rfl hne
-  | cons c g => simp at hd; subst hd; exact endsBefore_blank p (hall _ (by simp))
-
-theorem sealed_apart {a g b : List Char} (ha : isSealed (lex a) = true) (hg : Blank g) (hb : isSealed (lex b) = true) : isSealed (lex (a ++ (g ++ b))) = true := by
-  rw [lex_apart ha hg]
-  unfold isSealed at *
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at *
-  constructor
-  · unfold GoogleSql.Lex.isOpen at *
-    simp [List.any_append, ha.1, hb.1]
-  · cases hl : (lex b).getLast? with
-    | some p => rw [hl] at hb; simp [List.getLast?_append, hl, hb.2]
-    | none =>
-      obtain ⟨hne, _⟩ := hg
-      have : lex b = [] := by simpa using hl
-      cases hg' : g.getLast? with
-      | none => simp at hg'; exact absurd hg' hne
-      | some c => simp [this, List.getLast?_append, hg']
-
 theorem apart_gaps {gs hs qs : List Piece} (hg : gs ≠ [] ∧ ∀ p ∈ gs, p.isGap = true) (hh : hs ≠ [] ∧ ∀ p ∈ hs, p.isGap = true) :
     ∀ (ps : List Piece) (last : Option Piece) (gap : Bool), apart last gap (ps ++ (gs ++ qs)) = apart last gap (ps ++ (hs ++ qs)) := by
   have all : ∀ (gs : List Piece) (last : Option Piece) (gap : Bool), (gs ≠ [] ∧ ∀ p ∈ gs, p.isGap = true) → apart last gap (gs ++ qs) = apart last true qs := by
@@ -309,15 +262,6 @@ theorem core_blank {a g h b : String} (ha : isSealed (lex a.toList) = true) (hg 
   rw [lex_apart ha hg, lex_apart ha hh]
   exact apart_gaps ⟨by simp [hg.1], by simp [Piece.isGap]⟩ ⟨by simp [hh.1], by simp [Piece.isGap]⟩ _ _ _
 
-theorem apart_closed {p : Piece} (hp : closed p = true) : ∀ (qs : List Piece) (a b : Bool), apart (some p) a qs = apart (some p) b qs
-  | [], _, _ => rfl
-  | q :: qs, a, b => by
-    have ht : tight p q = false := by simp [tight, hp]
-    simp only [apart]
-    split
-    · rfl
-    · simp [ht]
-
 /-- 意味: 文字列が、引用符と注釈の閉じたもので、開く括弧で終わること。 -/
 def Opened (a : String) : Prop := isSealed (lex a.toList) = true ∧ (lex a.toList).getLast? = some ⟨.sign, ['(']⟩
 
@@ -345,15 +289,6 @@ theorem core_opened {a g b : String} (ha : Opened a) (hg : Blank g.toList) : cor
       rw [e (g.toList.map _) _ (some ⟨.sign, ['(']⟩) false (by simp [Piece.isGap]), apart_closed (p := ⟨.sign, ['(']⟩) (by decide) _ (false || _) false]
     | cons p ps ih => intro last gap; simp only [List.cons_append, List.append_assoc, apart] at ih ⊢; simp only [ih]
   exact k ps none false
-
-/-- 意味: 文字列が、引用符と注釈の閉じたものであること。 -/
-def Whole (a : String) : Prop := isSealed (lex a.toList) = true
-
-theorem blank_space : Blank " ".toList := by constructor <;> decide
-theorem blank_line : Blank "\n".toList := by constructor <;> decide
-
-theorem Whole.next {a g b : String} (ha : Whole a) (hg : Blank g.toList) (hb : Whole b) : Whole (a ++ (g ++ b)) := by
-  unfold Whole; simp only [String.toList_append]; exact sealed_apart ha hg hb
 
 /-- 意味: `OPTIONS` の句の、前の空白を除いた文字列。 -/
 def optionsBody (o : List (String × String)) : String := "options (" ++ (", ".intercalate (o.map fun x => x.1 ++ " = " ++ x.2) ++ ")")

@@ -38,8 +38,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
   an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is
   neither true, false nor null is unusable input (3).
 - **dbt `persist_docs.columns` on a materialized view with described columns is refused (4)**: dbt changes the schema of the view after it created it, and BigQuery refuses that for a
-  materialized view. Switch `persist_docs.columns` off for the model. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
+  materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
   confirm about descriptions and policy tags.
+- **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.

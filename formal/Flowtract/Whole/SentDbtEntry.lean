@@ -63,8 +63,12 @@ def need {α : Type} (why : String) : Option α → Read α
   | some a => .ok a
   | none => .error why
 
-/-- 意味: `persist_docs` の `relation` か `columns` が真であること。 -/
-def persists (e : Json) (k : String) : Bool := ((setting e "persist_docs").bind (·.get? k)).bind Json.bool? == some true
+/-- 意味: `persist_docs` の `relation` か `columns` が、Python の真であること（dbt-core `context/providers.py`:638-650）。空でない文字列は、`"false"` でも真である。 -/
+def persists (e : Json) (k : String) : Bool :=
+  match (setting e "persist_docs").bind (·.get? k) with
+  | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
+  | some (.num n) => (n.toList.takeWhile fun c => c != 'e' && c != 'E').any fun c => '1' ≤ c && c ≤ '9'
+  | some _ => true
 
 /-- **The options of a table or a view** (IMPL:1275-1348), in the order dbt writes them.
 
@@ -190,9 +194,18 @@ def snapshotOf (e : Json) : Read SnapshotSettings := do
 /-- 意味: `name` の、最後の引用符の前に、`x` を足したもの。例: `` `p`.`d`.`t` `` は `` `p`.`d`.`t__dbt_tmp` ``。 -/
 def named (name x : String) : String := String.ofList (name.toList.dropLast) ++ x ++ "`"
 
-/-- 意味: フックの一覧。`render` は、Jinja を評価すること。 -/
+/-- 意味: Python の `str.strip` が取り除く文字。 -/
+def isSpace (c : Char) : Bool :=
+  c.isWhitespace || [0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x1F, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000].contains c.toNat || (0x2000 ≤ c.toNat && c.toNat ≤ 0x200A)
+
+/-- 意味: 文字列の両端から、Python の空白を取り除いたもの。Jinja の `trim`。 -/
+def strip (s : String) : String := String.ofList ((s.toList.dropWhile isSpace).reverse.dropWhile isSpace).reverse
+
+#guard strip " \u3000select 1;\u00a0\n" == "select 1;"
+
+/-- 意味: フックの一覧。`render` は、Jinja を評価すること。前後の空白は `trim` で除く（global_project/macros/materializations/hooks.sql:8）。 -/
 def hooksOf (e : Json) (k : String) (render : String → String) : List Hook :=
-  (((setting e k).bind Json.items?).getD []).map fun h => ⟨(render ((h.getStr? "sql").getD "")).trimAscii.toString, (h.get? "transaction").bind Json.bool? != some false⟩
+  (((setting e k).bind Json.items?).getD []).map fun h => ⟨strip (render ((h.getStr? "sql").getD "")), (h.get? "transaction").bind Json.bool? != some false⟩
 
 /-- 意味: ノードの種類。 -/
 def kindOf (e : Json) : Read Kind :=

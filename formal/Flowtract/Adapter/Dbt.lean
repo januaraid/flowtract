@@ -1548,7 +1548,9 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
           ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
           ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
           ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
-      | some s => if wholeText s then none
+      | some s => if !blankText s && s.toList.all pythonBlank then
+            some ("hook of white space that SQL does not know: config." ++ key ++ " (dbt sends no such hook; remove it)", Json.quote raw)
+          else if wholeText s then none
           else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
 /-- 意味: 契約を強制すると宣言されていること。 -/
@@ -2034,7 +2036,7 @@ def docProblems (e : Json) : List (String × String) :=
   (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   (if kindOf e == .materializedView && writesColumnDocs e then
-    [("config.persist_docs.columns of a materialized view with described columns: dbt writes the descriptions and policy tags by changing the schema after it created the view, and BigQuery refuses that for a materialized view (\"Schema update for materialized views is not supported.\"); switch persist_docs.columns off for this model", "")] else []) ++
+    [Never.materializedColumnDocs.on (toString (columnEntries e).length ++ " columns")] else []) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
       ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
   ((writtenDescription e).toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
