@@ -147,32 +147,32 @@ theorem lateOn_mem {n : RawNode} {l l' : List String} {t : String} {k : TableKey
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h2 ⊢
     exact ⟨h2.1, ht⟩
 
-/-- 意味: ノード `raw` が送るどのスクリプトでも、走査が行を欠き、文のあいだに行が消える実行も含めて（`Tree.Script.Near`）、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
+theorem ended_told {done : List Done} {d : Done} (hd : d ∈ done) {x : String × String} (h : x ∈ d.endedKeys) : (d.raw.name, GoogleSql.endedText x.1 x.2) ∈ keyPremises done :=
+  List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨x, h, rfl⟩))⟩)
+
+/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプト（`before` から見えるものと、文 `texts`）について、走査が行を欠き、文のあいだに行が消える実行も含めて（`Tree.Script.Near`）、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
 操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Lasting`、`Firm`）を求める。 -/
-def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
-  ∀ path before texts, Sent desk there raw path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
+def KeptAt (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
+  ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
     ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
       ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)),
         xs.map (·.2) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → (∀ x ∈ xs, CheckMeant x.1) →
         (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → KeysStand S T0 gone still before st → GoogleSql.Tree.Script.Near S gone still st xs st' →
         ∀ u, s.table? t = some u → Lasting S T0 u.name → Firm S T0 gone still k → KeepsKey T0 s u k st'
 
-/-- 題名: ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている
+/-- 意味: ノード `raw` が送るどのスクリプトの終わりにも、残るテーブル `t` の行が、キー `k` を守ること（`KeptAt`）。 -/
+def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
+  ∀ path before texts, Sent desk there raw path before texts → KeptAt desk raw path before texts t k
 
-変数:
-* `desk` — 読み取りに渡すもの
-* `e` — 読み終えたノード
-* `tables` — 依存先のテーブル
-* `t` — テーブル
-* `k` — キー -/
-theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Table} (hn : AllNoted desk (aroundTables e.raw tables) e.raw e) (hp : AllPass desk (aroundTables e.raw tables) e.raw tables)
-    {t : String} {k : TableKey} (ha : e.asks t k = true) : KeptAtEnd desk (aroundTables e.raw tables) e.raw t k := by
-  intro path before texts ht
+/-- What a script of a node leaves is one of the endings that the node was counted by, and there a key that is counted as asked is kept. -/
+theorem kept_at {desk : String → Desk} {e : Done} {tables : List Schema.Table} (hn : AllNoted desk (aroundTables e.raw tables) e.raw e) (hp : AllPass desk (aroundTables e.raw tables) e.raw tables)
+    {path : String} {before : Scope} {texts : List String} (ht : Sent desk (aroundTables e.raw tables) e.raw path before texts) (t : String) (k : TableKey) :
+    ∃ cs s, Jobs (desk path) 0 before texts cs s ∧ s.keys ∈ e.keys ∧ (e.asksIn t k s.keys = true → KeptAt desk e.raw path before texts t k) := by
   obtain ⟨cs, s, hj, hk, -⟩ := hn.2 path before texts ht
   obtain ⟨cs', s', own, hj', ⟨ex, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
   obtain ⟨rfl, rfl⟩ := hj.unique hj'
   obtain ⟨-, -, -, -, hg, hs⟩ := checkScopes_ok hc hm
-  refine ⟨cs, s, hj, fun others ho S T0 gone still st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩
+  refine ⟨cs, s, hj, hk.keys, fun h3 => ⟨cs, s, hj, fun others ho S T0 gone still st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩⟩
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
   obtain ⟨st1, r1, r2⟩ := hr.split
   have stand := hj.keys S T0 gone still st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hb r1
@@ -180,9 +180,7 @@ theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Tab
   have hut : u.name = t := by simpa using List.find?_some hu
   have hum : u ∈ s.tables := List.mem_of_find?_eq_some hu
   have hleft : u ∈ e.leaves.filter (·.name == t) := List.mem_filter.2 ⟨hk.tables hum, by simp [hut]⟩
-  unfold Done.asks at ha
-  simp only [Bool.and_eq_true] at ha
-  have h3 := List.all_eq_true.1 ha.2 _ hk.keys
+  unfold Done.asksIn at h3
   rcases Bool.or_eq_true_iff.1 h3 with h3 | h3
   · simp only [Bool.and_eq_true] at h3
     have hcol := List.all_eq_true.1 h3.2 u hleft
@@ -205,6 +203,22 @@ theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Tab
       rw [hj.known, ht.known, hut]
       exact List.contains_iff_mem.1 h3
     exact k1 u hum k h4 (by simp [GoogleSql.Tree.Scope.pending, hg]) (left_seen hg hs u hum k h4) h1 h2
+
+/-- 題名: ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている
+
+変数:
+* `desk` — 読み取りに渡すもの
+* `e` — 読み終えたノード
+* `tables` — 依存先のテーブル
+* `t` — テーブル
+* `k` — キー -/
+theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Table} (hn : AllNoted desk (aroundTables e.raw tables) e.raw e) (hp : AllPass desk (aroundTables e.raw tables) e.raw tables)
+    {t : String} {k : TableKey} (ha : e.asks t k = true) : KeptAtEnd desk (aroundTables e.raw tables) e.raw t k := by
+  intro path before texts ht
+  obtain ⟨cs, s, -, h1, h2⟩ := kept_at hn hp ht t k
+  unfold Done.asks at ha
+  simp only [Bool.and_eq_true] at ha
+  exact h2 (List.all_eq_true.1 ha.2 _ h1)
 
 /-- 題名: 渡された変換では、ほかの要素が宣言するキーと、外部キーの指す主キーを、行が守ることについての前提は、パイプラインの SQL が書かないテーブルだけのものである
 

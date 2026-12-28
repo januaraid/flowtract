@@ -120,8 +120,11 @@ reading_phrase kyExpiring (D : Tree.Decls) (W : String → World) (E : String �
 reading_phrase kyHoldsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (n : Adapter.RawNode) (w : Translate.Script) :
     "行が期限でどこで消えても、ノード{n}のスクリプト{w}のどの文の前でも、そこに在る宣言されたどのキーも、消える前の行について守られているか、実行はそこまで進まない（宣言は{D}、読み取りの材料は{desk}）"
   note "スクリプトが自分で書くテーブルのうち、行が期限で消えうるものを指す外部キーは除く。" := Translate.HoldsMeanwhile D desk n w
-reading_phrase kyEndsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (there : Tree.Surroundings) (n : Adapter.RawNode) (t : String) (k : TableKey) :
-    "行が期限でどこで消えても、ノード{n}のどのスクリプトの終わりにも、テーブル{t}に残る行が、指すテーブルの消える前の行について、キー{k}を守る（宣言は{D}、読み取りの材料は{desk}、最初の文から見えるものは{there}）" := Translate.EndsMeanwhile D desk there n t k
+reading_phrase kyEndsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (n : Adapter.RawNode) (path : String) (before : Tree.Scope) (texts : List String) (t : String) (k : TableKey) :
+    "行が期限でどこで消えても、ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}に残る行が、指すテーブルの消える前の行について、キー{k}を守る（宣言は{D}、読み取りの材料は{desk}、最初の文から見えるものは{before}）" := Translate.EndsMeanwhile D desk n path before texts t k
+reading_phrase kyKeyEnded (desk : String → Translate.Desk) (n : Adapter.RawNode) (path : String) (before : Tree.Scope) (texts : List String) (t : String) (k : TableKey) :
+    "ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}の外部キー{k}が、もう無い（読み取りの材料は{desk}、最初の文から見えるものは{before}）"
+  note "指すテーブルが先に作り直され、どの文もほかの要素も宣言し直さない。作り直すとキーが無くなることは、外部で確認する前提である。" := Translate.KeyEnded desk n path before texts t k
 reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノード{done}の読むか作るテーブルに在りうるキーの、テーブルの名前との一覧" := Translate.keysMet done
 reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t

@@ -84,17 +84,40 @@ def agedText (t : String) (k : TableKey) (p : String) : String :=
   "The table " ++ t ++ " can have " ++ k.shown ++ ", and rows of " ++ p ++ " go when they reach an expiration that is declared for it. No SQL of the pipeline writes either table. BigQuery may take a row of " ++ p ++ " that has gone to be there still, because it relies on the key. \
       Confirm outside that no row of " ++ p ++ " to which a row of " ++ t ++ " refers reaches its expiration before or while the pipeline runs."
 
-/-- 意味: テーブル `t` のキー `k` に、ノードの文が頼りうるのに、読む前に確かめたと言えないために、変換を断る理由の文。 -/
-def looseText (t : String) (k : TableKey) : String :=
+/-- 意味: パイプラインの書くテーブルのキーを、読む前に確かめたと言えない原因。
+
+* `both` — ノード `node` が、キーのテーブルと、行が期限で消えうる参照先の、両方を書く
+* `unasked` — キーのテーブルを最後に書いたノード `node` が、どの実行でも終わりにキーを確かめる、とは言えない
+* `later` — キーのテーブルが最後に書かれた後で、ノード `node` が参照先を書く
+* `unwritten` — 読むノードより前のどのノードも、キーのテーブルを書かず、読むノードも確かめない
+* `shared` — ノード `node` の前後の文が書くキーのテーブルを、プロジェクトのほかの要素も書く -/
+inductive LooseCause where
+  | both (node : String)
+  | unasked (node : String)
+  | later (node : String)
+  | unwritten
+  | shared (node : String)
+  deriving DecidableEq, Repr
+
+/-- The cause that applies, and only the ways out that remove it. Dropping the key removes every one.
+
+意味: パイプラインの書くテーブル `t` のキー `k` を、読む前に確かめたと言えないために、変換を断る文。原因 `cause` と、それに効く直し方だけを挙げる。 -/
+def looseText (t : String) (k : TableKey) (cause : LooseCause) : String :=
   let parent := match k.refers with
     | some r => r.1
     | none => ""
+  let why := match cause with
+    | .both n => (n ++ " writes both " ++ t ++ " and " ++ parent ++ ", whose rows expire",
+        ", or the expiration of " ++ parent ++ ", or write the two tables in nodes of their own, " ++ parent ++ " first")
+    | .unasked n => (n ++ ", the last node that writes " ++ t ++ " before, does not check the key at the end of every run",
+        ", or declare the key in every run of " ++ n ++ ", after its other statements (ALTER TABLE with " ++ (if parent.isEmpty then "DROP PRIMARY KEY IF EXISTS and ADD PRIMARY KEY" else "ADD CONSTRAINT IF NOT EXISTS, or DROP CONSTRAINT IF EXISTS and ADD CONSTRAINT") ++ ")")
+    | .later n => (n ++ " writes " ++ parent ++ " after the last node that writes " ++ t, ", or let the last node that writes " ++ t ++ " depend on " ++ n ++ ", so that it runs after it")
+    | .unwritten => ("no node before this one writes " ++ t ++ ", and this node does not check the key itself",
+        ", or, if a node of the project makes " ++ t ++ ", let this node depend on it; if none does, read " ++ (if parent.isEmpty then t else "both tables") ++ " by name, in a table or an operation that writes " ++ (if parent.isEmpty then "it not" else "neither"))
+    | .shared n => ("statements beside " ++ n ++ " write " ++ t ++ ", and another entry of the project writes it too", ", or let one entry alone write " ++ t)
   "this node reads or writes the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
-    ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read" ++
-    (if parent.isEmpty then ": the last node that writes " ++ t ++ " before does not check the key at its end, or another entry of the project writes this table too"
-      else ". One of these holds: this node, or the last node that writes " ++ t ++ " before, writes both tables, and rows of " ++ parent ++ " expire; the last node that writes " ++ t ++ " before does not check the key at its end; " ++ parent ++ " is written after it; no node has written " ++ t ++ " yet; another entry of the project writes this table too") ++
-    ". To go on, drop the declared key (BigQuery does not enforce it)" ++ (if parent.isEmpty then "" else ", or the expiration of " ++ parent) ++ ", or write " ++ (if parent.isEmpty then t else "the two tables") ++
-    " in " ++ (if parent.isEmpty then "a node of its own" else "nodes of their own, one for each,") ++ " before this one. This is a limit of Flowtract for now"
+    ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read: " ++ why.1 ++
+    ". To go on, drop the declared key (BigQuery does not enforce it)" ++ why.2 ++ ". This is a limit of Flowtract for now"
 
 /-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
 key was declared again. The documentation says only that a foreign key refers to a primary key.
