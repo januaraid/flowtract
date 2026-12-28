@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Mentions
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Reference — the meaning of a script as it is written
@@ -30,8 +31,8 @@ the pages do not contradict.
 | EXCEPTION | the rest of the block is passed over, and the handler runs without the variables of the block | [PL] BEGIN...EXCEPTION |
 | RAISE | always fails | [PL] RAISE |
 | RETURN | stops the execution of the script | [PL] RETURN |
-| CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS) | [DDL] |
-| CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE |
+| CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`) | [DDL]; observed on 2026-12-28 |
+| CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
 | transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
 | SET @@time_zone | the default zone of the statements behind it; it has to be the name of a zone | [SV] |
@@ -41,7 +42,7 @@ the pages do not contradict.
 * The order of the rows of FOR, unless the query fixes it ([PL]: "isn't defined, unless").
 * A conversion of which [CR] does not say whether it is a coercion, STRUCT and ARRAY among them: the converted value or an error (`Coercion.open`).
 * An array with a NULL element in a variable: it is kept or an error. A NULL array: it stays NULL or becomes empty (`Stored`).
-* How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value of its own.
+* How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value and a time of its own.
 * SET of several variables from a NULL STRUCT: NULL for each, or an error (`World.Fields`).
 * What variables hold after an assignment that failed (`Touched`); only a handler could see it.
 * The name of a FOR variable is visible already: an error, or the new one hides the old one.
@@ -53,6 +54,10 @@ the pages do not contradict.
 * What ROLLBACK does to variables, those of the callers included, to temporary functions and to `@@time_zone`: what they are now, or what they were at BEGIN (`RolledBack`).
 * DROP in a transaction, where the command does not say whether the table is temporary: it runs or fails (`Command.barred`).
 * A temporary function with OR REPLACE or IF NOT EXISTS: as written, or an error.
+* **What BigQuery checks of the body of a function or a procedure when it is created is not modelled**: which names it looks up, and what `strict_mode` changes. So such a statement may fail, whatever the body is (`Made`).
+  Only a new temporary function whose body names no table does not: its body was read as an expression, and there is nothing outside it to look up.
+* A type that is not that of the parameter, for OUT and INOUT: the CALL fails before the body, or when it ends; where the type is coerced, it may succeed (`World.Calls`, `Outs`).
+* What external processing gives a variable: its length and precision are enforced or not, and a NULL array stays NULL or becomes empty (`Held`). Whether it may run in a transaction: it runs or fails.
 * EXECUTE IMMEDIATE of NULL: an error, or nothing is run. INTO with one variable twice: an error, or the last value stays. EXECUTE IMMEDIATE in the last permitted frame: it may fail.
 * The time of a statement, except that a transaction has one time of its beginning.
 * What external processing did before it failed, within what its contract names.
@@ -67,7 +72,8 @@ them. **This ends at a single expression**: inside `Expr.Ev`, `Stmt.Ev` and `Ste
 about the reading of a script has to show there, too, that every value of the parts leads to an outcome.
 
 **Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
-`@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; bodies of stored procedures and functions
+`@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE; GRANT, REVOKE and the forms of ALTER that change neither rows nor columns;
+ALTER of columns, which the reader turns into a CREATE; bodies of stored procedures and functions
 (`unknown`, or the meaning of the function in `World.meaning`); sessions, so that every script starts anew; the size limits of variables and the nesting limit of blocks; quota, rights, cancellation and conflicts with other transactions.
 -/
 
@@ -101,7 +107,7 @@ this name (`Fn.variable?`).
 
 * `tables` — テーブルについての文 1 つ（問い合わせ、DML、DDL、ASSERT）。1 つの文が複数の働きを持つときは、その並び
 * `function` — 関数を作る文。`temp` は、一時的なもの。`mode` は、OR REPLACE、IF NOT EXISTS の別。`temp` でない関数の名前は、データセットの名前を含む
-* `declare` — `type` は書かれた型で、無ければ値の型になる。`limit` は、型に書かれた長さ、桁数の制限。無ければ `keep`
+* `declare` — `type` は書かれた型で、無ければ値の型になる。`limit` は、型に書かれた長さ、桁数の制限。無ければ `keep`。値を別の型に変えるもの（`IsLimit` でないもの）は、制限ではなく、意味を定めない
 * `set`、`fields` — `SET x = e` と `SET (x, y) = e`
 * `ifs` — ELSEIF と、値の無い CASE は、`no` の中の `ifs` になる
 * `hold` — `CASE x`。`x` の値を 1 度だけ計算し、`body` の間、名前 `name` で読めるようにする
@@ -387,6 +393,13 @@ def Coerced (M : Meaning) (k : Coercion) (t u : Ty) (v : Value) (r : Option (Exc
 意味: 値 `v` に、変数の型に書かれた制限 `l` を当てはめた結果。 -/
 def fitted (l : Core.Conv) (v : Value) : Except Err Value := Core.strict1 l.run [v]
 
+/-- 意味: 変換 `l` が、長さと桁数の制限だけであること。型も、NULL の扱いも変えない。 -/
+def IsLimit : Core.Conv → Bool
+  | .keep | .limited .. | .empty => true
+  | .elems c | .struct c => IsLimit c
+  | .field _ c rest => IsLimit c && IsLimit rest
+  | .toFloat | .by _ | .needed .. | .full _ => false
+
 /-- 意味: 型 `u` の値 `v` を、テーブルに書き込むときと同じに扱った結果。NULL の配列は空の配列になり、NULL の要素のある配列はエラーになる。 -/
 def writtenAs (u : Ty) (v : Value) : Except Err Value := match u.sql? with
   | none => .ok v
@@ -435,8 +448,10 @@ def wrote (m : Memory) : Except Err State → Outcome
   | .ok st => .on { m with tables := st }
   | .error _ => .failed m
 
-/-- 意味: 関数か手続きを作る文の終わり方。`t` は、作った後の状態。`known` は、その名前のものがすでにあるか（分からなければ「なし」）。 -/
-def Made (known : Option Bool) (mode : CreateMode) (m t : Memory) (o : Outcome) : Prop := match mode with
+/-- Observed on 2026-12-28 with invented names: CREATE OR REPLACE PROCEDURE with a body that names a missing table fails at the CREATE, and a handler catches it. The check itself is not modelled.
+
+意味: 関数か手続きを作る文の終わり方。`t` は、作った後の状態。`known` は、その名前のものがすでにあるか（分からなければ「なし」）。`checked` は、BigQuery が本体を調べて断るかもしれないこと。 -/
+def Made (checked : Bool) (known : Option Bool) (mode : CreateMode) (m t : Memory) (o : Outcome) : Prop := (checked = true ∧ o = .failed m) ∨ match mode with
   | .new => (known ≠ some false ∧ o = .failed m) ∨ (known ≠ some true ∧ o = .on t)
   | .replace => o = .on t
   | .keep => (known ≠ some false ∧ o = .on m) ∨ (known ≠ some true ∧ o = .on t)
@@ -490,11 +505,11 @@ def World.Choice (m : Memory) (e : Expr) (Y N : Outcome → Prop) : Outcome → 
   | some false => N o
   | none => o = .failed m
 
-/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。 -/
-def World.Declared (M : Meaning) (m : Memory) (ns : List String) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
-  All (fun (_ : String) => match value with
-    | none => fun r => ∃ x, Stored (type.getD default) none x ∧ r = some x
-    | some e => W.Given M m (type.getD e.type) l e) ns
+/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。 -/
+def World.Declared (m : Memory) (ns : List String) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
+  All (fun (_ : String) r => match value with
+    | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
+    | some e => ∃ M, W.At m M ∧ W.Given M m (type.getD e.type) l e r) ns
 
 /-- 意味: DECLARE の後の状態。 -/
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
@@ -536,13 +551,24 @@ def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
   | none => ∃ t, o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩ }
 
-/-- 意味: 外の処理の終わり方。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。 -/
-def World.Outside (m : Memory) (name : String) (args : List Expr) (ts ns : List String) : Outcome → Prop :=
-  W.During m fun M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
+/-- 意味: 型を確かめ終わった値 `vs` を、変数 `ns` に 1 つずつ入れるときの、許される値の並びかエラー。制限は、当てはめても、当てはめなくてもよい。 -/
+def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value) := match m.found ns with
+  | some xs => All (fun (a : Var × Value) r => ∃ (b : Bool) (x : Except Err Value), Kept a.1.type (if b then a.1.limit else .keep) a.2 x ∧ r = some x) (xs.zip vs)
+  | none => fun r => r = none
+
+/-- 意味: 外の処理が、契約が述べるテーブルと変数の内容を決めずに、失敗すること。 -/
+def Spoilt (m : Memory) (ts ns : List String) (o : Outcome) : Prop :=
+  ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }
+
+/-- 意味: 外の処理の終わり方。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。開いているトランザクションの中では、失敗してもよい。 -/
+def World.Outside (m : Memory) (name : String) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := (m.saved.isSome = true ∧ o = .failed m) ∨
+  W.During m (fun M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
     | .error _ => o = .failed m
     | .ok vs => answered (told (W.outside name vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
-      | .ok x => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip x.2))
-      | .error _ => ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }) o
+      | .ok x => answered (Held m ns x.2) (fun r o => match r with
+        | .ok vs => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip vs))
+        | .error _ => Spoilt m ts ns o) o
+      | .error _ => Spoilt m ts ns o) o) o
 
 /-! ## Procedures and computed texts -/
 
@@ -563,6 +589,12 @@ def World.Passes (M : Meaning) (m : Memory) (a : Param × Argument) : Answer Var
 def givesBack (ps : List Param) (as : List Argument) : List (String × String) := (ps.zip as).filterMap fun a => match a.2 with
   | .variable n => if a.1.gives then some (a.1.name, n) else none
   | .value _ => none
+
+/-- Observed on 2026-12-28 with invented names: `CALL p(a)` with an INT64 variable `a` for `OUT r STRING` fails before the first statement of the body ("... STRING cannot be coerced to variable type INT64 when
+procedure exits"), and so does INOUT with a NULL variable.
+
+意味: 値を返す引数のどれかで、引数の型と、受け取る変数の型が違うこと。 -/
+def Unmatched (m : Memory) (as : List (Param × Argument)) : Prop := ∃ a ∈ as, a.1.gives = true ∧ ∃ n y, a.2 = .variable n ∧ m.var? n = some y ∧ sameType (a.1.type.getD y.type) y.type ≠ .same
 
 /-- 意味: 呼び出した側 `m` から、変数が `vs` だけの所に入った状態。 -/
 def Memory.enter (m : Memory) (vs : List Var) : Memory := { m with vars := vs, callers := m.vars :: m.callers }
@@ -599,12 +631,12 @@ def depthLimit : Nat := 50
 /-- A procedure the script did not make may be a stored one, so a CALL of it is `unknown` and not a failure, which a handler would turn into a success.
 
 意味: CALL の終わり方。`below` は、本体のすること。深すぎる呼び出しは失敗する。一番外側を数えるかどうかは書かれていないので、上限の 1 つ手前では、どちらも許す。スクリプトが作っていない手続きの
-することは、分からない。既定の時間帯は、呼び出した側のものでも、設定する前のものでもよい。 -/
+することは、分からない。値を返す引数の型が変数の型と違えば、本体を実行せずに失敗してもよい。既定の時間帯は、呼び出した側のものでも、設定する前のものでもよい。 -/
 def World.Calls (below : Code → Memory → Outcome → Prop) (m : Memory) (name : String) (args : List Argument) (o : Outcome) : Prop :=
   (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (m.depth < depthLimit ∧ match m.procs.lookup name with
     | none => o = .unknown
     | some p => if p.params.length = args.length ∧ ((givesBack p.params args).map (·.2)).Nodup then
-        W.During m (fun M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
+        (Unmatched m (p.params.zip args) ∧ o = .failed m) ∨ W.During m (fun M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
           | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params args) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) o
       else o = .failed m)
@@ -627,7 +659,7 @@ def World.Text (M : Meaning) (m : Memory) (e : Expr) (us : List (Option String �
 
 /-- 意味: INTO のある `EXECUTE IMMEDIATE` の問い合わせの、変数ごとの値かエラー。`f` は、文字列から見える状態。行が無ければ NULL、1 行ならその値、2 行以上はエラー。 -/
 def World.Into (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : Answer (List Value) := Answer.next (told (W.Query M f q)) fun rows r => match rows, m.found ns with
-  | [], _ => r = some (.ok (ns.map fun _ => none))
+  | [], _ => Held m ns (ns.map fun _ => none) r
   | [vs], some xs => AllConvert M (q.output.map fun c => (c.2.type, sameType c.2.type)) vs xs r
   | [_], none => r = none
   | _ :: _ :: _, _ => r = some (.error .manyRows)
@@ -637,7 +669,7 @@ def World.Into (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : Answ
 def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (Option String × Expr)) (o : Outcome) : Prop :=
   (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (¬ ns.Nodup ∧ o = .failed m) ∨ W.During m (fun M => answered (W.Text M m e us) fun r o => match r with
     | .error _ => o = .failed m
-    | .ok (none, _) => o = .failed m ∨ o = .on m ∨ o = .on (m.put (ns.map fun n => (n, none)))
+    | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
     | .ok (some s, vs) => match W.read (m.enter vs) s with
       | .refused => o = .failed m
       | .unknown => o = .unknown
@@ -682,11 +714,11 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .seq p q, m => andThen (Code.Step below p m) fun t => Code.Step below q t
   | .tables cs, m => fun o => (m.saved.isSome = true ∧ cs.any (fun c => c.barred != some false) = true ∧ o = .failed m) ∨
       (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
-  | .function n mode temp d, m => fun o => (temp = true ∧ mode ≠ .new ∧ o = .failed m) ∨
+  | .function n mode temp d, m => fun o =>
       if temp = false ∧ m.saved.isSome = true then o = .failed m
-      else Made (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
-  | .declare ns t l v, m => fun o => if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
-      W.During m (fun M => answered (W.Declared M m ns t l v) fun r o => match r with
+      else Made (!temp || mode != .new || !d.body.mentions.isEmpty) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
+  | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
+      answered (W.Declared m ns t l v) (fun r o => match r with
         | .ok vs => o = .on (m.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
         | .error _ => o = .failed m) o
   | .set n e, m => fun o => match m.var? n with
@@ -712,7 +744,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .next, m => fun o => o = .again m
   | .return, m => fun o => o = .returned m
   | .procedure n mode ps p, m => fun o => if m.saved.isSome then o = .failed m
-      else Made (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
+      else Made true (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns

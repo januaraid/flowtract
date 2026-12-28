@@ -102,10 +102,17 @@ theorem fields_some (M : Meaning) (m : Memory) (ns : List String) (e : Expr) : �
   case some.some vs xs => obtain ⟨r, h⟩ := convert_some M (fieldKinds e) vs xs; exact ⟨r, .inr h⟩
   all_goals exact ⟨_, .inr rfl⟩
 
-theorem declared_some (M : Meaning) (m : Memory) (ns : List String) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared M m ns t l v r :=
+theorem declared_some (m : Memory) (ns : List String) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared m ns t l v r :=
   all_some (fun _ => match v with
     | none => ⟨_, _, .inl rfl, rfl⟩
-    | some _ => given_some ..) _
+    | some _ => (at_some W m).elim fun M hM => (given_some ..).elim fun r h => ⟨r, M, hM, h⟩) _
+
+theorem held_some (m : Memory) (ns : List String) (vs : List Value) : ∃ r, Held m ns vs r := by
+  cases h : m.found ns with
+  | none => exact ⟨none, by simp only [Held, h]⟩
+  | some xs =>
+    simp only [Held, h]
+    exact all_some (fun _ => (kept_some ..).elim fun x h => ⟨_, true, x, h, rfl⟩) _
 
 theorem listed_some (M : Meaning) (m : Memory) : ∀ rows : Rows, ∃ r, W.Listed M m rows r
   | .query _ false => told_some _
@@ -138,7 +145,7 @@ theorem text_some (M : Meaning) (m : Memory) (e : Expr) (us : List (Option Strin
 
 theorem into_some (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : ∃ r, W.Into M m f q ns r := next_some (told_some _) fun rows => by
   split
-  · exact ⟨_, rfl⟩
+  · exact held_some ..
   · exact convert_some ..
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
@@ -182,19 +189,20 @@ theorem choice_some {m : Memory} {e : Expr} (h : ∃ o, R o) (h' : ∃ o, R' o) 
 theorem bound_some {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : Memory} (h : ∀ w, ∃ o, K w o) : ∃ o, bound u v K m o :=
   (h v).elim fun o ho => ⟨o, .inl ⟨v, .inl rfl, ho⟩⟩
 
-theorem made_some (known : Option Bool) (mode : CreateMode) (m t : Memory) : ∃ o, Made known mode m t o := by
+theorem made_some (checked : Bool) (known : Option Bool) (mode : CreateMode) (m t : Memory) : ∃ o, Made checked known mode m t o := by
+  suffices h : ∃ o, Made false known mode m t o from h.imp fun o ho => .inr (ho.resolve_left fun h => by cases h.1)
   cases mode with
   | new => cases known with
-    | none => exact ⟨_, .inl ⟨nofun, rfl⟩⟩
+    | none => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
     | some b => cases b with
-      | true => exact ⟨_, .inl ⟨nofun, rfl⟩⟩
-      | false => exact ⟨_, .inr ⟨nofun, rfl⟩⟩
-  | replace => exact ⟨_, rfl⟩
+      | true => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
+      | false => exact ⟨_, .inr (.inr ⟨nofun, rfl⟩)⟩
+  | replace => exact ⟨_, .inr rfl⟩
   | keep => cases known with
-    | none => exact ⟨_, .inl ⟨nofun, rfl⟩⟩
+    | none => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
     | some b => cases b with
-      | true => exact ⟨_, .inl ⟨nofun, rfl⟩⟩
-      | false => exact ⟨_, .inr ⟨nofun, rfl⟩⟩
+      | true => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
+      | false => exact ⟨_, .inr (.inr ⟨nofun, rfl⟩)⟩
 
 theorem each_self {α : Type} {F : α → α → Prop} (h : ∀ a, F a a) : ∀ l : List α, Each F l l
   | [] => trivial
@@ -234,7 +242,7 @@ theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
           | .error _ => o = .failed m) fun
             | .ok _ => (returns_some (hb _ _)).elim fun o h => ⟨o, m.zone, .inl rfl, h⟩
             | .error _ => ⟨_, rfl⟩
-        exact ⟨o, .inr ⟨hd, ho⟩⟩
+        exact ⟨o, .inr ⟨hd, .inr ho⟩⟩
       · simp only [ite_eq_right hl]; exact ⟨_, .inr ⟨hd, rfl⟩⟩
   · exact ⟨_, .inl ⟨by omega, rfl⟩⟩
 
@@ -242,7 +250,7 @@ theorem executes_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p
     (us : List (Option String × Expr)) : ∃ o, W.Executes below m e ns us o := by
   have key := during_some (W := W) (m := m) fun M => answered_some (text_some (W := W) M m e us) (Q := fun r o => match r with
     | .error _ => o = .failed m
-    | .ok (none, _) => o = .failed m ∨ o = .on m ∨ o = .on (m.put (ns.map fun n => (n, none)))
+    | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
     | .ok (some s, vs) => match W.read (m.enter vs) s with
       | .refused => o = .failed m
       | .unknown => o = .unknown
@@ -284,9 +292,9 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
       exact ⟨o, .inr ⟨h, ho⟩⟩
   | .function n mode temp d, m => by
     by_cases h : temp = false ∧ m.saved.isSome = true
-    · exact ⟨_, .inr (by rw [ite_eq_left h])⟩
-    · obtain ⟨o, ho⟩ := made_some (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
-      exact ⟨o, .inr (by rw [ite_eq_right h]; exact ho)⟩
+    · exact ⟨_, by simp only [Code.Step]; rw [ite_eq_left h]⟩
+    · obtain ⟨o, ho⟩ := made_some (!temp || mode != .new || !d.body.mentions.isEmpty) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
+      exact ⟨o, by simp only [Code.Step]; rw [ite_eq_right h]; exact ho⟩
   | .procedure .., m => by
     simp only [Code.Step]
     split
@@ -296,7 +304,9 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     simp only [Code.Step]
     split
     · exact ⟨_, rfl⟩
-    · exact during_some fun M => answered_some (declared_some ..) fun
+    split
+    · exact ⟨_, rfl⟩
+    · exact answered_some (declared_some ..) fun
         | .ok _ => ⟨_, rfl⟩
         | .error _ => ⟨_, rfl⟩
   | .set n e, m => by
@@ -331,11 +341,15 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     exact ⟨o, .inr h⟩
   | .call n as, m => calls_some hb m n as
   | .execute e ns us, m => executes_some hb m e ns us
-  | .outside _ _ _ ns, m => during_some fun _ => answered_some (all_some (fun _ => told_some _) _) fun
+  | .outside n as ts ns, m => by
+    have spoilt : ∃ o, Spoilt m ts ns o := ⟨_, [], m, touched_self ns m, rfl⟩
+    exact (during_some (W := W) (m := m) fun _ => answered_some (all_some (fun _ => told_some _) _) fun
       | .error _ => ⟨_, rfl⟩
       | .ok _ => answered_some (told_some _) fun
-        | .ok _ => ⟨_, rfl⟩
-        | .error _ => ⟨_, [], m, touched_self ns m, rfl⟩
+        | .ok x => answered_some (held_some m ns x.2) fun
+          | .ok _ => ⟨_, rfl⟩
+          | .error _ => spoilt
+        | .error _ => spoilt).elim fun o h => ⟨o, .inr h⟩
   | .start, m => by
     show ∃ o, Started m o
     unfold Started
@@ -452,7 +466,7 @@ theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m,
       · split at h2
         · rename_i p _ hl
           simp only [ite_eq_left hl]
-          refine Within.during (fun M => .answered fun r => ?_) o ho h2
+          refine h2.imp_right (Within.during (fun M => .answered fun r => ?_) o ho)
           cases r with
           | ok vs => exact fun o ho ⟨z, h3, h4⟩ => ⟨z, h3, Within.returns (hb _ _) o ho h4⟩
           | error e => exact .refl
@@ -513,10 +527,12 @@ theorem ended_bound {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : M
   · exact h w hq
   · cases e
 
-theorem ended_made {known : Option Bool} {mode : CreateMode} {m t : Memory} : Ended (Made known mode m t) := by
+theorem ended_made {checked : Bool} {known : Option Bool} {mode : CreateMode} {m t : Memory} : Ended (Made checked known mode m t) := by
   cases mode with
-  | replace => nofun
-  | _ => rintro (⟨_, e⟩ | ⟨_, e⟩) <;> cases e
+  | replace => rintro (⟨_, e⟩ | e) <;> cases e
+  | _ => rintro (⟨_, e⟩ | ⟨_, e⟩ | ⟨_, e⟩) <;> cases e
+
+theorem ended_spoilt {m : Memory} {ts ns : List String} : Ended (Spoilt m ts ns) := by rintro ⟨_, _, _, e⟩; cases e
 
 theorem ended_after {f : Memory → Memory} (h : Ended R) : Ended (after f R) := by
   rintro ⟨x, hx, e⟩
@@ -538,11 +554,10 @@ theorem ended_assigned {m : Memory} {ns : List String} : ∀ r, Ended (Assigned 
 theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Code), p.straight = true → ∀ m : Memory, Ended (p.Step W below m)
   | .skip, _, _ | .raise _, _, _ | .leave, _, _ | .next, _, _ | .return, _, _ => nofun
   | .function _ _ temp _, _, m => by
-    rintro (⟨_, _, e⟩ | h)
-    · cases e
-    · split at h
-      · cases h
-      · exact ended_made h
+    simp only [Ended, Code.Step]
+    split
+    · nofun
+    · exact ended_made
   | .procedure .., _, m => by
     simp only [Ended, Code.Step]
     split
@@ -557,7 +572,9 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     simp only [Ended, Code.Step]
     split
     · nofun
-    · exact ended_during fun _ => ended_answered fun r h => by cases r <;> cases h
+    split
+    · nofun
+    · exact ended_answered fun r h => by cases r <;> cases h
   | .set .., _, m => by
     simp only [Ended, Code.Step]
     split
@@ -568,11 +585,16 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     split
     · exact ended_during fun _ => ended_answered ended_assigned
     · nofun
-  | .outside .., _, _ => ended_during fun _ => ended_answered fun
-      | .error _ => nofun
-      | .ok _ => ended_answered fun
-        | .ok _ => nofun
-        | .error _ => by rintro ⟨_, _, _, e⟩; cases e
+  | .outside .., _, _ => by
+    rintro (⟨_, e⟩ | h)
+    · cases e
+    · exact ended_during (fun _ => ended_answered fun
+        | .error _ => nofun
+        | .ok _ => ended_answered fun
+          | .ok _ => ended_answered fun
+            | .ok _ => nofun
+            | .error _ => ended_spoilt
+          | .error _ => ended_spoilt) h
   | .start, _, m => by
     show ¬ Started m .going
     unfold Started

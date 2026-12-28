@@ -12,8 +12,9 @@ verification, which is established only with the proof that nothing fails, and i
 * `Like` — how the memory of a written script and the state of the read statements belong together.
 * `sim_tables`, `sim_set`, `sim_declare`, `test_like` — the leaves: a statement on tables, SET, DECLARE, a condition.
 * `Takes` — what the expression of a read assignment has to do: the coercion to the type of the variable and its length, precision and scale are in it. `takes_taken` shows it for a type that is the same or of which
-  the documentation says that it is coerced.
-* `straight_sim` — a script of these forms that was read in its own shape (`Matched`).
+  the documentation says that it is coerced, and only where no value of the expression becomes another one in the variable (`Settled`: no NULL array, which BigQuery may keep or turn into an empty one).
+* `straight_sim` — a script of these forms that was read in its own shape. What `Matched` asks besides: one variable for each DECLARE and SET, with a type whose values are stored as they are (`Ty.steady`);
+  read assignments that satisfy `Takes`; handlers that never end normally; no default time zone, no variable, function or procedure from outside at the start (`Like.start`).
 * `does_total`, `does_no_variable` — **the premise of `written_permits` on what the statements do (`Parts.Does`) can be met only where every read statement and condition has an outcome in every
   state.** No statement or condition that needs the value of a variable, or a table the script makes, has one in a state without it. So for nearly every script no `Control.World` satisfies the
   premise, and `written_permits` says nothing; `does_no_variable` shows it for a condition that is a variable.
@@ -887,34 +888,34 @@ theorem sim_declare (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r)
   have hx : m.var? n = none := List.find?_eq_none.2 fun y hy1 => by
     have : y.name ∈ V.map (·.1) := by rw [← h.scope, List.map_map]; exact List.mem_map_of_mem (f := fun x : Var => x.name) hy1
     simpa using fun e : y.name = n => hn (e ▸ this)
-  have key : ∀ o, (Code.declare [n] type l value).Run W k m o → W.During m (fun M => answered (W.Declared M m [n] type l value) fun r o => match r with
+  have key : ∀ o, o ≠ .unknown → (Code.declare [n] type l value).Run W k m o → answered (W.Declared m [n] type l value) (fun r o => match r with
         | .ok vs => o = .on (m.declare c.type l ([n].zip vs))
         | .error _ => o = .failed m) o := by
-    have e : ∀ below o, (Code.declare [n] type l value).Step W below m o → W.During m (fun M => answered (W.Declared M m [n] type l value) fun r o => match r with
+    have e : ∀ below o, o ≠ .unknown → (Code.declare [n] type l value).Step W below m o → answered (W.Declared m [n] type l value) (fun r o => match r with
         | .ok vs => o = .on (m.declare c.type l ([n].zip vs))
-        | .error _ => o = .failed m) o := fun _ o ho => by
+        | .error _ => o = .failed m) o := fun _ o hu ho => by
       have hd : ¬ ([n].any (fun n => (m.var? n).isSome) = true ∨ ¬ [n].Nodup) := by simp [hx]
       simp only [Code.Step] at ho
-      rw [ite_eq_right hd] at ho
-      obtain ⟨M, hM, ho⟩ := ho
-      refine ⟨M, hM, ho.imp_left fun ⟨r, h1, h2⟩ => ⟨r, h1, ?_⟩⟩
+      split at ho
+      · exact absurd ho hu
+      refine ho.imp_left fun ⟨r, h1, h2⟩ => ⟨r, h1, ?_⟩
       rw [hc] at h2
       cases r <;> exact h2
     cases k <;> exact e _
   obtain ⟨act, bad⟩ := sim_giving hS hP hv hs ht hq hy h
   -- what is declared is a value of the read expression
-  have given : ∀ {N}, W.At m N → ∀ r, W.Declared N m [n] type l value (some r) → (∃ v, r = .ok [v] ∧ W.Given (R.meaning a) m c.type l (startValue c.type value) (some (.ok v))) ∨
+  have given : ∀ r, W.Declared m [n] type l value (some r) → (∃ v, r = .ok [v] ∧ W.Given (R.meaning a) m c.type l (startValue c.type value) (some (.ok v))) ∨
       ∃ x, r = .error x ∧ W.Given (R.meaning a) m c.type l (startValue c.type value) (some (.error x)) := by
-    intro N hN r ⟨xs, h1, h2⟩
+    intro r ⟨xs, h1, h2⟩
     match xs, h1 with
     | [x], ⟨h1, _⟩ =>
-    have h3 : W.Given N m c.type l (startValue c.type value) x := by
+    obtain ⟨N, hN, h3⟩ : ∃ N, W.At m N ∧ W.Given N m c.type l (startValue c.type value) x := by
       cases value with
       | none =>
         obtain ⟨z, h4, rfl⟩ := h1
         have hty : type.getD default = c.type := by cases type <;> simp_all
         rw [hty] at h4
-        exact ⟨some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
+        exact (at_some W m).imp fun N hN => ⟨hN, some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
       | some e =>
         have hty : type.getD e.type = c.type := by cases type <;> simpa using hc
         rw [← hty]; exact h1
@@ -926,8 +927,8 @@ theorem sim_declare (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r)
     · cases h5
   constructor
   · intro t ht
-    rcases key _ ht with ⟨N, hN, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
-    · rcases given hN r h1 with ⟨v, rfl, h3⟩ | ⟨x, rfl, _⟩
+    rcases key (.on t) nofun ht with ⟨r, h1, h2⟩ | ⟨_, h2⟩
+    · rcases given r h1 with ⟨v, rfl, h3⟩ | ⟨x, rfl, _⟩
       · cases h2
         refine (act v h3).imp_left fun h5 => ⟨_, h5, More.over h.tables hPn (h.clean n hPn), h.clean, ?_, List.nodup_cons.2 ⟨hn, h.names⟩, fun z hz => ?_, h.funs, h.saved, h.zone⟩
         · show (n, c.type, l) :: m.vars.map (fun x => (x.name, x.type, x.limit)) = _
@@ -941,8 +942,8 @@ theorem sim_declare (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r)
       · cases h2
     · cases h2
   · intro t ht
-    rcases key _ ht with ⟨N, hN, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
-    · rcases given hN r h1 with ⟨v, rfl, _⟩ | ⟨x, rfl, h3⟩
+    rcases key (.failed t) nofun ht with ⟨r, h1, h2⟩ | ⟨_, h2⟩
+    · rcases given r h1 with ⟨v, rfl, _⟩ | ⟨x, rfl, h3⟩
       · cases h2
       · exact bad x h3
     · cases h2
@@ -972,8 +973,10 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F 
       Ty.steady c.type = true → Matched W S P F R V (.declare [n] type l value) (.stmt a .done) ((n, c.type, l) :: V)
 
 /-- **Everything a straight script can do, the statements read for it can do, or they can fail** — if the time does not matter to any of its statements, and no view that was there before changes with what it writes.
+What else is asked of the script is in `Matched`.
 
-題名: 文、DECLARE、SET、IF、RAISE、ブロックからなるスクリプトを、そのままの形で読み、どの文の結果も時刻によらず、前からあるビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
+題名: 文、変数を 1 つずつ扱う DECLARE と SET、IF、RAISE、ブロック、普通には終わらないハンドラーからなるスクリプトを、そのままの形で読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+既定の時間帯が無く、どの文の結果も時刻によらず、前からあるビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
 読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
 
 変数:
