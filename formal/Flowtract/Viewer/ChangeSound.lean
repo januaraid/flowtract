@@ -1,5 +1,6 @@
 import Flowtract.Viewer.ReadingDiffSound
 import Flowtract.Viewer.Reference
+import Flowtract.ReadingBasis
 
 /-!
 # Flowtract.Viewer.ChangeSound — what the page of a changed requirement says of its propositions, and the narrowed list
@@ -29,7 +30,7 @@ variable (c : Ctx) (D : Delta) (k name : String) (outside : Bool) (new : Option 
 /-- What the readings tell of a declaration of the catalog. -/
 def readingsTell : Told := told ((D.oldReading[name]?).map Reading.of) r
 
-theorem told_mem (m : Node) (h : m ∈ toldView (D.declMark[name]? == some "changed") (readingsTell D name r)) :
+theorem told_mem (m : Node) (h : m ∈ toldView (D.declMark[name]? == some "changed") (D.under name) (readingsTell D name r)) :
     m ∈ declDiffOf c D k name outside new note r under := by
   unfold declDiffOf; dsimp only
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h))
@@ -93,23 +94,58 @@ theorem changed_block (hc : D.declMark[J.s s "name"]? = some "changed") :
   have hr : statementBlock c D (J.s s "name") (fewChanged D r) (premiseOf D (keyOf r.item)) ∈ reqDiff c D r := by
     unfold reqDiff; dsimp only
     rw [ha]; simp only [Bool.false_eq_true, ite_false]
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
     rw [when, ite_eq_left (some_there _ _ hm)]
     exact List.mem_append_right _ (List.mem_map.mpr ⟨s, hm, rfl⟩)
   exact has_el (List.mem_append_right _ hr) fold_seen
 
-/-- A statement that is the same and reads with other words stands in the block of the texts. -/
+/-- The propositions of a requirement that are the same and read differently for more than their words. -/
+def rereadOf : List Json := (r.statements.filter (J.has · "name")).filter fun s => D.reread (J.s s "name")
+
+/-- Such a statement stands on the page under a heading of its own, outside the block of the texts. -/
+theorem reread_block (hc : D.reread (J.s s "name") = true) :
+    Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))) ∧ Says (reqDiffPage c D r) REREADS := by
+  have hm : s ∈ rereadOf D r := by simp [rereadOf, hs, hn, hc]
+  have hr : ∀ m ∈ sect [.text REREADS] :: (rereadOf D r).map (fun s => statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))),
+      m ∈ reqDiff c D r := by
+    intro m hm'
+    unfold reqDiff; dsimp only
+    rw [ha]; simp only [Bool.false_eq_true, ite_false]
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))))
+    show m ∈ when (!(rereadOf D r).isEmpty) _
+    rw [when, ite_eq_left (some_there _ _ hm)]
+    exact hm'
+  exact ⟨has_el (List.mem_append_right _ (hr _ (.tail _ (List.mem_map.mpr ⟨s, hm, rfl⟩)))) fold_seen,
+    has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _))⟩
+
+/-- A statement that is the same and of which one side only has a reading is named on the page, with that no reading was compared. -/
+theorem oneSided_there (hc : D.oneSided.contains (J.s s "name") = true) :
+    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (c.titleEl (J.s s "name")) := by
+  have hm : J.s s "name" ∈ ((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains := by
+    refine List.mem_filter.mpr ⟨List.mem_map_of_mem (f := (J.s · "name")) (List.mem_filter.mpr ⟨hs, hn⟩), hc⟩
+  have hr : ∀ m ∈ oneSidedList c (((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains), m ∈ reqDiff c D r := by
+    intro m hm'
+    unfold reqDiff; dsimp only
+    rw [ha]; simp only [Bool.false_eq_true, ite_false]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm')))
+  unfold oneSidedList at hr
+  rw [when, ite_eq_left (some_there _ _ hm)] at hr
+  exact ⟨has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _)),
+    has_el (List.mem_append_right _ (hr _ (.tail _ (.head _)))) (has_el (List.mem_map.mpr ⟨_, hm, rfl⟩) (has_el (.head _) has_self))⟩
+
+/-- A statement that is the same and reads with other words only stands in the block of the texts. -/
 theorem reworded_block (hc : D.reworded (J.s s "name") = true) (ho : c.isOpen "texts" = true) :
     Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item))) := by
-  have hm : s ∈ (r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" &&
-      (D.textChange.contains (J.s s "name") || D.oldReading.contains (J.s s "name")) := by
-    simp only [Delta.reworded, Bool.and_eq_true] at hc
-    simp [hs, hn, hc.1, hc.2]
-  have hw : wordsOnly D (((r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" &&
-      (D.textChange.contains (J.s s "name") || D.oldReading.contains (J.s s "name"))).map (J.s · "name")) ≠ [] := by
+  have hm : s ∈ (r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" && !D.reread (J.s s "name") &&
+      (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name")) := by
+    have h2 := hc
+    simp only [Delta.reworded, Delta.rereads, Bool.and_eq_true] at h2
+    simp [hs, hn, hc, h2.1.1, Delta.reread, h2.2]
+  have hw : wordsOnly D (((r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" && !D.reread (J.s s "name") &&
+      (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name"))).map (J.s · "name")) ≠ [] := by
     unfold wordsOnly
-    have : (((r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" &&
-      (D.textChange.contains (J.s s "name") || D.oldReading.contains (J.s s "name"))).map (J.s · "name")).any D.reworded = true :=
+    have : (((r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" && !D.reread (J.s s "name") &&
+      (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name"))).map (J.s · "name")).any D.reworded = true :=
       List.any_eq_true.mpr ⟨_, List.mem_map_of_mem hm, hc⟩
     rw [this]; simp [wordsOnly.when']
   have hr : ∃ (t : H) (f : Unit → H), c.fold "texts" t f ∈ reqDiff c D r ∧ statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item)) ∈ f () := by
@@ -195,7 +231,7 @@ theorem unseen_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
     | differ o n => exact absurd h (hd o n)
     | same => rfl
     | uncompared o n => rfl
-  have go : ∀ m ∈ toldView true (readingsTell D (J.s s "name") rd), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
+  have go : ∀ m ∈ toldView true (D.under (J.s s "name")) (readingsTell D (J.s s "name") rd), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
     hb.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hc]; exact h)) y hy)
   refine ⟨fun h => ?_, fun o n h => ⟨?_, ?_⟩, fun rows new h1 h2 h3 h4 => hb.trans (block_has c D _ _ _ ho hr _ (source_open c D _ _ _ _ _ _ _ hs' _ (h2 ▸ table_there c D _ _ _ rows new h1 h3 h4)) _ has_self)⟩
   · rw [h] at go; exact go _ (.head _) _ (has_el (.head _) (has_text _))
@@ -230,7 +266,7 @@ theorem declaration_told (c : Ctx) (D : Delta) (name : String) (h : c.P.delta = 
     split
     · exact List.mem_append_left _ hm
     · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hm))
-  have go : ∀ m ∈ toldView true (readingsTell D name rd), ∀ y, Has m y → Has (c.declPage name) y := fun m hm y hy => by
+  have go : ∀ m ∈ toldView true (D.under name) (readingsTell D name rd), ∀ y, Has m y → Has (c.declPage name) y := fun m hm y hy => by
     refine hd.trans (has_el (k := m) ?_ hy)
     rw [declDiff_ready c D "dd" name none hr]
     exact told_mem c D _ _ _ _ _ _ _ m (by rw [hc]; exact hm)
@@ -239,7 +275,182 @@ theorem declaration_told (c : Ctx) (D : Delta) (name : String) (h : c.P.delta = 
   · exact go _ (.head _) _ (has_el (.head _) (has_text _))
   · exact ⟨go _ (.head _) _ (has_el (.head _) (has_text _)), go _ (.head _) _ (has_el (.tail _ (.head _)) (has_text _))⟩
 
-/-- 題名: 命題は同じで読み下しだけが違うとき、そのことが、言い回しだけの印と前後の比較とともに、表示の文の変更の中に書かれている
+/-! ## When the comparison gives which answer -/
+
+/-- 題名: 読み下しの比較が「違う」と答えるのは、前と後の両方に読み下しがあり、行の文のどれかが違うとき、かつそのときに限り、答えに付くのはその前後の行である
+
+変数:
+* `old` — 比較対象の読み下し
+* `new` — 現在の読み下し
+* `a` — 比較対象の読み下しの行
+* `b` — 現在の読み下しの行 -/
+theorem told_differ (old new : Option Reading) (a b : List Line) :
+    told old new = .differ a b ↔ ∃ o n, old = some o ∧ new = some n ∧ o.read = true ∧ n.read = true ∧
+      a = o.text ∧ b = n.text ∧ o.text.map Line.text ≠ n.text.map Line.text := by
+  unfold told
+  rcases old with _ | o <;> rcases new with _ | n <;> simp only [Option.filter]
+  · simp
+  · by_cases hn : n.read = true <;> simp [hn]
+  · by_cases ho : o.read = true <;> simp [ho]
+  · by_cases ho : o.read = true <;> by_cases hn : n.read = true <;> simp [ho, hn]
+    split
+    · rename_i h; simp [h]
+    · rename_i h
+      simp only [Told.differ.injEq]
+      exact ⟨fun e => ⟨e.1.symm, e.2.symm, h⟩, fun e => ⟨e.1.symm, e.2.1.symm⟩⟩
+
+/-- 題名: 読み下しの比較が「同じ」と答えるのは、前と後の両方に読み下しがあり、行の文がすべて同じとき、かつそのときに限る
+
+変数:
+* `old` — 比較対象の読み下し
+* `new` — 現在の読み下し -/
+theorem told_same (old new : Option Reading) :
+    told old new = .same ↔ ∃ o n, old = some o ∧ new = some n ∧ o.read = true ∧ n.read = true ∧ o.text.map Line.text = n.text.map Line.text := by
+  unfold told
+  rcases old with _ | o <;> rcases new with _ | n <;> simp only [Option.filter]
+  · simp
+  · by_cases hn : n.read = true <;> simp [hn]
+  · by_cases ho : o.read = true <;> simp [ho]
+  · by_cases ho : o.read = true <;> by_cases hn : n.read = true <;> simp [ho, hn]
+
+/-- 題名: 読み下しの比較が「比べていない」と答えるのは、前か後の読み下しが無いとき、かつそのときに限り、答えに付くのは、どちらが無いかである
+
+変数:
+* `old` — 比較対象の読み下し
+* `new` — 現在の読み下し
+* `a` — 比較対象の読み下しが無いか
+* `b` — 現在の読み下しが無いか -/
+theorem told_uncompared (old new : Option Reading) (a b : Bool) :
+    told old new = .uncompared a b ↔ (a = true ∨ b = true) ∧ a = !old.any (·.read) ∧ b = !new.any (·.read) := by
+  unfold told
+  rcases old with _ | o <;> rcases new with _ | n <;> simp only [Option.filter, Option.any]
+  · cases a <;> cases b <;> simp
+  · by_cases hn : n.read = true <;> simp only [hn] <;> cases a <;> cases b <;> simp
+  · by_cases ho : o.read = true <;> simp only [ho] <;> cases a <;> cases b <;> simp
+  · by_cases ho : o.read = true <;> by_cases hn : n.read = true <;> cases a <;> cases b <;> simp [ho, hn] <;> split <;> simp
+
+/-! ## Only the words, or more -/
+
+theorem under_of (D : Delta) (name : String) (us : List ReadingBasis.Under) (h : D.basis[name]? = some (ReadingBasis.json us)) :
+    D.under name = some (us.map ReadingBasis.Under.json) := by
+  unfold Delta.under; rw [h]; rfl
+
+/-- 題名: 「読み下しの言い回しだけが違う」と書かれるのは、内容の変わっていない命題で、命題の文、そこからたどる定義、入力テーブルの宣言、出力の列、外部の処理の契約が、どれも 2 つの版で同じときに限る
+
+意味: 比べられなかったときも、書かない。同じであるので、どのテーブルの列も、2 つの版の読み下しで、同じ位置が同じ名前で呼ばれる。カタログのデータが、この判定の結果をそのまま持つことは仮定である。
+
+変数:
+* `D` — 比較対象との差分
+* `name` — 命題の名前
+* `limit` — 定義をたどる歩数の上限
+* `po` — 比較対象のプロジェクト
+* `pn` — 現在のプロジェクト
+* `a` — 命題の、比較対象での内容識別子
+* `b` — 命題の、現在の内容識別子
+* `o` — 比較対象の、列の名前と契約
+* `n` — 現在の、列の名前と契約
+* `changed` — 内容が変わった宣言か
+* `t` — 読み下しの比較の結果
+* `table` — テーブルの名前 -/
+theorem words_only (D : Delta) (name : String) (limit : Nat) (po pn : Catalog.Project) (a b : Digest) (o n : ReadingBasis.Names)
+    (h : D.basis[name]? = some (ReadingBasis.json (ReadingBasis.under limit po pn a b o n))) (changed : Bool) (t : Told)
+    (hw : wordingNote ∈ toldView changed (D.under name) t) :
+    changed = false ∧ ReadingBasis.Same po pn a b o n ∧
+      ∀ table, Reading.columnsFor? (o.inputs ++ o.outputs) table = Reading.columnsFor? (n.inputs ++ n.outputs) table := by
+  have hs : changed = false ∧ onlyWords (D.under name) = true := by
+    cases t with
+    | differ x y =>
+      cases changed with
+      | true => simp [toldView, when, wordingNote, readingDiff, meta', el] at hw
+      | false =>
+        refine ⟨rfl, ?_⟩
+        cases hu : onlyWords (D.under name) with
+        | true => rfl
+        | false => simp [toldView, when, hu, wordingNote, rereadNote, warn, readingDiff, el] at hw
+    | same => cases changed <;> simp [toldView, when, wordingNote, warn, el] at hw
+    | uncompared x y => cases changed <;> simp [toldView, when, wordingNote, warn, el] at hw
+  refine ⟨hs.1, ?_⟩
+  have hu : ReadingBasis.under limit po pn a b o n = [] := by
+    have := hs.2
+    rw [under_of D name _ h] at this
+    cases hc : ReadingBasis.under limit po pn a b o n with
+    | nil => rfl
+    | cons x xs => rw [hc] at this; simp [onlyWords] at this
+  have := ReadingBasis.under_nil limit po pn a b o n hu
+  exact ⟨this, ReadingBasis.columns_same this⟩
+
+theorem diff_there (u : Option (List Json)) (o n : List Line) : readingDiff o n ∈ toldView false u (.differ o n) :=
+  List.mem_append_left _ (List.mem_append_right _ (.head _))
+
+/-- 題名: 命題の文は同じで読み下しが違い、読み下しが拠るものも違うか比べられないときは、言い回しだけの違いとは言えないことと、何が違うかが、前後の比較とともに、独立した見出しの下に書かれている
+
+意味: 「表示の文の変更」の中には置かない。そのような命題が 3 つまでなら、塊は初めから開いている。
+
+変数:
+* `c` — ページを作る内容
+* `D` — 比較対象との差分
+* `r` — 要件
+* `s` — その要件の命題
+* `pl` — その命題がどこで宣言されているか
+* `d` — その命題の、現在の宣言
+* `nt` — 原文についての注意
+* `rd` — その命題の、現在の読み下し
+* `o` — 比較対象の読み下しの行
+* `n` — 現在の読み下しの行 -/
+theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.statements) (hn : J.has s "name" = true)
+    (ha : ((J.l D.df "added").any fun x => keyOf (J.get x "item") == keyOf r.item) = false)
+    (hc : D.reread (J.s s "name") = true) (pl : Option Nat) (d : Option Json) (nt : H) (rd : Option Reading)
+    (hr : Ready c (J.s s "name") pl d nt rd) (ho : c.isOpen ("decl/" ++ J.s s "name") ((rereadOf D r).length ≤ FEW) = true)
+    (o n : List Line) (hd : readingsTell D (J.s s "name") rd = .differ o n) :
+    Says (reqDiffPage c D r) REREADS ∧ Says (reqDiffPage c D r) REREAD ∧ Says (reqDiffPage c D r) (underText (D.under (J.s s "name"))) ∧
+      Has (reqDiffPage c D r) (readingDiff o n) := by
+  have hb := reread_block c D r s hs hn ha hc
+  simp only [Delta.reread, Delta.rereads, Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true'] at hc
+  have hm : (D.declMark[J.s s "name"]? == some "changed") = false := by simpa using hc.1.1
+  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
+    hb.1.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
+  have hu : rereadNote (D.under (J.s s "name")) ∈ toldView false (D.under (J.s s "name")) (.differ o n) := by simp [toldView, when, hc.2]
+  exact ⟨hb.2, go _ hu _ (has_el (.head _) (has_text _)), go _ hu _ (has_el (.tail _ (.head _)) (has_text _)), go _ (diff_there _ _ _) _ has_self⟩
+
+/-- 題名: 変わっていない命題の読み下しが片方の版にしか無ければ、要件の差分のページに、読み下しを比べていないことと、その命題が書かれている
+
+変数:
+* `c` — ページを作る内容
+* `D` — 比較対象との差分
+* `r` — 要件
+* `s` — その要件の命題 -/
+theorem oneSided_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.statements) (hn : J.has s "name" = true)
+    (ha : ((J.l D.df "added").any fun x => keyOf (J.get x "item") == keyOf r.item) = false) (hc : D.oneSided.contains (J.s s "name") = true) :
+    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (c.titleEl (J.s s "name")) := oneSided_there c D r s hs hn ha hc
+
+/-- 題名: 言い回しだけの違いとは言えない命題のある要件に差分の印が無いときは、そのことと件数が、要件一覧と、差分のページに書かれている
+
+変数:
+* `c` — ページを作る内容
+* `D` — 比較対象との差分
+* `only` — 要件一覧を絞っているか -/
+theorem unsettled_said (c : Ctx) (D : Delta) (only : Bool) (h : c.P.delta = some D) (hu : c.P.unsettled D ≠ []) :
+    Says (reqsPage c.P only) (unsettledText (c.P.unsettled D).length) ∧ Says (diffPage c D) s!"{UNSETTLED} {(c.P.unsettled D).length} 件" := by
+  constructor
+  · have hm : warn [.text (unsettledText (c.P.unsettled D).length), link (.project c.P.id .diff) ["差分を見る"]] ∈ onlyBar c.P only := by
+      unfold onlyBar; rw [h]
+      refine List.mem_append_left _ (List.mem_append_right _ ?_)
+      rw [when, ite_eq_left (by simpa using hu)]; exact .head _
+    unfold reqsPage; dsimp only
+    exact has_el (.tail _ (.tail _ (List.mem_append_left _ (List.mem_append_right _ hm)))) (has_el (.head _) (has_text _))
+  · have hm : sect [tn s!"{UNSETTLED} {(c.P.unsettled D).length} 件"] ∈
+        reqList c UNSETTLED "text" ((c.P.unsettled D).map fun r => { item := r.item, below := metaLine [UNSETTLEDWHY] }) := by
+      unfold reqList; dsimp only
+      rw [when, ite_eq_left (by simpa using hu)]
+      refine List.mem_append_left _ ?_
+      rw [when, ite_eq_left (by simp [UNSETTLED]), List.length_map]; exact .head _
+    unfold diffPage; dsimp only
+    refine has_el (k := sect [tn s!"{UNSETTLED} {(c.P.unsettled D).length} 件"]) ?_ (has_el (.head _) (has_text _))
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+    rw [ite_eq_left (some_there _ _ (List.mem_append_right _ hm))]
+    exact List.mem_append_right _ hm
+
+/-- 題名: 命題の文と、それが拠るものが同じで、読み下しだけが違うとき、そのことが、言い回しだけの印と前後の比較とともに、表示の文の変更の中に書かれている
 
 意味: 形式命題が変わったものとは、別の見出しの下に、別の印の言葉で示す。
 
@@ -263,11 +474,14 @@ theorem reworded_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.s
       diffWord "wording" ≠ diffWord "changed" := by
   have hb := reworded_block c D r s hs hn ha hc ht
   have hm : (D.declMark[J.s s "name"]? == some "changed") = false := by
-    simp only [Delta.reworded, Bool.and_eq_true, bne_iff_ne] at hc; simpa using hc.1
-  have go : ∀ m ∈ toldView false (.differ o n), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
+    simp only [Delta.reworded, Delta.rereads, Bool.and_eq_true, bne_iff_ne] at hc; simpa using hc.1.1
+  have hu : onlyWords (D.under (J.s s "name")) = true := by
+    simp only [Delta.reworded, Bool.and_eq_true] at hc; exact hc.2
+  have hw : wordingNote ∈ toldView false (D.under (J.s s "name")) (.differ o n) := by simp [toldView, when, hu]
+  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
     hb.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
-  exact ⟨go _ (.head _) _ (has_el (.tail _ (.tail _ (.head _))) (has_text _)), go _ (.head _) _ (has_el (.head _) has_self),
-    go _ (.tail _ (.head _)) _ has_self, by decide⟩
+  exact ⟨go _ hw _ (has_el (.tail _ (.tail _ (.head _))) (has_text _)), go _ hw _ (has_el (.head _) has_self),
+    go _ (diff_there _ _ _) _ has_self, by decide⟩
 
 /-! ## Only the requirements that differ -/
 
@@ -329,11 +543,11 @@ theorem only_marked (P : Project) (D : Delta) (h : P.delta = some D) :
   unfold onlyBar at hb; rw [h] at hb
   simp only [Bool.not_true, Bool.false_eq_true, ite_false] at hb
   refine ⟨fun r hr => by rw [hl]; simp only [Project.marked, List.mem_filter, hr, true_and], fun r hr => list_shown P true r hr, ?_, ?_, fun hg => ?_, fun hq => ?_⟩
-  · rw [hcount]; exact hb _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _)))) _ (has_el (.tail _ (.head _)) (has_el (.head _) (has_text _)))
-  · exact ⟨_, hb _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _)))) _ (has_el (.head _) has_self), by simp [el, Node.on]⟩
-  · refine hb (meta' [.text (goneText (J.l D.df "removed").length), link (.project P.id .diff) ["差分を見る"]]) (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))) _ (has_el (.head _) (has_text _))
+  · rw [hcount]; exact hb _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _))))) _ (has_el (.tail _ (.head _)) (has_el (.head _) (has_text _)))
+  · exact ⟨_, hb _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _))))) _ (has_el (.head _) has_self), by simp [el, Node.on]⟩
+  · refine hb (meta' [.text (goneText (J.l D.df "removed").length), link (.project P.id .diff) ["差分を見る"]]) (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))) _ (has_el (.head _) (has_text _))
     rw [when, ite_eq_left (by simpa using hg)]; exact .head _
-  · refine hb (meta' [.text (quietText (P.quiet D).length), link (.project P.id .diff) ["差分を見る"]]) (List.mem_append_left _ (List.mem_append_right _ ?_)) _ (has_el (.head _) (has_text _))
+  · refine hb (meta' [.text (quietText (P.quiet D).length), link (.project P.id .diff) ["差分を見る"]]) (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))) _ (has_el (.head _) (has_text _))
     rw [when, ite_eq_left (by simpa using hq)]; exact .head _
 
 /-- 題名: 比較対象か現在の読み下しを作れなかったときは、読み下しを比べていないことが、差分のページ、要件の差分のページ、要件一覧に書かれている
@@ -378,7 +592,7 @@ theorem only_turns (P : Project) (D : Delta) (h : P.delta = some D) (a : App) (f
   · refine ⟨button [.keep ONLY true] [.text s!"差分の印がある要件だけを表示（{P.marked.length} 件）"], ?_, by simp [button, el, Node.on]⟩
     unfold reqsPage; dsimp only
     have hm : el .div [button [.keep ONLY true] [.text s!"差分の印がある要件だけを表示（{P.marked.length} 件）"]] "dbar" ∈ onlyBar P false := by
-      unfold onlyBar; rw [h]; exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _)))
+      unfold onlyBar; rw [h]; exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.head _))))
     exact has_el (.tail _ (.tail _ (List.mem_append_left _ (List.mem_append_right _ hm)))) (has_el (.head _) has_self)
   · have : c.kept ONLY = b := by
       unfold Ctx.kept; rw [hc, hp]

@@ -24,6 +24,14 @@ def Project.listed (P : Project) (only : Bool) : List Req := if only && P.delta.
 def Project.quiet (P : Project) (D : Delta) : List Req :=
   P.reqs.toList.filter fun r => (P.mark? r.item).isNone && r.statements.any fun s => J.has s "name" && D.texts (J.s s "name")
 
+/-- The requirements without a mark that have an unchanged proposition whose readings differ, or could not be compared, for more than
+their words. -/
+def Project.unsettled (P : Project) (D : Delta) : List Req :=
+  P.reqs.toList.filter fun r => (P.mark? r.item).isNone && r.statements.any fun s => J.has s "name" && D.unsettled (J.s s "name")
+
+def unsettledText (n : Nat) : String :=
+  s!"印の無い要件のうち {n} 件には、Lean の文は同じで、読み下しの違いを、言い回しだけの違いとは言えない命題があります。"
+
 def unmadeText (D : Delta) : String := "・".intercalate D.unmade ++ "の読み下しを作れなかったため、読み下しは、どの命題でも比べていません。読み下しの言い回しだけが変わった命題があっても、ここには示せません。"
 
 /-- That no reading was compared, where the readings of a side could not be made: what then is missing on the page. -/
@@ -44,6 +52,7 @@ def onlyBar (P : Project) (only : Bool) : H :=
     (if !only then [el .div [button [.keep ONLY true] [.text s!"差分の印がある要件だけを表示（{P.marked.length} 件）"]] "dbar"] else
      [el .div [button [.keep ONLY false] ["すべての要件を表示"],
         el .span [.text s!"差分の印がある要件だけを表示しています。印の無い要件 {P.reqs.size - P.marked.length} 件を隠しています。"]] "dbar"])
-      ++ when (gone != 0) [meta' [.text (goneText gone), see]] ++ when (quiet != 0) [meta' [.text (quietText quiet), see]] ++ D.unmadeWarn
+      ++ when (gone != 0) [meta' [.text (goneText gone), see]] ++ when (quiet != 0) [meta' [.text (quietText quiet), see]]
+      ++ when (!(P.unsettled D).isEmpty) [warn [.text (unsettledText (P.unsettled D).length), see]] ++ D.unmadeWarn
 
 end Flowtract.Viewer

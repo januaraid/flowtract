@@ -8,6 +8,7 @@ import Flowtract.Viewer.Operations
 import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 import Flowtract.Viewer.DiffSound
+import Flowtract.ReadingBasis
 import Flowtract.Viewer.ChangeSound
 import Flowtract.Viewer.Entry
 import Flowtract.Words.Parts.ViewDiff
