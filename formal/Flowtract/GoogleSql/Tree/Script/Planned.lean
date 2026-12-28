@@ -244,9 +244,8 @@ theorem Step.Worn.changed (hD : Aging.Free D) (hc : (b.read.lossyAll b.within).s
       rw [← k1] at h
       obtain ⟨k, h5, h6⟩ := List.mem_map.1 h
       simpa [h6] using List.find?_eq_none.1 h3 k h5
-  | idle h1 h2 =>
+  | idle h2 =>
     cases h2 with
-    | run h3 => exact absurd h3 h1
     | @keep _ m p h3 h4 =>
       have hd : ∀ n, n ∉ read.dropped := fun n => by cases hr : read <;> rw [hr] at h3 <;> cases h3 <;> exact nofun
       have hw : read.writes = [m] := by cases hr : read <;> rw [hr] at h3 <;> cases h3 <;> rfl
@@ -306,7 +305,7 @@ theorem Known.left (k : Known) {n : String} (hw : n ∉ b.read.writes) (hd : n �
 * `h1` — 文は、`s` を残す
 * `hC` — 文を行ったときだけ、テーブルの列が変わる -/
 theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .never) (h : Knows A E k C st) (hb : EnoughAt A E k b) (h1 : Step.Worn D E S st b (.ok s))
-    (hC : b.read.runs E st ∧ C1 = C.after b.read ∨ ¬ b.read.runs E st ∧ C1 = C) : Knows A E (k.after A.shared b.read) C1 (if A.shares b.read then st else s) := by
+    (hC : b.read.runs E st ∧ C1 = C.after b.read ∨ Step.Rest E st b.read (.ok s) ∧ C1 = C) : Knows A E (k.after A.shared b.read) C1 (if A.shares b.read then st else s) := by
   have calls : ∀ n, Calls n ((k.after A.shared b.read).table n) := fun n => (h.calls n).leaves _
   have never : ∀ {n t}, A.age n = .never → (k.after A.shared b.read).table n = some t → A.goes t = none := fun {n t} ha ht => by
     rw [Wear.goes, calls n t ht, ha]; exact Fading.of_never ..
@@ -387,7 +386,12 @@ theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .nev
       rw [Command.lossyAll_leaves] at h2
       rw [Command.lossyAll_shape] at h3
       refine ⟨t, h2, ?_⟩
-      rw [(hC.resolve_right fun e => e.1 hr).2]
+      have ran : C1 = C.after b.read := hC.elim (·.2) fun ⟨e, _⟩ => absurd hr fun hr => by
+        obtain ⟨m, p, g1, g2, g3⟩ := e.kept hr
+        obtain rfl : n = m := by rw [g3] at hw; exact List.mem_singleton.1 hw
+        have g4 := there (.inl ha) (aged ha) g1 g2
+        cases hr' : b.read <;> rw [hr'] at g1 hr <;> cases g1 <;> exact hr.elim nofun fun h => h g4
+      rw [ran]
       simp only [Shapes.after, h3, ite_true]
     refine ⟨fun n ha => ?_, calls, fun n rows t ha hl ht => ?_, fun n t hl ht => ?_, fun n ha hE hl => ?_, fun n hm hn => ?_, fun n ho => ?_, fun n hn ho => (shared n hn ho).trans (h.shared n hn ho)⟩
     · have h2' : (b.read.lossyAll b.within).assigns n = false := by
@@ -666,22 +670,22 @@ theorem Knows.step (hD : Aging.Free D) (hA : A.Fair S) (h : Knows A E k C st) (h
     show (if A.shares b.read then st else b.read.writes.zip (rs.map some) ++ st) = st
     rw [a]; split <;> rfl
   | fail h2 h3 => exact .fail h2 (worn h3)
-  | @idle st1 h2 h3 =>
-    have h2 : ¬ b.read.runs E st := h2
-    have h3' : Step.Worn D E S st b (.ok st1) := .idle h2 (by rw [hW.1]; exact h3)
+  | @idle st1 h2 =>
+    have h2 : Step.Rest E st b.read (.ok st1) := h2
+    have h3' : Step.Worn D E S st b (.ok st1) := .idle h2
     have hs : A.shares b.read = false := by
       cases hs : A.shares b.read with
       | false => rfl
       | true =>
         obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hs
         have hu := (Option.filter_eq_some_iff.1 hu).1
-        exact absurd (Command.runs_plain (Command.target_writes hu).2 fun n q e => by rw [e] at hu; cases hu) h2
+        exact (h2.plain (Command.target_writes hu).2 fun n q e => by rw [e] at hu; cases hu).elim
     refine ⟨_, h3', by rw [hs]; rfl, ?_, fun hs => ?_⟩
     · have := h.after hD hA.shared hb h3' (.inr ⟨h2, rfl⟩)
       rwa [hs] at this
     · obtain ⟨-, a, -, c⟩ := beside hs
-      exact absurd (Command.runs_plain a c) h2
-  | refused h2 h3 => exact .idle h2 (by rw [hW.1]; exact h3)
+      exact (h2.plain a c).elim
+  | refused h2 => exact .idle h2
 
 /-- What a written loss takes rows from has rows, of its columns. -/
 theorem Knows.meets (h : Knows A E k C st) {T : Tables} (hd : A.Dated C st T) {l : Loss} (h1 : k.table l.table.name = some l.table) (h2 : A.goes l.table = some l.fading) (h3 : l.table.Sound) :

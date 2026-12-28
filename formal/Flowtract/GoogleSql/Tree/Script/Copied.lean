@@ -310,18 +310,15 @@ theorem Step.Worn.alike {b : Block} {res} (h : Step.Worn D E S st b res) (ha : S
   cases h with
   | run h1 h2 => exact ⟨_, .run (runs.2 h1) (worn h2), ha.append _⟩
   | fail h1 h2 => exact .fail (runs.2 h1) (worn h2)
-  | idle h1 h2 =>
-    have h1' := fun h => h1 (runs.1 h)
+  | idle h2 =>
     obtain ⟨bw, bn, read, within, after⟩ := b
     cases h2 with
-    | run h3 => exact absurd h3 h1
-    | fail h3 => exact absurd h3 h1
-    | there h3 h4 => exact .idle h1' (.there h3 (by rw [ha.has (hb.makes _ _ _ h3)]; exact h4))
-    | keep h3 h4 => exact ⟨_, .idle h1' (.keep h3 (by rw [ha.has (hb.makes _ _ _ h3)]; exact h4)), ha⟩
+    | there h3 h4 => exact .idle (.there h3 (by rw [ha.has (hb.makes _ _ _ h3)]; exact h4))
+    | keep h3 h4 => exact ⟨_, .idle (.keep h3 (by rw [ha.has (hb.makes _ _ _ h3)]; exact h4)), ha⟩
     | drop h3 =>
       rename_i n quiet
-      exact ⟨_, .idle h1' (.drop (h3.imp id fun h => by rw [ha.has (hb.drops n (.head _))]; exact h)), ha.append [(n, none)]⟩
-    | dropErr h3 => exact .idle h1' (.dropErr (by rw [ha.has (hb.drops _ (.head _))]; exact h3))
+      exact ⟨_, .idle (.drop (h3.imp id fun h => by rw [ha.has (hb.drops n (.head _))]; exact h)), ha.append [(n, none)]⟩
+    | dropErr h3 => exact .idle (.dropErr (by rw [ha.has (hb.drops _ (.head _))]; exact h3))
 
 /-- The same for a whole list. -/
 theorem Script.Worn.alike {bs : List Block} {res : State × Option Err} (h : Script.Worn D E S st bs res) : ∀ {st' : State}, SameBut ws st st' → (∀ b ∈ bs, b.Plain ws) →
@@ -352,13 +349,13 @@ theorem Command.runs_plain {c : Command} (h : c.creates = none) (hd : ∀ n q, c
   rw [runs_iff hd]; intro n m p e; rw [h] at e; cases e
 
 /-- A statement that makes no table is carried out, and leaves what it wrote. -/
-theorem Step.Worn.ran {b : Block} {res} (h : Step.Worn D E S st b res) (hr : b.read.runs E st) :
+theorem Step.Worn.ran {b : Block} {res} (h : Step.Worn D E S st b res) (hr : b.read.creates = none) (hd : ∀ n q, b.read ≠ .drop n q) :
     (∃ rs, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.ok rs) ∧ res = .ok (b.read.writes.zip (rs.map some) ++ st)) ∨
       ∃ e, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.error e) ∧ res = .error e := by
   cases h with
   | run _ h2 => exact .inl ⟨_, h2, rfl⟩
   | fail _ h2 => exact .inr ⟨_, h2, rfl⟩
-  | idle h1 _ => exact absurd hr h1
+  | idle h1 => exact (h1.plain hr hd).elim
 
 section
 variable {w : String} {u : Target} {rows : List (List Value)}
@@ -385,7 +382,7 @@ theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D 
       cases h1 : b.read with
       | drop n q => exact hd _ _ h1
       | _ => rw [h1] at e; cases e
-  rcases h.ran (Command.runs_plain hr hd) with ⟨rs, h1, rfl⟩ | ⟨e, h1, rfl⟩
+  rcases h.ran hr hd with ⟨rs, h1, rfl⟩ | ⟨e, h1, rfl⟩
   · exact ⟨rs, rfl, .run run (key h1)⟩
   · exact .fail run (key h1)
 

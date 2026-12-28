@@ -484,12 +484,51 @@ inductive Losses (D : Decls) (S : String → Tables) : State → List Loss → S
   | nil {st : State} : Losses D S st [] st
   | cons {st : State} {x xs rows st'} : x.Leaves D (st.tables (S x.node)) rows → Losses D S ((x.table.name, some rows) :: st) xs st' → Losses D S st (x :: xs) st'
 
-/-- 意味: 走査で行が欠けていてもよい、読んだ文 1 つの後の状態か、エラー。文を行わないとき（在るテーブルへの IF NOT EXISTS の CREATE など）と、DROP とは、`Step.Ev` のとおり。 -/
+/-- 意味: 文が、内容を作らずに終わったときの、後の状態か、エラー。在るか、在るかどうか分からないテーブルの CREATE TABLE（`IF NOT EXISTS` なら何もせず、無ければエラー）と、DROP TABLE について述べる。`Step.Ev` の、文を行わない場合と同じ。 -/
+inductive Step.Rest (E : String → Option Bool) (st : State) : Command → Except Err State → Prop
+  | there {c n p} : c.creates = some (n, .new, p) → st.has E n p ≠ some false → Step.Rest E st c (.error .argument)
+  | keep {c n p} : c.creates = some (n, .keep, p) → st.has E n p ≠ some false → Step.Rest E st c (.ok st)
+  | drop {n quiet} : quiet = true ∨ st.has E n false ≠ some false → Step.Rest E st (.drop n quiet) (.ok ((n, none) :: st))
+  | dropErr {n} : st.has E n false ≠ some true → Step.Rest E st (.drop n false) (.error .argument)
+
+theorem Step.Rest.ev {E : String → Option Bool} {st : State} {c : Command} {res} (h : Step.Rest E st c res) {M : Meaning} {T : Tables} : Step.Ev M E T st c res := by
+  cases h with
+  | there a b => exact .there a b
+  | keep a b => exact .keep a b
+  | drop a => exact .drop a
+  | dropErr a => exact .dropErr a
+
+/-- What could have been carried out and did nothing is a CREATE TABLE IF NOT EXISTS of a table that may be there. -/
+theorem Step.Rest.kept {E : String → Option Bool} {st s : State} {c : Command} (h : Step.Rest E st c (.ok s)) (hr : c.runs E st) :
+    ∃ n p, c.creates = some (n, .keep, p) ∧ st.has E n p ≠ some false ∧ c.writes = [n] := by
+  cases h with
+  | keep a b => exact ⟨_, _, a, b, by cases c <;> cases a <;> rfl⟩
+  | drop => exact hr.elim
+
+/-- A statement is carried out, or it ends without writing a content. -/
+theorem Step.Ev.parts {M : Meaning} {E : String → Option Bool} {T : Tables} {st : State} {c : Command} {res} (h : Step.Ev M E T st c res) :
+    (∃ rs, c.runs E st ∧ Command.Ev M (st.tables T) c (.ok rs) ∧ res = .ok (c.writes.zip (rs.map some) ++ st)) ∨
+      (∃ e, c.runs E st ∧ Command.Ev M (st.tables T) c (.error e) ∧ res = .error e) ∨ Step.Rest E st c res := by
+  cases h with
+  | run a b => exact .inl ⟨_, a, b, rfl⟩
+  | fail a b => exact .inr (.inl ⟨_, a, b, rfl⟩)
+  | there a b => exact .inr (.inr (.there a b))
+  | keep a b => exact .inr (.inr (.keep a b))
+  | drop a => exact .inr (.inr (.drop a))
+  | dropErr a => exact .inr (.inr (.dropErr a))
+
+/-- What makes no table and drops none is carried out. -/
+theorem Step.Rest.plain {E : String → Option Bool} {st : State} {c : Command} {res} (h : Step.Rest E st c res) (h1 : c.creates = none) (h2 : ∀ n q, c ≠ .drop n q) : False := by
+  cases h with
+  | there a | keep a => rw [h1] at a; cases a
+  | drop | dropErr => exact h2 _ _ rfl
+
+/-- 意味: 走査で行が欠けていてもよい、読んだ文 1 つの後の状態か、エラー。文を行わないとき（在るテーブルへの IF NOT EXISTS の CREATE など）と、DROP とは、`Step.Rest` のとおり。 -/
 inductive Step.Worn (D : Decls) (E : String → Option Bool) (S : String → Tables) (st : State) (b : Block) : Except Err State → Prop
   | run {rs} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.ok rs) →
       Step.Worn D E S st b (.ok (b.read.writes.zip (rs.map some) ++ st))
   | fail {e} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.error e) → Step.Worn D E S st b (.error e)
-  | idle {res} : ¬ b.read.runs E st → Step.Ev (meaning D b.world b.node) E (S b.node) st b.read res → Step.Worn D E S st b res
+  | idle {res} : Step.Rest E st b.read res → Step.Worn D E S st b res
 
 /-- **A run of the statements as they were read, while rows go.** The state is what the tables hold; nothing written by Flowtract is in it.
 
@@ -533,10 +572,8 @@ theorem Step.worn_ev (hD : Aging.Free D) {st : State} {b : Block} {res} (h : Ste
     have := Step.Ev.run (M := meaning D bw bn) ((Command.lossyAll_runs (ess := within) _).2 h1) (Command.worn_ev hD h2)
     rwa [Command.lossyAll_writes] at this
   | fail h1 h2 => exact .fail ((Command.lossyAll_runs _).2 h1) (Command.worn_ev hD h2)
-  | idle h1 h2 =>
+  | idle h2 =>
     cases h2 with
-    | run h3 => exact absurd h3 h1
-    | fail h3 => exact absurd h3 h1
     | there h3 h4 => exact .there ((Command.lossyAll_creates _).trans h3) h4
     | keep h3 h4 => exact .keep ((Command.lossyAll_creates _).trans h3) h4
     | drop h3 => simp only [Command.lossyAll_drop]; exact .drop h3
