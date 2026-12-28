@@ -461,7 +461,7 @@ def incremental (s : Settings) (w : World) (q : String) : Plan :=
 
 /-! ## Batches -/
 
-/-- **One batch of a `microbatch` model is a run of the incremental materialization** (CORE/task/run.py:651-722) with other settings: the pre-hooks belong to the first batch only, the post-hooks to the last (run.py:1085-1092), and once a batch has made the
+/-- **One batch of a `microbatch` model is a run of the incremental materialization** (CORE/task/run.py:651-703) with other settings: the pre-hooks belong to the first batch only, the post-hooks to the last (run.py:1077-1083), and once a batch has made the
 table, no later one is a full refresh (run.py:904-993, dbt/materializations/incremental/microbatch.py:104-122). The code is compiled again for each batch (run.py:597-620).
 
 意味: `microbatch` のモデルの、バッチ 1 つの設定。`first` は最初のバッチであること、`last` は最後のバッチであること。バッチ 1 つについて dbt のすることは、この設定での `incremental` である。 -/
