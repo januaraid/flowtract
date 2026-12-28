@@ -1143,6 +1143,9 @@ def Script.namesColumns (w : Script) (ns : List GoogleSql.Tree.Node) (s : Google
 /-- **Which end a refused check has.** A check that fails because of a form the project's SQL or its declaration has ends as unsupported (4) and names it: `Desk.follows`, whose message names the
 statement of the script. A check of what Flowtract wrote itself, or of its own conversion, ends as a failure of its own (5), because nothing in the project is wrong or unsupported: `Script.swapsRight`, `Script.namesColumns`,
 `handsOver`, `spanned`, `besided`, `Delivered.Checked`. Neither delivers a translation.
+`Script.copiesForm` looks at statements Flowtract wrote as well, and ends as unsupported because the partitions of the project's table can be the cause.
+Four of these checks recognise the form of statements by what the reader made of them: `Script.swapsRight`, `Script.copiesForm`, `handsOver` and `spanned`. `Flowtract.Translate.OwnForms` runs the reader and them on
+these statements while Flowtract is built, so that a change of the reader they do not follow ends the build.
 
 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
