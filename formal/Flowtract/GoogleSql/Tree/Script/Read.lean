@@ -3514,7 +3514,9 @@ def namesFiles (os : List RawOption) : Bool :=
 /-- 意味: 名前 `name` の、保存した行を持たないものを作るか消す文を断る理由。`what` は文の種類。 -/
 def Scope.objectFault? (s : Scope) (what name : String) : Option (String × String) :=
   if (Analyzer.nameParts? name).isNone || name.toList.contains '@' then some ("the name " ++ name, "a name project.dataset.name, without @")
-  else if (s.table? name).isSome then some (name ++ ", which is a table here", "another name than that of a table; " ++ what ++ " does not take the place of a table")
+  else if (s.table? name).isSome then some (match s.object? name with
+    | some o => (name ++ ", which a statement before it in the same operation makes as " ++ o.kind.said, "one statement that makes the name, without one that takes it away or makes something else of it")
+    | none => (name ++ ", which is a table here", "another name than that of a table; " ++ what ++ " does not take the place of a table"))
   else none
 
 /-- **Dropping one that is not there fails**, with IF EXISTS it does nothing. Of a name that no statement before speaks of nothing is known: that it was there is among what the note
