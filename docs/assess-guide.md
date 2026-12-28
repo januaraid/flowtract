@@ -98,7 +98,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 | `--format json` | 機械で読む形（`flowtract-assess-output/1`）。ノードごとの列、使っている機能、妨げがすべて入る |
 | `--summary counts` | 名前を含まない集計（件数つき） |
 | `--summary presence` | 名前も件数も含まない集計（機能の有無だけ） |
-| `--time-limit`、`--memory-limit` | 上限。既定は 3600 秒と 8192 MB。大きなプロジェクトで足りなければ増やす |
+| `--time-limit`、`--memory-limit` | 時間とメモリの上限（既定の値は、`flowtract assess --help` と [reference.md](reference.md#default-limits-and-the-versions-that-were-studied)）。大きなプロジェクトで足りなければ増やす |
 
 ## 3. 結果を読む
 

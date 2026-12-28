@@ -1437,6 +1437,8 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 ## 7. 終了コードと、断られる場合
 
+どの操作にも共通の意味は [reference.md](reference.md#commands-and-exit-codes) にある。次は、`verify`・`check`・`instruct` での例である。
+
 | コード | 意味 | 例 |
 |---|---|---|
 | 0 | `verify`: 検証成立。`check`: 問題なし（検証ではない）。`instruct`: 作業パッケージを出した（検証ではない） | |
@@ -1479,7 +1481,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   列の数か、型の並びが変わったときは、仕様の文が対象のテーブルの列に合わないので、`verify` は 3（`types`）で終わる。同じ型の列が入れ替わっただけなら、列の名前の違いであり、1（`outputColumns`）で終わる。
   `instruct` で作り直す。
 
-**資源の上限。** `--time-limit`（秒。実行の全体。既定 3,600）と `--memory-limit`（MB。起動したプログラム 1 つごと。既定 8,192）。
+**資源の上限。** `--time-limit`（秒。実行の全体）と `--memory-limit`（MB。起動したプログラム 1 つごと）。既定の値は、`flowtract verify --help` と [reference.md](reference.md#default-limits-and-the-versions-that-were-studied) にある。
 **既定の値は、オプションで変える**（設定ファイルは無い）。たとえば、Mathlib の全体を import する証明で、検証器が既定のメモリの上限で止まる（5、理由 `memoryLimit`）ときは、
 `flowtract verify … --memory-limit 28000` のように、MB の数を付けて実行する（下の「資源の目安」）。時間も同じで、`--time-limit 7200` のように秒の数を付ける。
 時間の上限は、どの OS でも働く。メモリの上限は、Windows と Linux だけで、起動したプログラムのメモリを数ミリ秒ごとに測って止める方法である
@@ -1670,7 +1672,7 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 
 ## 8. この結果が意味しないこと、信頼していること
 
-文の報告は、信頼していることを題名だけで挙げる。全文は、JSON の `trustBoundary` に、同じ順にある。次は、その要点である。
+文の報告は、信頼していることを題名だけで挙げる。全文は、JSON の `trustBoundary` に、同じ順にある。題名の一覧は [reference.md](reference.md#verifying-a-final-table) にある。次は、その要点である。
 
 証明が保証するのは、「形式仕様が定めた形式モデルについて、Lean の文が成り立つ」ことである。次は、どれも保証されない。
 

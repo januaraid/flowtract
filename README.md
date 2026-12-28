@@ -137,8 +137,8 @@ An error message (standard error, exit code other than 0) can name tables and fi
   functions. `flowtract describe` prints the functions; the [guide to translate](docs/translate-guide.md) (Japanese, chapter 5) says what is in the range and what is not.
   Everything else is refused with a reason and never approximated. A model or a function Flowtract gives no meaning needs a
   [contract](docs/external-contracts.md). dbt needs up to three compile results for an incremental table.
-- **Compilers:** confirmed with real artifacts of Dataform 3.2.1 and dbt-core 1.12.8 with dbt-bigquery
-  1.12.5; other versions are read with a warning when their structure is the known one. Managed Dataform and
+- **Compilers:** confirmed with real artifacts of one version each of Dataform and of dbt-core with dbt-bigquery
+  ([which](docs/reference.md#default-limits-and-the-versions-that-were-studied)); other versions are read with a warning when their structure is the known one. Managed Dataform and
   dbt Cloud were not checked.
 - **Trusted, not proved:** that Flowtract's own WebAssembly build of the official GoogleSQL analyzer (Google
   neither provides nor guarantees it) reads SQL as BigQuery does, that BigQuery behaves as the formal

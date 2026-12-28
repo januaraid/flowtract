@@ -18,7 +18,7 @@ goal says which state is to be reached, a means says how that state is reached. 
 requirement listed under a means is something that means needs in order to work; why it
 is needed is the requirement's own `purpose` text, which is not repeated here.
 
-The structure of purposes, goals and means follows `docs/requirements.md` §7. The titles
+The table of `docs/requirements.md` §7 is made from this file (`Help.Guides.purposes`). The titles
 and descriptions are the authors'. A requirement that two means need is referred to by
 both (REQ-16 under G4-3 and G5-1). REQ-48 (operating systems) is placed under goal G6 by
 the owner's decision (2026-12-13, eighth directive); the means G6-2 and the adjusted

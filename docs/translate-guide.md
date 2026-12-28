@@ -241,7 +241,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 `--out <dir>` は、答えを標準出力の代わりに、そのディレクトリの 1 つのファイルに書く（1 行目は、Flowtract が生成した印と、残りの内容の SHA-256 である。誰も変更していなければ次の実行が書き直し、変更されていれば `--overwrite yes` のときだけ置き換える。
 プロジェクトのソースは、生成したまま変更されていないものを除き、`--overwrite yes` があっても置き換えない。プロジェクトのディレクトリそのものと、実行が読む場所には書けない。プロジェクトの中のほかのディレクトリには書ける。利用者が書いた形式仕様や証明を、意図せず上書きしないための規則である）。
 
-**資源の上限。** `--time-limit <秒>`（既定 3,600。実行の全体の期限）と `--memory-limit <MB>`（既定 8,192。起動したプログラムごと）。`read` と `docs` も、同じオプションを同じ仕組みで受け付ける。
+**資源の上限。** `--time-limit <秒>`（実行の全体の期限）と `--memory-limit <MB>`（起動したプログラムごと）。既定の値は、`flowtract translate --help` と [reference.md](reference.md#default-limits-and-the-versions-that-were-studied) にある。`read` と `docs` も、同じオプションを同じ仕組みで受け付ける。
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -715,6 +715,8 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 形式モデルでは、このようなノードを `.table` でなく `.reading` と書き、JSON の答えには `rowsAsRead` が付く。
 
 ## 6. 終了コード
+
+どの操作にも共通の意味は [reference.md](reference.md#commands-and-exit-codes) にある。次は、`translate` での例である。
 
 | コード | 意味 | 例 |
 |---|---|---|
