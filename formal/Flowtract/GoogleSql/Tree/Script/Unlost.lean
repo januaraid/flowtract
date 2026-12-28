@@ -140,13 +140,6 @@ end
 
 theorem Target.rename_id (t : Target) : t.rename (id : String → String) = t := rfl
 
-theorem Command.rename_id : ∀ c : Command, c.rename (id : String → String) = c
-  | .dml t d => by simp only [Command.rename, Dml.rename_id]; rfl
-  | .create .. | .assert _ | .query .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id]
-  | .set .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id]; exact congrArg (Command.set · _) (List.map_id _)
-  | .empty .. | .drop .. => rfl
-  | .gated f c => by simp only [Command.rename, Command.rename_id c, id]
-
 section
 variable {D : Decls} {W : String → World} {E : String → Option Bool} {S : String → Tables} {A : Wear} {k : Known} {C : Shapes} {st : State}
 

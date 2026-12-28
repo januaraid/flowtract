@@ -503,6 +503,34 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
     have := h n0 h0
     split <;> split <;> exact this
 
+/-- 意味: `n` が書くテーブルのうち、宣言されたキーがあって `rewritten` に無いものの名前は、`n` を読み取った要素（`RawNode.origin`）のほかの、どの要素の SQL の文字列 `writers` でも、読まれるだけの所にしか無いこと（`Writer.writes`）。 -/
+def RawNode.Watched (writers : List Writer) (n : RawNode) : Prop :=
+  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false
+
+theorem linked_watched (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Watched r.linked.writers := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro w k hk hw hs x hx hne
+  refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
+  · rcases hw with rfl | hw
+    · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
+    · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
+  · rw [Bool.and_eq_true]; exact ⟨bne_iff_ne.2 hne, hc⟩
+
+/-- 題名: 読み取ったどのノードでも、キーのある書くテーブルを、プロジェクトのほかの要素も書くかどうかは、成果物のすべての要素の SQL の文字列を調べたとおりである
+
+述べていないこと: 知っているキーが、プロジェクトの宣言するキーのすべてであること（`declaredKeys`）。文字列から見つけられない書き込みが無いこと。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem watched_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Watched r.writers := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_watched _ hn)
+
 /-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
 
 ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。

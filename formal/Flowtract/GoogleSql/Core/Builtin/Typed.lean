@@ -284,9 +284,8 @@ example : let c := partCast (.struct [("x", .int64), ("y", .string)]) (.struct [
     (c.bind (·.run (.struct [none, some (.str "five")]))).isNone ∧ c.any (·.sure) = false ∧
     (partCast (.struct [("x", .date)]) (.struct [("x", .int64)])).isNone := by decide +kernel
 
-/-- The date of a DATE, or of a text that is a date and nothing else. The value of any other text is open. -/
+/-- The date of a text that is a date and nothing else. The value of any other text is open. (`DATE` of a DATE, a DATETIME or a TIMESTAMP is `TimeFn.dateOf`, whose value is not open.) -/
 def knownDate : List Value → Option (Except Err Value)
-  | [some (.date d)] => give (some (.date d))
   | [some (.str s)] => (dateOf? s.toList).bind fun d => give (some (.date d))
   | _ => none
 
@@ -381,7 +380,7 @@ def groupCount : SqlType → Nat
 def wellFormed : TypedKind → List SqlType → Bool
   | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] | .raiseAs _, [.string] => true
   | .castTo _, [_, .string] | .castTo _, [_, .string, .string] => true
-  | .jsonArray, _ | .date, [.string] | .date, [.date] => true
+  | .jsonArray, _ | .date, [.string] => true
   | .format, .string :: _ => true
   | .jsonObject, [.array .string, .array _] => true
   | .jsonObject, ts => pairsOf ts
@@ -448,7 +447,7 @@ def entry (f : TypedFact) : Entry :=
   | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with
       nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
       fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
-  | .date => .sure { base "DATE" with strict := true, nonNull := true, total := f.types == [.date], fails := Entry.outside knownDate } knownDate
+  | .date => .sure { base "DATE" with strict := true, nonNull := true, fails := Entry.outside knownDate } knownDate
   | .contains => .sure { base "CONTAINS_SUBSTR" with
       strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
       fails := fun vs => !f.types.head?.any searchable || decide (vs[1]? = some none), fact := containsFact, sample := fun _ => .bool true } knownContains
@@ -465,7 +464,7 @@ def rests (f : TypedFact) : RestsOn :=
   | .castTo t => CastFormat.rests t
   | .castNested _ => .always [.zoneRules, .defaultZone, .engine]
   | .castInner _ => .always [.zoneRules, .defaultZone, .engine, .unknown]
-  | .date => if f.types = [.date] then [] else .always [.zoneRules, .defaultZone]
+  | .date => .always [.zoneRules, .defaultZone]
   | .typeName | .groups _ | .raiseAs _ => []
   | .contains => .when (Datum.anyHolds (·.isApprox)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
   | .format => .when (Datum.anyHolds (·.isApprox)) [.engine]
