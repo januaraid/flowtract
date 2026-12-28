@@ -361,6 +361,7 @@ import Flowtract.Translate.Asked
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
 import Flowtract.Translate.KeptViews
+import Flowtract.Translate.ThinnedView
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations

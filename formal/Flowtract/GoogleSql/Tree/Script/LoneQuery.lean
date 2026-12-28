@@ -265,36 +265,37 @@ theorem onCopies_lone {ws : List String} : ∀ {cs part : List Command}, (∀ x 
 /-- 意味: 書き加えた後の文。後に続くものを除く。 -/
 def Frame.kept (f : Frame) : Command := f.read.lossyAll f.within
 
-theorem written_lone : ∀ {fs : List Frame}, (∀ x ∈ fs.flatMap Frame.written, x.target? = none) → fs.flatMap Frame.written = fs.map Frame.kept
-  | [], _ => rfl
+theorem written_lone : ∀ {fs : List Frame}, (∀ x ∈ fs.flatMap Frame.written, x.target? = none) → fs.flatMap Frame.written = fs.map Frame.kept ∧ ∀ f ∈ fs, f.after = []
+  | [], _ => ⟨rfl, nofun⟩
   | f :: fs, h => by
     rw [List.flatMap_cons] at h ⊢
-    rw [written_lone fun x hx => h x (List.mem_append_right _ hx)]
+    obtain ⟨h1, h2⟩ := written_lone fun x hx => h x (List.mem_append_right _ hx)
+    rw [h1]
     unfold Frame.written at h ⊢
     cases ha : f.after with
-    | nil => rfl
+    | nil => exact ⟨rfl, List.forall_mem_cons.2 ⟨ha, h2⟩⟩
     | cons a as => rw [ha] at h; exact absurd (h (a.1.loseRows a.2) (by simp)) nofun
 
 /-- **Where no statement that changes rows is left, nothing is written but the losses inside the queries.** -/
 theorem plannedOf_lone {ws names : List String} {age : String → Schema.Expiry} {outs : List Fading} {k : Known} {cs : List Command}
     (h : ∀ x ∈ plannedOf ws names age outs k cs, x.target? = none) :
-    plannedOf ws names age outs k cs = (planOf (aside ws) names age outs k cs).map Frame.kept ∧ ∀ x ∈ cs, x.target? = none := by
+    plannedOf ws names age outs k cs = (planOf (aside ws) names age outs k cs).map Frame.kept ∧ (∀ x ∈ cs, x.target? = none) ∧ ∀ f ∈ planOf (aside ws) names age outs k cs, f.after = [] := by
   unfold plannedOf at h ⊢
   have h1 : (addedFirst names age k.table).map (fun x => x.1.loseRows x.2) = [] := by
     cases ha : addedFirst names age k.table with
     | nil => rfl
     | cons a as => rw [ha] at h; exact absurd (h (a.1.loseRows a.2) (by simp)) nofun
   rw [h1, List.nil_append] at h ⊢
-  have h2 := written_lone h
+  obtain ⟨h2, h5⟩ := written_lone h
   rw [h2] at h
   have h3 : ∀ x ∈ onCopies ws [] cs, x.target? = none := fun x hx => by
     rw [← planOf_read (onCopies ws [] cs) k (ws := aside ws) (names := names) (age := age) (outs := outs)] at hx
     obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hx
     exact (Command.lossyAll_target _ _).symm.trans (h _ (List.mem_map_of_mem hf))
   have h4 : onCopies ws [] cs = cs := onCopies_lone h3
-  rw [h4] at h2 h3
+  rw [h4] at h2 h3 h5
   rw [h4]
-  exact ⟨h2, h3⟩
+  exact ⟨h2, h3, h5⟩
 
 theorem planOf_lasting {ws names : List String} {age : String → Schema.Expiry} (h : ∀ n ∈ names, age n = .never) : ∀ (cs : List Command) (k : Known), (planOf ws names age [] k cs).map Frame.kept = cs
   | [], _ => rfl

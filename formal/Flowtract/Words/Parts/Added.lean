@@ -14,6 +14,7 @@ import Flowtract.Words.Parts.Answered
 import Flowtract.Words.Parts.Reads
 import Flowtract.Words.Parts.Moments
 import Flowtract.Words.Parts.Meanwhile
+import Flowtract.Words.Parts.Thinned
 import Flowtract.Words.Parts.Grounds
 import Flowtract.GoogleSql.Tree.WithRead
 import Flowtract.Words.Parts.Zone

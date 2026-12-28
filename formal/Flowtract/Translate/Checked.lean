@@ -110,7 +110,8 @@ theorem Script.lone {w : Script} {t : Desk} {st : Scope} {cs all : List Command}
     let outs := expiringCopies (w.loose t all) t.tables
     (∀ x ∈ all, x.target? = none) ∧ w.changing t all = [] ∧ k.table w.before.target = none ∧ (∀ f ∈ outs, k.used f.table = false) ∧ (∀ x ∈ w.start.cur, x.2 ≠ w.before.target) ∧
       ∃ s', GoogleSql.Tree.Script.steps (w.before.target :: w.helpers) [] w.before.target w.before.target 0 w.start
-        ((GoogleSql.Tree.planOf (GoogleSql.Tree.aside (w.loose t all)) [w.before.target] (w.age t) outs k all).map GoogleSql.Tree.Frame.kept) = .ok ([c], ms, s') := by
+        ((GoogleSql.Tree.planOf (GoogleSql.Tree.aside (w.loose t all)) [w.before.target] (w.age t) outs k all).map GoogleSql.Tree.Frame.kept) = .ok ([c], ms, s') ∧
+        ∀ f ∈ GoogleSql.Tree.planOf (GoogleSql.Tree.aside (w.loose t all)) [w.before.target] (w.age t) outs k all, f.after = [] := by
   obtain ⟨s', h1, h2, h3, h4⟩ := GoogleSql.Tree.nodes_ends h
   have look : ∀ {α : Type} {l : List (String × α)} {n : String} {v : α}, l.lookup n = some v → (n, v) ∈ l := fun h => GoogleSql.Tree.pair_of_lookup h
   have hcur : w.start.cur.lookup w.before.target ≠ some w.before.target := fun e => h2 _ (look e) rfl
@@ -119,7 +120,7 @@ theorem Script.lone {w : Script} {t : Desk} {st : Scope} {cs all : List Command}
       (.first (w.table t all) (w.start.has.lookup ·)) all := by unfold Script.commands; rw [hall]
   have h5 := GoogleSql.Tree.steps_targets_none h1 hcur htypes h4
   rw [hcom] at h5 h1
-  obtain ⟨h6, h7⟩ := GoogleSql.Tree.plannedOf_lone h5
+  obtain ⟨h6, h7, h8⟩ := GoogleSql.Tree.plannedOf_lone h5
   have hch : w.changing t all = [] := by
     refine List.eq_nil_iff_forall_not_mem.2 fun n hn => ?_
     unfold Script.placed at hp
@@ -134,7 +135,27 @@ theorem Script.lone {w : Script} {t : Desk} {st : Scope} {cs all : List Command}
     unfold Script.table; rw [hch, hw]; split <;> rfl
   refine ⟨h7, hch, htab _, fun f _ => by show (w.table t all f.table).isSome = false; rw [htab]; rfl, h2, s', ?_⟩
   rw [h6, hnames] at h1
-  exact h1
+  rw [hnames] at h8
+  exact ⟨h1, h8⟩
+
+/-- Where a script changes no table that loses rows, the tables with an expiration that a statement writes are among those whose losses others see. -/
+theorem Script.touched_aside {w : Script} {t : Desk} {all : List Command} (a2 : w.changing t all = []) : ∀ x ∈ all, ∀ f ∈ expiringCopies (w.loose t all) t.tables, x.touches f.table = true →
+    (GoogleSql.Tree.aside (w.loose t all)).contains f.table = true := by
+  intro x hx f hf hxf
+  refine List.contains_iff_mem.2 ?_
+  obtain ⟨u, htm, e, hne⟩ := expiring_table (ts := _) hf
+  rcases List.mem_append.1 htm with htm | htm
+  · refine List.mem_append_left _ ?_
+    by_cases hs : w.shared.contains f.table
+    · exact List.mem_append_left _ (List.contains_iff_mem.1 hs)
+    · have hag : f.table ∈ w.aging t all := List.mem_map.2 ⟨u, List.mem_filter.2 ⟨htm, by
+        simp only [Bool.and_eq_true, Bool.not_eq_true', e, List.any_eq_true]
+        exact ⟨⟨by simpa [Schema.Expiry.loses] using hne, by simpa using hs⟩, x, hx, hxf⟩⟩, e⟩
+      refine List.mem_append_right _ (List.mem_filter.2 ⟨hag, ?_⟩)
+      have := List.filter_eq_nil_iff.1 a2 _ hag
+      simpa using this
+  · obtain ⟨v, hu, rfl⟩ := List.mem_map.1 htm
+    exact List.mem_append_right _ (List.mem_map.2 ⟨_, List.contains_iff_mem.1 (List.mem_filter.1 hu).2, e⟩)
 
 theorem startOf_types (n : RawNode) (moved : List String) (tables : List Schema.Table) : ∀ x ∈ (startOf n moved tables).names.types, (x.1, x.1) ∈ (startOf n moved tables).names.cur := fun x hx => by
   simp only [startOf, besideNames, startNames, List.append_nil, List.mem_map] at hx
@@ -158,8 +179,8 @@ theorem view_pair {n : RawNode} {moved : List String} {tables : List Schema.Tabl
     refine jobs_lasting ?_
     rw [ht]; exact h1'
   obtain ⟨rfl, rfl⟩ := Jobs.unique h1 h1''
-  obtain ⟨a1, a2, a3, a4, a5, s1, a6⟩ := Script.lone (w := tableScript n (startOf n moved tables) texts) (t := desk "create") rfl rfl (startOf_types n moved tables) h2 hpl
-  obtain ⟨b1, b2, b3, b4, b5, s2, b6⟩ := Script.lone (w := tableScript { n with expires := .never } (startOf n moved tables) texts)
+  obtain ⟨a1, a2, a3, a4, a5, s1, a6, -⟩ := Script.lone (w := tableScript n (startOf n moved tables) texts) (t := desk "create") rfl rfl (startOf_types n moved tables) h2 hpl
+  obtain ⟨b1, b2, b3, b4, b5, s2, b6, -⟩ := Script.lone (w := tableScript { n with expires := .never } (startOf n moved tables) texts)
     (t := { desk "create" with tables := tables.map lastingTable }) rfl rfl (startOf_types n moved tables) h2' hpl'
   generalize hw : tableScript n (startOf n moved tables) texts = w at *
   generalize ha : w.all st cs = all at *
@@ -182,22 +203,7 @@ theorem view_pair {n : RawNode} {moved : List String} {tables : List Schema.Tabl
       rw [fadingOf, this]; rfl
     rw [e1, GoogleSql.Tree.planOf_lasting (fun m hm => by rw [List.mem_singleton.1 hm]; exact ite_eq_left rfl)] at b6
     rw [w1, w4, w6]; exact b6
-  have hw2 : ∀ x ∈ all, ∀ f ∈ expiringCopies (w.loose (desk "create") all) (desk "create").tables, x.touches f.table = true → (GoogleSql.Tree.aside (w.loose (desk "create") all)).contains f.table = true := by
-    intro x hx f hf hxf
-    refine List.contains_iff_mem.2 ?_
-    obtain ⟨t, htm, e, hne⟩ := expiring_table (ts := _) hf
-    rcases List.mem_append.1 htm with htm | htm
-    · refine List.mem_append_left _ ?_
-      by_cases hs : w.shared.contains f.table
-      · exact List.mem_append_left _ (List.contains_iff_mem.1 hs)
-      · have hag : f.table ∈ w.aging (desk "create") all := List.mem_map.2 ⟨t, List.mem_filter.2 ⟨htm, by
-          simp only [Bool.and_eq_true, Bool.not_eq_true', e, List.any_eq_true]
-          exact ⟨⟨by simpa [Schema.Expiry.loses] using hne, by simpa using hs⟩, x, hx, hxf⟩⟩, e⟩
-        refine List.mem_append_right _ (List.mem_filter.2 ⟨hag, ?_⟩)
-        have := List.filter_eq_nil_iff.1 a2 _ hag
-        simpa using this
-    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 htm
-      exact List.mem_append_right _ (List.mem_map.2 ⟨_, List.contains_iff_mem.1 (List.mem_filter.1 hu).2, e⟩)
+  have hw2 := Script.touched_aside a2
   obtain ⟨x, hx, s, h4, h5, h6⟩ := GoogleSql.Tree.paired h3 a6 a1 hw2 a3 (fun e => a5 _ (w4 ▸ startOf_has n moved tables _ (w4 ▸ GoogleSql.Tree.pair_of_lookup e)) rfl) a4
   refine ⟨cs, st, x, s, h1'', ha ▸ hx, h4, w4 ▸ h5, ?_⟩
   unfold Script.copiesApart at hap

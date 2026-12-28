@@ -26,10 +26,12 @@ section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
 include h
 
-/-- Every materialized view of the closure is delivered as its own query with the difference between stored and computed values added, and every column can be written both ways. -/
-theorem step_kept_queries : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .materializedView → ∃ s, KeptQuery i d ds cs raw s ∧
-      (n.source = .cached s.answered ∨ n.source = .single false s.answered) ∧ ∀ c ∈ s.output, ∀ t, c.2.type.sql? = some t → GoogleSql.Tree.answerable t = true) := by
+/-- Where the tree of every node of the closure comes from; and every column of a materialized view can be written both as stored and as computed. -/
+theorem step_view_nodes : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables snap, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+      ShownTables i (d.trees.before raw.name) tables ∧
+      Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before raw.name)) raw sql n.source ∧ (raw.kind.computed = true → plainView raw = true) ∧
+      (raw.kind = .materializedView → ∀ s : Stmt, (n.source = .cached s.answered ∨ n.source = .single false s.answered) → ∀ c ∈ s.output, ∀ t, c.2.type.sql? = some t → GoogleSql.Tree.answerable t = true) := by
   obtain ⟨rep, ds, cs, tr, sources, done, xs, h1, h2, h3, h4, -, -, -, h5, h6, h7, h8, h9⟩ := step_kept_checked h
   obtain ⟨-, rep', hrep, -, -, hpl⟩ := step_closure h
   cases hrep.symm.trans h1
@@ -42,13 +44,6 @@ theorem step_kept_queries : ∃ rep ds cs, i.reading.report = some rep ∧ Proto
   obtain ⟨x, hx, -⟩ := Option.map_eq_some_iff.1 e2
   obtain ⟨e3, e4⟩ := Prod.mk.inj e1
   obtain ⟨r1, r2, r3, snap, r4⟩ := h4 k e he
-  refine ⟨e.raw, r1 rep h1, e3, fun hm => ?_⟩
-  have hkc : e.raw.kind.computed = true := by rw [hm]; rfl
-  obtain ⟨s, hq, hs⟩ := r4.origin.viewQuery hkc ((hpl e.raw (r1 rep h1) (e3 ▸ List.mem_map_of_mem hn)).2 hkc)
-  have hsrc : e.source = .cached s.answered ∨ e.source = .single false s.answered := by
-    rw [hs, hm]; cases snap
-    · exact .inl rfl
-    · exact .inr rfl
   have hb : d.trees.before e.raw.name = treesOf (done.take k) := by
     have hl : k < d.trees.length := by simpa [Delivered.trees] using (List.getElem?_eq_some_iff.1 hk).1
     have hnd : (d.trees.map (·.1)).Nodup := by simpa [Delivered.trees, Function.comp_def] using (List.nodup_append.1 (step_names_apart h)).1
@@ -58,7 +53,8 @@ theorem step_kept_queries : ∃ rep ds cs, i.reading.report = some rep ∧ Proto
       rw [(List.getElem?_eq_some_iff.1 this).2]
     rw [e5] at this
     rw [this, h7, treesOf, List.map_take]
-  refine ⟨s, ⟨e.sql, e.tables, r2, r3, hb ▸ r4.shown, hb ▸ hq⟩, e4 ▸ hsrc, ?_⟩
+  refine ⟨e.raw, r1 rep h1, e3, e.sql, e.tables, snap, r2, r3, hb ▸ r4.shown, hb ▸ e4 ▸ r4.origin, (hpl e.raw (r1 rep h1) (e3 ▸ List.mem_map_of_mem hn)).2, fun hm s hsrc => ?_⟩
+  rw [← e4] at hsrc
   obtain ⟨_, cols, q, -, a1, a2, -⟩ := step_view_plans h h3 h7 h8 h4 k e x he hx s.answered (hsrc.elim .inr fun h => .inl ⟨_, h⟩)
   refine GoogleSql.Tree.Stmt.answered_types a1 ?_
   rcases a2 with a2 | a2 | ⟨y, a2, a3⟩
@@ -76,6 +72,32 @@ theorem step_kept_queries : ∃ rep ds cs, i.reading.report = some rep ∧ Proto
     rcases hsrc with e' | e' <;> rw [e'] at h14 <;> cases h14
   · exact (cachedFault?_sound h9 he hx a2).1
   · exact a3 ▸ cachedFault?_reading h9 he hx a2 hm
+
+/-- Every materialized view of the closure is delivered as its own query with the difference between stored and computed values added, and every column can be written both ways. -/
+theorem step_kept_queries : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .materializedView → ∃ s, KeptQuery i d ds cs raw s ∧
+      (n.source = .cached s.answered ∨ n.source = .single false s.answered) ∧ ∀ c ∈ s.output, ∀ t, c.2.type.sql? = some t → GoogleSql.Tree.answerable t = true) := by
+  obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_view_nodes h
+  refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
+  obtain ⟨raw, a1, a2, sql, tables, snap, a3, a4, a5, a6, a7, a8⟩ := h4 n hn
+  refine ⟨raw, a1, a2, fun hm => ?_⟩
+  have hkc : raw.kind.computed = true := by rw [hm]; rfl
+  obtain ⟨s, hq, hs⟩ := a6.viewQuery hkc (a7 hkc)
+  have hsrc : n.source = .cached s.answered ∨ n.source = .single false s.answered := by
+    rw [hs, hm]; cases snap
+    · exact .inl rfl
+    · exact .inr rfl
+  exact ⟨s, ⟨sql, tables, a3, a4, a5, hq⟩, hsrc, a8 hm s hsrc⟩
+
+/-- What is known of the nodes can be asked by the names of their tables: no two nodes own the same name. -/
+theorem step_by_names {α : Type} (f : { n // n ∈ d.nodes } → Option α) : ∃ k : String → Option α, ∀ n, ∀ m ∈ n.1.source.names n.1.name, k m = f n := by
+  classical
+  refine ⟨fun m => (d.nodes.attach.find? fun n => decide (m ∈ n.1.source.names n.1.name)).bind f, fun n m hm => ?_⟩
+  obtain ⟨n', hn'⟩ := Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨n, List.mem_attach _ n, by simpa using hm⟩ : (d.nodes.attach.find? fun n => decide (m ∈ n.1.source.names n.1.name)).isSome)
+  have hnd := step_owns h
+  rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at hnd
+  have : n' = n := Subtype.ext (owner_unique hnd n'.2 n.2 (by simpa using List.find?_some hn') hm)
+  simp only [hn', Option.bind_some, this]
 
 /-- **What is established holds whatever stored or computed rows the materialized views give.**
 
@@ -123,13 +145,7 @@ theorem step_kept_run : ∃ rep ds cs, ∃ k : String → Option Stmt, i.reading
       exact ⟨(raw, some s), a1, a2, fun _ => rfl, fun _ e => by cases e; exact a4⟩
     · exact ⟨(raw, none), a1, a2, fun e => absurd e hm, nofun⟩
   obtain ⟨f, hf⟩ := Classical.axiomOfChoice h5
-  let k (m : String) : Option Stmt := (d.nodes.attach.find? fun n => decide (m ∈ n.1.source.names n.1.name)).bind fun n => (f n).2
-  have key : ∀ (n : { n // n ∈ d.nodes }), ∀ m ∈ n.1.source.names n.1.name, k m = (f n).2 := fun n m hm => by
-    obtain ⟨n', hn'⟩ := Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨n, List.mem_attach _ n, by simpa using hm⟩ : (d.nodes.attach.find? fun n => decide (m ∈ n.1.source.names n.1.name)).isSome)
-    have hnd := step_owns h
-    rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at hnd
-    have : n' = n := Subtype.ext (owner_unique hnd n'.2 n.2 (by simpa using List.find?_some hn') hm)
-    simp only [k, hn', Option.bind_some, this]
+  obtain ⟨k, key⟩ := step_by_names h fun n => (f n).2
   refine ⟨rep, ds, cs, k, h1, h2, h3, fun n hn => ?_, fun p all ha E hE U F hF hf' post H res hv => ?_⟩
   · obtain ⟨a1, a2, a3, a4⟩ := hf ⟨n, hn⟩
     refine ⟨_, a1, a2, fun hm => ?_⟩

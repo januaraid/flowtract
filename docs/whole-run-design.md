@@ -89,7 +89,7 @@ B. Outcomes and rules missing on the reference side
 2. `Code.Run` has no loss of rows between statements (stage 4 of written-run-plan 6).
 3. Several jobs; copies (`works_on_copy`); a statement read at several moments (`statement_in_parts`); others writing a table during the script (`written_alone`). These four are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
 4. Query-only nodes and views (`OneQuery` branch): no `Code`. The tool sends CREATE TABLE AS / CREATE VIEW for them, so this is link 3 again plus one step rule each.
-5. Views read later in the run: `Origin.view_permitted` uses the delivered tree; materialized views only per statement.
+5. Views read later in the run: `step_thinned_run` has them as they were read, but the other nodes of that run are the delivered trees.
 
 C. Objects that are not tied, or tied only existentially
 1. The jobs (link 3). Flowtract writes them and proves about its own text. `Sent` is new. For the project's own texts `settled_texts` helps; the statements around them (staging table, MERGE, OPTIONS, drops, EXECUTE IMMEDIATE wrapper of an incremental Dataform table, INFORMATION_SCHEMA comparison) are left out of `RawNode.jobs` on purpose and need lemmas "leaves the same tables".

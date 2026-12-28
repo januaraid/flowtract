@@ -108,6 +108,7 @@ import Flowtract.Translate.Refusal
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
 import Flowtract.Translate.KeptViews
+import Flowtract.Translate.ThinnedView
 import Flowtract.Translate.Checked
 import Flowtract.Translate.PartCopied
 import Flowtract.Verify.Stopped
@@ -2386,7 +2387,7 @@ def requirements : List Entry := [
             "前後の文が変える、期限つきで宣言されたテーブルを、プロジェクトのほかの要素が書かないなら、そのノードの後の文は、書いた内容から、消えうる行のいくつかを除いたものを読む。",
             "テーブルについての性質を、どの文も保ち、行が消えることでも失われないなら、その実行の後にも成り立つ（Script.Free.carry）。行が減っても失われない性質なら、文が保つことだけでよい（Script.Free.keeps）。",
             "行が消える時点は、文の中の走査のそれぞれと、最初の文の前と、文のそれぞれの後である。1 つの文を 2 つの問い合わせで表すときの、その間は含まない。行を変える文の対象は、その文の間は行を失わないとする。これは推論で、公式の文書には書かれていない。"]]
-          limits := "step_meanwhile の向きは、読んだとおりの文の実行が、渡した変換に許されることだけである。どのエラーかは述べない。期限つきのテーブルの行が、列の数だけ値を持つことを、実行の側に求める。どの値かは問わない。宣言のとおりの内容のテーブルには求めない。入力のテーブルは、どの文が見つける内容も宣言のとおりである（declared_conforms）。ほかの文が読むビューでは、渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いてもよいことは view_permitted が述べ、マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての Stmt.losses_ev だけがある。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"
+          limits := "step_meanwhile の向きは、読んだとおりの文の実行が、渡した変換に許されることだけである。どのエラーかは述べない。期限つきのテーブルの行が、列の数だけ値を持つことを、実行の側に求める。どの値かは問わない。宣言のとおりの内容のテーブルには求めない。入力のテーブルは、どの文が見つける内容も宣言のとおりである（declared_conforms）。ほかの文が読むビューでは、渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いてもよいことは view_permitted が、マテリアライズドビューと、ほかの文も実行するビューについては、別の条件に step_thinned_run が述べる。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"
           outOfScope := "文を読むときの書き直し（変数、関数の本体、分岐、繰り返し、手続きの呼び出し、ROLLBACK など）が、書かれたスクリプトの実行を落とさないこと。" },
         statements := [``Flowtract.Translate.step_meanwhile, ``Flowtract.Translate.Origin.view_permitted, ``Flowtract.Translate.declared_conforms, ``Flowtract.GoogleSql.Tree.Script.Free.carry, ``Flowtract.GoogleSql.Tree.Script.Free.keeps,
           ``Flowtract.Translate.Given.goes, ``Flowtract.Translate.goes_target, ``Flowtract.Translate.Script.age_found, ``Flowtract.Translate.operationAge_found, ``Flowtract.Translate.goes_only] },
@@ -2412,8 +2413,11 @@ def requirements : List Entry := [
           confirm := [
             { what := "ビューの問い合わせが期限のあるテーブルを読むどの場所でも、行の欠けた内容が読まれうること"
               how := "translate の出力で、ビューの問い合わせの、期限のあるテーブルを読む所のどれにも、行が消えていてもよいことを表す条件が付いていることを見る。" }]
-          notFormal := "まだ証明していない。1 つの文についての定理（Stmt.losses_ev）はある。残っているのは、マテリアライズドビューでは、保存した行と計算し直した行のどちらを受け取ってもよいとする書き直しと合わせることで、ほかの文も実行するビューでは、文の並びから取り出した問い合わせにつなぐことである。" },
-        statements := [] },
+          technical := [.list [
+            "ビューの読んだとおりの問い合わせ（ReadView）は、成果物の SQL への解析器の答えを読んだもので、期限のことを何も含まない。ほかの文も実行するビューでは、送る文を読んだ並びの中の 1 つの文の問い合わせである。渡した木は、その問い合わせの、走査のどれが、消えうる行のどれを欠いた結果も許す（Origin.readView）。",
+            "実行の全体については、どのビューも、読んだとおりの問い合わせの、行の欠けた結果を与える実行（Nodes.KeptEv、thinning）を定め、形式モデルで成り立つことが、そのどの実行でも成り立つことを示す（step_thinned_run）。行の欠け方は、作成と更新の計算と、読む文のそれぞれと、走査のそれぞれで違ってよい。マテリアライズドビューの値が、計算したままか保存した後の値のどちらでもよいことも、同時に含む。"]]
+          limits := "入力テーブルが宣言に合い、契約が定数のとおりで、外部の処理が契約に従うことを仮定する。step_preserved と同じ仮定である。期限つきのテーブルの行が、列の数だけ値を持つことを、実行の側に求める。宣言のとおりの内容のテーブルには求めない。この実行では、ビューのほかのノードは、渡した木のとおりに動く。それらを読んだとおりの文で述べるのは step_meanwhile で、両方を 1 つの実行として述べる定理は無い。述べた実行が必ずあることは述べない。対象が論理ビューのときは、step_thinned_run は、対象の行について何も述べない。そのときに言えるのは、渡した木が、行の欠けた結果を許すこと（Origin.readView）である。" },
+        statements := [``Flowtract.Translate.step_thinned_run, ``Flowtract.Translate.Origin.readView] },
       { title := "渡された変換で、前後の文が別のテーブルに書くノードの対象の行は、その書き込みが無いときと同じである",
         description := {
           summary := "監査の記録などを書く文は、対象の行を変えない。書いた内容を、後の文が読んで対象を変えるときは除く。"
@@ -2449,7 +2453,7 @@ def requirements : List Entry := [
             { what := "マテリアライズドビューの問い合わせと、読む文に渡る内容の対応"
               how := "translate の出力で、ビューの節の計画がそのビューの SQL のとおりであり、読む文が、そのビューの名前を読んでいることを見る。" }]
           technical := "step_kept_run は、実行の全体について述べる。どのマテリアライズドビューも、書き加えの無い、もとの問い合わせの結果の値のそれぞれを、計算したままか保存した後の値で与える実行（Nodes.KeptEv）を定め、形式モデルで成り立つことが、そのどの実行でも成り立つことを示す。もとの問い合わせは、成果物の SQL への答えを読んだものである（KeptQuery）。answered_ev の仮定のうち、列の型のことは変換の検査から、結果の行のことは、入力の行が宣言の型を持つことから導く。検査した計画と渡された計画の違いは step_view_plans が述べる。"
-          limits := "入力テーブルが宣言に合い、契約が定数のとおりで、外部の処理が契約に従うことを仮定する。step_preserved と同じ仮定である。もとの問い合わせで述べた実行が必ずあることは述べない。期限で行が消えることの書き加えは、もとの問い合わせに残っていて、その書き加えが足りていることは、ここでは述べない。対象が論理ビューのときは、対象の行について何も述べない。そのときは、どのノードも論理ビューで、マテリアライズドビューは無い。BigQuery が、値のそれぞれを、計算したままか保存した後の値で返すことは、信頼境界である。" },
+          limits := "入力テーブルが宣言に合い、契約が定数のとおりで、外部の処理が契約に従うことを仮定する。step_preserved と同じ仮定である。もとの問い合わせで述べた実行が必ずあることは述べない。期限で行が消えることの書き加えは、もとの問い合わせに残っている。その書き加えが足りていることは、別の条件に step_thinned_run が述べる。対象が論理ビューのときは、対象の行について何も述べない。そのときは、どのノードも論理ビューで、マテリアライズドビューは無い。BigQuery が、値のそれぞれを、計算したままか保存した後の値で返すことは、信頼境界である。" },
         statements := [``Flowtract.Translate.step_kept_run] },
       { title := "EXECUTE IMMEDIATE で実行する文字列の文からは、その前にスクリプトが宣言したどの変数も見えない",
         description := {
