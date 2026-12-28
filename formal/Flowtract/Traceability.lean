@@ -37,6 +37,10 @@ import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.GoogleSql.Tree.Examples
 import Flowtract.GoogleSql.Core.Grounds
+import Flowtract.GoogleSql.Core.Grounds.Evaluation
+import Flowtract.GoogleSql.Core.Grounds.Values
+import Flowtract.GoogleSql.Tree.Script.Grounds
+import Flowtract.Adapter.Grounds
 import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
@@ -1134,7 +1138,7 @@ def requirements : List Entry := [
             who := "証明の結果に付いた前提を、実際の環境で確かめる人"
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
             wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
-          limits := "題名の「決まることは、前提にしない」という一般のことには、命題が無い。どの設定についても、公式文書から決まるかどうかを書いた定義が無いからである。命題は、ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧が公式文書のとおりであることと、分割の列で絞っているとする条件の形を BigQuery が受け付けることは、信頼する。その形の一部は、文書に例が無く、有限回の観察だけによる。比べる値を計算する関数の一部と、切り捨ての単位の一部は、確かめた形からの推定だけによる。絞っていると分からない形では、確認を求める。" },
+          limits := "題名の「決まることは、前提にしない」という一般のことには、命題が無い。どの設定についても、公式文書から決まるかどうかを書いた定義が無いからである。命題は、ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧が公式文書のとおりであることと、分割の列で絞っているとする条件の形を BigQuery が受け付けることは、信頼する。その形の一部は、文書に例が無く、有限回の観察だけによる。文書が挙げるのは、読むパーティションを減らせる形で、要求を満たすとは書いていない。絞っていると分からない形では、確認を求める。" },
         statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.open_through_view, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
@@ -2188,7 +2192,7 @@ def requirements : List Entry := [
               how := "translate の出力で、FOR の変数に入れる STRUCT の定数を上から順に見て、配列の要素と、順も数も同じであることを確かめる。" }]
           notFormal := "まだ証明していない。証明してあるのは、行の数と、1 回分ごとの変数の値である。並び全体についての証明が残っている。" },
         statements := [] }],
-    theorems := [``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+    theorems := [``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.Translate.step_dropped, ``Flowtract.GoogleSql.Core.Rel.uncounted_of, ``Flowtract.GoogleSql.Core.Rel.loses_of, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",
@@ -2552,7 +2556,7 @@ def requirements : List Entry := [
             who := "複数の反例候補を提出したデータ開発者"
             situation := "検査に通ったものが、いくつかの命題にまたがっている"
             wants := "直すべき命題を、見落とさずに洗い出す" }
-          technical := "報告の出る検証では、確認された反例は、その命題に技術的な異常が無ければ、終了コードが何であっても、どれも報告に並ぶ（confirmed_printed_anyway）。ここで技術的な異常とは、成果物や実行の設定が検証の対象と合わないこと、対応範囲の外のもの、対象の列と型の合わない文、証拠の食い違いである。そうした異常があるときも、確認された反例は、確認されたことと結果とともに、その命題の行に並ぶ（confirmed_in_row）。ほかの命題の異常も、出力の列の食い違いも、反例を隠さない。終了コード 1 で終わる検証には異常が無いので、すべての反例が並ぶ（confirmed_printed）。同じ命題に、検査を通った証明もあるときは、終了コード 5 で終わり、どちらの証拠も優先しない。その証拠は、命題の行に事実とともに並ぶ（REQ-12）。" },
+          technical := "報告の出る検証では、確認された反例は、その命題の検証が行え、技術的な異常が無ければ、終了コードが何であっても、どれも「反例あり」として報告に並ぶ（confirmed_printed_anyway）。検証が行えるのは、成果物と実行の設定が検証の対象と合い、依存閉包が対応範囲内にあり、文が対象の列と型に合うときである。技術的な異常とは、証拠の食い違いのことである（REQ-16）。検証が行えないときも、技術的な異常があるときも、確認された反例は、確認されたことと結果とともに、その命題の行に並ぶ（confirmed_in_row）。ほかの命題の異常も、出力の列の食い違いも、反例を隠さない。終了コード 1 で終わる検証には異常が無いので、すべての反例が並ぶ（confirmed_printed）。同じ命題に、検査を通った証明もあるときは、終了コード 5 で終わり、どちらの証拠も優先しない。その証拠は、命題の行に事実とともに並ぶ（REQ-12）。" },
         statements := [``Flowtract.Review.refutation_complete, ``Flowtract.Review.refutation_sound, ``Flowtract.conflict_reported, ``Flowtract.assumptionConflict_reported, ``Flowtract.Verify.confirmed_printed, ``Flowtract.Verify.confirmed_printed_anyway, ``Flowtract.Verify.confirmed_in_row] },
       { title := "反例は形式モデル上のものとして表示し、実環境で再現できるとは表示しない",
         description := {
@@ -3577,7 +3581,7 @@ def requirements : List Entry := [
             situation := "移す前と同じ要件と証明で検証したが、命題の 1 つが証明済みでなくなった"
             wants := "変換の結果が移す前と同じなら結果も同じはずだと知り、まず変換の結果の違いを探す" }
           technical := "製品が実行する判定そのもの（Verify.outcomeWith）について述べる。終了コード、検証の条件のそれぞれの値、どの命題の結果と理由も同じである。報告が違うのは、何を検証したかの識別（成果物のファイル、フレームワーク、ツールの版）である。"
-          limits := "同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。変換の結果が違えば、検証の結果も違いうる。"
+          limits := "宣言の識別値が違う場合は、この要件の、命題の無い条件が扱う。同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。変換の結果が違えば、検証の結果も違いうる。"
           trust := "カーネルへの問いは同じなので（この要件の条件 1）、答えも同じだとして述べる。" },
         statements := [``Flowtract.Verify.outcome_same_content] },
       { title := "要件検証の呼び出しは、フレームワーク・SQL 方言・実行エンジンの 3 つを、すべて明示している",
@@ -4122,7 +4126,7 @@ def requirements : List Entry := [
                                                                                                        who := "ラベルやクラスタリングを設定しているプロジェクトのデータ開発者"
                                                                                                        situation := "自分の設定が、検証の結果に関わるのかどうかを知らない"
                                                                                                        wants := "設定ごとに、どう扱われ、なぜそう扱われるのかを知る" }
-                                                                                                     technical := "分類の表に同じキーは二度現れず、ツールが書く記録（名前、時刻など）でないキーは、どれも理由の文を持つ。`read` の答えは、テーブルとモデルが使っている設定を、扱いと理由とともに示す。Dataform のテーブルと、対応している種類の dbt のモデルの、どの場所に書かれた設定も、何も設定していない値とツールの記録を除いて、表にあるものがどれも、答えのそのノードの一覧に挙がり（Dataform.written_shown、Dbt.written_shown）、答えに挙がるどの設定も、表のとおりの扱いと、空でない理由を持つ（settings_answered）。dbt で利用者が決めた名前のキーは、表に無いので、そのことを述べる扱いと理由で挙がる。表に無いほかのキーは、設定としてではなく、対応範囲の外にある理由として挙がる。"
+                                                                                                     technical := "分類の表に同じキーは二度現れず、ツールが書く記録（名前、時刻など）でないキーは、どれも理由の文を持つ。`read` の答えは、テーブルと操作とモデルが使っている設定を、扱いと理由とともに示す。Dataform のテーブルと操作と、対応している種類の dbt のモデルの、どの場所に書かれた設定も、何も設定していない値とツールの記録を除いて、表にあるものがどれも、答えのそのノードの一覧に挙がり（Dataform.written_shown、Dbt.written_shown）、答えに挙がるどの設定も、表のとおりの扱いと、空でない理由を持つ（settings_answered）。dbt で利用者が決めた名前のキーは、書かれた場所の表に無いので、そのことを述べる扱いと理由で挙がる。表に無いほかのキーは、設定としてではなく、対応範囲の外にある理由として挙がる。"
                                                                                                      trust := "表の分類と理由そのもの。調べた版のソースと文書からの判断である。" },
                                                                                                    statements := [``Flowtract.Adapter.one_class, ``Flowtract.Adapter.Dataform.settings_classified, ``Flowtract.Adapter.Dbt.settings_classified, ``Flowtract.Adapter.setting_shown, ``Flowtract.Adapter.Dataform.settings_answered, ``Flowtract.Adapter.Dbt.settings_answered, ``Flowtract.Adapter.Dataform.written_shown, ``Flowtract.Adapter.Dbt.written_shown] },
       { title := "読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、使われている「意味を定めていない機能」のキーと、知らないキー（調べた版の dbt の設定と列の記述に直接書かれたものを除く）を、そのノードが対応範囲の外にある理由として挙げる。例外のキーは、名前を挙げた警告とともに受け入れる", description := {
@@ -4607,7 +4611,7 @@ def requirements : List Entry := [
             who := "検証を断られたデータ開発者"
             situation := "変換が、対応範囲の外として終わった"
             wants := "どこを直せばよいかを、断られたことだけでなく、場所とともに知る" }
-          technical := "変換の規則が断るときは step_outside が、その前の、成果物の読み取りで対応範囲の外と分かるときは reading_outside が述べる。後のものの理由は、依存閉包のノードについてのもののほかに、処理しない組合せと、成果物の全体に書かれたもの（ノードの名前は空）がある。読み取りの段で対応範囲の外と分かるものが、対象の依存閉包にあれば、変換は渡されない（done_in_range）。"
+          technical := "変換の規則が断るときは step_outside が、その前の、成果物の読み取りで対応範囲の外と分かるときは reading_outside が述べる。後のものの理由は、依存閉包のノードについてのもののほかに、処理しない組合せと、成果物の全体に書かれたもの（どのノードのものでもないので、ノードの名前は空で、対応範囲の外のキーを名指す）がある。読み取りの段で対応範囲の外と分かるものが、対象の依存閉包にあれば、変換は渡されない（done_in_range）。"
           limits := "入力そのものにも使えない理由があるときは、終了コード 3 で先に終わる。SQL の原因で断るとき、挙げるのは最初に断ったノードだけである（REQ-31）。" },
         statements := [``Flowtract.Translate.step_outside, ``Flowtract.Translate.reading_outside, ``Flowtract.Translate.done_in_range] },
       { title := "「読む部分」として示すどの種類にも、変換が実際に読む書き方がある",
