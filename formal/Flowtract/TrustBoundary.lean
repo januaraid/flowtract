@@ -203,6 +203,10 @@ External obligations (not established by Lean):
   part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
   written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
   precision of the column around a default value of CREATE TABLE is the one the analyzer adds (`Expr.asWritten`, seen for every form that was tried). The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
+* The demand of a partition filter (`require_partition_filter`). Which conditions, at which places, BigQuery takes for a filter rests on finite observations (`GoogleSql.Tree.filterForms`), and where nothing was seen or written
+  the statement is refused or named in a premise. Proved is that every read of the table on a way of reading (`GoogleSql.Tree.ReadWay`) of a delivered statement is caught by a filter, or lies where nothing is computed
+  (`Translate.step_reads_filtered`). **Open, not a settled boundary:** no theorem says that these ways reach every part of a statement; that the tables behind them (`Scan.taken`, `Scan.exprs`, `Expr.parts`) leave nothing out but what
+  the head of `GoogleSql/Tree/ReadPlaces.lean` names is seen by reading them. A read left out would mean a statement that BigQuery refuses and Flowtract does not, never a wrong result of a run.
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does (`GoogleSql.Tree.Reference.Altered` states the statement, and `altered_read` proves that what is read does it, failures over its columns included),
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry

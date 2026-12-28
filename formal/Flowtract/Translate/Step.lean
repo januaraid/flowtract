@@ -1965,12 +1965,15 @@ def Done.filters (x d : Done) (t : String) : Bool :=
 /-- 意味: ノード `n` のテーブルの、モデルの中での名前のすべて。 -/
 def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql.Core.refreshOf n]
 
+/-- 意味: 問い合わせ `s` が、ノード `n` のテーブルを読むときに使いうる名前。モデルの中での名前（`statesOf`）と、`s` の挙げる、その過去の版の名前。 -/
+def readAs (n : String) (s : GoogleSql.Tree.Stmt) : List String := statesOf n ++ s.scan.mentions.filter fun m => GoogleSql.Tree.current m == n && m != n
+
 /-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each); so it did for a materialized view, which it let be created without a filter.
 
-意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルかその過去の版を絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
 def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
   ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((readAs d.raw.name s).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
         vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
     | _, _ => vs) []
 
@@ -3964,10 +3967,12 @@ theorem definition_present {hs : List HookFunction} {cs : List ContractDecl} {do
     · exact .inr (List.any_eq_true.1 h2)
   · exact absurd hm (by simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) e he)
 
-/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルの要求する絞り込みを、していないこと。テーブルを直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
+/-- A read of an earlier version (`FOR SYSTEM_TIME AS OF`) without a filter was not tried, and is refused like one of the table.
+
+意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルの要求する絞り込みを、していないこと。テーブルかその過去の版を直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
 ビューの中の絞らない読み取りのどれか（`viewReads`）の、分割の列を絞らないこと。 -/
 def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
-  a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn ||
+  (a.1 == d.raw.name || GoogleSql.Tree.current a.1 == d.raw.name) && a.2.unfiltered a.1 d.raw.filterOn ||
     ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
 
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
@@ -3977,8 +3982,8 @@ or in which Flowtract recognises no filter (`Command.unfiltered`); where it reco
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
     (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
-      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.counts x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
-        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
+      let which := ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.counts x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
+        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else if GoogleSql.Tree.current a.2.1 == d.raw.name then ", an earlier state of it," else throughText done a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table, or a statement of its node, demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")

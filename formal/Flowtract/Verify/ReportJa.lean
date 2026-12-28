@@ -644,13 +644,19 @@ def onceTemplate : Template where
 /-- 意味: いくつもの行が読む問い合わせを 1 回だけ計算するという前提（`Translate.evaluationsPremise`）。入るのは、その所の一覧。 -/
 def evaluationsTemplate : Template := ofAsks "" "" (Translate.evaluationsAsks hole)
 
-/-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
-def contractTemplates : List Template :=
-  (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole], [Translate.madeValueAsk hole]], [Translate.typesAsk hole] :: [Translate.typesAsk hole, Translate.resultColumnsAsk] ::
+/-- 意味: 外部の処理の契約について確認することの、組み合わせのすべて（`Translate.contractAsks`）。名前などが入る場所には `hole` がある。受け付ける契約のどれについての組も、ここにあることは、
+`Verify/ContractWords.lean` が、契約の形を並べて、コンパイルのときに確かめる。 -/
+def contractShapes : List (List Ask) :=
+  choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole], [Translate.madeValueAsk hole]],
+    [Translate.typesAsk hole] :: [Translate.typesAsk hole, Translate.resultColumnsAsk] :: [Translate.typesAsk hole, Translate.rowValueAsk] :: [Translate.typesAsk hole, Translate.rowValueAsk, Translate.resultColumnsAsk] ::
       ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
     [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [Translate.knownAsk hole] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
-    [[], [Translate.guardedAsk], [Translate.namedAsk], [Translate.definedAsk], [Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole], [Translate.namedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole, Translate.projectAsk], [Translate.libraryAsk]],
-    [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
+    ([] :: [[Translate.namedAsk], [Translate.definedAsk], [Translate.definedAsk, Translate.openTypesAsk hole]]).flatMap (fun x => [x, x ++ [Translate.projectAsk]]) ++
+      ([] :: [Translate.namedAsk] :: [[Translate.namedAsk, Translate.projectAsk]]).flatMap fun x => [Translate.guardedAsk :: x, x ++ [Translate.libraryAsk]],
+    [[], [Translate.readingAsk false], [Translate.readingAsk true]]]
+
+/-- 意味: 外部の処理の契約についての前提の文のすべて。 -/
+def contractTemplates : List Template := contractShapes.map (ofAsks "" "")
 
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
 文が言うこと。`en`、`ja` は、その文が変えるもの。 -/

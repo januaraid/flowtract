@@ -462,7 +462,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   (if same ∧ (takesRow c || takesRow c') = true then [.rowTwice c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
       (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false ∧ (tablesOf c.form = tablesOf c'.form ∨ outOf c.form ≠ outOf c'.form) else c.form.input = c'.form.input) ∧
-      ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
+      ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant) ∧ (takesRow c || takesRow c') = false
     then [.twice c.callee.fn] else []) ++
   (if c.knows.isSome ∧ c.knows = c'.knows then [.knownTwice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++

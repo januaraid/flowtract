@@ -409,7 +409,7 @@ another column only, wherever the read stands: in a subquery of any kind, below 
 under `WHERE FALSE` and under `LIMIT 0`. The traversal goes into every expression and every scan.
 A condition on something that is computed from the partitioning column is no filter: refused were QUALIFY on ROW_NUMBER ordered by it, HAVING on COUNT(DISTINCT d), a comparison of IF(d IS NULL, 1, 0) and of EXTRACT(DAY FROM d)
 under another name, and IS NULL of the column of the outer side of a LEFT JOIN. So only a column passed on as it is, or changed by a form of `columnForms`, is followed (`Expr.onlyColumn?`), and none through the side of
-an outer join that can be missing, GROUPING SETS or a table function. A view is looked into like a subquery (`Translate.viewReads`): a read of it without a filter was refused, one with a filter on its column accepted. -/
+an outer join that can be missing, GROUPING SETS, a table function, a LIMIT or a recursive query (refused were `d = constant` above `LIMIT 10` and above a recursive WITH). A view is looked into like a subquery (`Translate.viewReads`): a read of it without a filter was refused, one with a filter on its column accepted. -/
 
 /-- 意味: 絞り込みと認める条件が上に無い、テーブルの読み取り 1 つ。`carried` は、分割の列をそのままか、絞り込みと認める関数で変えただけで持つ、いまの段の列の識別番号。空なら、上のどの条件も、これを絞らない。 -/
 structure OpenRead where
@@ -557,7 +557,7 @@ def Scan.openReads (ws : List (String × List Col × List OpenRead)) : Scan → 
   | .withRef h n => match ws.lookup n with
     | some (cs, rs) => rs.map (·.renamed cs h.all)
     | none => []
-  | .recursive h b st => Scan.sidesOpen ws h.all b ++ Scan.sidesOpen ws h.all st
+  | .recursive h b st => (Scan.sidesOpen ws h.all b ++ Scan.sidesOpen ws h.all st).map (·.lost)
   | .filter _ i a => if a.isNever && i.direct then [] else OpenRead.under a (i.openReads ws) ++ nestedIn (a.openReads ws)
   | .project h cs i => (i.openReads ws).map (·.through h cs) ++ nestedIn (Expr.columnsOpen ws cs)
   | .aggregate h i ks as => (i.openReads ws).map (·.through h ks) ++
@@ -566,7 +566,7 @@ def Scan.openReads (ws : List (String × List Col × List OpenRead)) : Scan → 
   | .keyed _ s _ => s.openReads ws
   | .analytic h i gs => (i.openReads ws).map (·.through h []) ++ nestedIn (WinGroup.allOpen ws gs)
   | .orderBy _ i _ => i.openReads ws
-  | .limit _ i n _ => if isZeroCount n then [] else i.openReads ws
+  | .limit _ i n _ => if isZeroCount n then [] else (i.openReads ws).map (·.lost)
   | .setOp h _ is => Scan.sidesOpen ws h.all is
   | .join _ k l r none _ => OpenRead.joined k "LEFT" none (l.openReads ws) ++ OpenRead.joined k "RIGHT" none (r.openReads ws)
   | .join _ k l r (some a) _ => OpenRead.joined k "LEFT" (some a) (l.openReads ws) ++ OpenRead.joined k "RIGHT" (some a) (r.openReads ws) ++ nestedIn (a.openReads ws)

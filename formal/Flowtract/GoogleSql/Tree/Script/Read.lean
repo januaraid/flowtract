@@ -4679,7 +4679,7 @@ theorem Command.sure_ungated (vs : List (String × Option (List String))) (n : S
 /-- 意味: 絞り込みを要求するテーブルを読むか変える文の、直し方。 -/
 def filterAdvice : String :=
   "a comparison of the partitioning column with a constant: in WHERE of a query, an UPDATE or a DELETE; in a MERGE in ON, or in every WHEN MATCHED if it inserts nothing, and in every WHEN NOT MATCHED BY SOURCE (not only IS NULL or IS NOT NULL). " ++
-    "A condition that is true for every row, one made of variables of the script and one on another column are no filter. A read inside a subquery, an EXISTS or an entry of WITH needs a filter of its own. " ++
+    "A condition that is true for every row, one made of variables of the script and one on another column are no filter. A read inside a subquery, an EXISTS or an entry of WITH needs a filter of its own. For a read below a LIMIT or in a recursive WITH, put the condition directly at the table, not outside. " ++
     "A MERGE with WHEN NOT MATCHED BY SOURCE that also inserts was refused with any filter unless ON is FALSE: write ON FALSE, and the comparison in every WHEN NOT MATCHED BY SOURCE"
 
 /-- 意味: 変えるテーブルの、名前が `key` の列（大文字と小文字は区別しない）。 -/
@@ -4841,12 +4841,15 @@ theorem Dml.unfiltered_clauses {t : Target} {key : Option String} {s : Scan} {on
 def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
   (t.laid.1.1.flatMap (namesIn ·.msg)).find? fun n => t.cols.any fun c => sameName c.1 n
 
+/-- 意味: 文が、名前 `n` のテーブルかその過去の版（`FOR SYSTEM_TIME AS OF`）を、列 `key` での絞り込みなしで読むか変えること（`Command.unfiltered`）。過去の版を絞らずに読む文は、確かめていないが、断る。 -/
+def Command.openly (n : String) (key : Option String) (c : Command) : Bool := c.unfiltered n key || c.mentions.any fun m => current m == n && c.unfiltered m key
+
 /-- The demand is known here from a CREATE TABLE of the script with the option. The demand of a setting is judged by the same rule after all nodes are read (`Translate.openFault?`).
 
-意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
+意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルかその過去の版を、BigQuery が断るとみなす形で読むか変えるとき（`Command.openly`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
 def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
-  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.unfiltered t.name t.splitColumn).map fun t =>
-    .value "script" "a partition filter" ((match cs.find? fun c => c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
+  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.openly t.name t.splitColumn).map fun t =>
+    .value "script" "a partition filter" ((match cs.find? fun c => c.openly t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
 
 /-- **Clause by clause: which MERGE counts as filtered.**
 
@@ -5229,7 +5232,7 @@ theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : L
   unfold Scope.touched
   rw [item_adds h, List.flatMap_append]
 
-/-- 題名: 読めた文は、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形（`Command.unfiltered`）では、読みも変えもしない
+/-- 題名: 読めた文は、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形（`Command.unfiltered`）では、読みも変えもせず、その過去の版も、絞らずには読まない
 
 行を変える文の形は、`Dml.unfiltered_clauses` が句ごとに述べる。
 
@@ -5244,7 +5247,8 @@ theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : L
 * `t` — スクリプトの CREATE TABLE が要求を付けたテーブル
 * `c` — 文のすることのうち、BigQuery に送られるもの -/
 theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {t : ScopeTable} (ht : t ∈ s.tables)
-    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) : c.unfiltered t.name t.splitColumn = false := by
+    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) :
+    c.unfiltered t.name t.splitColumn = false ∧ ∀ n ∈ c.mentions, current n = t.name → c.unfiltered n t.splitColumn = false := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -5259,9 +5263,9 @@ theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : 
   rename_i h3
   cases h2
   have h3 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2) t ht
-  refine Bool.eq_false_iff.2 fun hu => h3 ?_
-  rw [hf]
-  exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, hu⟩⟩
+  have h4 : c.openly t.name t.splitColumn = false := Bool.eq_false_iff.2 fun hu => h3 (by rw [hf]; exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, hu⟩⟩)
+  obtain ⟨h5, h6⟩ := Bool.or_eq_false_iff.1 h4
+  exact ⟨h5, fun n hn e => by simpa [e] using List.any_eq_false.1 h6 n hn⟩
 
 /-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文に、IF や CASE の分岐の中なら条件を付けたものの、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 

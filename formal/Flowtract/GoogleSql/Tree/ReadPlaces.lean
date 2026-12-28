@@ -12,8 +12,12 @@ one of them filters the partitioning column of the read, or keeps the read from 
 
 `Scan.openReads_places`: if the walk lists no read of a table, every way down to a read of it is caught. The step to the statements of a script and to views is in `Translate.ReadThrough`.
 
-Not reached by a way: an entry of WITH that nobody names (`Command.sure` asks for a filter there, or the premise stays), the rows a recursive query reads of itself, and `Scan.keyed`'s second form, which the reader
-writes for the meaning and BigQuery never gets. That the tables `Scan.taken`, `Scan.exprs` and `Expr.parts` leave out nothing else is seen by reading them.
+Not reached by a way:
+* an entry of WITH that nobody names (`Command.sure` asks for a filter there, or the premise stays), and the rows a recursive query reads of itself;
+* the second form of `Scan.keyed` and the last part of `Scan.grouping` and of `Expr.withExpr`, which the reader writes for the meaning from what the other parts say, and BigQuery never gets;
+* the counts of LIMIT and OFFSET, the LIMIT inside an aggregate and the offsets of a window frame. BigQuery takes a constant or a parameter there, so no table can be read in them; that the reader lets no subquery through there is not proved here.
+
+That the tables `Scan.taken`, `Scan.exprs` and `Expr.parts` leave out nothing else is seen by reading them; no theorem says so.
 
 Trusted, not proved: that BigQuery takes the conditions of `Expr.prunes` for a filter at these places. What the walk refuses beyond need is not said here.
 -/
@@ -25,7 +29,7 @@ namespace Flowtract.GoogleSql.Tree
 * `cut` — 値が真なら、下のものは計算されない（FALSE の WHERE、LIMIT 0、定数のために選ばれない引数）。
 * `carry` — 列を計算する段。`h` は段の後の列、`computed` は段が計算する列。ほかの列は、そのまま渡る。
 * `rename` — 列 `source` を、同じ位置の列 `target` として渡す段（集合演算と `WITH` の名前）。
-* `apart` — 行の列が、どれも上に渡らない境目（式の中の副問い合わせ、外部結合で行が無いことがある側、GROUPING SETS、テーブル関数）。 -/
+* `apart` — 行の列が、どれも上に渡らない境目（式の中の副問い合わせ、外部結合で行が無いことがある側、GROUPING SETS、テーブル関数、`LIMIT`、再帰の問い合わせ）。`LIMIT` は、残す行を条件より先に選ぶ。 -/
 inductive Layer where
   | cond (e : Expr)
   | cut (b : Bool)
@@ -65,10 +69,10 @@ def Scan.taken : Scan → List (Scan × List Layer)
   | .setOp h _ is => is.map fun x => (x.1, [.rename x.2 h.all])
   | .array _ none _ _ _ _ _ => []
   | .array h (some i) _ _ _ on outer => [(i, .carry h [] :: if outer then [] else on.toList.map .cond)]
-  | .recursive h b st => (b ++ st).map fun x => (x.1, [.rename x.2 h.all])
+  | .recursive _ b st => (b ++ st).map fun x => (x.1, [.apart])
   | .tvf _ _ _ _ _ as _ _ => as.filterMap fun | .relation s _ => some (s, [.apart]) | _ => none
   | .orderBy _ i _ => [(i, [])]
-  | .limit _ i n _ => [(i, [.cut (isZeroCount n)])]
+  | .limit _ i n _ => [(i, [.cut (isZeroCount n), .apart])]
   | .pivot h i ks _ _ _ _ => [(i, [.carry h ks])]
   | .unpivot h i _ _ _ _ ps _ => [(i, [.carry h ps])]
   | .sample h i _ _ _ => [(i, [.carry h []])]
@@ -373,9 +377,9 @@ theorem taken_open {s i : Scan} {ls l : List Layer} {r : OpenRead} {ks : List Co
   | recursive h b st =>
     obtain ⟨x, hx, e⟩ := List.mem_map.1 hi
     cases e
-    refine .inr ⟨_, ?_, within_renamed w⟩
+    refine .inr ⟨_, ?_, within_nil⟩
     rw [Scan.openReads]
-    exact (List.mem_append.1 hx).elim (fun hx => List.mem_append_left _ (mem_sidesOpen hr hx)) fun hx => List.mem_append_right _ (mem_sidesOpen hr hx)
+    exact List.mem_map_of_mem (f := OpenRead.lost) ((List.mem_append.1 hx).elim (fun hx => List.mem_append_left _ (mem_sidesOpen hr hx)) fun hx => List.mem_append_right _ (mem_sidesOpen hr hx))
   | array h j as es off on outer =>
     cases j with
     | none => simp [Scan.taken] at hi
@@ -424,7 +428,7 @@ theorem taken_open {s i : Scan} {ls l : List Layer} {r : OpenRead} {ks : List Co
     obtain ⟨rfl, rfl⟩ := hi
     by_cases hz : isZeroCount c = true
     · exact .inl (.inl hz)
-    · exact .inr ⟨r, by rw [Scan.openReads, ite_eq_right hz]; exact hr, w⟩
+    · exact .inr ⟨r.lost, by rw [Scan.openReads, ite_eq_right hz]; exact List.mem_map_of_mem hr, fun _ => ⟨fun h => (List.not_mem_nil h).elim, False.elim⟩⟩
   | pivot h j cs as a vs =>
     simp only [Scan.taken, List.mem_singleton, Prod.mk.injEq] at hi
     obtain ⟨rfl, rfl⟩ := hi

@@ -96,10 +96,10 @@ def Outputs (s : Stmt) (ks : List GoogleSql.Tree.ColId) (l : List Layer) (os : L
 
 /-- **A view hands the demand on to its reader.**
 
-意味: 並び `ds` のビュー `v` の中に、`d` のテーブルを読むところ（ビューのビューを通すものも）で、ビューの中のどの条件も絞らず、計算もされるものがあり、`os` が、その分割の列を持つ `v` の列の名前であること。
+意味: 並び `ds` のビュー `v` の中に、`d` のテーブルを読むところ（ビューのビューを通すものも）か、その過去の版を読むところで、ビューの中のどの条件も絞らず、計算もされるものがあり、`os` が、その分割の列を持つ `v` の列の名前であること。
 ビューの読むビューは、並びの中で先に立つ。 -/
 inductive LeavesOpen (d : Done) : List Done → String → List String → Prop
-  | table {ds x s n g l os} : x.Computes s → n ∈ statesOf d.raw.name → ReadWay n g [] (.scan s.scan) l → ¬ Caught (g.splits (d.raw.filterOn.map ([·.toLower]))) l →
+  | table {ds x s n g l os} : x.Computes s → n ∈ readAs d.raw.name s → ReadWay n g [] (.scan s.scan) l → ¬ Caught (g.splits (d.raw.filterOn.map ([·.toLower]))) l →
       Outputs s (g.splits (d.raw.filterOn.map ([·.toLower]))) l os → LeavesOpen d (ds ++ [x]) x.raw.name os
   | view {ds x s v ks g l os} : LeavesOpen d ds v ks → x.Computes s → ReadWay v g [] (.scan s.scan) l → ¬ Caught (g.splits (some ks)) l →
       Outputs s (g.splits (some ks)) l os → LeavesOpen d (ds ++ [x]) x.raw.name os
@@ -121,7 +121,7 @@ theorem lookup_view {α : Type} {n : String} {a : α} : ∀ {l : List (String ×
     · exact .tail _ (lookup_view h)
 
 theorem viewReads_snoc (d x : Done) (ds : List Done) : viewReads d (ds ++ [x]) = match x.raw.kind, x.source with
-    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((readAs d.raw.name s).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
         (viewReads d ds).flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: viewReads d ds
     | _, _ => viewReads d ds := by
   unfold viewReads; rw [List.foldl_append]; rfl
@@ -135,7 +135,7 @@ theorem viewReads_snoc (d x : Done) (ds : List Done) : viewReads d (ds ++ [x]) =
 * `os` — 分割の列を持つ、ビューの列の名前 -/
 theorem viewReads_open {d : Done} {ds : List Done} {v : String} {os : List String} (h : LeavesOpen d ds v os) :
     ∃ rs, (viewReads d ds).lookup v = some rs ∧ ∃ os' ∈ rs, ∀ o, o ∈ os' ↔ o ∈ os := by
-  have at_ : ∀ {ds : List Done} {x : Done} {s : Stmt} {os'}, x.Computes s → os' ∈ ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+  have at_ : ∀ {ds : List Done} {x : Done} {s : Stmt} {os'}, x.Computes s → os' ∈ ((readAs d.raw.name s).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
       (viewReads d ds).flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)) → ∃ rs, (viewReads d (ds ++ [x])).lookup x.raw.name = some rs ∧ os' ∈ rs := by
     intro ds x s os' hx hm
     rw [viewReads_snoc]
@@ -159,7 +159,7 @@ theorem viewReads_open {d : Done} {ds : List Done} {v : String} {os : List Strin
 
 /-- **No statement that is delivered reads a table without the filter its settings demand**, at whatever depth, and through however many views.
 
-題名: 渡された変換では、設定が絞り込みを要求するテーブルを、どの文が、どれだけ深い所で、いくつのビューを通して読んでも、読み取りの上のどれかの条件が、分割の列を絞っているか、その読み取りは計算されない
+題名: 渡された変換では、設定が絞り込みを要求するテーブルを、過去の版も含めて、どの文が、どれだけ深い所で、いくつのビューを通して読んでも、読み取りの上のどれかの条件が、分割の列を絞っているか、その読み取りは計算されない
 
 ビューの中の条件が絞っている読み取りは、読み手に何も求めない。そうでなければ、分割の列を持つビューの列を、読み手の条件が絞っている。ビュー自身の問い合わせについては、ここで断らず、読むほうで断る。`visits` に、送る文と、その文が挙げるテーブルの組が、どれだけ入っているかは、`step_open_inputs` が述べる。ビューの読むビューが並びの中で先に立つことは、`step_needed` が述べる。
 
@@ -182,7 +182,7 @@ theorem viewReads_open {d : Done} {ds : List Done} {v : String} {os : List Strin
 theorem step_reads_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, e.raw.filterOn.isSome = true → ∀ x ∈ done, x.raw.kind ≠ .view → x.raw.kind ≠ .materializedView → ∀ a ∈ x.visits, ∀ g l, a.2.ReadsAt a.1 g l →
-        (a.1 = e.raw.name → Caught (g.splits (e.raw.filterOn.map ([·.toLower]))) l) ∧ ∀ os, LeavesOpen e done a.1 os → Caught (g.splits (some os)) l := by
+        (GoogleSql.Tree.current a.1 = e.raw.name → Caught (g.splits (e.raw.filterOn.map ([·.toLower]))) l) ∧ ∀ os, LeavesOpen e done a.1 os → Caught (g.splits (some os)) l := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, hd, fun e he hq x hx hv hm a ha g l hr => ?_⟩
   have key : breaksDemand done e a = false := Bool.eq_false_iff.2 fun hu => by
@@ -196,8 +196,7 @@ theorem step_reads_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered
     exact ⟨⟨hv, hm⟩, List.any_eq_true.2 ⟨a, ha, hu⟩⟩
   obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 key
   refine ⟨fun hn => Command.openReads_places ?_ hr, fun os ho => ?_⟩
-  · rw [hn, beq_self_eq_true, Bool.true_and] at h1
-    rw [hn]
+  · rw [hn, beq_self_eq_true, Bool.or_true, Bool.true_and] at h1
     exact List.isEmpty_iff.1 (by simpa using (Bool.or_eq_false_iff.1 h1).2)
   · obtain ⟨rs, h3, os', h4, h5⟩ := viewReads_open ho
     rw [h3, Option.any_some] at h2

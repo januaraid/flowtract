@@ -146,12 +146,15 @@ reading_phrase knLeftOpen (ds : List Translate.Done) (d : Translate.Done) (a : S
     "文とそのテーブルの名前の組{a}が、{d}のテーブルか、それを絞らずに読むビューを、絞っていると分からない形で読むか変えるかどうか（すべてのノード：{ds}）" := Translate.leftOpen ds d a
 reading_phrase knOpenViews (ds : List Translate.Done) (d : Translate.Done) : "ノード{ds}のうち、{d}のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前" := Translate.openViews ds d
 reading_phrase knStatesOf (n : String) : "ノード{n}のテーブルの、モデルの中での名前のすべて" := Translate.statesOf n
+reading_phrase knReadAs (n : String) (s : Tree.Stmt) : "問い合わせ{s}が、ノード{n}のテーブルを読むときに使いうる名前（過去の版の名前も）" := Translate.readAs n s
+reading_phrase knCommandOpenly (n : String) (k : Option String) (c : Tree.Command) :
+    "文{c}が、テーブル{n}かその過去の版を、列{k}での絞り込みなしで、BigQuery が断るとみなす形で読むか変えるかどうか" := c.openly n k
 reading_phrase knCountedOn (p : String → Bool) (ns : List Nat) (vs : List (String × Tree.Command)) : "文の一覧{vs}（スクリプトごとの数：{ns}）のうち、テーブルの名前が条件{p}に合うものと、それがどのスクリプトの何番目かを述べる文字列" := Translate.countedOn p ns vs
 reading_phrase knViewReads (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、それが{d}のテーブルを絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads d ds
 reading_phrase knViewPasses (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、読み手がその列だけを絞れば{d}のテーブルを絞っていると分かる、ビューの列の名前" := Translate.viewPasses d ds
 reading_phrase knNarrows (ps : List (String × List String)) (x : Translate.Done) (v : String) : "ノード{x}のどの文も、ビュー{v}を、{ps}が挙げるその列のどれかで絞って読むかどうか" := x.narrows ps v
 reading_phrase knBreaksDemand (ds : List Translate.Done) (d : Translate.Done) (a : String × Tree.Command) :
-    "文とそのテーブルの名前の組{a}が、{d}のテーブルの要求する絞り込みを、していないかどうか（すべてのノード：{ds}）" := Translate.breaksDemand ds d a
+    "文とそのテーブルの名前の組{a}が、{d}のテーブルかその過去の版について、要求する絞り込みを、していないかどうか（すべてのノード：{ds}）" := Translate.breaksDemand ds d a
 reading_phrase knUnsettledText (ds : List Translate.Done) (d : Translate.Done) (xs : List Translate.Done) : "ノード{xs}の文のうち、{d}のテーブルの絞り込みを、していると分からないものを名指す句（すべてのノード：{ds}）" := Translate.unsettledText ds d xs
 reading_phrase knDmlUnfiltered (t : Tree.Target) (k : Option String) (d : Tree.Dml) : "行を変える文{d}が、列{k}での絞り込みを要求するテーブル{t}の行を選ぶ条件に、その絞り込みが無いとみなすかどうか" := d.unfiltered t k
 reading_phrase knDmlOpen (n : String) (k : Option (List String)) (d : Tree.Dml) : "行を変える文{d}が、式とソースの行の中でテーブル{n}を読むところのうち、名前が{k}の列についての絞り込みの無いもの" := d.openReads n k

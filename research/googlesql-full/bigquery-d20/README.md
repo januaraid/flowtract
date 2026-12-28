@@ -123,7 +123,7 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 `DELETE FROM t WHERE b` は、変数の値が FALSE のとき受け付けられ、TRUE のとき断られた。受け付けるかどうかが値によるので、変数だけの条件は、絞り込みに数えない。
 
 そのため、要求すると分かっているテーブルについては、認める絞り込み（`Expr.prunes`）があるときと、何も読まないと分かる形のときだけ通し、ほかは断る（`Dml.unfiltered`、`Scan.openReads`）。何も読まない形とは、定数 FALSE だけの条件か、FALSE を `AND` でつないだもの（`Expr.isNever`）、`LIMIT 0`、`FALSE AND …`、`TRUE OR …`、`IF` の選ばれない側（`Expr.reached`）である。`CASE`、`COALESCE`、`IFNULL` の、定数の後ろの読み取りは試しておらず、断る。`SET`・`DECLARE`・`WHERE` の中の `EXISTS`・`IN`・`ARRAY`、外側の行の列を使う副問い合わせも試していない。試した形と同じに扱う。
-絞り込みはあるが、試していない所（`WITH`、`GROUP BY`、集合演算、窓関数の外側、`JOIN` の `ON`）にあるときと、`BY SOURCE` だけに絞り込みがあるときは、前提を残し、その文を名指す（`Translate.unsettledText`）。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）も、FALSE の条件と、`INSERT` の無い `MERGE` のどの句にも絞り込みがある形を数えるようにした。
+絞り込みはあるが、公式文書が要求を満たすと書いていない所（`WITH`、`GROUP BY`、集合演算、窓関数の外側、`JOIN` の `ON`）にあるときと、`BY SOURCE` だけに絞り込みがあるときは、前提を残し、その文を名指す（`Translate.unsettledText`）。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）も、FALSE の条件と、`INSERT` の無い `MERGE` のどの句にも絞り込みがある形を数えるようにした。
 
 同じ独立のレビューが、同じ日に、さらに 19 の文を 1 回ずつ試した。文ごとに、`d` で分割し、絞り込みを要求する表 `t` を作った。`w` は `SELECT k, v, d FROM t` のビュー、`MERGE` のソース `s` は、定数だけの 1 行で、`INSERT` の句は無い。
 
@@ -150,6 +150,27 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 | `IF(FALSE, open, TRUE)` | 受け付けた |
 
 そのため、上の段の条件が絞り込みになるのは、分割の列をそのままか、認める関数で変えただけの列（`columnForms`）についてのときだけで、外部結合の行が無いことがある側の列では、ならない（`OpenRead.through`、`OpenRead.joined`）。ビューを読む文は、ビューの問い合わせをそこに書いたのと同じに調べる（`Translate.viewReads`、`Translate.breaksDemand`）。`INSERT` の無い `MERGE` では、`ON` の絞り込みが、ソースによらず足りる（`Dml.filters`）。`GROUPING SETS`、テーブル関数の外側の条件、行が無いことがある側についてのほかの条件は、試していない。断る。
+
+**条件を書く場所（2026-12-28、1 回ずつ）。** 実行したのは別の作業者で、ここには、その報告を書き写した。報告は形だけを挙げ、文そのものは残っていない。架空の 1 行の表を、DATE の列 `d` で分割し、`d` での絞り込みを要求した。条件は、断りのないところでは、表を読む所の外側に書いた `d = 定数` である。
+
+| 表を読む所と条件の間にあるもの | 答え |
+|---|---|
+| ほかの列での `PARTITION BY` の窓関数 | 受け付けた |
+| `PARTITION BY d` の窓関数 | 受け付けた |
+| `GROUP BY d` | 受け付けた |
+| `UNION ALL` | 受け付けた |
+| `UNION DISTINCT` | 受け付けた |
+| 2 度読む `WITH`（読む所のそれぞれに条件） | 受け付けた |
+| `PIVOT` | 受け付けた |
+| `TABLESAMPLE`（100 PERCENT） | 受け付けた |
+| `LIMIT 10` | 断られた（"… without a filter over column(s) 'd' that can be used for partition elimination"） |
+| 再帰の `WITH`（条件はその外） | 断られた（同じ文面） |
+| ほかの列での `GROUP BY`（条件は `MAX(d)` について） | 断られた（同じ文面） |
+| 条件なし | 断られた（同じ文面） |
+
+条件をどこにも書かない、次の形も試した。どれも受け付けた：`EXISTS` の中の `LIMIT 0`、`CROSS JOIN`・`LEFT JOIN`・`UNION ALL` の片側の `LIMIT 0`、`EXISTS` の中の `WHERE FALSE`。
+
+そのため、0 行でない `LIMIT` と再帰の外側の条件は、絞り込みに数えずに断る（`Scan.openReads`）。受け付けた形については、公式文書が、要求を満たすとは書いていないので、前提を残す。`FOR SYSTEM_TIME AS OF` で過去の状態を絞らずに読む文は試しておらず、断る。
 
 **マテリアライズドビューと、列の名前（2026-12-28、1 回ずつ）。** 実行したのは別の作業者で、ここには、その報告を書き写した。`t` は、`d` での絞り込みを要求する表である。
 
