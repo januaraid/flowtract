@@ -55,7 +55,7 @@ structure EnoughAt (A : Wear) (E : String → Option Bool) (k : Known) (b : Bloc
   loses : ∀ l ∈ b.after, b.read.leaves l.table.name (k.table l.table.name) = some l.table ∧ A.goes l.table = some l.fading ∧ l.table.Sound
   assigns : ∀ n, A.age n ≠ .never → b.read.assigns n = false
   known : ∀ n p, b.read.creates = some (n, .keep, p) → A.minds n → n ∉ A.shared → (k.has n).or (if p then some false else none) ≠ none
-  outer : ∀ n, A.out n ≠ none → n ∉ A.shared → b.read.touches n = true → E n ≠ some true
+  outer : ∀ n p, b.read.creates = some (n, .keep, p) → A.out n ≠ none → n ∉ A.shared → k.has n = some false ∨ k.used n = true
   shared : ∀ n ∈ A.shared, A.out n ≠ none → b.read.touches n = true → (∃ u, b.read.target? = some u ∧ u.name = n) ∨ ∃ p, b.read.creates = some (n, .keep, p) ∧ E n = some true
 
 /-- 意味: 読んだ文のどれについても、書き加えるものが、足りていて、余計でないこと。 -/
@@ -493,10 +493,10 @@ theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .nev
         subst a5
         have : s.lookup n ≠ none := fun hl => by
           simp only [State.has, hl] at h2
-          have hE := hb.outer n ho hn (by simp [Command.touches, a2])
-          cases h4 : E n with
-          | none => rw [h4] at h2; cases p <;> cases h2
-          | some v => rw [h4] at h2 hE; exact hE h2
+          rcases hb.outer n p a1 ho hn with e | e
+          · rw [← h.has n (.inr ho) hn, hl] at e
+            rw [show E n = some false from e] at h2; cases h2
+          · rw [(h.used n ho).2 hl] at e; cases e
         simp [Known.after, hn, Command.touches, a2, this]
 
 end
