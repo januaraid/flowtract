@@ -6,6 +6,24 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## Next development build
+
+Not published. Compared with `v0.1.0-dev.6`.
+
+**Goals have to be made again** (`flowtract instruct --task prove`): in pipelines with a table that loses rows by an expiration, or with a table that SQL around a
+query writes, the names of statements and the plans of the goals change. A proof that names a statement or writes a plan out has to be adapted; `flowtract check --artifact proof` reports it.
+
+### Added
+
+- **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
+  there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
+  statement. That nobody else writes the table meanwhile is listed for confirmation outside, now also where the node only inserts into it. If another entry of the project
+  writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
+
+### Changed
+
+- The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
+
 ## v0.1.0-dev.6
 
 Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts

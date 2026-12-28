@@ -1230,7 +1230,7 @@ def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : S
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/
 def aloneText (unseen : List String) (w : String) : String :=
-  "While this node runs, nobody else writes the table " ++ w ++ ": Flowtract takes it that every statement of the node which reads it finds the rows that were there before the node, with exactly what the node itself did to them until then. " ++
+  "While this node runs, nobody else writes the table " ++ w ++ ": Flowtract takes it that every statement of the node which reads it finds the rows that were there before the node, with exactly what the node itself did to them until then (and, if the table is declared with an expiration, less the rows it can have removed). " ++
     "That is about every other writer: another run of this project at the same time, other projects and tools, and manual changes. " ++
     "In the SQL that the artifact shows of the other entries of this project, those outside the closure and the hooks of the project included, the name of the table was found nowhere but where the table is only read, where the name is one of a column, or where the rows of the table stay as they are (GRANT or REVOKE, CREATE TABLE IF NOT EXISTS without a query). " ++
     "Macros are not read: SQL that a macro runs by itself while dbt renders a model (run_query, call statement) is not seen, so confirm that none of them writes the table. " ++
@@ -3012,7 +3012,7 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
 /-! ### Tables written beside the pipeline's own
 
 A statement around the query of a node can write a table that no node makes (`Adapter.RawNode.beside`), a log for example. The statements of that node see
-what it wrote, if no other entry of the project writes the table. If one does (`Adapter.RawNode.shared`), every statement that changes the table works on a copy of the rows found at that moment
+what it wrote, if no other entry of the project writes the table; where the table is declared with an expiration, less the rows that can have gone (`Script.changing`). If another entry writes it (`Adapter.RawNode.shared`), every statement that changes the table works on a copy of the rows found at that moment
 (`GoogleSql.Tree.onCopies`), and every reading of the table finds any rows of the declared columns. No other node may read the table without writing it, and several nodes of the closure
 may write it only if none leaves a content of its own to the statements after it: a statement that makes the table does. One that does nothing but create the table where it is missing, and does not read it,
 stands beside every other one: that the table is there before the run, with the declared columns, is among the premises about the statements of every node that writes or creates it

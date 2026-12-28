@@ -475,9 +475,11 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
 * `aging` — 期限つきで宣言されたテーブルと同じ名前のものは、その期限か、どの行も消えうるという期限を持つ
 * `read` — ノードの処理が読むテーブルは、どれも `tables` にある
 * `named` — どれも、成果物の宣言する依存先で、ノード自身ではない
+* `sole` — 1 つのテーブルについての宣言は、`tables` に 1 通りしか無い
 * `loose` — 文と文の間で内容が変わりうるテーブルは、実行の間に書いたノードのほかに誰も変えないとするもの（`Delivered.steady`）ではない -/
 structure Given (i : StepInput) (d : Delivered) (raw : RawNode) (n : CoreNode) (tables : List Schema.Table) : Prop where
   aging : Aging i tables
+  sole : Sole tables
   read : ∀ t ∈ n.reads, t ∈ tables.map (·.table)
   named : ∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps ∧ t ≠ raw.name
   loose : ∀ w ∈ raw.shared, w ∉ d.steady
@@ -511,7 +513,7 @@ theorem step_pieces (h : step sha i = .done format toFile d) {cs : List Contract
       have hnd := hl n List.mem_cons_self
       obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, a7, a8, a9, -, -, -, -, a6, a10, a11⟩ := hn n hnd
       obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
-      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, moved, snap, a4, ⟨a9, a11, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
+      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, moved, snap, a4, ⟨a9.1, a9.2, a11, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
         obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm
         exact (a6 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h

@@ -290,6 +290,7 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Goes
 import Flowtract.Adapter.Relations
 import Flowtract.Translate.Asked
 import Flowtract.Translate.Ends

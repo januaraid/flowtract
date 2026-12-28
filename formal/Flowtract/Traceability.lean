@@ -54,7 +54,7 @@ import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
-import Flowtract.Translate.Meanwhile
+import Flowtract.Translate.Goes
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.GoogleSql.Tree.SignedMean
@@ -2094,7 +2094,7 @@ def requirements : List Entry := [
               how := "translate の出力にある書き直した文を、送るスクリプトの文と順に見比べる。変数の値、関数の本体の中の列とタイムゾーン、分岐の条件、繰り返しの回数が、書いたとおりであることを見る。" }]
           notFormal := "まだ証明していない。証明してあるのは部分ごとである。直したノードが、書き直した文の並びの結果を落とさないことは、渡された変換の全体について証明してある（step_statements）。変数の読み取りと関数の呼び出しの置き換えが、元の文の結果を落とさないことは、スクリプト 1 つについてだけで（Jobs.reads、Jobs.nodes）、その仮定、つまり、実行が許される結果の無い文で止まらないことと、書き直しの検査を通っていることが、渡された変換で成り立つことを示していない。関数の本体に新しい列の番号を付けることと、タイムゾーンを書き入れることが、引数の値の上での本体の結果を変えないことは、この仕様の規則が置き換えるどの呼び出しについても証明してある（step_calls_mean。TIMESTAMP の定数を呼び出しに戻すことは含まない）。関数を作るときの置き換えと合わせて述べるのは、スクリプトがタイムゾーンを決めていないときだけである（item_inner_called）。写しと期限の書き加えが、読んだとおりの文の並びの結果を落とさないことは、渡された変換について証明してある（step_meanwhile。マテリアライズドビューと、ほかの文も実行するビューは除く）。分岐、繰り返し、手続きの呼び出し、EXECUTE IMMEDIATE、ROLLBACK については、規則ごとの定理があるだけで、1 つの定理につながっていない。残っているのは、証明だけではない。いまの定理は、次のエラーを除いて述べており、これらは、この条件のとおりには保証していない。行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない行の上で起こしうるエラーと、変換が加えた問い合わせに許される結果が 1 つも無い場合である。行を変える文が落とす行の上で起こしうるエラーは、書かれた文の意味に、まだ含めていない（書き直した文には、それを表す問い合わせがある）。" },
         statements := [] },
-      { title := "渡された変換では、期限に達しうる行がどこで消えても、読んだとおりの文の実行の結果が、すべて許される結果に入る。マテリアライズドビューと、ほかの文も実行するビューは除く",
+      { title := "渡された変換では、期限に達しうる行がどこで消えても、読んだとおりの文の実行の結果が、すべて許される結果に入る。どの行がいつまでに消えうるかは、宣言とノードの設定が述べるとおりである。マテリアライズドビューと、ほかの文も実行するビューは除く",
         description := {
           summary := "期限のために書き加えた文の全体が、行の消えるどの実行も落とさない。文ごとの規則と、期限がどの文の宣言にも届くことは、別の条件が述べる。除いたビューは、次の条件が述べる。"
           scene := some {
@@ -2103,11 +2103,26 @@ def requirements : List Entry := [
             wants := "消える時がいつでも要件が成り立つことが、証明の対象から落ちていないと分かる" }
           technical := [.list [
             "読んだとおりの文を順に行い、どの走査も、消えうる行の違う一部を欠いて読み、最初の文の前と文のそれぞれの後に、在るテーブルのどれからも行が消える実行を考えると、対象に残る行は、渡した変換に許され、エラーで終われば、渡した変換もエラーになりうる（step_meanwhile）。条件の付いた文、ROLLBACK を書き直した文、契約が答える処理も含む。この実行は、Flowtract がどこに書き加えたかを使わずに述べてあるので、書き加えが足りていることも、この定理が示す。足りていると確かめられない並びは、変換が断る（Script.placed、operationPlaced）。",
+            "消えうる行は、宣言だけで述べた定義（Goes）と照らしてある。渡したテーブルの、宣言された期限で消えうる行は、どの文の走査でも消えうるとされる（Given.goes）。スクリプトが書くテーブルでも同じで（goes_target）、当たる期限は、対象ではノードの設定、ほかでは宣言のもの（Script.age_found）、操作のテーブルでは、文の設定、宣言、ノードの設定のどれかを必ず覆うもの（operationAge_found）である。分割の列が 1 つに決まり、型も合うなら、消えうるとされるのは、そのような行だけである（goes_only）。",
+            "前後の文が変える、期限つきで宣言されたテーブルを、プロジェクトのほかの要素が書かないなら、そのノードの後の文は、書いた内容から、消えうる行のいくつかを除いたものを読む。",
             "テーブルについての性質を、どの文も保ち、行が消えることでも失われないなら、その実行の後にも成り立つ（Script.Free.carry）。行が減っても失われない性質なら、文が保つことだけでよい（Script.Free.keeps）。",
             "行が消える時点は、文の中の走査のそれぞれと、最初の文の前と、文のそれぞれの後である。1 つの文を 2 つの問い合わせで表すときの、その間は含まない。行を変える文の対象は、その文の間は行を失わないとする。これは推論で、公式の文書には書かれていない。"]]
           limits := "step_meanwhile の向きは、読んだとおりの文の実行が、渡した変換に許されることだけである。どのエラーかは述べない。分割の列が日付か時刻の値を持つことを、実行の側に求める。宣言のとおりの内容のテーブルには求めない。入力のテーブルは、どの文が見つける内容も宣言のとおりである（declared_conforms）。ほかの文が読むビューでは、渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いてもよいことは view_permitted が述べ、マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての Stmt.losses_ev だけがある。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"
           outOfScope := "文を読むときの書き直し（変数、関数の本体、分岐、繰り返し、手続きの呼び出し、ROLLBACK など）が、書かれたスクリプトの実行を落とさないこと。" },
-        statements := [``Flowtract.Translate.step_meanwhile, ``Flowtract.Translate.Origin.view_permitted, ``Flowtract.Translate.declared_conforms, ``Flowtract.GoogleSql.Tree.Script.Free.carry, ``Flowtract.GoogleSql.Tree.Script.Free.keeps] },
+        statements := [``Flowtract.Translate.step_meanwhile, ``Flowtract.Translate.Origin.view_permitted, ``Flowtract.Translate.declared_conforms, ``Flowtract.GoogleSql.Tree.Script.Free.carry, ``Flowtract.GoogleSql.Tree.Script.Free.keeps,
+          ``Flowtract.Translate.Given.goes, ``Flowtract.Translate.goes_target, ``Flowtract.Translate.Script.age_found, ``Flowtract.Translate.operationAge_found, ``Flowtract.Translate.goes_only] },
+      { title := "行が文と文の間でだけ消えるとするとき、1 つの文として扱う範囲は、書かれた SQL の文の範囲と同じである",
+        description := {
+          summary := "Flowtract は、書かれた 1 つの文を、いくつかの問い合わせに分けて表すことがある。その間には、行が消えうる時点を置かない。"
+          scene := some {
+            who := "期限のあるテーブルに書く MERGE の検証の結果を使うデータ開発者"
+            situation := "1 つの文を分けて表した部分の間にも、行が消えることがあるのかを知らない"
+            wants := "文の途中とされた所が、本当に 1 つの文の途中で、別々の文の間ではないと分かる" }
+          confirm := [
+            { what := "1 つの文の途中とされた問い合わせと、その後の文が、送るスクリプトの同じ文から来ていること"
+              how := "translate の出力の文の並びを、送るスクリプトと順に見比べる。" }]
+          notFormal := "まだ証明していない。step_meanwhile の実行も、書き加える所と同じ印（Command.isBeside）で、文の途中を見分ける。印は、文を読むときに付く。それが書かれた文の範囲と合うことを述べるには、読んだ文のそれぞれに、元の文の位置を持たせることが要る。" },
+        statements := [] },
       { title := "マテリアライズドビューと、ほかの文も実行するビューを読む文でも、期限に達しうる行の欠けた実行が、すべて許される結果に入る",
         description := {
           summary := "ビューの作成と更新の計算でも、ビューを読む文のそれぞれでも、もとのテーブルから消えうる行が欠けていてよい。"
