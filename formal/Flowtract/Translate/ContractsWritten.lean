@@ -11,7 +11,7 @@ declarations and not for an example.
 namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json)
-open Flowtract.GoogleSql.Core (SqlType Form Gives OutsideEffect Scope Same)
+open Flowtract.GoogleSql.Core (SqlType Form Gives OutsideEffect Scope Same Fixed)
 
 mutual
 private theorem type_counts : ∀ t : SqlType, Json.Counts (typeJson t)
@@ -153,15 +153,35 @@ private theorem effect_inj {a b : Option OutsideEffect} (h : effectJson a = effe
           first | rfl | rw [h3] | rw [nat_inj h5]
       rw [h1, map_inj (fun _ _ => str_inj) h2, hg]
 
+private theorem fixed_inj (a b : Fixed) (h : fixedJson a = fixedJson b) : a = b := by
+  obtain ⟨i, f, v⟩ := a
+  obtain ⟨j, g, w⟩ := b
+  simp only [fixedJson, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.str.injEq] at h
+  obtain ⟨h1, rfl, h3⟩ := h
+  cases nat_inj h1
+  cases v <;> cases w <;> simp only [reduceCtorEq, Json.bool.injEq, Json.str.injEq, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true] at h3
+  · rw [h3]
+  · have := nat_inj h3.1
+    have h4 := decide_eq_decide.1 h3.2
+    congr 2; omega
+  · rw [h3]
+
+/-- The members that are written only where there is something to say. -/
+private theorem last_inj {a b : Option OutsideEffect} {m n : Bool}
+    (h : (effectJson a ++ if m then [("made", Json.bool true)] else []) = effectJson b ++ if n then [("made", Json.bool true)] else []) : a = b ∧ m = n := by
+  have : effectJson a = effectJson b ∧ m = n := by
+    cases a <;> cases b <;> cases m <;> cases n <;> simp_all [effectJson]
+  exact ⟨effect_inj this.1, this.2⟩
+
 /-- 題名: 契約の宣言のデータは、書いた JSON の値が同じなら、宣言の並びの中の位置を除いて同じである
 
 変数:
 * `a`、`b` — 契約の宣言のデータ -/
 theorem ContractDecl.toJson_injective {a b : ContractDecl} (h : a.toJson = b.toJson) : { a with index := b.index } = b := by
-  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect⟩ := a
-  obtain ⟨j, ⟨fn', model', variant'⟩, form', inputs', placement', consts', options', ⟨min', max'⟩, same', digest', effect'⟩ := b
+  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect, fixed, made⟩ := a
+  obtain ⟨j, ⟨fn', model', variant'⟩, form', inputs', placement', consts', options', ⟨min', max'⟩, same', digest', effect', fixed', made'⟩ := b
   simp only [ContractDecl.toJson, List.cons_append, List.nil_append, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.str.injEq, Json.arr.injEq] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ⟨h12, h13⟩, h14, h15, h16⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h17, ⟨h12, h13⟩, h14, h15, h16⟩ := h
   have e2 : model = model' := by cases model <;> cases model' <;> simp_all
   have e4 : form = form' := form_inj (by simp only [formMembers, Prod.mk.injEq, Json.str.injEq, Json.arr.injEq]; exact ⟨h4, h5, h6, h9⟩)
   have e8 : placement = placement' := by
@@ -177,15 +197,20 @@ theorem ContractDecl.toJson_injective {a b : ContractDecl} (h : a.toJson = b.toJ
     · rfl
     · rw [nat_inj h13]
   have e14 : same = same' := same_inj (by cases same <;> cases same' <;> exact h14)
-  subst h1 e2 h3 e4 e8 e13 e14 h15
-  rw [map_inj (fun _ _ => str_inj) h7, map_inj type_inj h10, map_inj (fun _ _ => str_inj) h11, nat_inj h12, effect_inj h16]
+  obtain ⟨e16, e18⟩ := last_inj h16
+  subst h1 e2 h3 e4 e8 e13 e14 h15 e16 e18
+  rw [map_inj (fun _ _ => str_inj) h7, map_inj type_inj h10, map_inj (fun _ _ => str_inj) h11, nat_inj h12, map_inj fixed_inj h17]
+
+private theorem fixed_counts (x : Fixed) : Json.Counts (fixedJson x) := by
+  obtain ⟨i, f, v⟩ := x
+  exact ⟨⟨i, rfl⟩, trivial, by cases v <;> first | trivial | exact ⟨⟨_, rfl⟩, trivial, trivial⟩, trivial⟩
 
 private theorem decl_counts (c : ContractDecl) : Json.Counts c.toJson := by
-  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect⟩ := c
+  obtain ⟨i, ⟨fn, model, variant⟩, form, inputs, placement, consts, options, ⟨min, max⟩, same, digest, effect, fixed, made⟩ := c
   have num (n : Nat) : Json.Counts (.num (toString n)) := ⟨n, rfl⟩
   unfold ContractDecl.toJson
-  refine fields_append (a := [_, _, _, _, _, _, _, _, _, _, _, _, _, _]) ⟨trivial, ?_, trivial, trivial, items_counts type_counts _, ?_, items_counts (f := Json.str) (fun _ => trivial) _, ?_, fields_counts _,
-    items_counts type_counts _, items_counts (f := Json.str) (fun _ => trivial) _, ⟨num _, ?_, trivial⟩, ?_, trivial, trivial⟩ ?_
+  refine fields_append (a := [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _]) ⟨trivial, ?_, trivial, trivial, items_counts type_counts _, ?_, items_counts (f := Json.str) (fun _ => trivial) _, ?_, fields_counts _,
+    items_counts type_counts _, items_counts (f := Json.str) (fun _ => trivial) _, items_counts fixed_counts _, ⟨num _, ?_, trivial⟩, ?_, trivial, trivial⟩ (fields_append ?_ (by cases made <;> trivial))
   · cases model <;> trivial
   · cases form <;> first | trivial | exact items_counts (fun _ => num _) _
   · cases placement with

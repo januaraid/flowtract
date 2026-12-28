@@ -365,12 +365,13 @@ theorem Keeps.write (h : Keeps T its0 start s st its) {c : Command} {version : S
 /-! ## One statement -/
 
 /-- 意味: 文 1 つの翻訳が合っていること。ノードを実行した後の内容は、文の後の状態に合い、どちらの結果にも相手があり、エラーになりうる
-のは、文がエラーになりうるときである。 -/
-structure StepOk (T : Tables) (M : String → Meaning) (its0 : List (String × Item)) (start s' : Names) (st : State) (its : List (String × Item)) (c : Command)
+のは、文がエラーになりうるときである。後の内容は、`T` のほかのどんな外の内容 `T'` についても、翻訳が知っていることに合う。文ごとに外の内容が違ってよい実行（`Script.steps_at`）が使う。 -/
+structure StepOk (T : Tables) (M : String → Meaning) (its0 : List (String × Item)) (start s s' : Names) (st : State) (its : List (String × Item)) (c : Command)
     (ns : List Node) (m : String) : Prop where
   back : ∀ its', Nodes.Ev T M its ns (.ok its') →
     ∃ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') ∧ Keeps T its0 start s' st' its'
-  forth : ∀ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') → ∃ its', Nodes.Ev T M its ns (.ok its') ∧ Keeps T its0 start s' st' its'
+  forth : ∀ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') →
+    ∃ its', Nodes.Ev T M its ns (.ok its') ∧ ∀ T', Keeps T' its0 start s st its → Keeps T' its0 start s' st' its'
   err : (∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ e, Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.error e)
 
 theorem write_spec {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
@@ -399,7 +400,7 @@ theorem runs_iff {c : Command} {E : String → Option Bool} (hd : ∀ n q, c ≠
 
 theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
     (hw : c.write may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) (hd : ∀ n q, c ≠ .drop n q)
-    (hc : ∀ n md p, c.creates = some (n, md, p) → md = .replace ∨ s.there n p = some false) : StepOk T M its0 start s' st its c ns m := by
+    (hc : ∀ n md p, c.creates = some (n, md, p) → md = .replace ∨ s.there n p = some false) : StepOk T M its0 start s s' st its c ns m := by
   obtain ⟨rfl, rfl, rfl, w1, w2, ⟨w3, wr, wn⟩, w4, w5, w6, w7⟩ := write_spec hw
   let vers := c.writes.map version
   let c' := c.rename s.now
@@ -467,20 +468,20 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
     (by rw [Command.rename_writes]; exact List.length_map ..) w4
     (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hflag hkt hdml
   have hrun : c.runs (start.has.lookup ·) st := (runs_iff hd).2 fun n md p h1 => (hc n md p h1).imp id fun h2 h3 => (by rw [hk.there, h2] at h3; cases h3)
-  have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra →
-      Keeps T its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by
-    intro rs extra h1 hx
+  have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra → ∀ {T'}, Keeps T' its0 start s st its →
+      Keeps T' its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by
+    intro rs extra h1 hx T' hk
     obtain ⟨ks, k1, k2, k3, k4⟩ := command_typed w2 h1 (names := c.writes) Command.rename_writes.symm
     exact hk.write k1 (k2.trans Command.rename_types) k3 k4 hx w6 w7 w5
   constructor
   · intro its' h1
     obtain ⟨rs, extra, h2, rfl, h3⟩ := hcar.back _ h1
-    exact ⟨_, .run hrun (hev.2 h2), keep h2 h3⟩
+    exact ⟨_, .run hrun (hev.2 h2), keep h2 h3 hk⟩
   · intro st' h1
     cases h1 with
     | run _ h2 =>
       obtain ⟨extra, h3, h4⟩ := hcar.forth _ (hev.1 h2)
-      exact ⟨_, h3, keep (hev.1 h2) h4⟩
+      exact ⟨_, h3, fun _ => keep (hev.1 h2) h4⟩
     | keep h2 h3 =>
       rcases hc _ _ _ h2 with h4 | h4
       · cases h4
@@ -516,7 +517,7 @@ theorem Keeps.drop (h : Keeps T its0 start s st its) (n : String) : Keeps T its0
     · rw [hne hk] at h1 ⊢; exact h.has k c h1
 
 theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
-    (hs : c.step may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) : StepOk T M its0 start s' st its c ns m := by
+    (hs : c.step may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) : StepOk T M its0 start s s' st its c ns m := by
   by_cases hdr : ∃ n q, c = .drop n q
   · obtain ⟨n, q, rfl⟩ := hdr
     simp only [Command.step] at hs
@@ -530,7 +531,7 @@ theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : Strin
         · cases nodes_nil.1 h3
           exact ⟨_, .drop (h2.imp id fun h4 h5 => by rw [h4] at h5; cases h5), hk.drop n⟩
         · cases h3 with
-          | drop => exact ⟨_, .nil, hk.drop n⟩
+          | drop => exact ⟨_, .nil, fun _ hk => hk.drop n⟩
           | run h4 => exact h4.elim
           | keep h4 => cases h4
         · refine ⟨fun ⟨e, h3⟩ => (by cases h3), fun ⟨e, h3⟩ => ?_⟩
@@ -569,7 +570,7 @@ theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : Strin
             exact ⟨st, .keep h1 (by rw [hk.there, hth]; decide), hk⟩
           · cases h5 with
             | run h6 => exact absurd h6 h4
-            | keep => exact ⟨its, .nil, hk⟩
+            | keep => exact ⟨its, .nil, fun _ hk => hk⟩
             | drop => exact absurd rfl (hd _ _)
           · refine ⟨fun ⟨e, h5⟩ => (by cases h5), fun ⟨e, h5⟩ => ?_⟩
             cases h5 with
@@ -613,6 +614,7 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
     · cases h3 with
       | next h4 h5 =>
         obtain ⟨i1, h6, h7⟩ := f1 _ h4
+        have h7 := h7 T hk
         obtain ⟨i2, h8, h9⟩ := (steps_ok hP h2 h7).2.1 _ h5
         exact ⟨i2, nodes_append.2 (.inl ⟨i1, h6, h8⟩), h9⟩
     · constructor
@@ -627,11 +629,47 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
         cases h3 with
         | next h4 h5 =>
           obtain ⟨i1, h6, h7⟩ := f1 _ h4
+          have h7 := h7 T hk
           obtain ⟨e2, h8⟩ := (steps_ok hP h2 h7).2.2.2 ⟨_, _, h5⟩
           exact ⟨e2, nodes_append.2 (.inl ⟨i1, h6, h8⟩)⟩
         | stop h4 =>
           obtain ⟨e2, h6⟩ := e1.2 ⟨_, h4⟩
           exact ⟨e2, nodes_append.2 (.inr ⟨e2, h6, rfl⟩)⟩
+
+/-- 意味: スクリプトの後の状態 `st` と、直したノードを実行した後の内容 `its` が、`outs` のどのテーブルについても、同じ行を持つこと。`outs` は、
+テーブルと、その最後の版の名前の組。 -/
+def SameRows (outs : List (String × String)) (st : State) (its : List (String × Item)) : Prop :=
+  ∀ o ∈ outs, ∃ rows, st.lookup o.1 = some (some rows) ∧ its.lookup o.2 = some (.table rows)
+
+/-- What the translation of a script that writes one table checked: what it knows fits before the first statement, and what is left fits after the last. -/
+theorem nodes_spec {helpers : List String} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}
+    (h : Script.nodes helpers start target final cs = .ok (ns, ms)) :
+    ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (∀ {T its}, start.Right T its → Keeps T its start start [] its) ∧
+      ∀ {T its st its'}, Keeps T its start s' st its' → SameRows [(target, final)] st its' := by
+  have hspec : ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧ s'.cur.lookup target = some final ∧
+      s'.has.lookup target ≠ some false := by
+    unfold Script.nodes at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    repeat' split at h
+    all_goals first | (cases h; done) | skip
+    rename_i h1 _ v h2 h3 h4 _
+    cases h
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
+    exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
+  obtain ⟨s', h1, h2, h3, h4, hm, h5, h6⟩ := hspec
+  refine ⟨s', h1, fun hr => ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
+    fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, fun c hc => (h3 c hc).1, h2⟩, fun {T its st its'} hk o ho => ?_⟩
+  obtain rfl := List.mem_singleton.1 ho
+  cases h7 : st.lookup target with
+  | none => rw [(hk.old _ h7).1] at h5; exact absurd rfl (h3 _ (lookup_in h5)).2
+  | some a =>
+    cases a with
+    | none => exact absurd (hk.has _ _ h7) h6
+    | some rows =>
+      obtain ⟨m, h8, h9⟩ := hk.wrote _ _ h7
+      rw [h5] at h8; cases h8
+      exact ⟨rows, rfl, h9⟩
 
 /-- **A script and its nodes have the same outcomes.**
 
@@ -653,32 +691,10 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     (∀ its', Nodes.Ev T M its ns (.ok its') → ∃ rows, its'.lookup final = some (.table rows)) ∧
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run
-  have hspec : ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧ s'.cur.lookup target = some final ∧
-      s'.has.lookup target ≠ some false := by
-    unfold Script.nodes at h
-    simp only [bind, Except.bind, noScript, refuse] at h
-    repeat' split at h
-    all_goals first | (cases h; done) | skip
-    rename_i h1 _ v h2 h3 h4 _
-    cases h
-    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
-    exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
-  obtain ⟨s', h1, h2, h3, h4, hm, h5, h6⟩ := hspec
-  have hk : Keeps T its start start [] its :=
-    ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, fun c hc => (h3 c hc).1, h2⟩
-  have hfin : ∀ {st its'}, Keeps T its start s' st its' → ∃ rows, st.lookup target = some (some rows) ∧ its'.lookup final = some (.table rows) := by
-    intro st its' hk
-    cases h7 : st.lookup target with
-    | none => rw [(hk.old _ h7).1] at h5; exact absurd rfl (h3 _ (lookup_in h5)).2
-    | some a =>
-      cases a with
-      | none => exact absurd (hk.has _ _ h7) h6
-      | some rows =>
-        obtain ⟨m, h8, h9⟩ := hk.wrote _ _ h7
-        rw [h5] at h8; cases h8
-        exact ⟨rows, rfl, h9⟩
+  obtain ⟨s', h1, hk, hfin⟩ := nodes_spec h
+  have hk := hk hr
+  have hfin : ∀ {st its'}, Keeps T its start s' st its' → ∃ rows, st.lookup target = some (some rows) ∧ its'.lookup final = some (.table rows) :=
+    fun hk => hfin hk _ (.head _)
   obtain ⟨b, f, e⟩ := steps_ok hP h1 hk
   refine ⟨fun rows => ⟨?_, ?_⟩, fun its' h7 => ?_, e⟩
   · rintro ⟨its', h7, h8⟩
@@ -695,10 +711,46 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     obtain ⟨rows', _, h12⟩ := hfin h10
     exact ⟨rows', h12⟩
 
-/-- 意味: スクリプトの後の状態 `st` と、直したノードを実行した後の内容 `its` が、`outs` のどのテーブルについても、同じ行を持つこと。`outs` は、
-テーブルと、その最後の版の名前の組。 -/
-def SameRows (outs : List (String × String)) (st : State) (its : List (String × Item)) : Prop :=
-  ∀ o ∈ outs, ∃ rows, st.lookup o.1 = some (some rows) ∧ its.lookup o.2 = some (.table rows)
+/-- What the translation of a script that writes several tables checked, as `nodes_spec`. -/
+theorem tables_spec {others : List (String × String)} {target : String} {cs : List Command} {ns : List Node} {ms : List String} {s' : Names}
+    (h : Script.tables others start target cs = .ok (ns, ms, s')) :
+    Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (∀ {T its}, start.Right T its → Keeps T its start start [] its) ∧
+      ∀ {T its st its'}, Keeps T its start s' st its' → SameRows (s'.kept ((target, target) :: others)) st its' := by
+  have hspec : Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧
+      ∀ o ∈ (target, target) :: others, start.cur.lookup o.1 = none := by
+    unfold Script.tables at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · rename_i h1
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
+        Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
+      split at h
+      · cases h
+      rename_i v h2
+      split at h <;> cases h
+      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
+  obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
+  refine ⟨h1, fun hr => ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
+    fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, h3, h2⟩, fun {T its st its'} hk o ho => ?_⟩
+  obtain ⟨h6, h7⟩ := List.mem_filter.1 ho
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h7
+  cases h8 : st.lookup o.1 with
+  | none =>
+    have h9 := (hk.old _ h8).1
+    rw [h7.1, h5 o h6] at h9
+    cases h9
+  | some a =>
+    cases a with
+    | none => exact absurd (hk.has _ _ h8) h7.2
+    | some rows =>
+      obtain ⟨m, h9, h10⟩ := hk.wrote _ _ h8
+      rw [h7.1] at h9
+      cases h9
+      exact ⟨rows, rfl, h10⟩
 
 /-- **A script that writes several tables and its nodes have the same outcomes.**
 
@@ -721,42 +773,8 @@ theorem script_tables (hP : ∀ n, Helpers (M n)) {others : List (String × Stri
     (∀ st, Run (st, none) → ∃ its', Nodes.Ev T M its ns (.ok its') ∧ SameRows outs st its') ∧
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run outs
-  have hspec : Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧
-      ∀ o ∈ (target, target) :: others, start.cur.lookup o.1 = none := by
-    unfold Script.tables at h
-    simp only [bind, Except.bind, noScript, refuse] at h
-    split at h
-    · cases h
-    · rename_i h1
-      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
-        Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
-      split at h
-      · cases h
-      rename_i v h2
-      split at h <;> cases h
-      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
-  obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
-  have hk : Keeps T its start start [] its :=
-    ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, h3, h2⟩
-  have hfin : ∀ {st its'}, Keeps T its start s' st its' → SameRows outs st its' := by
-    intro st its' hk o ho
-    obtain ⟨h6, h7⟩ := List.mem_filter.1 ho
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h7
-    cases h8 : st.lookup o.1 with
-    | none =>
-      have h9 := (hk.old _ h8).1
-      rw [h7.1, h5 o h6] at h9
-      cases h9
-    | some a =>
-      cases a with
-      | none => exact absurd (hk.has _ _ h8) h7.2
-      | some rows =>
-        obtain ⟨m, h9, h10⟩ := hk.wrote _ _ h8
-        rw [h7.1] at h9
-        cases h9
-        exact ⟨rows, rfl, h10⟩
+  obtain ⟨h1, hk, hfin⟩ := tables_spec h
+  have hk := hk hr
   obtain ⟨b, f, e⟩ := steps_ok hP h1 hk
   exact ⟨fun its' h7 => let ⟨st, h8, h9⟩ := b _ h7; ⟨st, h8, hfin h9⟩, fun st h7 => let ⟨its', h8, h9⟩ := f _ h7; ⟨its', h8, hfin h9⟩, e⟩
 

@@ -37,6 +37,17 @@ def Says (n : Node) (s : String) : Prop := Has n (.text s)
 /-- An element whose children are out of sight. -/
 def shut (t : Tag) (as : List Attr) : Bool := as.any Attr.isHide || (t == .details && !as.any Attr.isOpened)
 
+/-- An element of which something is in sight is in sight itself. -/
+theorem Has.self {n x : Node} (h : Has n x) : Has n n := by
+  cases h with
+  | here _ h => exact .here _ h
+  | @kid t as on ks k _ hk _ =>
+    refine .here _ ?_
+    unfold seen at hk
+    cases hh : as.any Attr.isHide with
+    | false => exact hh
+    | true => rw [hh] at hk; cases hk
+
 theorem seen_open {t : Tag} {as : List Attr} (ks : List Node) (h : shut t as = false) : seen t as ks = ks := by
   simp only [shut, Bool.or_eq_false_iff] at h; simp [seen, h.1, h.2]
 
@@ -78,6 +89,21 @@ theorem block_body {key : String} {o keep always : Bool} {sum : H} {f : Unit →
 theorem block_seen {key : String} {o keep always : Bool} {sum : H} {f : Unit → H} {cls : String} {as : List Attr}
     (ha : as.any Attr.isHide = false := by rfl) : Has (block key o keep sum f cls as always) (block key o keep sum f cls as always) :=
   has_self (by cases o <;> simpa [Attr.isHide] using ha)
+
+/-! Neighbours: a run of elements that stands in a list without a gap. -/
+
+theorem infix_left {α : Type} {x a : List α} (b : List α) (h : x <:+: a) : x <:+: a ++ b := h.trans (List.prefix_append _ _).isInfix
+
+theorem infix_right {α : Type} {x b : List α} (a : List α) (h : x <:+: b) : x <:+: a ++ b := h.trans (List.suffix_append _ _).isInfix
+
+theorem infix_piece {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) : f a <:+: l.flatMap f := by
+  obtain ⟨p, q, rfl⟩ := List.append_of_mem h
+  exact ⟨p.flatMap f, q.flatMap f, by simp⟩
+
+theorem infix_commas {xs : List H} {x : H} (h : x ∈ xs) (b : String) : x <:+: commas xs b := by
+  cases h with
+  | head => exact (List.prefix_append _ _).isInfix
+  | tail _ h => exact infix_right _ ((List.infix_cons (List.infix_refl _)).trans (infix_piece (fun y => (b : Node) :: y) h))
 
 /-- The parts of a text of the author are in sight. -/
 theorem tx_seen (s : String) (y : Node) (h : y ∈ tx s) : Has y y := by

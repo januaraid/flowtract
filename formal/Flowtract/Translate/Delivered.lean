@@ -949,7 +949,7 @@ def reader (d : Delivered) : Option String :=
 def goalContracts (d : Delivered) : List ContractDecl := d.contracts.map (·.apart d.reader)
 
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約を、証明目標に置く形にしたもの。 -/
-def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (all[c.index]?).map c.seen
+def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (c.of? all).map c.seen
 
 /-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
 def maker (d : Delivered) (t : String) : String :=
@@ -1001,7 +1001,7 @@ def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.tab
 
 /-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
-  ∀ c ∈ d.goalContracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  ∀ c ∈ d.goalContracts, ∃ x, c.of? all = some x ∧ c.Describes x
 
 /-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
 def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
@@ -1023,12 +1023,17 @@ set_option synthInstance.maxSize 512 in
 set_option synthInstance.maxHeartbeats 80000 in
 instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
 
+/-- **No table of the closure has the name of a variable**, so that a statement that reads one can not be taken for one that reads the other.
+
+意味: 閉包のノードのどの名前も、入力テーブルのどの名前も、スクリプトの変数の名前（`GoogleSql.Tree.ofVariable`）ではないこと。 -/
+def namesApart (d : Delivered) : Bool := (d.trees.names ++ d.inputs.map (·.table)).all fun n => !GoogleSql.Tree.ofVariable n
+
 /-- **What the conversion guarantees of its result.** Every part is computed.
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。検証は、解決し直した
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。どのテーブルも、変数の名前を持たない（`namesApart`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -1039,6 +1044,7 @@ structure Checked (d : Delivered) : Prop where
   ordered : d.Ordered
   apart : d.trees.apart = true
   reads : d.readsAgree = true
+  named : d.namesApart = true
 
 /-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
 structure Fit (d : Delivered) : Prop where
@@ -1059,17 +1065,17 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.namesApart = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 
 section
 variable {d : Delivered} {all : List Core.Contract}
 
-private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, all[c.index]? = some x ∧ c.Describes x) →
-    (l.filterMap fun c => (all[c.index]?).map c.seen).map (·.callee) = l.map (·.callee) ∧
-    ∀ f, ((l.filterMap fun c => (all[c.index]?).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
+private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, c.of? all = some x ∧ c.Describes x) →
+    (l.filterMap fun c => (c.of? all).map c.seen).map (·.callee) = l.map (·.callee) ∧
+    ∀ f, ((l.filterMap fun c => (c.of? all).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
@@ -1084,16 +1090,16 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
 
 /-- 題名: 対象が、テーブルを読むビューであるとき、証明目標の契約では、実行の全体についての約束が、そのビューを後で読むことに及ばない
 
-**The contracts of the goals of a view over tables**: each is one of the project, with the reading apart (`Core.RunWorld.reading_free`).
+**The contracts of the goals of a view over tables**: each is one of the project or made by Flowtract from the documentation, with the reading apart (`Core.RunWorld.reading_free`).
 
 変数:
 * `all` — プロジェクトの契約の定数
 * `n` — 対象のビュー -/
-theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x ∈ all, c = x.apart n := by
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, (x ∈ all ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ c = x.apart n := by
   intro c hc
   obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
   obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
-  refine ⟨x, List.mem_of_getElem? h2, ?_⟩
+  refine ⟨x, (ContractDecl.of?_mem h2).imp_right fun h => ⟨z, hz, h⟩, ?_⟩
   obtain ⟨x', h3, h4⟩ := ha z hz
   obtain rfl : x = x' := Option.some.inj (h2.symm.trans h3)
   obtain ⟨y, -, rfl⟩ := List.mem_map.1 hz

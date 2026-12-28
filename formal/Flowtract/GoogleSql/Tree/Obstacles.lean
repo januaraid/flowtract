@@ -158,7 +158,7 @@ def Stmt.reasons (D : Decls) (s : Stmt) (r : Refusals) : Refusals :=
 
 /-- The function a reason is about. -/
 def ReadRefusal.about? : ReadRefusal → Option String
-  | .function n _ | .call n _ | .external _ n => some n
+  | .function n _ | .call n _ | .external _ n | .code n .. => some n
   | _ => none
 
 /-- 意味: 答えの読み取りが断った文の、理由のすべてと、出力の列の名前。呼び出す関数を問わなければ木が読めるときは、その木の、変換が断る部分も

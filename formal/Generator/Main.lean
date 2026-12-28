@@ -8,6 +8,7 @@ import Generator.Structured
 import Generator.Reading.Json
 import Flowtract.Verify.Status
 import Flowtract.Translate.Document
+import Flowtract.ReadingBasis
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -57,7 +58,7 @@ standard output:
                     --schemas <Constant> [--contracts <Constant>]
 
 With `--contracts`, a second line follows: the contracts of external processing that the constant lists
-(`flowtract-contracts/2`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
+(`flowtract-contracts/3`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
@@ -489,6 +490,10 @@ structure Compared where
   readings : List (String × String) := []
   /-- The sides whose readings could not be made, in words: the page then says that none was compared. -/
   unmade : List String := []
+  /-- Of each unchanged proposition in `readings`, what its reading rests on and differs (`Flowtract.ReadingBasis.under`). -/
+  under : List (String × List Flowtract.ReadingBasis.Under) := []
+  /-- The unchanged propositions of requirements of which one side only has a reading, with the side that has none (`old`, `new`). -/
+  oneSided : List (String × String) := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -674,7 +679,9 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none)),
     ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)]))),
-    ("readingsUnmade", strs cmp.unmade)]
+    ("readingsUnmade", strs cmp.unmade),
+    ("readingsUnder", obj (cmp.under.map fun (n, us) => (n, Flowtract.Translate.renderJson (Flowtract.ReadingBasis.json us)))),
+    ("readingsOneSided", obj (cmp.oneSided.map fun (n, s) => (n, q s)))]
 
 /-- The constants that write the requirements themselves: those the catalog was asked to read and
 the parts of requirement systems they name. What differs in them is told with the requirements, so
@@ -1145,8 +1152,23 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let readings := old.readings.toList.filterMap fun (n, j) => do
         let (ls, text) ← linesOf j
         if changed.contains n || ((readingOf[n]?).bind linesOf).any (·.2 != text) then some (n, ls) else none
+      -- an unchanged proposition that reads differently: what its reading rests on and differs
+      let (oldT, newT, oldP, newP) := (nameTable bx, nameTable x, projectOf bx, projectOf x)
+      let under := readings.filterMap fun (n, _) => do
+        if changed.contains n then none
+        let (o, c) := (← oldT[n]?, ← newT[n]?)
+        some (n, Flowtract.ReadingBasis.under a.limit oldP newP o.digest c.digest
+          { inputs := old.inputs, outputs := old.outputs, contracts := bx.contracts } { inputs := rd.inputs, outputs := rd.outputs, contracts := x.contracts })
+      let reads (m : Std.HashMap String String) (n : String) : Bool := ((m[n]?).bind linesOf).isSome
+      let oneSided := if old.made && rd.made then
+          (listed.toList.filter fun n => keep n && !changed.contains n).filterMap fun n =>
+            match reads old.readings n, reads readingOf n with
+            | true, false => some (n, "new")
+            | false, true => some (n, "old")
+            | _, _ => none
+        else []
       let unmade := (if old.made then [] else ["比較対象"]) ++ (if rd.made then [] else ["現在"])
-      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, tables := ← assumptionTables env x } : Compared))
+      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, under, oneSided := oneSided.mergeSort (·.1 ≤ ·.1), tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try

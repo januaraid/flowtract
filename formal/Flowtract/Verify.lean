@@ -74,7 +74,7 @@ def Model.amongDeclared (m : Model) : Bool :=
 
 /-- 意味: プロジェクトの契約の定数 `all` のうち、閉包が呼ぶ相手の契約。対象が、テーブルを読むビューであるとき、1 回の実行の全体についての約束は、
 実行の後の読み取りには及ばない（`Translate.ContractDecl.seen`）。 -/
-def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List GoogleSql.Core.Contract := m.contracts.filterMap fun c => (all[c.index]?).map c.seen
+def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List GoogleSql.Core.Contract := m.contracts.filterMap fun c => (c.of? all).map c.seen
 
 /-- 意味: 証明の対象に使う宣言。入力テーブルの列の型と、契約。 -/
 def Model.decls (m : Model) (all : List GoogleSql.Core.Contract) : Decls where
@@ -85,7 +85,7 @@ def Model.required (m : Model) (n : String) : List Nat := ((m.inputs.find? (·.t
 
 /-- 意味: モデルが読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def Model.Describes (m : Model) (all : List GoogleSql.Core.Contract) : Prop :=
-  ∀ c ∈ m.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  ∀ c ∈ m.contracts, ∃ x, c.of? all = some x ∧ c.Describes x
 
 /-! ## The rows of an input table -/
 

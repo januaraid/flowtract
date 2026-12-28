@@ -172,7 +172,7 @@ def check_corpus(dev, tools, tmp, project, env, jobs, expected, write_list):
         in the hand-over of its last round; None if that is not available."""
         p = subprocess.run([str(dev), "translate-input", *arguments(case)], capture_output=True, env=env)
         try:
-            return sum(1 for r in json.loads(p.stdout.decode("utf-8"))["responses"] if str(r.get("id", "")).startswith("analyze:"))
+            return sum(1 for r in json.loads(p.stdout.decode("utf-8"))["responses"] if str(r.get("id", "")).removeprefix("meaning:").startswith("analyze:"))
         except (ValueError, KeyError, TypeError):
             return None
 
@@ -445,8 +445,14 @@ def check_mutation(dev, translator, tools, shop, env, jobs, reviewed):
         except (ValueError, KeyError, TypeError, AttributeError):
             return None, None
 
+    def answers(responses):
+        """The bytes the digests are taken of: a statement's answer stands together with the syntax tree of the same text (`Analyzer.pack`)."""
+        payloads = {r["id"]: bytes.fromhex(r["payload"]) for r in responses}
+        return [len(p).to_bytes(8, "little") + p + payloads["syntax:" + i.removeprefix("meaning:")] if i.startswith("meaning:") else p
+                for i, p in payloads.items() if not i.startswith("syntax:")]
+
     base_doc, base_digests = apart_from_the_digest(base_out)
-    check(base_doc is not None and base_digests == [hashlib.sha256(bytes.fromhex(r["payload"])).hexdigest() for r in document["responses"]],
+    check(base_doc is not None and base_digests == [hashlib.sha256(p).hexdigest() for p in answers(document["responses"])],
           "the unchanged answer names the SHA-256 of every answer of the analyzer")
     outcome, by_kind, accepted = {}, {}, {}
     for (n, kind, (code, out)), (_, _, place, edit) in zip(results, work):

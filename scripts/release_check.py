@@ -11,7 +11,8 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   3. what a release has to contain is there: the five executables, LICENSE,
      NOTICE, THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of
      the Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
-     sample; and nothing is there that this list does not know (a file in an unexpected place fails). LICENSE,
+     sample, the compiled modules of the formal package (exactly the import closure of the roots VERSION names, one build
+     record and one packed file each: scripts/release_modules.py); and nothing is there that this list does not know (a file in an unexpected place fails). LICENSE,
      NOTICE and both THIRD-PARTY-NOTICES.md are the files of this checkout; the licence files in licenses/lean (the list is LEAN_RUNTIME_LICENCES of scripts/release_package.py) have the SHA-256 the
      notices state; every path below licenses/ the notices name is there; every Rust package without a licence file
      of its own is one of the Wasmtime repository, and the licence file of `wasmtime` is there;
@@ -20,7 +21,8 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
      analyzer/bundle.sha256 of this checkout; the Lean package it names is the tag lean-v<version>;
   5. no executable contains the compiler of the WebAssembly runtime (scripts/check_no_compiler.py), and no
      file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
-     Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner.
+     Cargo home, the rustup home, the workspace directory; the packed modules are compressed, and what goes into them is
+     searched by scripts/release_modules.py when it packs them) or the home directory of a GitHub-hosted runner.
      The four Lean programs use the shared libraries of the Lean toolchain and contain none of GMP, mimalloc,
      libuv and CaDiCaL (scripts/check_lean_programs.py);
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
@@ -34,7 +36,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
 the version of the release in them (the one line `release = ""`), so that the script of a release installs that release.
 --write-sums <file>: after all archives passed, writes the list of their SHA-256 (and that of the two scripts, if they are written too) in the form of sha256sum.
 --write-notes <file>: after all archives passed, writes the text of the release page (Markdown) from what the
-archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest,
+archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest, the compiled modules of the formal package,
 analyzer module and Lean toolchain. It needs --package-commit: the full commit id of the Lean package of the
 release (what scripts/lean_package_tag.py computed, which the tag lean-<tag> names), stated on the page so that
 users can compare it with the tag they fetch.
@@ -60,6 +62,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_no_local_paths  # noqa: E402
 import check_sections as sections  # noqa: E402
+import release_modules  # noqa: E402
 from release_package import LEAN_RUNTIME_LICENCES, stated_licences  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -203,6 +206,7 @@ def check(archive, allow_git, listing, facts):
                 or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
                 or r == "skills/flowtract/SKILL.md"
                 or r in GUIDES
+                or r.startswith(release_modules.PLACE + "/")  # checked with VERSION below
             )
             if not known:
                 problems.append(f"{r}: a file this check does not expect in a release")
@@ -271,6 +275,11 @@ def check(archive, allow_git, listing, facts):
                 problems.append(f"VERSION does not name the Lean package of this release as rev = \"lean-v{version}\"")
             if stated.get("lean-toolchain") != (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip():
                 problems.append("the Lean toolchain VERSION names is not the one of formal/lean-toolchain of this checkout")
+            roots = [r for r in stated.get("package-module-roots", "").split(", ") if r]
+            problems += release_modules.problems(relative, roots, tree / "examples") if roots else ["VERSION names no package-module-roots"]
+            modules = {r[len(release_modules.PLACE) + 1:]: p for r, p in relative.items() if r.startswith(release_modules.PLACE + "/")}
+            if stated.get("package-modules-sha256") != release_modules.digest(modules):
+                problems.append(f"VERSION does not state the digest of {release_modules.PLACE}")
         if "README.txt" in relative:
             readme = relative["README.txt"].read_text(encoding="utf-8")
             if "DEVELOPMENT BUILD" not in readme or "not a stable version" not in readme or "not code-signed" not in readme:
@@ -330,7 +339,8 @@ def check(archive, allow_git, listing, facts):
                 if r.startswith(base) and (r.endswith("lake-manifest.json") or "/.lake/" in r or "/.flowtract/" in r):
                     problems.append(f"{r}: a manifest or a build output in the sample")
         size = sum(p.stat().st_size for p in files)
-        print(f"{name}: sha256 {digest}; {archive.stat().st_size} bytes, {len(files)} files, {size} bytes unpacked; "
+        print(f"{name}: sha256 {digest}; {archive.stat().st_size} bytes, {len(files)} files, {size} bytes unpacked "
+              f"({stated.get('package-modules')} compiled modules, {sum(p.stat().st_size for r, p in relative.items() if r.startswith(release_modules.PLACE + '/'))} bytes); "
               f"tag {stated.get('release-tag')}, commit {stated.get('commit')}, semantics digest {stated.get('semantics-digest')}")
         facts[name] = dict(stated, **{"archive-sha256": digest, "archive-bytes": str(archive.stat().st_size), "unpacked-bytes": str(size)})
     return problems
@@ -428,7 +438,7 @@ SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "
 def notes(facts, package_commit):
     """The text of the release page, or the reason why the archives do not make one release."""
     common = {}
-    for key in ("release-tag", "commit", "semantics-digest", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
+    for key in ("release-tag", "commit", "semantics-digest", "package-modules-sha256", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
         values = {f.get(key) for f in facts.values()}
         if len(values) != 1 or None in values:
             return None, f"the archives do not agree on {key}: {sorted(str(v) for v in values)}"

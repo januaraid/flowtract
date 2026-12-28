@@ -278,7 +278,7 @@ def declDiffOf (k name : String) (outside : Bool) (new : Option Json) (note : H)
         | none => [])
     ++ when (has "premises" || (J.strs (J.get D.df "premiseDeclarations")).contains name) (when (under != some true) [premiseWarning []])
     ++ when (J.has tc "title" || has "title") (twoside ["題名（著者）"] (titleOf old) ((new.map titleOf).getD ""))
-    ++ toldView changed what
+    ++ toldView changed (D.under name) what
     ++ (if what.shown && changed then [c.fold (k ++ "/source") [.text SOURCEDIFF] (fun _ => source) "sm"] else source)
     ++ (match r with
       | some R =>
@@ -302,6 +302,16 @@ def _root_.Flowtract.Viewer.Delta.vocabulary (D : Delta) : Bool := !(J.l (J.get 
 def wordsOnly (names : List String) : List String :=
   when' (names.any D.textChange.contains) "命題の題名や説明文" ++ when' (names.any D.reworded) "読み下しの言い回し"
 where when' (b : Bool) (s : String) : List String := if b then [s] else []
+
+def REREADS : String := "Lean の文は同じで、読み下しが違う命題"
+def ONESIDED : String := "次の命題は、Lean の文は同じですが、読み下しがどちらかの版に無いため、比べていません。"
+
+/-- The propositions that are the same and of which only one side has a reading. -/
+def oneSidedList (r : Req) (names : List String) : H :=
+  when (!names.isEmpty) [warn [.text ONESIDED], el .ul (names.map fun n =>
+    let gone := D.oneSided.getD n ""
+    el .li ([c.titleEl n, el .div [.text (missingWhy (gone == "old") (gone == "new"))] "meta"]
+      ++ when (gone == "new") [el .div [link (.project c.P.id (.req r.n none)) ["作れなかった理由は、要件のページの命題にあります。"]] "meta"])) "plain"]
 
 def unconfirmedWhy (x : Json) : String :=
   let ms := J.strs (J.get x "missing")
@@ -380,7 +390,9 @@ def reqDiff (r : Req) : H :=
   let named := r.statements.filter (J.has · "name")
   let block (first : Bool) (s : Json) : Node := statementBlock c D (J.s s "name") first (premiseOf D k)
   let changed := changedOf D r
-  let titles := named.filter fun s => D.declMark[J.s s "name"]? != some "changed" && (D.textChange.contains (J.s s "name") || D.oldReading.contains (J.s s "name"))
+  let reread := named.filter fun s => D.reread (J.s s "name")
+  let titles := named.filter fun s => D.declMark[J.s s "name"]? != some "changed" && !D.reread (J.s s "name") &&
+    (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name"))
   let af := D.impact.getD k .null
   let causes := J.l af "causes"
   let causeList : Node := el .ul (causes.map fun x =>
@@ -403,6 +415,8 @@ def reqDiff (r : Req) : H :=
         ++ when (!(supR ++ supA).isEmpty) [c.fold "sup" [tn s!"補助的な定理の違い（{(supR ++ supA).eraseDups.length} 件）"] (fun _ => [stmtMarks c D supR supA]) "sm"]
       else when ((D.review[k]?).any (J.s · "group" == "text")) [el .p [if target != "" then "条件、形式命題、明示された前提、出力の列、以前から宣言されている入力テーブル、外部の処理の契約は、比較対象と同じです。" else "条件、形式命題、前提は、比較対象と同じです。"]])
     ++ when (!changed.isEmpty) (sect ["形式命題そのものの違い"] :: when (D.vocabulary && D.unmade.isEmpty) [meta' [.text WORDSTOO]] ++ changed.map (block (fewChanged D r)))
+    ++ when (!reread.isEmpty) (sect [.text REREADS] :: reread.map (block (reread.length ≤ FEW)))
+    ++ oneSidedList c D r ((named.map (J.s · "name")).filter D.oneSided.contains)
     ++ when (!causes.isEmpty) [sect [tn s!"参照している宣言の違い（{causes.length} 件）"],
         meta' ["この要件の命題と前提がたどって参照する宣言のうち、違いのあるもの。この要件の意味が変わったことを示すものではない。"],
         if causes.length > LONG then c.fold "causes" ["一覧を開く"] (fun _ => [causeList]) "sm" else causeList]
@@ -566,6 +580,15 @@ def declChanges : H := wait do
             (if (J.strs (J.get dc "added")).contains n then "added" else if (J.strs (J.get dc "removed")).contains n then "removed" else "changed")])) "names"])
       "" false [.mark .texts ""]]
 
+def UNSETTLED : String := "条件・命題・前提の書かれ方は同じで、言い回しだけの違いと言えない命題か、読み下しを比べていない命題のある要件"
+def UNSETTLEDDIFFER : String := "読み下しが違い、拠るものも違うか、比べられない"
+def UNSETTLEDGONE : String := "読み下しがどちらかの版に無く、比べていない"
+
+/-- Which of the two it is: a difference of the readings, or none compared. -/
+def unsettledWhy (r : Req) : List String :=
+  let ns := (r.statements.filter (J.has · "name")).map (J.s · "name")
+  (if ns.any D.reread then [UNSETTLEDDIFFER] else []) ++ if ns.any D.oneSided.contains then [UNSETTLEDGONE] else []
+
 /-- What the difference says where no requirement is in one of its lists: a change of the declared schemas or contracts, or that they
 could not be compared, is not denied. -/
 def noneListed (df : Json) : String :=
@@ -600,6 +623,7 @@ def diffPage : Node :=
     ++ reqList c "影響を確認できない要件" "unconfirmed" ((groupOf c D "unconfirmed").map fun x => { item := x.1, below := metaLine [unconfirmedWhy (im x.2.1), belowWord (im x.2.1)] })
     ++ reqList c "影響の可能性がある要件（参照する宣言が違う）" "affected" ((groupOf c D "affected").map fun x =>
         { item := x.1, below := metaLine [let w := belowWord (im x.2.1); if w = "" then "Lean の配布物にある宣言だけが違う" else w] })
+    ++ reqList c UNSETTLED "text" ((P.unsettled D).map fun r => { item := r.item, below := metaLine (unsettledWhy D r) })
   let gd := J.get df "goals"
   let gmore := (J.l gd "changed").filter fun x => !J.has x "text"
   let links := J.l df "links"
