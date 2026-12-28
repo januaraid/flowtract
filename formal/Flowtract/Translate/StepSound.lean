@@ -1689,7 +1689,7 @@ theorem assembled_reads {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Con
 
 /-! ### The names of the readings -/
 
-/-- 意味: 証明目標に置く変換 `d.goal` が、渡された変換 `d` のどの読み取りにも名前を付けたものであること。名前（`d.readers`）は、確かめたものである。名前を分けた
+/-- 意味: 証明目標に置く変換 `d.goal` が、渡された変換 `d` のどの読み取りにも名前を付けたものであること。分けた名前が無ければ（`alone`）、`d` のままである。名前（`d.readers`）は、確かめたものである。名前を分けた
 読み取りがあれば、`d.goal` は、書き直したパイプラインの変換 `L` を持つ。 -/
 structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop where
   good : d.readers.Good (varies d.steady (d.inputs.map (·.table))) (d.trees.withReader d.target)
@@ -1703,6 +1703,7 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
   among : d.among = d.goalAmong d.readers
   noVariables : noVariables (d.inputs.map (·.table)) d.trees d.readers = true
   signs : d.trees.bothZeros = true
+  alone : d.readers.added = [] → d.goal = d
 
 theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)).map (·.2) = d.trees.splitFor rs d.target := by
   unfold GoogleSql.Tree.Stages.splitFor
@@ -1761,8 +1762,8 @@ theorem Delivered.Fit.told {d : Delivered} (h : d.Fit) (ws : List Adapter.Warnin
   cases h; constructor <;> assumption
 
 theorem Delivered.Separate.told {d : Delivered} {cs : List ContractDecl} (h : d.Separate cs) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).Separate cs := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
-  refine ⟨h1, h2, h3.imp (fun ⟨a, b⟩ => ⟨a, by rw [goal_told, b]⟩) (fun ⟨a, b, c, e, g⟩ => by rw [goal_told]; exact ⟨a, b, c, e.told ws, g⟩), ?_, h5, h6, h7⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+  refine ⟨h1, h2, h3.imp (fun ⟨a, b⟩ => ⟨a, by rw [goal_told, b]⟩) (fun ⟨a, b, c, e, g⟩ => by rw [goal_told]; exact ⟨a, b, c, e.told ws, g⟩), ?_, h5, h6, h7, fun a => by rw [goal_told, h8 a]⟩
   unfold Delivered.named; rw [goal_told]; exact h4
 
 /-- What `separated` adds to a checked translation. -/
@@ -1786,19 +1787,22 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
       case isFalse => cases h
       rename_i hm
       cases h
-      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_, ?_, hz⟩⟩ <;> rw [hd]
+      have same : ∀ ns, d.apart = none → ({ d with readings := ns } : Delivered).goal = { d with readings := ns } := fun ns hn => by
+        unfold Delivered.goal; rw [show ({ d with readings := ns } : Delivered).apart = none from hn]
+      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, same _ hn⟩, hm, ?_, ?_, hz, fun _ => same _ hn⟩⟩ <;> rw [hd]
       · exact hg
       · exact hs
       · exact List.isEmpty_iff.1 ha
       · rw [goalAmong_nil _ (List.isEmpty_iff.1 ha), Delivered.among, show ({ d with readings := _ } : Delivered).apart = none from hn]; rfl
       · exact hv
-    · split at h
+    · rename_i ha
+      split at h
       · exact absurd h stopReasons_ne
       · rename_i L hL
         split at h
         · rename_i hf
           cases h
-          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv, hz⟩⟩
+          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv, hz, fun h => absurd (by rw [hd] at h; exact List.isEmpty_iff.2 h) ha⟩⟩
           rw [hd]
           obtain ⟨-, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hL
           have hshape := GoogleSql.Tree.stagesConv_shape hsc

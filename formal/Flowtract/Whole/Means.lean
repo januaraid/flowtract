@@ -77,11 +77,12 @@ def answers (k : String) (u : Nat) : GoogleSql.Core.World := ⟨⟨S.nature.time
 
 /-- **What a table name in a requirement or an assumption stands for.** For every record there is such a choice, also for one that stopped or in which no node began, and it says nothing about rows, success or size.
 
-意味: 要件の文と作成者の前提の中の、入力テーブル `ts` の名前が、その実行の中の、ある文が見つけた内容を指すこと。文によって内容が違えば、どれを指すこともできる。どのノードも始まらなければ、何を指してもよい。
+意味: 要件の文と作成者の前提の中の、入力テーブル `ts` の名前が、その実行の中の、ある文が見つけた内容を指すこと。文によって内容が違えば、どれを指すこともできる。どのノードも始まらなければ、何を指してもよい。再帰の作業表の名前は、テーブルの名前ではないので、
+何も指さない。
 
 まだ述べていないこと: 複数の文が読む入力の、読み取りごとの名前（`raw.orders@mart.sales` など）と、実行の前の状態のテーブルの名前。どちらも、ノードが 1 つで、状態を持たない実行には無い。 -/
 def Names (ts : List Schema.Table) : Prop :=
-  ∀ t ∈ ts, (∃ k u, S.Stands k u ∧ S.tables t.table = S.nature.full u t.table) ∨ ∀ k u, ¬ S.Stands k u
+  (∀ t ∈ ts, (∃ k u, S.Stands k u ∧ S.tables t.table = S.nature.full u t.table) ∨ ∀ k u, ¬ S.Stands k u) ∧ S.tables GoogleSql.Core.workName = none
 
 /-- 意味: 入力テーブル `t` が、この実行のどの文の時刻にも在り、その行が、宣言された列を持ち、宣言に合うこと。その時刻の内容は、1 つに決まっている。
 
