@@ -34,6 +34,8 @@ structure Parts (e : Json) (s : Settings) : Prop where
   contract : contractOf e = .ok s.contract
   requireFilter : s.requireFilter = ((setting e "require_partition_filter").bind Json.bool? == some true)
   onChange : s.onChange = onChangeOf e
+  options : optionsOf e (s.kind == .view) false = .ok s.options
+  snapshot : (if s.kind == .snapshot then (snapshotOf e).map some else .ok none) = .ok s.snapshot
 
 theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) : Parts e s := by
   unfold Settings.ofEntry at h
@@ -50,14 +52,15 @@ theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h
   obtain ⟨_, h10, h⟩ := bind_ok h
   obtain ⟨_, h11, h⟩ := bind_ok h
   obtain ⟨_, h12, h⟩ := bind_ok h
-  obtain ⟨_, _, h⟩ := bind_ok h
+  obtain ⟨_, ho, h⟩ := bind_ok h
   obtain ⟨_, _, h⟩ := bind_ok h
   obtain ⟨_, _, h⟩ := bind_ok h
   split at h
   all_goals
-    obtain ⟨_, _, h⟩ := bind_ok h
+    rename_i hk
+    obtain ⟨_, h13, h⟩ := bind_ok h
     cases h
-    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl⟩
+    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl, ho, by simpa [hk] using h13⟩
 
 /-! ## The settings one by one -/
 
@@ -200,12 +203,14 @@ theorem range_read {p : Json} {x : Option (String × String × String)} (h : ran
 /-- 意味: Flowtract の読み取りで、モデルが増分更新か、いつも作り直すテーブルであること。 -/
 def Stores (e : Json) : Prop := Adapter.Dbt.kindOf e = .incremental ∨ Adapter.Dbt.kindOf e = .table
 
-theorem partition_read {e : Json} {p : Option Partition} {i : Bool} (h : partitionOf e = .ok (p, i)) (hk : Stores e) :
+theorem Stores.not_view {e : Json} (h : Stores e) : Adapter.Dbt.kindOf e ≠ .view := by rcases h with h | h <;> rw [h] <;> decide
+
+theorem partition_read {e : Json} {p : Option Partition} {i : Bool} (h : partitionOf e = .ok (p, i)) (hk : Adapter.Dbt.kindOf e ≠ .view) :
     Adapter.Dbt.partitionOf e = p.map Partition.spec ∧ Adapter.Dbt.copiesPartitions e = (p.map (·.copies)).getD false := by
   unfold partitionOf at h
   rw [setting_config] at h
   have hd : Adapter.Dbt.partitionDeclared e = !Adapter.unset (((Adapter.Dbt.configOf e).get? "partition_by").getD .null) := by
-    unfold Adapter.Dbt.partitionDeclared; rcases hk with hk | hk <;> rw [hk] <;> rfl
+    unfold Adapter.Dbt.partitionDeclared; simp [bne, hk]
   cases hv : (Adapter.Dbt.configOf e).get? "partition_by" with
   | none =>
     rw [hv] at h hd; cases h
@@ -603,7 +608,7 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
     (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) : Agrees d s := by
   have P := Settings.parts h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
-  obtain ⟨p1, p2⟩ := partition_read P.partition (.inl hk)
+  obtain ⟨p1, p2⟩ := partition_read P.partition (Stores.not_view (.inl hk))
   have hst := strategy_read (hkind ▸ P.strategy) hm
   have hcon := contract_both P.contract (.inl hk) hc1 hc2 hc
   have hmb : Adapter.Dbt.microbatch e = false := by

@@ -63,41 +63,61 @@ def need {α : Type} (why : String) : Option α → Read α
   | some a => .ok a
   | none => .error why
 
-/-- 意味: `persist_docs` の `relation` か `columns` が、Python の真であること（dbt-core `context/providers.py`:638-650）。空でない文字列は、`"false"` でも真である。 -/
-def persists (e : Json) (k : String) : Bool :=
-  match (setting e "persist_docs").bind (·.get? k) with
+/-- 意味: 値が、Python の真であること。空でない文字列は、`"false"` でも真である。書かれていなければ、偽。 -/
+def truthy : Option Json → Bool
   | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
   | some (.num n) => (n.toList.takeWhile fun c => c != 'e' && c != 'E').any fun c => '1' ≤ c && c ≤ '9'
   | some _ => true
+
+/-- 意味: `persist_docs` の `relation` か `columns` が、Python の真であること（dbt-core `context/providers.py`:638-650）。 -/
+def persists (e : Json) (k : String) : Bool := truthy ((setting e "persist_docs").bind (·.get? k))
+
+/-- 意味: 設定 `k` の値を、Jinja が書くとおりに書いたもの。書かれていなければ「なし」。 -/
+def valueOf (e : Json) (k : String) : Read (Option String) :=
+  match setting e k with
+  | none => .ok none
+  | some v => (need ("config." ++ k) (jinja v)).map some
+
+/-- 意味: `persist_docs.relation` が真のときに、`OPTIONS` に書く説明（IMPL:1285-1287）。 -/
+def describedOf (e : Json) : Read (Option String) :=
+  match if persists e "relation" then e.getStr? "description" else none with
+  | none => .ok none
+  | some d => (need "a description with a letter outside ASCII" (escaped d)).map fun t => some ("\"\"\"" ++ t ++ "\"\"\"")
+
+/-- 意味: 設定 `k` のオブジェクトの、名前と値。 -/
+def fieldsOf (e : Json) (k : String) : List (String × Json) := ((setting e k).map Json.fields).getD []
+
+/-- 意味: テーブルのラベル。`labels_from_meta` が真なら `{**meta, **labels}`（IMPL:1289-1293）。 -/
+def labelled (e : Json) : List (String × Json) :=
+  if truthy (setting e "labels_from_meta") then
+    ((fieldsOf e "meta").map fun kv => ((fieldsOf e "labels").find? (·.1 == kv.1)).getD kv) ++ (fieldsOf e "labels").filter fun kv => !(fieldsOf e "meta").any (·.1 == kv.1)
+  else fieldsOf e "labels"
+
+/-- 意味: 名前と値の組の一覧 `l` を値とする設定 `k`。空なら、書かない。 -/
+def listedAs (k : String) (l : List (String × Json)) : Read (List (String × String)) :=
+  if l.isEmpty then .ok [] else (need (k ++ " with other letters or values") (pythonPairs l)).map fun t => [(k, t)]
+
+/-- 意味: `require_partition_filter`。`partition_by` があるときだけ、書かれる（IMPL:1318-1322）。 -/
+def filterOf (e : Json) : Read (Option String) := if (setting e "partition_by").isSome then valueOf e "require_partition_filter" else .ok none
 
 /-- **The options of a table or a view** (IMPL:1275-1348), in the order dbt writes them.
 
 意味: テーブルかビューを作る文の `OPTIONS` の、名前と値の組。`temporary` は、途中のテーブルであること。 -/
 def optionsOf (e : Json) (isView temporary : Bool) : Read (List (String × String)) := do
-  let value (k : String) : Read (Option String) :=
-    match setting e k with
-    | none => .ok none
-    | some v => (need ("config." ++ k) (jinja v)).map some
-  let hours := (← value "hours_to_expiration").map fun h => ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ h ++ " hour)")
-  let description ← if persists e "relation" then
-      match e.getStr? "description" with
-      | none => .ok none
-      | some d => (need "a description with a letter outside ASCII" (escaped d)).map fun t => some ("description", "\"\"\"" ++ t ++ "\"\"\"")
-    else .ok none
-  let labels := ((setting e "labels").map Json.fields).getD []
-  let labels := if (setting e "labels_from_meta").bind Json.bool? == some true then
-      let first := ((setting e "meta").map Json.fields).getD []
-      (first.map fun kv => (labels.find? (·.1 == kv.1)).getD kv) ++ labels.filter fun kv => !first.any (·.1 == kv.1)
-    else labels
-  let tags := ((setting e "resource_tags").map Json.fields).getD []
-  let pairs (k : String) (l : List (String × Json)) : Read (List (String × String)) := if l.isEmpty then .ok [] else (need (k ++ " with other letters or values") (pythonPairs l)).map fun t => [(k, t)]
-  let common := (if temporary then [] else hours.toList) ++ description.toList ++ (← pairs "labels" labels) ++ (← pairs "tags" tags)
+  let hours ← valueOf e "hours_to_expiration"
+  let description ← describedOf e
+  let labels ← listedAs "labels" (labelled e)
+  let tags ← listedAs "tags" (fieldsOf e "resource_tags")
+  let common := (if temporary then [] else (hours.map fun h => ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ h ++ " hour)")).toList) ++
+    (description.map ("description", ·)).toList ++ labels ++ tags
   if isView then return common
-  let key := (← value "kms_key_name").map fun k => ("kms_key_name", "'" ++ k ++ "'")
-  if temporary then return common ++ key.toList ++ [("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)")]
-  let filter ← if (setting e "partition_by").isSome then value "require_partition_filter" else .ok none
-  return common ++ key.toList ++ (filter.map ("require_partition_filter", ·)).toList ++ ((← value "partition_expiration_days").map ("partition_expiration_days", ·)).toList ++
-    ((← value "enable_change_history").map ("enable_change_history", ·)).toList
+  let key ← valueOf e "kms_key_name"
+  let key := (key.map fun k => ("kms_key_name", "'" ++ k ++ "'")).toList
+  if temporary then return common ++ key ++ [("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)")]
+  let filter ← filterOf e
+  let days ← valueOf e "partition_expiration_days"
+  let change ← valueOf e "enable_change_history"
+  return common ++ key ++ (filter.map ("require_partition_filter", ·)).toList ++ (days.map ("partition_expiration_days", ·)).toList ++ (change.map ("enable_change_history", ·)).toList
 
 /-- 意味: 整数の範囲。3 つの数でなければ、書いていない場合。 -/
 def rangeOf (p : Json) : Read (Option (String × String × String)) :=
@@ -169,6 +189,11 @@ def contractOf (e : Json) : Read (Option Contract) :=
     let model ← (constraints e).mapM afterColumns
     return some { columns := columns.map (·.1), declared := columns.map (·.2) ++ model.flatten, selected := columns.map (·.1.1) }
 
+/-- 意味: 引用符なしで書いた、英字と数字と `_` だけの列の名前であること。`check_cols` の名前を、dbt は、それを選ぶ問い合わせの結果の列の名前から取る（strategies.sql:111-120）。この形なら、同じ名前になる。 -/
+def plainColumn (s : String) : Bool := match s.toList with
+  | [] => false
+  | c :: r => (c.isAlpha || c == '_') && r.all fun x => x.isAlphanum || x == '_'
+
 /-- 意味: `snapshot` の設定（GL/materializations/snapshots/strategies.sql:51-190、helpers.sql:1-35）。 -/
 def snapshotOf (e : Json) : Read SnapshotSettings := do
   let isList := ((setting e "unique_key").bind Json.items?).isSome
@@ -179,7 +204,9 @@ def snapshotOf (e : Json) : Read SnapshotSettings := do
     | some (.str "timestamp") => (need "a snapshot without updated_at" at_).map fun a => (a, none)
     | some (.str "check") => match setting e "check_cols" with
       | some (.str "all") => .ok (at_.getD clock, some none)
-      | _ => (listSetting e "check_cols").map fun l => (at_.getD clock, some (some l))
+      | _ => match listSetting e "check_cols" with
+        | .ok l => if l.all plainColumn then .ok (at_.getD clock, some (some l)) else .error "check_cols with more than plain names: dbt takes the names from the result of a query"
+        | .error why => .error why
     | _ => .error "a snapshot with a strategy of the project"
   let deletes ← match (setting e "hard_deletes"), (setting e "invalidate_hard_deletes").bind Json.bool? with
     | some (.str s), none => .ok s

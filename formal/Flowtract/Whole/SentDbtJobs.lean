@@ -156,7 +156,7 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
     simp only [List.append_eq_nil_iff] at ha
     have A := statement_read h hd hkind (by simp_all) hm hp (by simp_all) (by simp_all) hc hi hh
     have hcop : (s.partition.any (·.copies) && s.strategy == .merge) = false := by
-      have h1 := (partition_read P.partition (.inl hkind)).2
+      have h1 := (partition_read P.partition (Stores.not_view (.inl hkind))).2
       have h2 := copied_kept hd
       rw [hp] at h2
       have h3 : false = Adapter.Dbt.copiesPartitions e := h2

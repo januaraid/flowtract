@@ -1994,10 +1994,13 @@ def optionProblems (e : Json) : List (String × String) :=
     | none | some .null => none
     | some v => if x.2.1 v then none else some ("config." ++ x.1 ++ " is not " ++ x.2.2, v.render)
 
-/-- 意味: 設定 `key` が書かれていて、空（`null`、`false`、空の文字列、空の一覧）でないこと。 -/
+/-- dbt asks for the truth of the value, as Python has it.
+
+意味: 設定 `key` が書かれていて、空（`null`、`false`、0、空の文字列、空の一覧）でないこと。文字列の `"false"` は、空でない。 -/
 def switchedOn (key : String) (c : Json) : Bool :=
   match c.get? key with
   | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
+  | some (.num n) => (n.toList.takeWhile fun c => c != 'e' && c != 'E').any fun c => '1' ≤ c && c ≤ '9'
   | some _ => true
 
 /-- dbt asks for the truth of the value, as Python has it, so that the text `"true"`, and `"false"` too, switches it on (`persist_column_docs`, dbt-core 1.12.8).
@@ -2011,6 +2014,12 @@ def writesColumnDocs (e : Json) : Bool := ((configOf e).get? "persist_docs").any
 def writtenDescription (e : Json) : Option String :=
   if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
   else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
+
+/-- For every kind dbt sends the description of the model through the API too, after it has made the table or view (`persist_docs` and `alter_relation_comment`, adapters.sql). For a materialized view that is another text than the one in `OPTIONS`.
+
+意味: dbt が書き込む、テーブルかビューの説明の一覧。作る文に書くものと、作ったあとに API で送るもの。同じものは 1 度だけ。 -/
+def sentDescriptions (e : Json) : List String :=
+  ((writtenDescription e).toList ++ if ((configOf e).get? "persist_docs").any (switchedOn "relation") then (e.getStr? "description").toList else []).eraseDups
 
 /-- `json.dumps` of Python, without the quotation marks around it: `sql_escape` of dbt-bigquery. A character above U+FFFF becomes the two halves of a surrogate pair,
 `\ud83d\ude00`; GoogleSQL refuses a half, and so does the analyzer, which reads this text in the creating statement. Every other escape means the same character in GoogleSQL.
@@ -2033,7 +2042,7 @@ def jsonEscaped (s : String) : String :=
 （2026-12-28 に、API で 1 度観測した）。 -/
 def docProblems (e : Json) : List (String × String) :=
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
-  (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
+  (((sentDescriptions e).filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   (if kindOf e == .materializedView && writesColumnDocs e then
     [Never.materializedColumnDocs.on (toString (columnEntries e).length ++ " columns")] else []) ++
