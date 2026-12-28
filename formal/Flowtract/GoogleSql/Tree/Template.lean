@@ -87,17 +87,19 @@ def fieldOf (written : String → String) (ts : List Token) : String × Option (
   | .word n :: .word "AS" :: rest => (written n, constantOf rest.reverse)
   | _ => ("", constantOf ts)
 
-/-- 意味: 定数の引数 1 つ。型を書いたもの、そのままでは決まらない値を持つ項目、項目の名前と真偽値。 -/
+/-- 意味: 定数の引数 1 つ。型を書いたもの、項目の名前と真偽値、項目ごとの、設定を見分ける短い語。 -/
 structure Constant where
   type : String
   fields : List (String × Option Bool)
+  said : List String
 
 /-- 意味: 定数の引数の字句から分かること。`cut` は、括弧の中を一番外側のコンマで分ける。 -/
 def constant (written : String → String) (cut : List Token → List (List Token)) (place : String) : List Token → Constant
   | .word "STRUCT" :: .sign '(' :: ts =>
     let fs := (cut ts).map (fieldOf written)
-    ⟨"(.struct " ++ listText (fs.map fun f => "(" ++ f.1.quote ++ ", " ++ typeOr f.1 (f.2.map (·.1)) ++ ")") ++ ")", fs.map fun f => (f.1.toLower, f.2.bind (·.2))⟩
-  | ts => ⟨typeOr place ((constantOf ts).map (·.1)), []⟩
+    ⟨"(.struct " ++ listText (fs.map fun f => "(" ++ f.1.quote ++ ", " ++ typeOr f.1 (f.2.map (·.1)) ++ ")") ++ ")", fs.map fun f => (f.1.toLower, f.2.bind (·.2)),
+      fs.map fun f => f.1 ++ match f.2 with | some (_, some b) => if b then " TRUE" else " FALSE" | some (t, none) => " " ++ t.text | none => ""⟩
+  | ts => ⟨typeOr place ((constantOf ts).map (·.1)), [], []⟩
 
 /-- The new columns, as the official reference pages state them (read on 2026-12-28): `ML.GENERATE_TEXT`, section "Output"; `ML.GENERATE_EMBEDDING`, section "Output".
 
@@ -157,7 +159,9 @@ def tableText (written : String → String) (cut : List Token → List (List Tok
   let deciding := if fn = "ML.GENERATE_TEXT" then ["flatten_json_output", "ground_with_google_search"] else if fn = "ML.GENERATE_EMBEDDING" then ["flatten_json_output"] else []
   let fixed := cs.zipIdx.flatMap fun (c, i) => (c.fields.filter (deciding.contains ·.1)).map fun f =>
     "⟨" ++ toString i ++ ", " ++ f.1.quote ++ ", " ++ (match f.2 with | some b => ".bool " ++ toString b | none => hole ("value of " ++ f.1)) ++ "⟩"
-  contractText fn model ""
+  -- tells the contracts of calls with other settings apart
+  let variant := ", ".intercalate (cs.flatMap (·.said))
+  contractText fn model variant
     [("form", form),
      ("inputs", if (newColumns fn settings).isSome then read.2 else if tables = 0 then "[]" else listText [hole "names of these columns, in the same order"]),
      ("consts", listText (cs.map (·.type))),

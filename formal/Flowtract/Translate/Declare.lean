@@ -1063,6 +1063,9 @@ def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
   | before, .sign '(' :: ts => Tree.nameBefore before = fn || callsFn fn (.sign '(' :: before) ts
   | before, t :: ts => callsFn fn (t :: before) ts
 
+/-- The feature a statement is refused with that calls a function of `uncontracted`. -/
+def withoutContract : String := "a function without an external contract"
+
 /-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
 内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
 def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=

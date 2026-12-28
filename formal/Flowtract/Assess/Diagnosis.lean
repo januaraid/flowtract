@@ -962,7 +962,8 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
           (Feature.after? "statement rejected" x.2.1).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
-      else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
+      -- the only function a statement is refused for before the analyzer is asked (`Translate.uncontracted`)
+      else l.map fun x => ⟨if x.2.1 == Translate.withoutContract then .ofSqlFunction Translate.vectorSearch else .matter .surroundingSql, some .statements, .conversion, x.2.2⟩
     | _ => [ofStop (some .statements) stop]
 
 /-- 意味: 語の並びの初めに書かれたテーブルの名前。引用符の無い名前の中の `-` も含める。 -/
@@ -1067,10 +1068,11 @@ def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) (added : 
 
 /-- 意味: 作者がクエリの前後に書いた SQL を、変換できなかったときの報告。字面から分かることだけを述べ、読むテーブルは挙げない
 （分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/
-def unreadStatements (n : RawNode) : List PartReport :=
+def unreadStatements (n : RawNode) (declared : List String := []) : List PartReport :=
   if n.runs.sqls.isEmpty then [] else
     [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features (Adapter.withoutAdded x.2) (Tokens.made (n.runs.sqls.map (·.2)))).eraseDups, basis := .syntaxOnly
-       reads := [], obstacles := [], converted := false, columns := none : PartReport }]
+       reads := [], obstacles := [], converted := false, columns := none
+       wanted := (n.runs.sqls.flatMap fun x => Wanted.ofWords declared (Adapter.withoutAdded x.2)).eraseDups : PartReport }]
 
 /-- 意味: 文を読むときに見える依存先。契約が名前を挙げるものと、出力を宣言しない操作を除く。 -/
 def statementDeps (p : Project) (n : RawNode) : List String :=
@@ -1152,7 +1154,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         .done ((parts.map fun q => { q with
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++
-            (unreadStatements n).map fun q => { q with codes := (found.map fun x => x.2.all.filterMap fun | .code _ c => some c | _ => none).getD [] }, reasons)
+            (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.all.filterMap fun | .code _ c => some c | _ => none).getD [] }, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
