@@ -1372,14 +1372,17 @@ def RawTable.view? : RawTable → Option RawView
   | ((n, o, c, none, none, none, none), (none, none), [], [], some (out, .inr v, q)) => some (n, o, c, out, v, q)
   | _ => none
 
+/-- The fields stand in the order of the descriptor of the analyzer, which is not the one of `RawView`. -/
 def viewRule (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawView :=
   (message "ResolvedCreateViewBaseProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")) **
-      fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) **
+      fMsgs _ "option_list" optionRule **
       fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
-      ((fOpt _ "has_explicit_columns").andThen (Rule.opt (vBool "ResolvedCreateViewBaseProto" "has_explicit_columns")) ** fStr _ "sql" **
-        fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") ** fIdle _ "is_value_table" (.bool false) ** fIdle _ "recursive" (.bool false)) **
-      fMsg _ "query" s))
+      (fOpt _ "has_explicit_columns").andThen (Rule.opt (vBool "ResolvedCreateViewBaseProto" "has_explicit_columns")) ** fMsg _ "query" s ** fStr _ "sql" **
+        fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") ** fIdle _ "is_value_table" (.bool false) ** fIdle _ "recursive" (.bool false) **
+      fMsgs _ "column_definition_list" (columnRule e))).comp
+    (Rule.build (fun (p, o, out, h, q, t, sec, vt, rc, c) => .ok (p, o, c, out, (h, t, sec, vt, rc), q)) (fun (p, o, c, out, (h, t, sec, vt, rc), q) => (p, o, out, h, q, t, sec, vt, rc, c))
+      (by intro ⟨p, o, out, h, q, t, sec, vt, rc, c⟩ b h; cases h; rfl))
 
 /-- The parts of a CREATE TABLE without a query. -/
 def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawStored :=
@@ -1479,15 +1482,20 @@ def filesRule (e : Rule Msg Expr) : Rule Msg RawFiles :=
 the columns of INPUT and OUTPUT. -/
 abbrev RawModel := RawNamed × List RawOption × List (String × Col) × Option Scan × List Kept × (List Kept × List Kept × List Kept × List Kept) × Option Bool × Option Kept × List Kept × List Kept
 
-def modelFields (s : Rule Msg Scan) : FRule "ResolvedCreateModelStmtProto" RawModel :=
+/-- The fields in the order of the descriptor of the analyzer: the columns of INPUT and OUTPUT come before REMOTE and the connection. -/
+def modelFields (s : Rule Msg Scan) : FRule "ResolvedCreateModelStmtProto"
+    (RawNamed × List RawOption × List (String × Col) × Option Scan × List Kept × (List Kept × List Kept × List Kept × List Kept) × List Kept × List Kept × Option Bool × Option Kept) :=
   fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
     fMsg? _ "query" s ** fMsgs _ "aliased_query_list" keepAll **
     (fMsgs _ "transform_input_column_list" keepAll ** fMsgs _ "transform_list" keepAll ** fMsgs _ "transform_output_column_list" keepAll **
       fMsgs _ "transform_analytic_function_group_list" keepAll) **
-    (fOpt _ "is_remote").andThen (Rule.opt (vBool "ResolvedCreateModelStmtProto" "is_remote")) ** fMsg? _ "connection_list" keepAll **
-    fMsgs _ "input_column_definition_list" keepAll ** fMsgs _ "output_column_definition_list" keepAll
+    fMsgs _ "input_column_definition_list" keepAll ** fMsgs _ "output_column_definition_list" keepAll **
+    (fOpt _ "is_remote").andThen (Rule.opt (vBool "ResolvedCreateModelStmtProto" "is_remote")) ** fMsg? _ "connection_list" keepAll
 
-def modelRule (s : Rule Msg Scan) : Rule Msg RawModel := message _ (modelFields s)
+def modelRule (s : Rule Msg Scan) : Rule Msg RawModel :=
+  (message _ (modelFields s)).comp
+    (Rule.build (fun (n, o, c, q, a, t, i, u, r, k) => .ok (n, o, c, q, a, t, r, k, i, u)) (fun (n, o, c, q, a, t, r, k, i, u) => (n, o, c, q, a, t, i, u, r, k))
+      (by intro ⟨n, o, c, q, a, t, i, u, r, k⟩ b h; cases h; rfl))
 
 /-- 意味: テーブルでなく、保存した行を持たないものを作る文を、解析器の答えのまま写したもの。 -/
 inductive RawObject where
@@ -1570,7 +1578,7 @@ def fieldUses : List (String × List (String × FieldUse)) :=
    ("ResolvedCreateExternalTableStmtProto", [("parent", .read), ("with_partition_columns", .read)]),
    ("ResolvedCreateModelStmtProto", [("parent", .read), ("option_list", .read), ("output_column_list", .read), ("query", .read), ("aliased_query_list", .plain),
      ("transform_input_column_list", .asked), ("transform_list", .asked), ("transform_output_column_list", .asked), ("transform_analytic_function_group_list", .asked),
-     ("is_remote", .asked), ("connection_list", .asked), ("input_column_definition_list", .asked), ("output_column_definition_list", .asked)]),
+     ("input_column_definition_list", .asked), ("output_column_definition_list", .asked), ("is_remote", .asked), ("connection_list", .asked)]),
    ("ResolvedCreateSchemaStmtBaseProto", [("parent", .read), ("option_list", .read)]),
    ("ResolvedCreateSchemaStmtProto", [("parent", .read), ("collation_name", .plain)]),
    ("ResolvedAlterObjectStmtProto", [("name_path", .read), ("alter_action_list", .read), ("is_if_exists", .read)]),
