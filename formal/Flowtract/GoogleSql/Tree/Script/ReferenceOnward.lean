@@ -402,7 +402,7 @@ def ladderOf (code : Msg → Code) (test : Msg → Expr) (els : List Val) : List
 * `cs` — 条件と、その文の並び
 * `f` — 読んだ結果 -/
 theorem ladder_gathers {code : Msg → Code} {test : Msg → Expr} {read : Bool → Msg → V (Prog Part)} {last away : Bool} {subject : Option Nat} {els : List Val} (hr : ∀ z p, read last z = .ok p → Gathers L (code z) p) :
-    ∀ {cs : List Branch} {f : Prog Part × Part}, (∀ c ∈ cs, ∀ start value, spanOf 16 c.place = .ok start → spanIn 8 c.condition = .ok value → L.test (test c.condition) ⟨.test subject value, (start.1, value.2), away⟩) → ladder read last away subject els cs = .ok f → Gathers L (ladderOf code test els cs) f.1
+    ∀ {cs : List Branch} {f : Prog Part × Part}, (∀ c ∈ cs, ∀ start value, spanOf 16 c.place = .ok start → spanIn 8 c.condition = .ok value → L.test (test c.condition) ⟨.test subject value, (start.1, value.2), away, .other ""⟩) → ladder read last away subject els cs = .ok f → Gathers L (ladderOf code test els cs) f.1
   | [], f, _, h => listFlow_gathers (fun z _ => hr z) (both_ok.1 h).1
   | c :: cs, f, ht, h => by
     simp only [ladder] at h

@@ -75,6 +75,8 @@ theorem verified_written (i : Input) (L : Project)
 | スクリプトの形が、`step_said_run` の述べる形である | `Says` | 定理。証明しない形は、断る | ほかの形は、次の行の `Told` として確かめる |
 | スクリプトの形が `Told` である（`step_told_run`、`step_shown_run`） | 仮定ではなくなった | 変換が計算する（`Desk.shapes`。`Desk.follows` の一部）。通れば `Told` であることは定理（`shapesOf_ok`、`step_shaped_run`） | 済。通らないスクリプトは断る（下の「断る形」） |
 | 検査が、別に示すこととして返したもの（`Owed`）：確かめの文に結果があること（`weighs`、`around`、`ready`） | `step_shaped_run` の `Owed.Met` | 定理（確かめの文は、どの内容にも結果がある）。証明しない間は、報告に載せる | **残る。報告に載っていない** |
+| 同じく、何も読まなかった CREATE TABLE IF NOT EXISTS のテーブルが、その前に在ること（`stands`） | `Owed.Met` | 定理（変換は、テーブルが在ると分かる所でだけ、何も読まない）。証明しない間は、報告に載せる | **残る。報告に載っていない** |
+| 場所のために読んだ文、条件、式が、その場所の文字列への解析器の答えである | `step_shaped_run` の書かれたコード | 定理（`wip/d20-branch` の `AnswerFor`、`item_change`、`item_makes`）につなぐ。`Told` は、構文木だけから分かるもの（変数の名前、宣言の型、文の種類、書くテーブル）を場所と比べる（`StatementKind.fits`） | **残る。報告に載っていない** |
 | 同じく、行も列も変えない文と、関数を作る文を、BigQuery が断らないこと（`accepted`、`makes`） | `Owed.Met` | 示す前提（`Delivered.statementPremises` と、SQL が BigQuery で正しいこと） | 前提の文はある。`Owed.Met` をそこから出す定理は、残る |
 | 控えのテーブルの名前（`heldName`）を持つテーブルが、前から無い | 仮定ではなくなった | 変換が確かめる（`Desk.apart`、`Desk.apart_held`）。名前は `flowtract_saved_` と数字だけのものに限った | 済（宣言した入力とノード自身のテーブルについて） |
 | 宣言した入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、前から無い | `step_shaped_run` の最後の仮定 | BigQuery のテーブルの名前についての前提。前のノードの名前については、変換の確認にできる | **残る。報告に載っていない** |

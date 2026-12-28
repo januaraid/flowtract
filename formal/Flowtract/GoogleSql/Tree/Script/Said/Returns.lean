@@ -59,7 +59,7 @@ theorem returned_trail {e : Expr} {p d q : Code} (h : p.returns = true) (hp : p.
   show (Code.seq (.ifs e p d) q).then none = _
   rw [then_seq, ite_eq_left (by simp [Code.returns, h]), then_ifs (by simp [h]), quits_then hp]; rfl
 
-variable {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {role : α → Role} {kind : α → PlaceKind} {W : World}
+variable {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {kind : α → PlaceKind} {W : World}
 
 /-- 題名: IF の成り立つ側が RETURN で終わるとき、その側と、ELSE の側に後の文を続けたものが、それぞれ読んだものであれば、全体も読んだものである
 
@@ -69,7 +69,6 @@ variable {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : Str
 * `rd` — 読む名前
 * `wr` — 書く名前
 * `Any` — 時刻ごとの、選べる意味
-* `role` — 場所の役目
 * `kind` — `Told` での場所の役目
 * `W` — スクリプトの周り
 * `Γ` — 前に見えるもの
@@ -88,8 +87,8 @@ variable {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : Str
 * `r` — `p` を読んだもの
 * `r'` — `p'` を読んだもの -/
 theorem told_returned {Γ Γ' : Scene} {a a1 a2 : α} {x x1 x2 : Reading α} {c d q : Code} {p p' : Flow α} {r r' : Flow (Reading α)} (h : c.returns = true) (hc : c.quits = true) (hk : kind a = .test) (hs : Stands Γ a x)
-    (h1 : Told S P rd wr Any role kind W Γ c.trail p r Γ') (h2 : Told S P rd wr Any role kind W Γ (d.then (some q.trail)) p' r' Γ') :
-    Told S P rd wr Any role kind W Γ (Code.seq (.ifs x.cond c d) q).trail (.ifs a a1 a2 p p' .done) (.ifs x x1 x2 r r' .done) Γ' := by
+    (h1 : Told S P rd wr Any kind W Γ c.trail p r Γ') (h2 : Told S P rd wr Any kind W Γ (d.then (some q.trail)) p' r' Γ') :
+    Told S P rd wr Any kind W Γ (Code.seq (.ifs x.cond c d) q).trail (.ifs a a1 a2 p p' .done) (.ifs x x1 x2 r r' .done) Γ' := by
   rw [returned_trail h hc]
   exact .ifs hk hs h1 h2
 

@@ -6,7 +6,7 @@ import Flowtract.Translate.Sends
 /-!
 # Flowtract.Translate.Said.Forms — the nodes permit the written script, for the forms of `Told`
 
-`step_said_run` speaks of the forms of `Reference.Says`; `step_told_run` of those of `Reference.Told`, which has them all as a part (`Told.said`): blocks, handlers that always fail, CASE x WHEN, SET of several variables, statements with
+`step_said_run` speaks of the forms of `Reference.Says`; `step_told_run` of those of `Reference.Told`, which has rules for them and besides: blocks, handlers that always fail, CASE x WHEN, SET of several variables, statements with
 checks, functions, WHILE, REPEAT, LOOP, FOR, transactions, and RETURN outside loops and the statements of a handler (`Code.trail`). It begins where a script begins, with nothing written by the
 script, but with the tables from before that can lose rows (`Scene.first F O`); rows of these, of inputs and of earlier nodes can expire on the way (`Aged`).
 
@@ -42,7 +42,7 @@ def KeepsTold (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
       Aged D world L Out before start S S' O → GoogleSql.Tree.Reference.Wrote wr O → W.Still rd wr S' → (∀ M n r, P n = true → ¬ S M n r) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.every, a.Uses rd wr) →
-    ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene), Told S' P rd wr (AnyAt D world) partRole (partKind 0) W (.first F O) code.trail p r Γ → ∀ k : Nat,
+    ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene), Told S' P rd wr (AnyAt D world) (partKind 0) W (.first F O) code.trail p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -66,7 +66,7 @@ theorem case_makes (d : Delivered) (cs : List ContractDecl) (p : String → Goog
 theorem told_places {D : Decls} {world : Nat → Nat → String → GoogleSql.Core.World} {names : List String} {is : List Nat} (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) (makes : ∀ w m, Generates (GoogleSql.Tree.meaning D w m))
     {W : GoogleSql.Tree.Reference.World} {P : String → Bool} {rd wr : String → Prop} {S' : Meaning → Tables} (hS : W.Still rd wr S') (hP : ∀ M n r, P n = true → ¬ S' M n r)
     (hA : ∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) (hZ : ∀ j k z, z ≠ none → Generates (W.meaning j k z)) (o : Nat) {r : Flow (GoogleSql.Tree.Reading Part)} (hu : ∀ a ∈ r.every, a.Uses rd wr)
-    {code : Code} {p : Flow Part} {Γ Γ' : Scene} {j : Nat} (hc : Told S' P rd wr (AnyAt D world) partRole (partKind j) W Γ code p r Γ') :
+    {code : Code} {p : Flow Part} {Γ Γ' : Scene} {j : Nat} (hc : Told S' P rd wr (AnyAt D world) (partKind j) W Γ code p r Γ') :
     Matched W S' P rd wr (Placed fun i => CanAt D world names is (o + i)) (places Part) Γ code r.numbered Γ' := by
   refine GoogleSql.Tree.Reference.told_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) (fun k M hM => ?_) (fun m N hN => ?_)
     (GoogleSql.Tree.Reference.placed_some fun _ _ => ⟨_, 0, 0, rfl⟩) hS hP hc _ ?_ hu
@@ -104,7 +104,7 @@ inductive JobsTold (D : Decls) (world : Nat → Nat → String → GoogleSql.Cor
     Nat → (String → Bool) → Scene → List Code → List (Flow Part) → List (ReadJob Part) → Prop
   | nil {j P Γ} : JobsTold D world W S rd wr lasts Q j P Γ [] [] []
   | cons {j P Γ c p x r Γ' P' Γ'' cs ps js} : (∀ M n r, P n = true → ¬ S M n r) → p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r → Q r →
-      Told S P rd wr (AnyAt D world) partRole (partKind j) W Γ c.trail p r Γ' → Between lasts P Γ' P' Γ'' → JobsTold D world W S rd wr lasts Q (j + 1) P' Γ'' cs ps js → JobsTold D world W S rd wr lasts Q j P Γ (c :: cs) (p :: ps) (x :: js)
+      Told S P rd wr (AnyAt D world) (partKind j) W Γ c.trail p r Γ' → Between lasts P Γ' P' Γ'' → JobsTold D world W S rd wr lasts Q (j + 1) P' Γ'' cs ps js → JobsTold D world W S rd wr lasts Q j P Γ (c :: cs) (p :: ps) (x :: js)
 
 /-- What is asked of every script that was read can be replaced by what follows for the statements of its job. -/
 theorem JobsTold.imp {D : Decls} {world : Nat → Nat → String → GoogleSql.Core.World} {W : GoogleSql.Tree.Reference.World} {S : Meaning → Tables} {rd wr : String → Prop} {lasts : String → Bool} {Q Q' : Flow (GoogleSql.Tree.Reading Part) → Prop}

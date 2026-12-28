@@ -38,7 +38,7 @@ variable {D : Decls} {world : Nat → Nat → String → GoogleSql.Core.World} {
 /-- One job. -/
 theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {qs : List (Part × Fact)} {c : Code} {os : List Owed} (h : shapeOf j P s p x qs = .ok (c, s', os)) (hc : c.plain = true) (hr : c.returns = false)
     {Γ : Scene} (hb : Before lasts P s Γ) (ho : ∀ o ∈ os, o.Met W S P wr (AnyAt D world)) (hu : ∀ r, p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r → ∀ a ∈ r.every, a.Uses rd wr) :
-    ∃ r Γ', p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r ∧ Told S P rd wr (AnyAt D world) partRole (partKind j) W Γ c.trail p.unroll r Γ' ∧
+    ∃ r Γ', p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r ∧ Told S P rd wr (AnyAt D world) (partKind j) W Γ c.trail p.unroll r Γ' ∧
       Γ'.saved = none ∧ Γ'.funs = s'.funs ∧ Γ'.procs = Γ.procs ∧ Γ'.holds = leftBy lasts c := by
   simp only [shapeOf, GoogleSql.Tree.Reference.bind_ok, need_ok, orElse_ok, Except.ok.injEq, Prod.mk.injEq, Bool.and_eq_true, isDone_ok, Prod.exists, List.isEmpty_iff] at h
   obtain ⟨r, rest, h1, rfl, c', h2, s1, p1, r1, os1, h3, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩ := h
@@ -46,7 +46,7 @@ theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {q
   rw [List.append_nil] at h4
   subst h4
   have hi : s.Is false { Γ with holds := .any } := ⟨hb.vars, hb.funs, hb.zone, rfl, by simp [hb.saved]⟩
-  obtain ⟨q, u, h6, h7, h8⟩ := GoogleSql.Tree.Reference.follow_ok (W := W) (S := S) (rd := rd) (wr := wr) (Any := AnyAt D world) (role := partRole) 4096 h3 hi ho (hu r h5)
+  obtain ⟨q, u, h6, h7, h8⟩ := GoogleSql.Tree.Reference.follow_ok (W := W) (S := S) (rd := rd) (wr := wr) (Any := AnyAt D world) 4096 h3 hi ho (hu r h5)
   rw [append_done] at h6 h7
   subst h6 h7
   refine ⟨_, { s1.on { Γ with holds := .any } with holds := leftBy lasts c' }, h5, ?_, ?_, ?_, ?_, ?_⟩
@@ -181,7 +181,8 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 書かれたスクリプトの形についての仮定は無い。残る仮定は次のとおりで、確かめたものとしては扱わない。
 
-* 検査が、別に示すこととして返したもの（`Owed.Met`）。確かめの文に結果があること、行も列も変えない文と、関数を作る文を、BigQuery が断らないことである
+* 検査が、別に示すこととして返したもの（`Owed.Met`）。確かめの文に結果があること、行も列も変えない文と、関数を作る文を、BigQuery が断らないことと、CREATE TABLE IF NOT EXISTS のために何も読まなかった所で、そのテーブルが既に在ることである
+* 場所のために読んだ文、条件、式が、その場所の文字列への解析器の答えであること。`Told` が場所と比べるのは、構文木だけから分かるもの、つまり、変数の名前、宣言の型、文の種類、書くテーブルの名前である（`StatementKind.fits`、`partKind`）。式と、文のほかの中身は比べない。答えを場所に結び付ける定理は別にある（`AnswerFor`、`item_change`、`item_makes`）。この定理には、まだつないでいない
 * 宣言された入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、実行の前に無いこと。BigQuery のテーブルの名前についての前提で、報告には載っていない
 * そのほかの、`step_shown_run` の仮定
 

@@ -32,12 +32,13 @@ def _root_.Flowtract.GoogleSql.Tree.Command.bare : Command → Bool
 
 /-- 意味: スクリプトの場所の役目。
 
-* `plain` — テーブルについての文か、条件
-* `sets` — `SET x = e`
-* `declares n` — 名前が `n` 個の DECLARE
+* `plain κ` — テーブルについての文。`κ` は、構文木だけから言う、文の種類と対象（`StatementKind`）
+* `test` — 条件
+* `sets n` — 変数 `n` の SET
+* `declares ns κ` — 変数 `ns` の DECLARE。`κ` は、書かれた型と、その長さか桁数の制限（`StatementKind.declares`）
 * `other` — ほか -/
 inductive Role where
-  | plain | sets | declares (n : Nat) | other
+  | plain (κ : StatementKind) | test | sets (n : String) | declares (ns : List String) (κ : StatementKind) | other
   deriving DecidableEq
 
 /-- 意味: 場所 `a` のために読んだものが `x` で、`Γ` の変数がどれも同じ型で見え、`Γ` の関数の、書かれた定義に許される結果を、読んだ定義がどれも許すこと（`VarTypes.Sees`）。既定の時間帯は、設定されていない。 -/
@@ -98,17 +99,17 @@ def Gave (Γ : Scene) (a : α) (u : Ty) (l : Core.Conv) (e : Expr) (n : String) 
 ことだけが求められる。RAISE の後ろは、行われないので、何も求めない。RAISE の伝える文言も問わない。必ず失敗する分岐には、書かれた RETURN も無い（RETURN のあるスクリプトは、`Code.trail` にしてから述べる）。 -/
 inductive Says (W : World) (role : α → Role) (P : String → Bool) : Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
   | done {Γ} : Says W role P Γ .skip .done .done Γ
-  | stmt {Γ Γ' a p x r c q} : role a = .plain → Stands Γ a x → x.stmt = .other c → c.bare = true → (Γ.saved = none ∨ c.barred = some false) → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.tables [c]) q) (.stmt a p) (.stmt x r) Γ'
-  | set {Γ Γ' a p x r n u l e q} : role a = .sets → Gave Γ a u l e n x → (n, u, l) ∈ Γ.vars → P n = true → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.set n e) q) (.stmt a p) (.stmt x r) Γ'
-  | declare {Γ Γ' a p xs r ns u type l value q} : role a = .declares ns.length → ns ≠ [] → Each (Gave Γ a u l (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) →
+  | stmt {Γ Γ' a p x r c q κ} : role a = .plain κ → κ.fits [c] = true → Stands Γ a x → x.stmt = .other c → c.bare = true → (Γ.saved = none ∨ c.barred = some false) → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.tables [c]) q) (.stmt a p) (.stmt x r) Γ'
+  | set {Γ Γ' a p x r n u l e q} : role a = .sets n → Gave Γ a u l e n x → (n, u, l) ∈ Γ.vars → P n = true → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.set n e) q) (.stmt a p) (.stmt x r) Γ'
+  | declare {Γ Γ' a p xs r ns u type l value q} : role a = .declares ns (.declares (type.map (·, l))) → ns ≠ [] → Each (Gave Γ a u l (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) →
       (∀ n ∈ ns, P n = true) → Says W role P (Γ.push (ns.map fun n => (n, u, l)).reverse) q p r Γ' →
       Says W role P Γ (.seq (.declare ns type l value) q) (.stmt a p) (xs.foldr .stmt r) Γ'
   | raise {Γ Γ' e a p x r} : Says W role P Γ (.raise e) (.raise a p) (.raise x r) Γ'
-  | ifs {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → Says W role P Γ n pn rn Γ → Says W role P Γ q p r Γ' →
+  | ifs {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .test → Stands Γ a x → Says W role P Γ y py ry Γ → Says W role P Γ n pn rn Γ → Says W role P Γ q p r Γ' →
       Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → (y.Stops W ∧ y.returns = false) → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
+  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .test → Stands Γ a x → (y.Stops W ∧ y.returns = false) → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → (n.Stops W ∧ n.returns = false) → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
+  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .test → Stands Γ a x → Says W role P Γ y py ry Γ → (n.Stops W ∧ n.returns = false) → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
 
 /-- 意味: `Stands` の検査。`Γ` は、見える変数の名前と型。 -/
@@ -145,19 +146,19 @@ def armsB (y n : Bool) (ry rn : Flow (Reading α)) : Bool := match y, n with
 def covered [DecidableEq α] (role : α → Role) (P : String → Bool) : List (String × Ty) → Flow α → Flow (Reading α) → Option (List (String × Ty))
   | Γ, .done, .done => some Γ
   | Γ, .stmt a p, .stmt x r => match role a with
-    | .plain => match x.stmt with
-      | .other c => if standsB Γ a x && c.bare && (c.writes ++ c.dropped).all (!P ·) then covered role P Γ p r else none
+    | .plain κ => match x.stmt with
+      | .other c => if κ.fits [c] && standsB Γ a x && c.bare && (c.writes ++ c.dropped).all (!P ·) then covered role P Γ p r else none
       | _ => none
-    | .sets => match gaveB Γ a x with
-      | some (n, u, _) => if (n, u) ∈ Γ ∧ P n = true then covered role P Γ p r else none
+    | .sets m => match gaveB Γ a x with
+      | some (n, u, _) => if m = n ∧ (n, u) ∈ Γ ∧ P n = true then covered role P Γ p r else none
       | none => none
-    | .declares 1 => match gaveB Γ a x with
-      | some (n, u, _) => if n ∉ Γ.map (·.1) ∧ P n = true then covered role P ((n, u) :: Γ) p r else none
+    | .declares ms κ => match gaveB Γ a x with
+      | some (n, u, _) => if (ms = [n] ∧ κ = .declares (some (u, .keep))) ∧ n ∉ Γ.map (·.1) ∧ P n = true then covered role P ((n, u) :: Γ) p r else none
       | none => none
     | _ => none
   | Γ, .raise .., .raise .. => some Γ
   | Γ, .ifs a _ _ py pn p, .ifs x _ _ ry rn r =>
-    if role a = .plain ∧ standsB Γ a x = true ∧ armsB (decide (covered role P Γ py ry = some Γ)) (decide (covered role P Γ pn rn = some Γ)) ry rn = true then covered role P Γ p r else none
+    if role a = .test ∧ standsB Γ a x = true ∧ armsB (decide (covered role P Γ py ry = some Γ)) (decide (covered role P Γ pn rn = some Γ)) ry rn = true then covered role P Γ p r else none
   | _, _, _ => none
 
 theorem fails_raise (W : World) (e : Option Expr) : (Code.raise e).Stops W := by
@@ -169,7 +170,7 @@ theorem fails_raise (W : World) (e : Option Expr) : (Code.raise e).Stops W := by
 theorem Says.returns {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow α} {r : Flow (Reading α)} (h : Says W role P Γ code p r Γ') : code.returns = false := by
   induction h with
   | done | raise => rfl
-  | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => simpa [Code.returns] using ih
+  | stmt _ _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => simpa [Code.returns] using ih
   | ifs _ _ _ _ _ i1 i2 ih => simp [Code.returns, i1, i2, ih]
   | failsYes _ _ h _ _ _ _ i ih => simp [Code.returns, h.2, i, ih]
   | failsNo _ _ _ h _ _ _ i ih => simp [Code.returns, h.2, i, ih]
@@ -181,7 +182,7 @@ theorem Says.trail {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow
     rw [ite_self, hp, show q.then none = q from hq]; rfl
   induction h with
   | done | raise => rfl
-  | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => exact go rfl ih
+  | stmt _ _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => exact go rfl ih
   | ifs _ _ h1 h2 _ _ _ ih => exact go (by simp [Code.returns, h1.returns, h2.returns]) ih
   | failsYes _ _ h _ _ h1 _ _ ih => exact go (by simp [Code.returns, h.2, h1.returns]) ih
   | failsNo _ _ h1 h _ _ _ _ ih => exact go (by simp [Code.returns, h.2, h1.returns]) ih
@@ -250,7 +251,7 @@ theorem covered_said [DecidableEq α] (W : World) {role : α → Role} : ∀ {p 
         · rename_i h1
           simp only [Bool.and_eq_true] at h1
           obtain ⟨q, hq⟩ := covered_said W h
-          exact ⟨_, .stmt hr (standsB_ok h1.1.1) hc h1.1.2 (.inl rfl) (fun n hn => by simpa using List.all_eq_true.1 h1.2 n hn) hq⟩
+          exact ⟨_, .stmt hr h1.1.1.1 (standsB_ok h1.1.1.2) hc h1.1.2 (.inl rfl) (fun n hn => by simpa using List.all_eq_true.1 h1.2 n hn) hq⟩
         · cases h
       · cases h
     · rename_i hr
@@ -259,7 +260,7 @@ theorem covered_said [DecidableEq α] (W : World) {role : α → Role} : ∀ {p 
         split at h
         · rename_i h1
           obtain ⟨q, hq⟩ := covered_said W h
-          exact ⟨_, .set hr (gaveB_ok hg) (List.mem_map.2 ⟨(n, u), h1.1, rfl⟩) h1.2 hq⟩
+          exact ⟨_, .set (h1.1 ▸ hr) (gaveB_ok hg) (List.mem_map.2 ⟨(n, u), h1.2.1, rfl⟩) h1.2.2 hq⟩
         · cases h
       · cases h
     · rename_i hr
@@ -268,8 +269,8 @@ theorem covered_said [DecidableEq α] (W : World) {role : α → Role} : ∀ {p 
         split at h
         · rename_i h1
           obtain ⟨q, hq⟩ := covered_said W h
-          exact ⟨_, .declare (ns := [n]) (xs := [x]) (type := some u) (value := some e) hr (by simp) ⟨gaveB_ok hg, trivial⟩ rfl (by simp) (fun m hm => by
-            cases List.mem_singleton.1 hm; simpa [keeping] using h1.1) (fun m hm => by cases List.mem_singleton.1 hm; exact h1.2) hq⟩
+          exact ⟨_, .declare (ns := [n]) (xs := [x]) (type := some u) (value := some e) (by rw [hr, h1.1.1, h1.1.2]; rfl) (by simp) ⟨gaveB_ok hg, trivial⟩ rfl (by simp) (fun m hm => by
+            cases List.mem_singleton.1 hm; simpa [keeping] using h1.2.1) (fun m hm => by cases List.mem_singleton.1 hm; exact h1.2.2) hq⟩
         · cases h
       · cases h
     · cases h
@@ -494,7 +495,7 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
   induction h with
   | done => intro f hf _; cases f <;> cases hf; exact .skip
   | raise => intro f hf _; cases f <;> cases hf; exact .dead (fails_raise W _) rfl nofun
-  | stmt _ h1 h5 _ hb h6 _ ih =>
+  | stmt _ _ h1 h5 _ hb h6 _ ih =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, rfl⟩ := map_stmt hf
     have h3 := h1.2.1

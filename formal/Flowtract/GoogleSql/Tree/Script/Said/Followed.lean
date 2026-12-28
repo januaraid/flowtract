@@ -11,19 +11,19 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {α : Type} [DecidableEq α] {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {role : α → Role} {kind : α → PlaceKind} {T : FunTest}
+variable {α : Type} [DecidableEq α] {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {kind : α → PlaceKind} {T : FunTest}
 
 /-- 意味: 書かれた部分 `c` が、構文木 `p` と、読んだもの `r` の先頭に対応し、その後が `p'` と `r'` で、`Γ'` が見えること。 -/
-def Starts (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) (W : World) (Γ : Scene) (c : Code) (p : Flow α) (r : Flow (Reading α)) (Γ' : Scene) (p' : Flow α)
-    (r' : Flow (Reading α)) : Prop := ∃ q u, p = q.append p' ∧ r = u.append r' ∧ Told S P rd wr Any role kind W Γ c q u Γ'
+def Starts (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (kind : α → PlaceKind) (W : World) (Γ : Scene) (c : Code) (p : Flow α) (r : Flow (Reading α)) (Γ' : Scene) (p' : Flow α)
+    (r' : Flow (Reading α)) : Prop := ∃ q u, p = q.append p' ∧ r = u.append r' ∧ Told S P rd wr Any kind W Γ c q u Γ'
 
 theorem glue_ifs {β : Type} {p r : Flow β} {a x y : β} {u v : Flow β} : p.append (.ifs a x y u v r) = (p.append (.ifs a x y u v .done)).append r := (flow_append_assoc (p := p) (q := .ifs a x y u v .done) (r := r)).symm
 
 theorem glue_stmt {β : Type} {p r : Flow β} {a : β} : p.append (.stmt a r) = (p.append (.stmt a .done)).append r := (flow_append_assoc (p := p) (q := .stmt a .done) (r := r)).symm
 
 /-- 意味: 部分をたどる関数が「はい」と答えるとき、別に示すことが成り立てば、部分が `Told` の形であること。 -/
-def GoerOk (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) (go : Goer α) : Prop :=
-  ∀ {c s b p r s' p' r' os}, go c s b p r = .ok (s', p', r', os) → ∀ {Γ}, s.Is b Γ → (∀ o ∈ os, o.Met W S P wr Any) → (∀ a ∈ r.every, a.Uses rd wr) → Starts S P rd wr Any role kind W Γ c p r (s'.on Γ) p' r'
+def GoerOk (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (kind : α → PlaceKind) (go : Goer α) : Prop :=
+  ∀ {c s b p r s' p' r' os}, go c s b p r = .ok (s', p', r', os) → ∀ {Γ}, s.Is b Γ → (∀ o ∈ os, o.Met W S P wr Any) → (∀ a ∈ r.every, a.Uses rd wr) → Starts S P rd wr Any kind W Γ c p r (s'.on Γ) p' r'
 
 theorem Seen.Is.none {s : Seen} {Γ : Scene} (h : s.Is false Γ) : Γ.saved = none := by simpa using h.saved
 
@@ -64,11 +64,11 @@ theorem append_cancel {β : Type} {t : Flow β} : ∀ {q q' : Flow β}, q.append
 
 omit [DecidableEq α] in
 /-- A part that is one place, with the statements that were read for it. -/
-theorem Starts.one {Γ Γ' : Scene} {c : Code} {a : α} {p : Flow α} {xs : List (Reading α)} {r : Flow (Reading α)} (h : Told S P rd wr Any role kind W Γ c (.stmt a .done) (xs.foldr .stmt .done) Γ') :
-    Starts S P rd wr Any role kind W Γ c (.stmt a p) (xs.foldr .stmt r) Γ' p r := ⟨_, _, rfl, run_append, h⟩
+theorem Starts.one {Γ Γ' : Scene} {c : Code} {a : α} {p : Flow α} {xs : List (Reading α)} {r : Flow (Reading α)} (h : Told S P rd wr Any kind W Γ c (.stmt a .done) (xs.foldr .stmt .done) Γ') :
+    Starts S P rd wr Any kind W Γ c (.stmt a p) (xs.foldr .stmt r) Γ' p r := ⟨_, _, rfl, run_append, h⟩
 
-theorem Starts.own {Γ Γ' : Scene} {c : Code} {a : α} {p : Flow α} {r : Flow (Reading α)} (h : Told S P rd wr Any role kind W Γ c (.stmt a .done) ((Reference.own a r).1.foldr .stmt .done) Γ') :
-    Starts S P rd wr Any role kind W Γ c (.stmt a p) r Γ' p (Reference.own a r).2 := ⟨_, _, rfl, (own_ok a r).trans run_append, h⟩
+theorem Starts.own {Γ Γ' : Scene} {c : Code} {a : α} {p : Flow α} {r : Flow (Reading α)} (h : Told S P rd wr Any kind W Γ c (.stmt a .done) ((Reference.own a r).1.foldr .stmt .done) Γ') :
+    Starts S P rd wr Any kind W Γ c (.stmt a p) r Γ' p (Reference.own a r).2 := ⟨_, _, rfl, (own_ok a r).trans run_append, h⟩
 
 theorem run_every {β : Type} {r : Flow β} : ∀ {xs : List β}, ∀ a ∈ xs, a ∈ (xs.foldr Flow.stmt r).every
   | _ :: _, a, h => (List.mem_cons.1 h).elim (fun e => e ▸ List.mem_cons_self) fun h => List.mem_cons_of_mem _ (run_every a h)
@@ -80,8 +80,8 @@ theorem lists_uses {Γ : Scene} {a : α} {xs : List (Reading α)} {cs : List Com
   exact (hu x (run_every x hx) h1.2.1).2.1 c h2
 
 omit [DecidableEq α] in
-theorem wholly_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c : Code} {s s' : Seen} {b : Bool} {p : Flow α} {r : Flow (Reading α)} {os : List Owed} (h : wholly go c s b p r = .ok (s', os)) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Told S P rd wr Any role kind W Γ c p r (s'.on Γ) := by
+theorem wholly_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {c : Code} {s s' : Seen} {b : Bool} {p : Flow α} {r : Flow (Reading α)} {os : List Owed} (h : wholly go c s b p r = .ok (s', os)) {Γ : Scene} (hs : s.Is b Γ)
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Told S P rd wr Any kind W Γ c p r (s'.on Γ) := by
   simp only [wholly, bind_ok, need_ok, Bool.and_eq_true, isDone_ok] at h
   obtain ⟨⟨s1, p1, r1, os1⟩, h1, ⟨rfl, rfl⟩, h2⟩ := h
   cases h2
@@ -89,8 +89,8 @@ theorem wholly_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c :
   rwa [flow_append_done, flow_append_done]
 
 omit [DecidableEq α] in
-theorem armOf_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c : Code} {s : Seen} {b : Bool} {p : Flow α} {r : Flow (Reading α)} {os : List Owed} (h : armOf go c s b p r = .ok os) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Told S P rd wr Any role kind W Γ c p r Γ := by
+theorem armOf_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {c : Code} {s : Seen} {b : Bool} {p : Flow α} {r : Flow (Reading α)} {os : List Owed} (h : armOf go c s b p r = .ok os) {Γ : Scene} (hs : s.Is b Γ)
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Told S P rd wr Any kind W Γ c p r Γ := by
   unfold armOf at h
   split at h
   · rename_i h1
@@ -104,12 +104,13 @@ theorem armOf_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c : 
     rwa [hs.self] at this
 
 theorem tablesStep_ok {cs : List Command} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : tablesStep T P kind cs s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.tables cs) p r (s'.on Γ) p' r' := by
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.tables cs) p r (s'.on Γ) p' r' := by
   simp only [tablesStep, bind_ok, need_ok, orElse_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, ds, h1, ⟨ks, ls⟩, h2, h3, h4⟩ := h
+  obtain ⟨⟨a, p1⟩, rfl, ds, h1, ⟨ks, ls⟩, h2, κ, hκ, hf, h3, h4⟩ := h
   cases h4
+  have hκ := plainAt_ok.1 hκ
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff, List.isEmpty_eq_false_iff] at h3
-  obtain ⟨⟨⟨h3, h5⟩, h6⟩, h7⟩ := h3
+  obtain ⟨⟨h5, h6⟩, h7⟩ := h3
   cases aroundOf_ok h2
   have h8 := commandsOf_ok hs h1
   have h9 := lists_uses (r := (own a r).2) h8 (own_ok a r ▸ hu)
@@ -123,36 +124,36 @@ theorem tablesStep_ok {cs : List Command} {s s' : Seen} {b : Bool} {p p' : Flow 
   have hl : ∀ c ∈ cs, (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written := fun c hc => ⟨(h11 c hc).2, leaves_any (fun _ _ => by rw [hs.holds]; trivial) c⟩
   by_cases he : (ks ++ ls).isEmpty = true
   · obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 (List.isEmpty_iff.1 he)
-    exact .checked (I := fun _ _ _ => True) h3 h5 h8 h11 hl h10 (.refl cs) (fun _ _ _ _ => trivial) (fun _ _ _ _ => nofun) (fun _ _ _ _ _ _ => nofun) nofun
+    exact .checked (I := fun _ _ _ => True) hκ hf h5 h8 h11 hl h10 (.refl cs) (fun _ _ _ _ => trivial) (fun _ _ _ _ => nofun) (fun _ _ _ _ _ _ => nofun) nofun
   · obtain ⟨I, i1, i2, i3⟩ := ho (.around s b ks cs ls) (by rw [ite_eq_right he]; exact List.mem_singleton.2 rfl)
-    exact .checked h3 h5 h8 h11 hl h10 (.refl cs) (i1 Γ hs) i2 i3 h7
+    exact .checked hκ hf h5 h8 h11 hl h10 (.refl cs) (i1 Γ hs) i2 i3 h7
 
 theorem setStep_ok {n : String} {e : Expr} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : setStep T P kind n e s p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) :
-    Starts S P rd wr Any role kind W Γ (.set n e) p r (s'.on Γ) p' r' := by
+    Starts S P rd wr Any kind W Γ (.set n e) p r (s'.on Γ) p' r' := by
   simp only [setStep, bind_ok, need_ok, orElse_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, ⟨x, r1⟩, rfl, ⟨m, u, l⟩, h1, h2, h3⟩ := h
+  obtain ⟨⟨a, p1⟩, rfl, ⟨x, r1⟩, rfl, ⟨m, u, l⟩, h1, hk, h2, h3⟩ := h
   cases h3
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
+  have h2 := Bool.and_eq_true_iff.1 h2
   have h4 := List.find?_some h1
   cases of_decide_eq_true (by simpa using h4 : decide (m = n) = true)
   rw [hs.self]
-  exact .one (xs := [x]) (.set h2.1.1 (gaveAt_ok h2.2 hs) (hs.vars ▸ List.mem_of_find?_eq_some h1) h2.1.2)
+  exact .one (xs := [x]) (.set (of_decide_eq_true hk) (gaveAt_ok h2.2 hs) (hs.vars ▸ List.mem_of_find?_eq_some h1) h2.1)
 
 theorem declareStep_ok {ns : List String} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : declareStep T P kind ns type l value s p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) : Starts S P rd wr Any role kind W Γ (.declare ns type l value) p r (s'.on Γ) p' r' := by
+    (h : declareStep T P kind ns type l value s p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) : Starts S P rd wr Any kind W Γ (.declare ns type l value) p r (s'.on Γ) p' r' := by
   simp only [declareStep, bind_ok, need_ok, orElse_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, u, h1, r1, h2, h3, h4⟩ := h
+  obtain ⟨⟨a, p1⟩, rfl, u, h1, r1, h2, hk, h3, h4⟩ := h
   cases h4
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.all_eq_true, List.isEmpty_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not] at h3
-  obtain ⟨⟨⟨h3, h4⟩, h5⟩, h6⟩ := h3
+  obtain ⟨⟨h4, h5⟩, h6⟩ := h3
   obtain ⟨xs, rfl, h7⟩ := gaveAll_ok hs h2
   have e : ({ s with vars := (ns.map fun n => (n, u, l)).reverse ++ s.vars } : Seen).on Γ = Γ.push (ns.map fun n => (n, u, l)).reverse := by
     unfold Seen.on Scene.push; rw [hs.vars, ← hs.funs]
   rw [e]
-  exact .one (.declare h3 h4 h7 h1 h5 (fun n hn => hs.vars ▸ (h6 n hn).2) fun n hn => (h6 n hn).1)
+  exact .one (.declare (of_decide_eq_true hk) h4 h7 h1 h5 (fun n hn => hs.vars ▸ (h6 n hn).2) fun n hn => (h6 n hn).1)
 
 theorem fieldsStep_ok {ns : List String} {e : Expr} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : fieldsStep T P kind ns e s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any role kind W Γ (.fields ns e) p r (s'.on Γ) p' r' := by
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any kind W Γ (.fields ns e) p r (s'.on Γ) p' r' := by
   simp only [fieldsStep, bind_ok, need_ok, oneOf_ok] at h
   obtain ⟨⟨a, p1⟩, rfl, ⟨x, r1⟩, rfl, h2, h3⟩ := h
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h2
@@ -189,7 +190,7 @@ theorem fieldsStep_ok {ns : List String} {e : Expr} {s s' : Seen} {b : Bool} {p 
 
 omit [DecidableEq α] in
 theorem raiseStep_ok {e : Option Expr} {s s' : Seen} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : raiseStep s p r = .ok (s', p', r', os)) {Γ : Scene} :
-    Starts S P rd wr Any role kind W Γ (.raise e) p r (s'.on Γ) p' r' := by
+    Starts S P rd wr Any kind W Γ (.raise e) p r (s'.on Γ) p' r' := by
   unfold raiseStep at h
   split at h
   · rename_i a _ x _
@@ -199,16 +200,17 @@ theorem raiseStep_ok {e : Option Expr} {s s' : Seen} {p p' : Flow α} {r r' : Fl
 
 omit [DecidableEq α] in
 theorem functionStep_ok {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : functionStep kind n mode temp d s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any role kind W Γ (.function n mode temp d) p r (s'.on Γ) p' r' := by
-  simp only [functionStep, bind_ok, need_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, h2, h3⟩ := h
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any kind W Γ (.function n mode temp d) p r (s'.on Γ) p' r' := by
+  simp only [functionStep, bind_ok, need_ok, orElse_ok, oneOf_ok] at h
+  obtain ⟨⟨a, p1⟩, rfl, κ, hκ, f, hf, hn, h2, h3⟩ := h
   cases h3
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h2
   have e : ({ s with funs := (n, d) :: s.funs } : Seen).on Γ = { Γ with funs := (n, d) :: Γ.funs } := by
     unfold Seen.on; rw [hs.funs, ← hs.vars]
   rw [e]
-  refine ⟨.stmt a .done, .done, rfl, rfl, .function h2.1 ?_ (.inr (ho (.makes n d) (List.mem_singleton.2 rfl)))⟩
-  rcases h2.2 with h | ⟨h, rfl⟩
+  cases StatementKind.function?_ok hf
+  refine ⟨.stmt a .done, .done, rfl, rfl, .function (plainAt_ok.1 hκ) (by simpa using hn) ?_ (.inr (ho (.makes n d) (List.mem_singleton.2 rfl)))⟩
+  rcases h2 with h | ⟨h, rfl⟩
   · exact .inl ⟨h.1.1, h.1.2, hs.funs ▸ h.2⟩
   · exact .inr ⟨h.1, h.2, hs.none⟩
 
@@ -219,19 +221,22 @@ theorem weighs_owed {Γ : Scene} {s : Seen} {b : Bool} {ds : List Command} {os :
   | cons d ds => exact ho (.weighs s b (d :: ds)) (h _ (List.mem_singleton.2 rfl)) Γ hs
 
 theorem passedStep_ok {what name : String} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed} (h : passedStep T P kind what name s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ)
-    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any role kind W Γ (.passed what name) p r (s'.on Γ) p' r' := by
-  simp only [passedStep, bind_ok, need_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, ds, h1, h2, h3⟩ := h
+    (ho : ∀ o ∈ os, o.Met W S P wr Any) : Starts S P rd wr Any kind W Γ (.passed what name) p r (s'.on Γ) p' r' := by
+  simp only [passedStep, bind_ok, need_ok, orElse_ok, oneOf_ok] at h
+  obtain ⟨⟨a, p1⟩, rfl, ds, h1, κ, hκ, ws, hw, h2, h3⟩ := h
   cases h3
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.all_eq_true, List.isEmpty_iff] at h2
-  obtain ⟨⟨h2, rfl⟩, h4⟩ := h2
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, List.isEmpty_iff] at h2
+  obtain ⟨rfl, h4⟩ := h2
   rw [hs.self]
-  exact .own (.passed h2 hs.none (ho (.accepted what name) List.mem_cons_self) (commandsOf_ok hs h1) (weighs_owed hs ho fun o h => List.mem_cons_of_mem _ h) h4)
+  refine .own (.passed (plainAt_ok.1 hκ) ?_ hs.none (ho (.accepted what name) List.mem_cons_self) (commandsOf_ok hs h1) (weighs_owed hs ho fun o h => List.mem_cons_of_mem _ (List.mem_append_right _ h)) h4)
+  rcases idleAt_ok hw with e | ⟨n, e, rfl⟩
+  · exact .inl e
+  · exact .inr ⟨n, e, ho (.stands s false n) (List.mem_cons_of_mem _ List.mem_cons_self) Γ hs⟩
 
 /-! ## The steps that go into a part -/
 
-theorem forkStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e : Expr} {c d : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : forkStep T kind go e c d s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.ifs e c d) p r (s'.on Γ) p' r' := by
+theorem forkStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {e : Expr} {c d : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : forkStep T kind go e c d s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.ifs e c d) p r (s'.on Γ) p' r' := by
   simp only [forkStep, bind_ok, need_ok, forkOf_ok] at h
   obtain ⟨⟨a, a1, a2, p1, p2, p3⟩, rfl, ⟨x, x1, x2, r1, r2, r3⟩, rfl, os1, h1, os2, h2, h3, h4⟩ := h
   cases h4
@@ -243,8 +248,8 @@ theorem forkStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e
     (armOf_ok hg h2 hs (fun o h => ho o (List.mem_append_right _ h)) fun b hb => hu b (.inr (.inr (.inl hb))))⟩
 
 omit [DecidableEq α] in
-theorem blockStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : blockStep go c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.block c) p r (s'.on Γ) p' r' := by
+theorem blockStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : blockStep go c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.block c) p r (s'.on Γ) p' r' := by
   simp only [blockStep, bind_ok, need_ok] at h
   obtain ⟨⟨s1, p1, r1, os1⟩, h1, h2, h3⟩ := h
   cases h3
@@ -254,8 +259,8 @@ theorem blockStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {
   exact ⟨q, u, e1, e2, by rw [hs.vars] at this; exact this⟩
 
 omit [DecidableEq α] in
-theorem guardStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c k : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : guardStep go c k s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.guarded c k) p r (s'.on Γ) p' r' := by
+theorem guardStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {c k : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : guardStep go c k s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.guarded c k) p r (s'.on Γ) p' r' := by
   unfold guardStep at h
   split at h
   · rename_i p1 a q p2 r1 x u r2
@@ -269,33 +274,33 @@ theorem guardStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {
     exact ⟨.guarded p1 a q .done, .guarded r1 x u .done, rfl, rfl, by rw [hs.vars] at this; exact this⟩
   · cases h
 
-theorem holdStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {n : String} {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : holdStep T P kind go n e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.hold n e c) p r (s'.on Γ) p' r' := by
+theorem holdStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {n : String} {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : holdStep T P kind go n e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.hold n e c) p r (s'.on Γ) p' r' := by
   simp only [holdStep, bind_ok, need_ok, oneOf_ok] at h
-  obtain ⟨⟨a, p1⟩, rfl, ⟨x, r1⟩, rfl, h2, ⟨s1, p2, r2, os1⟩, h3, h4, h5⟩ := h
+  obtain ⟨⟨a, p1⟩, rfl, ⟨x, r1⟩, rfl, hk, h2, ⟨s1, p2, r2, os1⟩, h3, h4, h5⟩ := h
   cases h5
-  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h2
-  obtain ⟨⟨⟨h2, h6⟩, h7⟩, h8⟩ := h2
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h2
+  obtain ⟨⟨h6, h7⟩, h8⟩ := h2
   obtain ⟨N, hN⟩ := growsB_ok h4
   obtain ⟨h9, e', h10, h11⟩ := gaveAt_ok h6 hs
   have hs1 : ({ s with vars := (n, e.type, .keep) :: s.vars } : Seen).Is b { Γ with vars := (n, e.type, .keep) :: Γ.vars } := ⟨by rw [hs.vars], hs.funs, hs.zone, hs.holds, hs.saved⟩
   obtain ⟨q, u, rfl, rfl, h12⟩ := hg h3 hs1 ho fun a ha => hu a (List.mem_cons_of_mem _ ha)
-  have := Told.hold (N := N) h2 h9 h10 h11 (hs.vars ▸ h7) h8 h12 (by rw [hs.vars]; exact hN)
+  have := Told.hold (N := N) (of_decide_eq_true hk) h9 h10 h11 (hs.vars ▸ h7) h8 h12 (by rw [hs.vars]; exact hN)
   exact ⟨.stmt a q, .stmt x u, rfl, rfl, by rw [hs.vars] at this; exact this⟩
 
 omit [DecidableEq α] in
-theorem commitStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+theorem commitStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
     (h : commitStep kind go c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) :
-    Starts S P rd wr Any role kind W Γ (.seq .start (.seq c .commit)) p r (s'.on Γ) p' r' := by
+    Starts S P rd wr Any kind W Γ (.seq .start (.seq c .commit)) p r (s'.on Γ) p' r' := by
   simp only [commitStep, bind_ok, need_ok, oneOf_ok] at h
   obtain ⟨⟨a, p1⟩, rfl, ⟨s1, p2, r1, os1⟩, h1, ⟨z, p3⟩, rfl, h2, h3⟩ := h
   cases h3
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h2
   obtain ⟨⟨h2, h3⟩, rfl⟩ := h2
-  have h4 : ∀ v, Starts S P rd wr Any role kind W { Γ with saved := some v } c p1 r (s1.on { Γ with saved := some v }) (.stmt z p3) r1 := fun v =>
+  have h4 : ∀ v, Starts S P rd wr Any kind W { Γ with saved := some v } c p1 r (s1.on { Γ with saved := some v }) (.stmt z p3) r1 := fun v =>
     hg h1 ⟨hs.vars, hs.funs, hs.zone, hs.holds, rfl⟩ ho hu
   obtain ⟨q, u, rfl, rfl, -⟩ := h4 ⟨[], [], [], none, 0⟩
-  have h5 : ∀ v, Told S P rd wr Any role kind W { Γ with saved := some v } c q u { s1.on Γ with saved := some v } := fun v => by
+  have h5 : ∀ v, Told S P rd wr Any kind W { Γ with saved := some v } c q u { s1.on Γ with saved := some v } := fun v => by
     obtain ⟨q', u', e1, e2, h⟩ := h4 v
     cases append_cancel e1; cases append_cancel e2; exact h
   have := Told.committed h2 h3 hs.none h5
@@ -316,8 +321,8 @@ theorem failsAt_ok {o : α} {q : Flow α} {r : Flow (Reading α)} (h : failsAt o
   simp only [failsAt, Bool.and_eq_true, decide_eq_true_eq, isRaise_ok, Option.isSome_iff_exists] at h
   exact h
 
-theorem whilstStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : whilstStep T kind go e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.whilst e c) p r (s'.on Γ) p' r' := by
+theorem whilstStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : whilstStep T kind go e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.whilst e c) p r (s'.on Γ) p' r' := by
   simp only [whilstStep, bind_ok, need_ok, forkOf_ok] at h
   obtain ⟨⟨a, a1, a2, p1, p2, p3⟩, rfl, ⟨x, x1, x2, r1, r2, r3⟩, rfl, h1, h2⟩ := h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
@@ -342,8 +347,8 @@ theorem whilstStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) 
     have h9 := wholly_ok hg h5 (Γ := { s1.on Γ with vars := Γ.vars }) ⟨hs.vars, rfl, hs.zone, hs.holds, hs.saved⟩ (fun o h => ho o (List.mem_append_right _ h)) fun b hb => hu b (.inr (.inl (by rw [every_append]; exact List.mem_append_right _ hb)))
     exact ⟨.ifs a a1 a2 (q.append p4) (.raise a2 .done) .done, .ifs x x1 x2 (u.append r4) (.raise x3 .done) .done, rfl, rfl, .whilstTurn (N := N) h1.1.1 hx h8 (by rw [hs.vars]; exact hN) h9⟩
 
-theorem repeatsStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
-    (h : repeatsStep T kind go e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any role kind W Γ (.repeats c e) p r (s'.on Γ) p' r' := by
+theorem repeatsStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {e : Expr} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+    (h : repeatsStep T kind go e c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) : Starts S P rd wr Any kind W Γ (.repeats c e) p r (s'.on Γ) p' r' := by
   simp only [repeatsStep, bind_ok, need_ok, forkOf_ok] at h
   obtain ⟨⟨s1, p4, r4, os1⟩, h4, ⟨a, a1, a2, p1, p2, p3⟩, e1, ⟨x, x1, x2, r1, r2, r3⟩, e2, h1, h2⟩ := h
   dsimp only at e1 e2 h1 h2
@@ -371,9 +376,9 @@ theorem repeatsStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go)
     have h9 := wholly_ok hg h5 hs2 (fun o h => ho o (List.mem_append_right _ h)) fun b hb => hu b (by simp only [every_append, Flow.every, List.mem_cons, List.mem_append]; exact .inr (.inr (.inr (.inl hb))))
     exact ⟨_, _, glue_ifs, glue_ifs, .repeatsTurn (N := N) (b := a2) (x1 := x1) (x2 := x2) (x3 := x3) h1.1.1.1 h8 (by rw [hs.vars]; exact hN) hx h9⟩
 
-theorem loopStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e : Expr} {c d : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+theorem loopStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {e : Expr} {c d : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
     (h : loopStep T kind go e c d s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) :
-    Starts S P rd wr Any role kind W Γ (.loop (.seq c (.seq (.ifs e .leave .skip) d))) p r (s'.on Γ) p' r' := by
+    Starts S P rd wr Any kind W Γ (.loop (.seq c (.seq (.ifs e .leave .skip) d))) p r (s'.on Γ) p' r' := by
   simp only [loopStep, bind_ok, need_ok, forkOf_ok] at h
   obtain ⟨⟨s1, p4, r4, os1⟩, h4, ⟨a, a1, a2, p1, p2, p3⟩, e1, ⟨x, x1, x2, r1, r2, r3⟩, e2, h1, h2⟩ := h
   dsimp only at e1 e2 h1 h2
@@ -406,10 +411,10 @@ theorem loopStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {e
 
 /-! ## FOR -/
 
-theorem lapsStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {x : String} {fs : List (String × Ty)} {c : Code} {b : Bool} : ∀ {rows : List (List Value)} {s s' : Seen} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed},
+theorem lapsStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {x : String} {fs : List (String × Ty)} {c : Code} {b : Bool} : ∀ {rows : List (List Value)} {s s' : Seen} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed},
     lapsStep kind go x fs c b rows s p r = .ok (s', p', r', os) → ∀ {Γ : Scene}, s.Is b Γ → (∀ o ∈ os, o.Met W S P wr Any) → (∀ a ∈ r.every, a.Uses rd wr) →
     ∃ ts : List (Lap α), p = (lapsOf ts).append p' ∧ r = (readOf ts).append r' ∧ ts.map (·.row) = rows ∧ Laps (s'.on Γ) Γ ts ∧ (∀ y ∈ ts, kind y.a = .row x ∧ y.x.part = y.a ∧ filled? x fs y.x.stmt = some y.row) ∧
-      ∀ y ∈ ts, Told S P rd wr Any role kind W (y.scene x (.struct fs)) c y.p y.r y.after
+      ∀ y ∈ ts, Told S P rd wr Any kind W (y.scene x (.struct fs)) c y.p y.r y.after
   | [], s, s', p, p', r, r', os, h, Γ, hs, _, _ => by
     cases h; exact ⟨[], rfl, rfl, rfl, hs.self.symm, nofun, nofun⟩
   | row :: rows, s, s', p, p', r, r', os, h, Γ, hs, ho, hu => by
@@ -509,9 +514,9 @@ theorem rounds_within {q : Stmt} {rows : List RoundRow} (h : q.rounds = some row
     · cases h
   · cases h
 
-theorem eachStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {x : String} {q : Stmt} {sorted : Bool} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
+theorem eachStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any kind go) {x : String} {q : Stmt} {sorted : Bool} {c : Code} {s s' : Seen} {b : Bool} {p p' : Flow α} {r r' : Flow (Reading α)} {os : List Owed}
     (h : eachStep T P kind go x q sorted c s b p r = .ok (s', p', r', os)) {Γ : Scene} (hs : s.Is b Γ) (ho : ∀ o ∈ os, o.Met W S P wr Any) (hu : ∀ a ∈ r.every, a.Uses rd wr) :
-    Starts S P rd wr Any role kind W Γ (.each x (.query q sorted) c) p r (s'.on Γ) p' r' := by
+    Starts S P rd wr Any kind W Γ (.each x (.query q sorted) c) p r (s'.on Γ) p' r' := by
   simp only [eachStep, bind_ok, need_ok, orElse_ok] at h
   obtain ⟨rows, h1, vals, h2, h3, h4⟩ := h
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, Option.any_eq_true] at h3
@@ -531,10 +536,10 @@ theorem eachStep_ok {go : Goer α} (hg : GoerOk W S P rd wr Any role kind go) {x
 
 /-! ## The theorem -/
 
-theorem follow_ok : ∀ n, GoerOk W S P rd wr Any role kind (follow T P kind n)
+theorem follow_ok : ∀ n, GoerOk W S P rd wr Any kind (follow T P kind n)
   | 0 => fun h => by cases h
   | n + 1 => by
-    have ih : GoerOk W S P rd wr Any role kind (follow T P kind n) := follow_ok n
+    have ih : GoerOk W S P rd wr Any kind (follow T P kind n) := follow_ok n
     rename_i c s b p r s' p' r' os
     intro h Γ hs ho hu
     unfold follow at h

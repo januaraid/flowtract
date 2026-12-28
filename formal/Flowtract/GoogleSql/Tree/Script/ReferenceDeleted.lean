@@ -55,7 +55,7 @@ def read : List (List ReadStmt) := [[⟨[], [], .set start⟩], [⟨[("gone", bo
 def places : Flow (Reading Bool) :=
   .stmt ⟨false, true, mark 1, typesOf [], .set start, .lit boolTy .null false 0⟩ (.stmt ⟨true, true, mark 2, typesOf [("gone", boolTy)], .other delete, .lit boolTy .null false 0⟩ .done)
 /-- 意味: 場所の役目。 -/
-def role (a : Bool) : Role := if a then .plain else .declares 1
+def role (a : Bool) : Role := if a then .plain (.changes .delete "kept") else .declares ["gone"] (.declares (some (boolTy, .keep)))
 /-- 意味: 変数のテーブルの名前であること。 -/
 def held (n : String) : Bool := n == "gone"
 /-- 意味: スクリプトの読む名前であり、書く名前。`latest` は当たらない。 -/
@@ -84,7 +84,7 @@ theorem reads : flow.Reads (mark 0) false (withMeanings (marks 2) read) places :
 theorem says (clock : Nat → Meaning) : Says (world clock) role held {} code flow places { vars := [("gone", boolTy, .keep)] } := by
   refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, .bare nofun rfl⟩, yes, ⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
     (by decide) (by simp) (by decide) ?_
-  exact .stmt rfl ⟨rfl, rfl, rfl, .bare (fun y hy => by cases List.mem_singleton.1 hy; rfl) rfl⟩ rfl rfl (.inl rfl) (by decide) .done
+  exact .stmt rfl (by decide +kernel) ⟨rfl, rfl, rfl, .bare (fun y hy => by cases List.mem_singleton.1 hy; rfl) rfl⟩ rfl rfl (.inl rfl) (by decide) .done
 
 /-- **The premises of `job_permits` are met together by a script with a DELETE.**
 

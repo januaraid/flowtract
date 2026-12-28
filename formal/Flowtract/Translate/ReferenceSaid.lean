@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.ReferenceLimits
 import Flowtract.Translate.ReferenceNodes
+import Flowtract.Translate.Said.Kinds
 
 /-!
 # Flowtract.Translate.ReferenceSaid — forms of scripts for which the nodes permit the written script, with nothing left to ask of the reading
@@ -21,11 +22,14 @@ open Flowtract.GoogleSql.Tree.Reference (Code Memory Says Role mark marks)
 open GoogleSql.Core (RunWorld)
 open Flowtract.GoogleSql.Tree.Control (Flow)
 
-/-- 意味: スクリプトの場所の役目。テーブルについての文と、IF、CASE WHEN の条件と、1 つの変数の SET と、DECLARE のほかは、証明が扱わない `other` である。 -/
+/-- One job is spoken of, so the variables are those of job 0.
+
+意味: スクリプトの場所の役目。変数の名前も、文の種類と対象も、書かれた型も、構文木だけから取る。テーブルについての文と、IF、CASE WHEN の条件と、1 つの変数の SET と、DECLARE のほかは、証明が扱わない `other` である。 -/
 def partRole (a : Part) : Role := match a.shape with
-  | .statement _ | .routine _ | .change | .test none _ => .plain
-  | .set .. => .sets
-  | .declare names _ _ => .declares names.length
+  | .statement _ | .routine _ | .change => .plain a.kind
+  | .test none _ => .test
+  | .set name _ => .sets (varTableOf 0 name)
+  | .declare names _ _ => .declares (names.map (varTableOf 0)) a.kind
   | _ => .other
 
 /-- 意味: `KeepsWritten` のうち、`Says` の形のスクリプトについてのもの。`Matched` は求めない。 -/

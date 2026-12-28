@@ -48,12 +48,14 @@ theorem Seen.Is.self {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s.on �
 * `weighs` — 確かめの文 `cs` に、結果があること
 * `around` — 文 `cs` の前の確かめ `ks` と、後の確かめ `ls` に、結果があること
 * `accepted` — 行も列も変えない文を、BigQuery が断らないこと
+* `stands` — CREATE TABLE IF NOT EXISTS が作るはずのテーブル `n` が、その前に在ること
 * `makes` — 関数を作る文を、BigQuery が断らないこと -/
 inductive Owed where
   | ready (s : Seen) (b : Bool) (τ : VarTypes) (ls : List Lay)
   | weighs (s : Seen) (b : Bool) (cs : List Command)
   | around (s : Seen) (b : Bool) (ks cs ls : List Command)
   | accepted (what name : String)
+  | stands (s : Seen) (b : Bool) (n : String)
   | makes (n : String) (d : FunDef)
 
 /-- 意味: 別に示すことが、周り `W` で成り立つこと。`Any k M` は、`M` が、時刻 `k` に始まる文の、選べる意味であること。 -/
@@ -63,6 +65,7 @@ def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : St
   | .around s b ks cs ls => ∃ I : Meaning → Meaning → State → Prop, (∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → I (m.meaning M) M m.tables) ∧
       (∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c) ∧ ∀ M N st t, I M N st → Did W.there S M N st cs (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c
   | .accepted what name => ∀ m, ¬ W.refuses m (.passed what name)
+  | .stands s b n => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → m.tables.has W.there n false = some true
   | .makes n d => ∀ m, ¬ W.refuses m (.function n d)
 
 /-- 意味: 読んだ文の定義 `ds` が、見える関数 `F` に許される結果をどれも許すことの検査。`test` が真なら、そうである。 -/
@@ -339,24 +342,32 @@ def armOf (go : Goer α) (c : Code) (s : Seen) (b : Bool) (p : Flow α) (r : Flo
     let (s', os) ← wholly go c s b p r
     need (s'.same s) "a branch that leaves a variable or a function behind" (.ok os)
 
+/-- 意味: テーブルか関数についての文の場所の、文の種類。 -/
+def plainAt : PlaceKind → Except String StatementKind
+  | .plain κ => .ok κ
+  | _ => .error "a statement on tables where another one is written"
+
+theorem plainAt_ok {k : PlaceKind} {κ : StatementKind} : plainAt k = .ok κ ↔ k = .plain κ := by cases k <;> simp [plainAt]
+
 def tablesStep (cs : List Command) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
   let ds ← commandsOf T P s a (own a r).1
   let (ks, ls) ← orElse "statements that were read, among which the written one is not found" (aroundOf cs ds)
-  need (decide (kind a = .plain) && !(own a r).1.isEmpty && (!b || cs.all fun c => decide (c.barred = some false)) && (ks ++ ls).all fun c => (c.writes ++ c.dropped).isEmpty)
+  let κ ← plainAt (kind a)
+  need (κ.fits cs) "what was read is a statement of another kind than the written one, or about another table, or nothing" <| need (!(own a r).1.isEmpty && (!b || cs.all fun c => decide (c.barred = some false)) && (ks ++ ls).all fun c => (c.writes ++ c.dropped).isEmpty)
     "a statement that BigQuery does not accept inside a transaction, or a check that changes a table" (.ok (s, p', (own a r).2, if (ks ++ ls).isEmpty then [] else [.around s b ks cs ls]))
 
 def setStep (n : String) (e : Expr) (s : Seen) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
   let (x, r') ← oneOf r
   let y ← orElse "SET of a variable that is not visible" (s.vars.find? (·.1 == n))
-  need (decide (kind a = .sets) && P n && gaveAt T s a y.2.1 y.2.2 e n x) "SET: the value that was read is not the written one, or its conversion is not covered" (.ok (s, p', r', []))
+  need (decide (kind a = .sets n)) "SET of another variable than the written one" <| need (P n && gaveAt T s a y.2.1 y.2.2 e n x) "SET: the value that was read is not the written one, or its conversion is not covered" (.ok (s, p', r', []))
 
 def declareStep (ns : List String) (type : Option Ty) (l : Core.Conv) (value : Option Expr) (s : Seen) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
   let u ← orElse "DECLARE without a type and a value" (type.or (value.map (·.type)))
   let r' ← gaveAll T s a u l (startValue u value) ns r
-  need (decide (kind a = .declares ns.length) && !ns.isEmpty && decide ns.Nodup && ns.all fun n => P n && !(s.vars.map (·.1)).contains n) "DECLARE of a name that is already visible"
+  need (decide (kind a = .declares ns (type.map (·, l)))) "DECLARE of other names, or of another type, than the written ones" <| need (!ns.isEmpty && decide ns.Nodup && ns.all fun n => P n && !(s.vars.map (·.1)).contains n) "DECLARE of a name that is already visible"
     (.ok ({ s with vars := (ns.map fun n => (n, u, l)).reverse ++ s.vars }, p', r', []))
 
 def fieldsStep (ns : List String) (e : Expr) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
@@ -397,20 +408,37 @@ def raiseStep (s : Seen) (p : Flow α) (r : Flow (Reading α)) : Except String (
 def holdStep (go : Goer α) (n : String) (e : Expr) (c : Code) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p1) ← oneOf p
   let (x, r1) ← oneOf r
-  need (decide (kind a = .subject) && gaveAt T s a e.type .keep e n x && !(s.vars.map (·.1)).contains n && P n) "CASE x: the value that was read is not the written one, or its type is not covered" do
+  need (decide (kind a = .subject n)) "CASE x: the value was put into another variable" <| need (gaveAt T s a e.type .keep e n x && !(s.vars.map (·.1)).contains n && P n) "CASE x: the value that was read is not the written one, or its type is not covered" do
     let (s', p', r', os) ← go c { s with vars := (n, e.type, .keep) :: s.vars } b p1 r1
     need (growsB s'.vars ((n, e.type, .keep) :: s.vars)) "CASE x: a variable that ends inside it" (.ok ({ s' with vars := s.vars }, p', r', os))
 
 def functionStep (n : String) (mode : CreateMode) (temp : Bool) (d : FunDef) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
-  need (decide (kind a = .plain) && ((temp && decide (mode = .new) && (s.funs.lookup n).isNone) || (!temp && decide (mode = .replace) && !b))) "a function that is made twice, or not with OR REPLACE, or inside a transaction"
+  let κ ← plainAt (kind a)
+  let f ← orElse "a function where another statement is written" κ.function?
+  need (decide (n = f) || decide (n = functionOwn f)) "a function under another name than the written one" <| need (((temp && decide (mode = .new) && (s.funs.lookup n).isNone) || (!temp && decide (mode = .replace) && !b))) "a function that is made twice, or not with OR REPLACE, or inside a transaction"
     (.ok ({ s with funs := (n, d) :: s.funs }, p', r, [.makes n d]))
+
+/-- **Where nothing may be read.** The kind is that of the syntax tree alone.
+
+意味: 種類 `κ` の文に、何も読まなくてよいために、別に示すこと。行も列も変えない種類の文では、無い。CREATE TABLE IF NOT EXISTS では、そのテーブルが、その前に在ること。ほかの種類の文では「なし」。 -/
+def idleAt (s : Seen) (b : Bool) : StatementKind → Option (List Owed)
+  | .passes => some []
+  | .creates .keep false n => some [.stands s b n]
+  | _ => none
+
+theorem idleAt_ok {s : Seen} {b : Bool} {κ : StatementKind} {ws : List Owed} (h : idleAt s b κ = some ws) : κ = .passes ∨ ∃ n, κ = .creates .keep false n ∧ ws = [.stands s b n] := by
+  unfold idleAt at h; split at h <;> cases h
+  · exact .inl rfl
+  · exact .inr ⟨_, rfl, rfl⟩
 
 def passedStep (what name : String) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
   let ds ← commandsOf T P s a (own a r).1
-  need (decide (kind a = .plain) && !b && ds.all fun c => (c.writes ++ c.dropped).isEmpty) "a statement that changes no row, inside a transaction or read as one that changes a table"
-    (.ok (s, p', (own a r).2, .accepted what name :: if ds.isEmpty then [] else [.weighs s b ds]))
+  let κ ← plainAt (kind a)
+  let ws ← orElse "nothing was read for a statement that can change rows or columns" (idleAt s b κ)
+  need (!b && ds.all fun c => (c.writes ++ c.dropped).isEmpty) "a statement that changes no row, inside a transaction or read as one that changes a table"
+    (.ok (s, p', (own a r).2, .accepted what name :: (ws ++ if ds.isEmpty then [] else [.weighs s b ds])))
 
 /-- 意味: 繰り返しの、行わずに終わる側。`no` は、その後に何も無い、読まない場所である。 -/
 def endsAt (o : α) (q : Flow α) (r : Flow (Reading α)) : Bool := (match q with | .stmt o' .done => decide (o' = o) && decide (kind o = .silent) | _ => false) && isDone r

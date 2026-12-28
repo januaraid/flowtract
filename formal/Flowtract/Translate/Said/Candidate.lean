@@ -8,6 +8,8 @@ import Flowtract.GoogleSql.Tree.Script.Items
 `candidate` puts a `Reference.Code` together from the syntax tree of a script (`Prog Part`) and the statements that were read for its places. Nothing is proved of it and nothing rests on it: `Reference.follow` compares what it makes with the syntax tree and with
 what was read, and `Reference.follow_ok` says what follows from that. Where `candidate` puts something else together, the comparison fails.
 
+The names of variables, the type and the limits of a DECLARE and the kind of a statement with its table are not taken from the statements that were read: they stand at the places (`partKind`), and come from the syntax tree alone.
+
 What the made script leaves open, because no statement was read for it: what stands in a part that always ends with RAISE, and the body of a FOR without rounds. A RETURN is a place that does nothing: what stood behind it is already in the branches that reach it
 (`Reference.Code.trail`).
 -/
@@ -97,10 +99,6 @@ where
   digits (t : Ty) (n s : Nat) : Option GoogleSql.Core.Conv :=
     [false, true].findSome? fun b => if t.sql? = some (GoogleSql.Core.TypeLimit.digits b).type then some (.limited (.digits b) false n s) else none
 
-/-- 意味: 変数ごとの、値に当てはめる制限。最初に見つかったもの。 -/
-def limitsIn (r : Flow (Reading Part)) : List (String × GoogleSql.Core.Conv) :=
-  r.every.filterMap fun x => (putsOf x.stmt).bind fun y => (limitOf y.2.2).map fun l => (y.1, l.1)
-
 /-- 意味: 検査（ASSERT）でないこと。 -/
 def changes : Command → Bool
   | .assert _ => false
@@ -120,27 +118,27 @@ def queryAt (qs : Part → Option Fact) (a : Part) : Except String Stmt := match
   | some (.query q) => .ok q
   | _ => .error "FOR: the query is not known"
 
-/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせと、作られる関数。`limits` は、変数の制限。 -/
-def pieces (table : String → String) (qs : Part → Option Fact) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
+/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせと、作られる関数。 -/
+def pieces (table : String → String) (qs : Part → Option Fact) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
   | .done, ps, r => .ok (ps, r)
   | .raise _ p, ps, r => match r with
-    | .raise _ r => pieces table qs limits p (.code (.raise none) :: ps) r
+    | .raise _ r => pieces table qs p (.code (.raise none) :: ps) r
     | _ => .error "no RAISE was read where one is written"
   | .ifs _ _ _ yes no p, ps, r => match r with
     | .ifs x _ _ u v r => do
-      let c ← if shutB u then .ok (.raise none) else (pieces table qs limits yes [] u).map fun y => joinPieces y.1
-      let d ← if shutB v then .ok (.raise none) else (pieces table qs limits no [] v).map fun y => joinPieces y.1
-      pieces table qs limits p (branchPiece (.ifs x.cond c d) ps) r
+      let c ← if shutB u then .ok (.raise none) else (pieces table qs yes [] u).map fun y => joinPieces y.1
+      let d ← if shutB v then .ok (.raise none) else (pieces table qs no [] v).map fun y => joinPieces y.1
+      pieces table qs p (branchPiece (.ifs x.cond c d) ps) r
     | _ => .error "no branch was read where one is written"
   | .guarded b _ _ p, ps, r => match r with
     | .guarded u _ _ r => do
-      let c ← (pieces table qs limits b [] u).map fun y => joinPieces y.1
-      pieces table qs limits p (.code (.guarded c (.raise none)) :: ps) r
+      let c ← (pieces table qs b [] u).map fun y => joinPieces y.1
+      pieces table qs p (.code (.guarded c (.raise none)) :: ps) r
     | _ => .error "no handler was read where one is written"
   | .each rows b p, ps, r => do
     let round (_ : Part) (r : Flow (Reading Part)) : Except String (Code × Flow (Reading Part)) := do
       let (_, r) ← oneOf r
-      let y ← pieces table qs limits b [] r
+      let y ← pieces table qs b [] r
       .ok (joinPieces y.1, y.2)
     match rows with
     | [] => .error "a FOR without a row"
@@ -149,37 +147,38 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
       let r ← more.foldlM (fun r a => (round a r).map (·.2)) r
       let q ← queryAt qs a
       let name := match a.shape with | .row n .. => table n | _ => ""
-      pieces table qs limits p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
+      pieces table qs p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
   | .loop k d a b p, ps, r => do
-    let (c, r) ← pieces table qs limits a [] r
+    let (c, r) ← pieces table qs a [] r
     match r with
     | .ifs x _ _ u v r => do
-      let e ← if k = 0 then .ok .skip else (pieces table qs limits b [] (if d.want then v else u)).map fun y => joinPieces y.1
+      let e ← if k = 0 then .ok .skip else (pieces table qs b [] (if d.want then v else u)).map fun y => joinPieces y.1
       let code : Code := if !d.want then .whilst x.cond e
         else if d.out.shape matches .leave then .loop (.seq (joinPieces c) (.seq (.ifs x.cond .leave .skip) e))
         else .repeats (joinPieces c) x.cond
-      pieces table qs limits p (.code code :: ps) r
+      pieces table qs p (.code code :: ps) r
     | _ => .error "no condition was read where a loop is written"
   | .stmt a p, ps, r => do
     let one : Except String (Reading Part × Flow (Reading Part)) := oneOf r
-    let on (c : Piece) (r : Flow (Reading Part)) := pieces table qs limits p (c :: ps) r
+    let on (c : Piece) (r : Flow (Reading Part)) := pieces table qs p (c :: ps) r
     match a.shape with
     | .leave | .region => on (.code .skip) r
     | .close ns => match (if ns.isEmpty then none else closePieces (ns.map table) [] ps) with
-      | some ps' => pieces table qs limits p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
+      | some ps' => pieces table qs p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
       | none => on (.code .skip) r
-    | .declare names type value => do
+    | .declare names _ value => do
       let ns := names.map table
       let (x, _) ← one
-      let (n, u, e) ← orElse "DECLARE: what was read gives a variable no value" (putsOf x.stmt)
-      let l := (limits.lookup n).getD .keep
+      let (_, _, e) ← orElse "DECLARE: what was read gives a variable no value" (putsOf x.stmt)
+      let τ : Option (Ty × GoogleSql.Core.Conv) := match a.kind with | .declares τ => τ | _ => none
+      let l := (τ.map (·.2)).getD .keep
       let e := match limitOf e with | some (_, e) => e | none => e
       let r ← ns.foldlM (fun r _ => (oneOf r).map (·.2)) r
-      on (.declared ns (.declare ns (type.map fun _ => u) l (value.map fun _ => e))) r
-    | .set .. => do
+      on (.declared ns (.declare ns (τ.map (·.1)) l (value.map fun _ => e))) r
+    | .set name _ => do
       let (x, r) ← one
-      let (n, _, e) ← orElse "SET: what was read gives a variable no value" (putsOf x.stmt)
-      on (.code (.set n (match limitOf e with | some (_, e) => e | none => e))) r
+      let (_, _, e) ← orElse "SET: what was read gives a variable no value" (putsOf x.stmt)
+      on (.code (.set (table name) (match limitOf e with | some (_, e) => e | none => e))) r
     | .fields names _ => do
       let ns := names.map table
       let (x, r) ← one
@@ -189,10 +188,10 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
         | none, some (e, _, _) => on (.code (.fields ns e)) r
         | none, none => .error "SET of several variables, in a form that is not covered"
       | _ => .error "SET of several variables: no assignment was read"
-    | .subject _ => do
+    | .subject v => do
       let (x, r) ← one
-      let (n, _, e) ← orElse "CASE x: what was read gives a variable no value" (putsOf x.stmt)
-      on (.subject n e) r
+      let (_, _, e) ← orElse "CASE x: what was read gives a variable no value" (putsOf x.stmt)
+      on (.subject (table (caseName v.1)) e) r
     | .statement _ | .change => do
       let xs := (own a r).1
       let r := (own a r).2
@@ -205,7 +204,7 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
       on (.code (.each (table name) (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
     | .transaction true _ => on .begins r
     | .transaction false none => match commitPieces [] ps with
-      | some ps => pieces table qs limits p ps r
+      | some ps => pieces table qs p ps r
       | none => .error "COMMIT without BEGIN TRANSACTION"
     | .transaction false (some _) => .error "ROLLBACK"
     | .routine _ => match qs a with
@@ -222,7 +221,7 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
 
 /-- 意味: 書かれたスクリプト全体を組み立てたもの。 -/
 def candidate (table : String → String) (qs : Part → Option Fact) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
-  let (ps, r') ← pieces table qs (limitsIn r) p [] r
+  let (ps, r') ← pieces table qs p [] r
   match r' with
   | .done => .ok (joinPieces ps)
   | _ => .error "statements that were read for no place"

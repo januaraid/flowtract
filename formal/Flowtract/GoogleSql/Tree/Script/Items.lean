@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Script.Flag
+import Flowtract.GoogleSql.Tree.Script.StatementKind
 import Flowtract.GoogleSql.Tree.Script.Loops
 import Flowtract.GoogleSql.Tree.Script.Dynamic
 import Flowtract.GoogleSql.Core.Contract
@@ -206,14 +207,15 @@ inductive Shape where
   | region
 
 /-- 意味: 構文木から取り出した部分 1 つ。`span` は、文の全体の場所。条件では、IF、ELSEIF、WHEN の語から条件の式の終わりまで。
-`away` は、手続きの本体の文で、その場所が、手続きを作る文の中にあること。 -/
+`away` は、手続きの本体の文で、その場所が、手続きを作る文の中にあること。`kind` は、テーブルか関数についての文と DECLARE が何の文か（`statementKind`）。ほかの部分では、空の `other`。 -/
 structure Part where
   shape : Shape
   span : Nat × Nat
   away : Bool
+  kind : StatementKind := .other ""
 
 /-- 意味: 文 1 つだけのスクリプト。 -/
-def onePart (s : Shape) (span : Nat × Nat) (away : Bool := false) : Control.Prog Part := .stmt ⟨s, span, away⟩ .done
+def onePart (s : Shape) (span : Nat × Nat) (away : Bool := false) (kind : StatementKind := .other "") : Control.Prog Part := .stmt { shape := s, span, away, kind } .done
 
 /-- 意味: 文の並び `p` が、外側の分岐でない所で宣言する変数の名前。 -/
 def declaredBy : Control.Prog Part → List String
@@ -280,8 +282,8 @@ def bodyOf (m : Msg) (field : String) : V (List Val) :=
 意味: 文の並びの、最初の文の始まりから最後の文の終わりまで。 -/
 def regionOf (vs : List Val) (away : Bool) : V Part :=
   match vs.head?, vs.getLast? with
-  | some (.msg a), some (.msg b) => do .ok ⟨.region, ((← spanIn 8 a).1, (← spanIn 8 b).2), away⟩
-  | _, _ => .ok ⟨.region, (0, 0), away⟩
+  | some (.msg a), some (.msg b) => do .ok ⟨.region, ((← spanIn 8 a).1, (← spanIn 8 b).2), away, .other ""⟩
+  | _, _ => .ok ⟨.region, (0, 0), away, .other ""⟩
 
 /-- 意味: 文の並び `p` に、RETURN があること。繰り返しの中では、RETURN を断るので、見ない。 -/
 def returnsIn : Control.Prog Part → Bool
@@ -364,8 +366,8 @@ def ladder (read : Bool → Msg → V (Control.Prog Part)) (last away : Bool) (s
     let value ← spanIn 8 c.condition
     let y ← regionOf c.body away
     let x ← both (listFlow read last c.body) (ladder read last away subject els cs)
-    .ok (.ifs ⟨.test subject value, (start.1, value.2), away⟩ y x.2.2 x.1 x.2.1 .done,
-      ⟨.region, (start.1, max value.2 (max y.span.2 x.2.2.span.2)), away⟩)
+    .ok (.ifs ⟨.test subject value, (start.1, value.2), away, .other ""⟩ y x.2.2 x.1 x.2.1 .done,
+      ⟨.region, (start.1, max value.2 (max y.span.2 x.2.2.span.2)), away, .other ""⟩)
 
 /-- 意味: 節 `m` の項目 `list` の中の、項目 `clauses` の並び。項目が無ければ、空。 -/
 def clausesIn (m : Msg) (list clauses : String) : List Val := ((oneMsg m list).bind (·.get? clauses)).getD []
@@ -511,7 +513,7 @@ def procedureOf : Val → V (List Procedure)
 def writtenLimit : Nat := 500
 
 /-- 意味: 対応する文字列の無い、何もしない部分。 -/
-def noPart : Part := ⟨.close [], (0, 0), false⟩
+def noPart : Part := { shape := .close [], span := (0, 0), away := false }
 
 /-- 意味: 節 `m` に、`names` のほかの項目が無いこと。偽の印は数えない。 -/
 def onlyFields (names : List String) (m : Msg) : Bool :=
@@ -770,21 +772,21 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
       | "ast_while_statement_node", some c, _, _, _ => do
         let start ← spanOf 16 z
         let v ← spanIn 8 c
-        .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, false, noPart, noPart⟩ .done (← all body) .done)
+        .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away, .other ""⟩, false, noPart, noPart⟩ .done (← all body) .done)
       | "ast_while_statement_node", none, _, _, _ =>
         (match exitIn body with
         | none => refuse (.value "script" "LOOP" "no statement IF … THEN BREAK; END IF; of its own" "exactly one, among the statements of the loop itself")
         | some (before, (y, c, b), after) => do
           let start ← spanOf 16 y
           let v ← spanIn 8 c
-          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, true, ⟨.leave, ← spanOf 16 b, away⟩, noPart⟩ (← all before) (← all after) .done))
+          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away, .other ""⟩, true, ⟨.leave, ← spanOf 16 b, away, .other ""⟩, noPart⟩ (← all before) (← all after) .done))
       | "ast_repeat_statement_node", _, some u, _, _ =>
         (match oneMsg u "condition" with
         | none => refuse (.inconsistent u.type "no condition")
         | some c => do
           let start ← spanOf 16 u
           let v ← spanIn 8 c
-          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away⟩, true, noPart, noPart⟩ (← all body) .done .done))
+          .ok (.loop 0 ⟨⟨.turn v, (start.1, v.2), away, .other ""⟩, true, noPart, noPart⟩ (← all body) .done .done))
       | "ast_for_in_statement_node", _, _, some x, some q =>
         (match constantRows q with
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
@@ -795,7 +797,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
           let name ← identifier x
           let start ← spanOf 16 z
           let stop ← spanOf 16 q
-          .ok (.each (rows.zipIdx.map fun (fields, k) => ⟨.row name fields stop k rows.length, (start.1, stop.2), away⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
+          .ok (.each (rows.zipIdx.map fun (fields, k) => ⟨.row name fields stop k rows.length, (start.1, stop.2), away, .other ""⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
       | _, _, _, _, _ => refuse (.inconsistent z.type "a loop of an unknown form")
 
 mutual
@@ -885,8 +887,8 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | none => .ok (← ladder (statementFlow n w) last w.away none (clausesIn y "else_list" "statement_list") cs).1
         | some e => do
           let v ← spanIn 8 e
-          .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
-      else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)
+          .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away, .other ""⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
+      else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away, .other ""⟩ .done)
       else if b = "ast_return_statement_node" then
         if w.away then refuse (.value "script" "RETURN" "in a procedure that the script calls; the documentation does not say whether it ends the procedure or the whole script"
           "the procedure without it: leave it out where it is the last statement that is run there, and otherwise put IF around the statements that it would skip")
@@ -894,7 +896,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         else refuse (.value "script" "RETURN" "in a loop or in a handler" "RETURN outside loops and handlers, or IF around the statements that are not to be run")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
-        .ok (onePart (.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value"))) (← spanOf 16 y) w.away)
+        .ok (onePart (.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value"))) (← spanOf 16 y) w.away (declaredKind y))
       else if b = "ast_single_assignment_node" then
         match oneMsg y "variable", oneMsg y "expression" with
         | some v, some e => do .ok (onePart (.set (← identifier v) (← spanIn 8 e)) (← spanOf 16 y) w.away)
@@ -950,8 +952,8 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         if ':' ∈ name.toList || (Analyzer.nameParts? name).isNone then
           refuse (.value "script" "CREATE TABLE FUNCTION" ("the function " ++ name) "a table function named project.dataset.name")
         .ok (onePart (.tableFunction name (bodyNames x)) p w.away)
-      else if (functionNode x).isSome then .ok (onePart (.routine (bodyNames x)) p w.away)
-      else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
+      else if (functionNode x).isSome then .ok (onePart (.routine (bodyNames x)) p w.away (statementKind a x))
+      else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away (statementKind a x))
 
 /-- 意味: 文の並びの 1 つが、`DECLARE` であること。 -/
 def isDeclare : Val → Bool
