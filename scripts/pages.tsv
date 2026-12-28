@@ -63,6 +63,7 @@ data-definition-language	column_name_and_column_schema	2026-12-28	a496d89c21c3f0
 data-definition-language	column_option_list	2026-12-28	2d32c64d90ef2430
 data-definition-language	create_function_statement	2026-12-28	612f4d66180901ba
 data-definition-language	create_table_statement	2026-12-28	bf5d5b421062ad32
+data-definition-language	create_view_statement	2026-12-28	32fcbfe41517f850
 data-definition-language	drop_table_statement	2026-12-28	ff1afbfa4029b756
 data-definition-language	materialized_view_option_list	2026-12-28	51331e1a0a8984e1
 data-definition-language	partition_expression	2026-12-28	e3492534f48fc62d
@@ -108,7 +109,7 @@ lexical	reserved_keywords	2026-12-28	74624ab3958eb013
 managing-partitioned-tables	copying_partitions	2026-12-28	6193e860465da888
 managing-partitioned-tables	update_the_partition_expiration	2026-12-28	93388578e59dd073
 materialized-views-intro	key_characteristics	2026-12-28	68d91a54f21f9b9b
-mathematical_functions		2026-12-28	8c527666f70128dc
+mathematical_functions		2026-12-28	31bdf9ec12a87ecb
 mathematical_functions	rand	2026-12-28	36a259b5e6c56018
 multi-statement-queries		2026-12-28	ace6c22f556dcc25
 navigation_functions		2026-12-28	76e24053e0d1e222

@@ -33,6 +33,14 @@ theorem withCheck_ok {t : Ty} {vs : List (Col × Expr)} {e : Expr} {u : Unit} (h
     obtain ⟨b, -, h5⟩ := Core.Each.get (mapM_ok h3) hi
     rw [sqlType_ok h5]; rfl
 
+/-- What the check of a `WITH` at its place says. -/
+theorem withPlaced_ok {cur : Slots} {t : Ty} {vs : List (Col × Expr)} {e : Expr} {u : Unit} (h : withPlaced cur t vs e = .ok u) :
+    (vs.map (·.1.id)).Nodup ∧ (∀ c, some c ∈ cur → c.id ∉ vs.map (·.1.id)) ∧ withCheck t vs e = .ok u := by
+  simp only [withPlaced, bad_else] at h
+  obtain ⟨h1, h2⟩ := h
+  simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h1
+  exact ⟨h1.1, fun c hc => by simpa using h1.2 _ hc, h2⟩
+
 /-- **A converted `WITH` loses no result.** `E` is what the rewriting of the queries in the expression is given (`Expr.plain`), which the conversion runs before.
 
 題名: 変換が受け付けた式の `WITH` は、変数を順に計算する意味の結果を、すべて許す
@@ -53,7 +61,7 @@ theorem withExpr_read {D : Decls} {W : Withs} {O : Outer} {cur : Slots} {E : Lis
     (hv : With.Ev M x o r vs e res) : Expr.Ev M x o r (.withExpr t vs e (withBody t vs e)) res := by
   simp only [Expr.plain, Expr.conv, bind_ok] at h
   obtain ⟨_, h1, h⟩ := h
-  rcases withCheck_ok h1 with ⟨b, h2, h3⟩ | ⟨h2, hk, ht, hn⟩
+  rcases withCheck_ok (withPlaced_ok h1).2.2 with ⟨b, h2, h3⟩ | ⟨h2, hk, ht, hn⟩
   · exact withExpr_direct h2 h3 hv
   rw [h2] at h
   simp only [withQuery, Expr.plain] at h

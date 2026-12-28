@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.Reads
 import Flowtract.Words.Parts.Meta
 import Flowtract.Translate.Goes
+import Flowtract.Translate.OneStatement
 
 /-!
 # Words for a run of the statements as they were read (`Translate.Meanwhile`, `Tree.Script.Free`, `Tree.Stmt.Asked`)
@@ -61,6 +62,20 @@ reading_names Flowtract.GoogleSql.Tree.Script.Free.carry : "D" => "解析木の�
   "st" => "最初の状態", "C" => "テーブルの列", "x" => "文", "st'" => "後の状態", "C'" => "後のテーブルの列", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.Script.Free.keeps : "D" => "解析木の宣言", "W" => "文別の環境", "E" => "前からあるかの情報", "S" => "文別の内容", "A" => "期限つきテーブル", "Q" => "行の性質", "xs" => "文の並び",
   "n" => "テーブル名", "rows" => "テーブルの行", "kept" => "残る行", "gone" => "消える行", "st" => "最初の状態", "C" => "テーブルの列", "x" => "文", "st'" => "後の状態", "C'" => "後のテーブルの列", "res" => "実行の結果"
+
+/-! ## The parts of one statement -/
+
+reading_phrase mwFromOne (t : Translate.Desk) (texts : List String) (ds : List Tree.Command) : "{ds}は、ジョブの文字列{texts}から切り出したただ 1 つの文を、{t}のもとで、その解析の答えから読んだもののすべてである"
+  := Translate.FromOne t texts ds
+reading_phrase mwWhole (t : Translate.Desk) (texts : List String) (cs : List Tree.Command) :
+    "{cs}の中で、文の途中として扱う所は、どれも、ジョブの文字列{texts}から切り出した 1 つの文の中にある（読み取りの材料：{t}）"
+  note "次の文の一部とされた計算のひと続きと、その次の文は、いつも、1 つの文から読んだものの中にある。並びの最後は、次の文の一部とはされていない。" := Translate.Whole t texts cs
+reading_phrase mwSentBy (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (path : String) (texts : List String) :
+    "{texts}は、場合{b}に{n}が送るジョブの文字列で、実行の種類は{path}である（読み取りの材料：{desk}、依存先のテーブル：{tables}、増分更新で内容の変わったノード：{moved}）"
+  := Translate.SentBy desk tables moved n b path texts
+reading_names Flowtract.Translate.AsRead.one_statement : "i" => "変換の入力", "d" => "渡された変換", "rep" => "成果物の読み取り", "ds" => "型の表", "cs" => "契約の一覧", "p" => "場合", "n" => "変換したノード", "q" => "ノードの動作",
+  "E" => "文別の環境", "start" => "スクリプトの始まり", "outs" => "残すテーブル", "run" => "スクリプトの実行", "raw" => "成果物のノード", "tables" => "依存先テーブル", "path" => "実行の種類", "texts" => "ジョブの文字列の並び", "xs" => "文の並び",
+  "A" => "期限つきテーブル", "desk" => "読み取りの材料", "S" => "文別の内容", "r" => "実行の結果", "st" => "最初の状態", "C" => "テーブルの列"
 
 /-! ## Which rows can go -/
 

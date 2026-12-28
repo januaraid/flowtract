@@ -47,7 +47,7 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.GoogleSql.Tree.Examples
-import Flowtract.GoogleSql.Tree.WithRead
+import Flowtract.GoogleSql.Tree.WithColumns
 import Flowtract.GoogleSql.Core.Grounds
 import Flowtract.GoogleSql.Core.Grounds.Evaluation
 import Flowtract.GoogleSql.Core.Grounds.Values
@@ -71,6 +71,7 @@ import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
+import Flowtract.Translate.OneStatement
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Translate.Told
@@ -2099,7 +2100,7 @@ def requirements : List Entry := [
             "展開した答えに現れるテーブルは、どれも、解析した文に書かれたものである。本体がテーブルを読む関数の呼び出しは断る（readItem_tables）。",
             "答えに、展開されずに残った呼び出しか、渡していない関数の本体か、本体の中で読む変数があれば断る（expansionReasons）。渡す本体は、同じスクリプトの CREATE FUNCTION の文にあるものである（step_called）。定数と名前の書き方は、本体についても、文と同じに確かめる。",
             "引数の型がすべて書かれていて、本体に問い合わせの無い関数には、この読み方を使わない。その呼び出しは、これまでどおり、仕様の規則で本体に置き換え、書き直す前の文と照合する。"]]
-          limits := "withExpr_arguments は、引数の値の型に値の意味があること、引数の列の番号がどれも違い、行に無いこと、本体の読むものが見えることを仮定する。変換が受け付けた式がこれを満たすことを述べる定理は無い。解析器が置いた式が、BigQuery が呼び出しについて計算することと同じ意味であることと、解析器が、渡した本体を正しく展開し、文のほかの所を変えないことは、証明していない。信頼境界である。本体の中の、タイムゾーンの書かれていない定数や関数は、呼び出しの場所の既定のタイムゾーンで読む。`SAFE.` を付けた呼び出し、本体がテーブルか変数を読む関数、本体の `WITH` の問い合わせの中で引数を読む関数は、理由つきで断る。残る関数は、契約があれば、本体を読まずに契約を使い、そう述べる。本体が読まない引数の失敗は、BigQuery では見られなかったので、それによる反例は、BigQuery で再現しないことがある。"
+          limits := "withExpr_arguments は、式を置いた行が、変換がそこで見えるとした列の値をどれも持つことを仮定する。受け付けた走査の行がそうであることは証明してある（Scan.run）が、文の中のどの WITH についても一度に述べる定理は無い。引数の型と、列の番号と、読む列については、何も仮定しない。変換の確かめることから従う。解析器が置いた式が、BigQuery が呼び出しについて計算することと同じ意味であることと、解析器が、渡した本体を正しく展開し、文のほかの所を変えないことは、証明していない。信頼境界である。本体の中の、タイムゾーンの書かれていない定数や関数は、呼び出しの場所の既定のタイムゾーンで読む。`SAFE.` を付けた呼び出し、本体がテーブルか変数を読む関数、本体の `WITH` の問い合わせの中で引数を読む関数は、理由つきで断る。残る関数は、契約があれば、本体を読まずに契約を使い、そう述べる。本体が読まない引数の失敗は、BigQuery では見られなかったので、それによる反例は、BigQuery で再現しないことがある。"
           scene := some {
             who := "整数にも小数にも使う計算を、1 つの関数にまとめたデータ開発者"
             situation := "その関数の引数の型を ANY TYPE と書き、型の違う列に対して呼んでいる"
@@ -2394,7 +2395,7 @@ def requirements : List Entry := [
           outOfScope := "文を読むときの書き直し（変数、関数の本体、分岐、繰り返し、手続きの呼び出し、ROLLBACK など）が、書かれたスクリプトの実行を落とさないこと。" },
         statements := [``Flowtract.Translate.step_meanwhile, ``Flowtract.Translate.Origin.view_permitted, ``Flowtract.Translate.declared_conforms, ``Flowtract.GoogleSql.Tree.Script.Free.carry, ``Flowtract.GoogleSql.Tree.Script.Free.keeps,
           ``Flowtract.Translate.Given.goes, ``Flowtract.Translate.goes_target, ``Flowtract.Translate.Script.age_found, ``Flowtract.Translate.operationAge_found, ``Flowtract.Translate.goes_only] },
-      { title := "行が文と文の間でだけ消えるとするとき、1 つの文として扱う範囲は、書かれた SQL の文の範囲と同じである",
+      { title := "行が文と文の間でだけ消えるとするとき、文の途中として扱う所は、どれも、書かれた 1 つの SQL の文の中にある",
         description := {
           summary := "Flowtract は、書かれた 1 つの文を、いくつかの問い合わせに分けて表すことがある。その間には、行が消えうる時点を置かない。"
           scene := some {
@@ -2404,8 +2405,9 @@ def requirements : List Entry := [
           confirm := [
             { what := "1 つの文の途中とされた問い合わせと、その後の文が、送るスクリプトの同じ文から来ていること"
               how := "translate の出力の文の並びを、送るスクリプトと順に見比べる。" }]
-          notFormal := "まだ証明していない。step_meanwhile の実行も、書き加える所と同じ印（Command.isBeside）で、文の途中を見分ける。印は、文を読むときに付く。それが書かれた文の範囲と合うことを述べるには、読んだ文のそれぞれに、元の文の位置を持たせることが要る。" },
-        statements := [] },
+          technical := "途中として扱う所は、文を読むときに付ける印（Command.isBeside）で決まる。印の付いた計算のひと続きと、その次の文は、送るスクリプトから切り出したただ 1 つの文の、解析の答えから読んだものの中にある。文の最後の計算に印が付いていれば、読み取りが断るからである（Script.closed）。このことを、行が消える実行（step_meanwhile）で行う文の並びについて、渡された変換のスクリプトを送るどのノードでも述べてある。Flowtract が最初と最後に加えるキーの確認には、印が無い。"
+          limits := "「切り出した文」は、公式の解析器の構文木の位置で、送る文字列を切ったものである。その位置が正しいことは信頼する。1 つの文を分けた部分の間が、どれも途中として扱われることは述べない。それは別の条件にしてある。" },
+        statements := [``Flowtract.Translate.AsRead.one_statement] },
       { title := "マテリアライズドビューと、ほかの文も実行するビューを読む文でも、期限に達しうる行の欠けた実行が、すべて許される結果に入る",
         description := {
           summary := "ビューの作成と更新の計算でも、ビューを読む文のそれぞれでも、もとのテーブルから消えうる行が欠けていてよい。"
@@ -2432,7 +2434,7 @@ def requirements : List Entry := [
         statements := [] },
       { title := "変換が受け付けた式の WITH では、引数の列の番号がどれも違い、式の行にまだ無く、本体の読む列がどれも見える",
         description := {
-          summary := "解析器が展開した関数の呼び出しについて、引数の失敗が落ちないことの定理（withExpr_arguments）が、列について仮定することは、受け付けたどの式でも成り立つ。この定理はほかに、引数の型に、形式モデルの値の意味があることも仮定する。"
+          summary := "解析器が展開した関数の呼び出しについて、引数の失敗が落ちないことの定理（withExpr_arguments）は、引数の列が、式の行の列とも、互いとも紛れないことによる。"
           scene := some {
             who := "ANY TYPE の関数を使うデータ開発者"
             situation := "引数の計算が失敗しうる呼び出しがある"
@@ -2440,8 +2442,11 @@ def requirements : List Entry := [
           confirm := [
             { what := "展開された呼び出しの引数と、本体の読む列の対応"
               how := "translate の出力の解析木で、WITH の変数の番号と、その使い所を見比べる。" }]
-          notFormal := "まだ証明していない。解析木のどの式でも、読む列が、その場所の行にあることを述べる定理が要る。引数の型に値の意味があることも、受け付けた式で成り立つことをまだ証明していない。" },
-        statements := [] },
+          technical := [.list [
+            "引数の番号が互いに違い、式の行のどの列の番号とも違うことは、変換が、WITH を置いた場所ごとに確かめ、違わなければ断る（withPlaced）。本体の読む列は、変換が 1 つずつ探すので、番号だけでなく、名前と型まで同じ列として見える（Expr.conv_sees）。",
+            "副問い合わせとして書く WITH では、引数と結果の型に値の意味があることと、ほかの列が引数の番号を持たないことも、変換が確かめる（withCheck）。引数を式に置き換えて書く WITH では、それは要らない。"]]
+          limits := "解析器の付けた番号についての検査であり、解析器の番号の付け方は仮定しない。引数の式が読む列のうち、本体が使わない引数だけの読むものが見えることは、副問い合わせとして書く WITH でだけ従い、この定理は述べない。" },
+        statements := [``Flowtract.GoogleSql.Tree.withExpr_columns] },
       { title := "渡された変換のどのマテリアライズドビューでも、読む文に見える行は、問い合わせに許される結果を保存したものである",
         description := {
           summary := "マテリアライズドビューについての定理（answered_ev）が仮定する、出力の列の型と結果の行のことは、受け付けたどのビューでも成り立ち、検査した計画は、渡された計画と同じである。"
@@ -2489,6 +2494,18 @@ def requirements : List Entry := [
             { what := "書き並べた回の順と数"
               how := "translate の出力で、FOR の変数に入れる STRUCT の定数を上から順に見て、配列の要素と、順も数も同じであることを確かめる。" }]
           notFormal := "まだ証明していない。証明してあるのは、行の数と、1 回分ごとの変数の値である。並び全体についての証明が残っている。" },
+        statements := [] },
+      { title := "行が文と文の間でだけ消えるとするとき、書かれた 1 つの SQL の文を分けた部分の間は、どれも、文の途中として扱われる",
+        description := {
+          summary := "Flowtract が 1 つの文をいくつかの部分に分けて表しても、その部分の間に、BigQuery に無い時点は増えない。"
+          scene := some {
+            who := "期限のあるテーブルに書く文の、確認された反例を読むデータ開発者"
+            situation := "反例の実行で、1 つの文の部分と部分の間に、行が消えている"
+            wants := "その反例が、BigQuery の 1 つの文の間には起こらない実行によるものではないと分かる" }
+          confirm := [
+            { what := "反例の実行で行が消えた時点が、書かれた文と文の間であること"
+              how := "translate の出力の文の並びを、送るスクリプトと順に見比べ、行の消えた所の前後が、同じ文から来ていないことを見る。" }]
+          notFormal := "いまは成り立たない。契約の述べる行を入れる文の部分の間、文の後のキーの確認の前、テーブルを作り直す文の部分の間などは、文の途中として扱わない。そこで行が消えてもよく、消えなくてもよいので、実行が増えるだけで、許される実行が証明の対象から落ちることは無い。証明できない要件や、BigQuery では再現しない反例が、増えることがある。成り立たせるには、文を分けるすべての所で、途中の印を付け、印の付いた部分の並びについての定理を広げることが要る。" },
         statements := [] }],
     theorems := [``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.Translate.step_dropped, ``Flowtract.GoogleSql.Core.Rel.uncounted_of, ``Flowtract.GoogleSql.Core.Rel.loses_of, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",

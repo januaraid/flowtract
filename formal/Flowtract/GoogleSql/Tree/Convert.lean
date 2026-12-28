@@ -748,6 +748,12 @@ def withCheck (t : Ty) (vars : List (Col × Expr)) (result : Expr) : V Unit :=
     if !ownNumbers vars result then bad "ResolvedWithExpr" "a variable has the number of another column that is read"
     .ok ()
 
+/-- 意味: 列の並び `cur` を持つ行に置いた `WITH` の検査。変数の番号が、互いに違い、その行のどの列の番号とも違うことと、`withCheck` の言うこと。 -/
+def withPlaced (cur : Slots) (t : Ty) (vars : List (Col × Expr)) (result : Expr) : V Unit := do
+  let ids := vars.map (·.1.id)
+  if !(decide ids.Nodup && cur.all fun c => c.all fun c => !ids.contains c.id) then bad "ResolvedWithExpr" "a variable has the number of another variable or of a column of the row"
+  withCheck t vars result
+
 mutual
 
 /-- The conversions between types that have a meaning, for a diagnosis. -/
@@ -796,7 +802,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
   | .withExpr t vs a b => do
-    withCheck t vs a
+    withPlaced cur t vs a
     b.conv D W o cur
   | .subquery _ kind ps (some a) s => do
     if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
