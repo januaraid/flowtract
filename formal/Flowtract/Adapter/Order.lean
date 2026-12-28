@@ -120,16 +120,24 @@ theorem reached_sound {es : List (String × String)} {x : String} : ∀ (fuel : 
 
 /-- The order of a project, made once.
 
-意味: プロジェクトの宣言された順序。`waits` は、名前から、それが待つ相手への辺。`names` は、アサーションでない、ノードの名前、`sources` は、宣言されたソースの名前、`size` は、ノードの数。 -/
+意味: プロジェクトの宣言された順序。`waits` は、名前から、それが待つ相手への辺。`names` は、アサーションでない、ノードの名前、`sources` は、宣言されたソースの名前、`size` は、ノードの数、`tables` は、テーブルを作って残すノードの名前。 -/
 structure Order where
   waits : Std.HashMap String (List String)
   names : Std.HashSet String
   sources : Std.HashSet String
   size : Nat
+  tables : Std.HashSet String
+
+/-- 意味: ノードが、自分の名前のテーブルを作って残すこと。操作では、出力を宣言していること。残すことは、変換が確かめる（`Translate.leftFault?`）。 -/
+def RawNode.leavesTable (n : RawNode) : Bool :=
+  match n.kind with
+  | .table | .incremental => true
+  | .operation => n.relation != ""
+  | _ => false
 
 /-- 意味: ノードと、宣言されたソースの名前から作る、プロジェクトの順序。 -/
 def Order.of (nodes : List RawNode) (sources : List String) : Order :=
-  ⟨edges (orderEdges nodes), Std.HashSet.ofList ((nodes.filter fun n => n.kind != .other "assertion").map (·.name)), Std.HashSet.ofList sources, nodes.length⟩
+  ⟨edges (orderEdges nodes), Std.HashSet.ofList ((nodes.filter fun n => n.kind != .other "assertion").map (·.name)), Std.HashSet.ofList sources, nodes.length, Std.HashSet.ofList ((nodes.filter (·.leavesTable)).map (·.name))⟩
 
 /-- 意味: `x` が始まる前に、必ず終わっているもの。 -/
 def Order.before (o : Order) (x : String) : Std.HashSet String := reached o.waits (o.size + 1) [x] {}
@@ -201,7 +209,8 @@ def RawNode.impliedBy (o : Order) (n : RawNode) : List String :=
 
 /-- 意味: ノードの依存先に、`RawNode.impliedBy` のものを加えたもの。加えたものは `implied` に残す。 -/
 def RawNode.completed (o : Order) (n : RawNode) : RawNode :=
-  { n with declaredDeps := n.declaredDeps ++ n.impliedBy o, implied := n.impliedBy o }
+  let deps := n.declaredDeps ++ n.impliedBy o
+  { n with declaredDeps := deps, implied := n.impliedBy o, standing := deps.filter o.tables.contains }
 
 /-- 意味: どのノードの依存先にも、宣言されていなくても順序の決まっているものを加えたもの。 -/
 def impliedNodes (sources : List String) (nodes : List RawNode) : List RawNode :=
@@ -275,8 +284,32 @@ theorem implied_order {sources : List String} {nodes : List RawNode} {a b : Stri
     · exact .inr ih
 
 theorem implied_from {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ impliedNodes sources nodes) :
-    ∃ n0 ∈ nodes, ∃ deps more, n = { n0 with declaredDeps := deps, implied := more } := by
+    ∃ n0 ∈ nodes, ∃ deps more left, n = { n0 with declaredDeps := deps, implied := more, standing := left } := by
   obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
-  exact ⟨n0, h0, _, _, rfl⟩
+  exact ⟨n0, h0, _, _, _, rfl⟩
+
+/-- 題名: ノードが始まるときに必ず在るとするテーブルは、宣言された依存をたどって必ず先に終わる、テーブルを作って残すノードのものである
+
+**CREATE TABLE IF NOT EXISTS is passed over only for a table that is there.** A view, and a table whose maker has no order with the node, are never among them.
+
+述べていないこと: 先に終わったノードの後で、ほかの誰かがテーブルを消さないこと（外部で確認する前提に挙げる）。
+
+変数:
+* `sources` — 宣言されたソース
+* `nodes` — 成果物から読み取ったノード
+* `n` — 依存先を加えた後のノード
+* `t` — 必ず在るとするテーブル
+* `m` — それを作るノード -/
+theorem standing_sound {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ impliedNodes sources nodes) (hk : supportedNodeKind n.kind = true) {t : String}
+    (ht : t ∈ n.standing) : ∃ m ∈ nodes, m.name = t ∧ m.leavesTable = true ∧ (Earlier (orderEdges nodes) t n.name ∨ t ∈ sources) := by
+  have him := @implied_sound sources nodes n hn
+  obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 ht
+  simp only [Order.of, Std.HashSet.contains_ofList, List.contains_iff_mem, List.mem_map, List.mem_filter] at h2
+  obtain ⟨m, ⟨hm, hl⟩, rfl⟩ := h2
+  refine ⟨m, hm, rfl, hl, ?_⟩
+  rcases List.mem_append.1 h1 with h1 | h1
+  · exact .inl (.dep (List.mem_flatMap.2 ⟨n0, List.mem_filter.2 ⟨h0, by rw [show supportedNodeKind n0.kind = true from hk]; rfl⟩, List.mem_map.2 ⟨_, List.mem_append_left _ h1, rfl⟩⟩))
+  · exact him h1
 
 end Flowtract.Adapter
