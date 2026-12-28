@@ -1055,6 +1055,7 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 
 * `fits` — ノードどうしを比べる検査を、変換した処理の並び `cs` とともに通っている。渡されたノードの処理は、`cs` のもの、木は、`done` のものである。マテリアライズドビュー
   のための検査（`cachedFault?`）も通っている
+* `told` — 閉包のノードについての読み取りの警告は、そのままか、文から分かることに合わせた（`filterSettled`）ものが、渡された変換にある
 * `taken` — LIKE、COPY、CLONE の、パイプラインの外の元についての前提が、渡された前提に載っている
 * `opened` — 入力テーブルがパーティションの条件を求めないことについての前提が、渡された前提に載っている
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
@@ -1069,6 +1070,8 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
   fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
     cachedFault? (f.static.sources.map (·.table)) done cs = none ∧ d.trees = done.map (fun e => (e.raw.name, e.source)) ∧ d.inputs ⊆ f.static.sources
+  told : ∀ w ∈ f.static.report.reading.warnings, w.node ∈ f.static.tr.closure → w.code ≠ "disabled_table_is_input" →
+    w ∈ d.warnings ∨ ∀ v, filterSettled done w = some v → v.placed f.static.tr.closure ∈ d.warnings
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
@@ -1165,7 +1168,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           let ⟨x, hx, h⟩ := hN k e hk
                           ⟨x, hx, h.1⟩
                         refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames,
-                          (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hx))))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
+                          (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hw hc hc' => assembled_told (sha := sha) (i := i) (cs := cs) hw hc hc', fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hx))))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
                           fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_, fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn

@@ -1867,18 +1867,41 @@ def Done.copies (x : Done) (t : String) : Bool := x.assumed.any fun s => s.1 == 
 def Done.filters (x d : Done) (t : String) : Bool :=
   if x.copies d.raw.name then x.source.onlyCopies t else x.source.pruned t d.raw.filterOn
 
+/-- 意味: ノード `n` のテーブルの、モデルの中での名前のすべて。 -/
+def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql.Core.refreshOf n]
+
+/-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each).
+
+意味: `ds` の論理ビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
+  ds.foldl (fun vs x => match x.raw.kind, x.source with
+    | .view, .single _ s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+        vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
+    | _, _ => vs) []
+
+/-- 意味: `ds` の論理ビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
+def viewPasses (d : Done) (ds : List Done) : List (String × List String) :=
+  ds.foldl (fun vs x => match x.raw.kind, x.source with
+    | .view, .single _ s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
+        vs.all fun v => s.scan.pruned v.1 none [] || v.2.any fun c => s.scan.pruned v.1 (some c) [o.2.id]).map (·.1.toLower)) :: vs
+    | _, _ => vs) []
+
+/-- 意味: ノード `x` のどの文も、ビュー `v` を、`passes` が挙げるその列のどれかで絞って読むこと。 -/
+def Done.narrows (passes : List (String × List String)) (x : Done) (v : String) : Bool :=
+  (passes.lookup v).any fun cs => x.visits.all fun a => a.1 != v || cs.any fun c => a.2.sure [] v (some c)
+
 /-- 意味: `d` のテーブルが要求する絞り込みをしていないノードの一覧 `out` に、次のノード `x` を加えたもの。`x` が、`d` のテーブルを分割の列で絞ってだけ読むか、元にする
-文のほかでは読まず、`out` のノードを読まなければ、変えない。`d` のテーブルを元にするノードでは、絞った読み取りも、ほかの読み取りに数える。
+文のほかでは読まず、`out` のノードを、読まないか、絞ってだけ読むビューとして読めば（`Done.narrows`）、変えない。`d` のテーブルを元にするノードでは、絞った読み取りも、ほかの読み取りに数える。
 `d` のテーブルの過去の版を読むノードは、いつも加える。 -/
-def addUnfiltered (d : Done) (out : List String) (x : Done) : List String :=
+def addUnfiltered (d : Done) (passes : List (String × List String)) (out : List String) (x : Done) : List String :=
   if x.raw.name = d.raw.name ∨
-      ([d.raw.name, GoogleSql.Core.after d.raw.name, GoogleSql.Core.refreshOf d.raw.name].all (x.filters d) ∧
-        out.all (x.source.pruned · none) ∧ x.tables.all fun t => GoogleSql.Tree.current t.table = t.table ∨ GoogleSql.Tree.current t.table ≠ d.raw.name) then out
+      ((statesOf d.raw.name).all (x.filters d) ∧
+        (out.all fun v => x.source.pruned v none || x.narrows passes v) ∧ x.tables.all fun t => GoogleSql.Tree.current t.table = t.table ∨ GoogleSql.Tree.current t.table ≠ d.raw.name) then out
   else out ++ [x.raw.name]
 
 /-- 意味: ノード `d` のテーブルが要求する絞り込みを、していると分からないノードの名前。`ds` は、依存先が先に並ぶ、変換したすべてのノード。
-絞らずに読むビューがあれば、そのビューを読むノードも、ここに入る。ビューの外側の条件は、見ない。 -/
-def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d) []
+絞らずに読むビューも、ここに入る。そのビューを読むノードは、ビューの渡す分割の列を絞っていると分かれば、入らない。 -/
+def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d (viewPasses d ds)) []
 
 /-- 意味: `d` のテーブルの、分割の列を名指す句。分割の列が分からなければ空。 -/
 def columnText (d : Done) : String := match d.raw.filterOn with
@@ -1897,19 +1920,31 @@ def Done.isView (x : Done) : Bool := match x.source with
   | .single v _ => v
   | _ => false
 
-/-- 意味: `d` のテーブルを、直接に、または絞らずに読むビュー `views` を通して読むか変える、ノード `x` の文のうち、絞っていると分からない（`GoogleSql.Tree.Command.sure`）ものを名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
-def Done.unsettled (vs : List (String × Option (List String))) (views : List String) (x d : Done) : List String :=
-  let mine := x.visits.filter fun a => GoogleSql.Tree.current a.1 == d.raw.name || views.contains a.1
-  mine.zipIdx.filterMap fun a => if a.1.1 == d.raw.name && a.1.2.sure vs a.1.1 d.raw.filterOn then none else
-    some ("statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change it, " ++ a.1.2.kindText ++
-      (if views.contains a.1.1 then ", through the view " ++ a.1.1 else if a.1.1 == d.raw.name then "" else ", an earlier state of it"))
+/-- 意味: `d` のテーブルを絞らずに読む論理ビューの名前。`ds` は、変換したすべてのノード。 -/
+def openViews (ds : List Done) (d : Done) : List String := (ds.filter fun v => v.isView && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
+
+/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルかその過去の版を、またはそれを絞らずに読むビューを、絞っていると分からない（`GoogleSql.Tree.Command.sure`）形で読むか変えること。 -/
+def leftOpen (ds : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
+  GoogleSql.Tree.current a.1 == d.raw.name && !(a.1 == d.raw.name && a.2.sure (viewColumns ds) a.1 d.raw.filterOn) ||
+    (openViews ds d).contains a.1 && !((viewPasses d ds).lookup a.1).any fun cs => cs.any fun c => a.2.sure [] a.1 (some c)
+
+/-- 意味: 文の一覧 `visits` のうち、`on` のテーブルを読むか変えるものに、その何番目の文かと、全部の数を付けたもの。1 つの文が、そのようなテーブルを 2 つ挙げても、1 つと数える。 -/
+def countedOn (on : String → Bool) (visits : List (String × GoogleSql.Tree.Command)) : List (String × String × GoogleSql.Tree.Command) :=
+  let mine := visits.filter (on ·.1)
+  let first (a : String × GoogleSql.Tree.Command) : Bool := a.2.mentions.eraseDups.find? on == some a.1
+  mine.zipIdx.map fun a => ("statement " ++ toString ((mine.take (a.2 + 1)).countP first) ++ " of " ++ toString (mine.countP first), a.1)
+
+/-- 意味: `d` のテーブルを、直接に、または絞らずに読むビューを通して読むか変える、ノード `x` の文のうち、絞っていると分からないもの（`leftOpen`）を名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
+def Done.unsettled (ds : List Done) (x d : Done) : List String :=
+  ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.visits).filter fun a => leftOpen ds d a.2).map fun a =>
+    a.1 ++ " that read or change it, " ++ a.2.2.kindText ++
+      (if (openViews ds d).contains a.2.1 then ", through the view " ++ a.2.1 else if a.2.1 == d.raw.name then "" else ", an earlier state of it")
 
 /-- The general sentence of the setting does not say where to look, so the subject of the premise does.
 
 意味: 絞っていると分からない文を、ノード `xs` ごとに名指す句。`ds` は、変換したすべてのノード。無ければ空。 -/
 def unsettledText (ds : List Done) (d : Done) (xs : List Done) : String :=
-  let views := (ds.filter fun v => v.isView && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
-  if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled (viewColumns ds) views d with
+  if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled ds d with
     | [] => "every statement has a filter by itself, but what they do together, as Flowtract converts it, was not recognised"
     | ts => ", ".intercalate ts) ++ ")"
 
@@ -1923,7 +1958,7 @@ def filterSettled (ds : List Done) (w : Adapter.Warning) : Option Adapter.Warnin
   | some d =>
     let named (w : Adapter.Warning) (xs : List Done) := { w with subject := w.subject ++ columnText d ++ unsettledText ds d xs }
     if w.confirm = Adapter.filterPremise then
-      let xs := ds.filter fun x => (unfiltered d ds).contains x.raw.name || x.raw.name == d.raw.name && !(x.unsettled (viewColumns ds) [] d).isEmpty
+      let xs := ds.filter fun x => (unfiltered d ds).contains x.raw.name || x.raw.name == d.raw.name && !(x.unsettled ds d).isEmpty
       some (named (if xs.isEmpty then { w with confirm := Adapter.filterOutside } else w) xs)
     else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some (named w (ds.filter (·.raw.name == w.node)))
 
@@ -1959,12 +1994,12 @@ theorem filterSettled_none {ds : List Done} {w : Adapter.Warning} (h : filterSet
 * `x` — その 1 つ。例: `p.mart.daily` -/
 theorem pruned_of_filtered {d : Done} {ds : List Done} {x : Done} (hx : x ∈ ds) (hn : x.raw.name ≠ d.raw.name) (h : x.raw.name ∉ unfiltered d ds) :
     x.source.pruned d.raw.name d.raw.filterOn = true ∨ x.source.onlyCopies d.raw.name = true := by
-  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d) out := by
+  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d (viewPasses d ds)) out := by
     intro l
     induction l with
     | nil => exact fun _ h => h
     | cons y l ih => exact fun out h => ih _ (by unfold addUnfiltered; split; exact h; exact List.mem_append_left _ h)
-  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d) out →
+  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d (viewPasses d ds)) out →
       x.source.pruned d.raw.name d.raw.filterOn = true ∨ x.source.onlyCopies d.raw.name = true := by
     intro l
     induction l with
@@ -3372,15 +3407,21 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
+/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルの要求する絞り込みを、していないこと。テーブルを直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
+ビューの中の絞らない読み取りのどれか（`viewReads`）の、分割の列を絞らないこと。 -/
+def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
+  a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn ||
+    ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
+
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
-or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view may leave the condition to its reader. A node may also make its own table and then read or change it.
+or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
 
 意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
-    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
-      let mine := x.visits.filter fun a => a.1 == d.raw.name
-      let which := (mine.zipIdx.find? fun a => a.1.2.unfiltered d.raw.name d.raw.filterOn).map fun a => "statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change " ++ d.raw.name ++ ", " ++ a.1.2.kindText ++ ","
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
+      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
+        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else ", through the view " ++ a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")

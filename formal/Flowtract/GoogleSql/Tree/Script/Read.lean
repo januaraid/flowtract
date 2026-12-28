@@ -4363,15 +4363,15 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
 cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
 key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
-On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants; each of them had an INSERT clause. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. So a filter in
-ON counts only where the rows of the source come from tables, whatever the clauses, and ON FALSE only where the source reads some table.
+On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants; each of them had an INSERT clause. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. With a row of constants
+and no INSERT clause a filter in ON, in WHEN MATCHED and in WHEN NOT MATCHED BY SOURCE was accepted (2026-12-28, once each). So a filter in ON beside an INSERT counts only where the rows of the source come from tables, and ON FALSE only where the source reads some table.
 On the same day a MERGE that has both an INSERT clause and WHEN NOT MATCHED BY SOURCE was refused wherever its filters stood, unless ON was FALSE; and in the condition of WHEN NOT MATCHED BY SOURCE the
 conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again unless ON was FALSE.
 
 A condition that is FALSE needs no filter, also `WHEN MATCHED AND FALSE` and `WHEN NOT MATCHED BY SOURCE AND FALSE` beside an ON without one (2026-12-28, once each).
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。どの条件も、FALSE（`Expr.isNever`）なら、絞らなくてよい。UPDATE と DELETE では、条件が絞る。
-MERGE では、次のどちらかのとき。INSERT の句が無く、どの句も自分の条件が絞る。または、`ON` が絞っていて、ソースの行がどれもテーブルの行から作られる（`Scan.tableColumns`）か、ソースがテーブルを読み、`ON FALSE` であり、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞る。`ON FALSE` でなければ、
+MERGE では、次のどちらかのとき。INSERT の句が無く、どの句も自分の条件が絞る。または、`ON` が絞っているか、ソースがテーブルを読み、`ON FALSE` であり、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞る。`ON FALSE` でなければ、
 その句の条件に数えるのは、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持たないもの（`Expr.nullTests`）だけで、`WHEN NOT MATCHED [BY TARGET]` の句があるのは、`WHEN NOT MATCHED BY SOURCE` の句が無く、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
 `ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
@@ -4387,7 +4387,7 @@ def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key :
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
     let tables := s.mentions.any fun n => !Core.isVariable n && vs.lookup (current n) != some none
     let own (c : Clause) := c.cond.isNever || on_ (never || c.side matches .both) c.cond
-    (cs.all fun c => !(c.side matches .source) && own c) || (if never then tables else by_ on && (s.tableColumns vs []).isSome) && cs.all fun c => match c.side with
+    (cs.all fun c => !(c.side matches .source) && own c) || (if never then tables else by_ on) && cs.all fun c => match c.side with
       | .both => true
       | .source => never || !(cs.any fun c => c.side matches .target) && (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => own c
@@ -4460,39 +4460,47 @@ def Dml.unfiltered (t : Target) (key : Option String) (d : Dml) : Bool :=
       cs.any fun c => c.side = .target && (t.lacks key c.cond || !on.isNever && c.cond.nullOnly (t.splits key))
   | .insert _ | .truncate => false
 
-/-- 意味: 行を変える文が、式とソースの行の中で、名前 `n` のテーブルを、列 `key` で絞らずに読むところ（`Scan.openReads`）。 -/
-def Dml.openReads (n : String) (key : Option String) : Dml → List OpenRead
+/-- 意味: 行を変える文が、式とソースの行の中で、名前 `n` のテーブルを、名前（小文字）が `keys` の列で絞らずに読むところ（`Scan.openReads`）。 -/
+def Dml.openReads (n : String) (keys : Option (List String)) : Dml → List OpenRead
   | .truncate => []
-  | .insert ss => ss.flatMap fun s => s.1.openReads n key [] ++ Expr.allOpen n key [] s.2
-  | .update e sets => Expr.allOpen n key [] (e :: sets.filterMap id)
-  | .delete e => e.openReads n key []
-  | .merge s e cs => s.openReads n key [] ++ Expr.allOpen n key [] (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
+  | .insert ss => ss.flatMap fun s => s.1.openReads n keys [] ++ Expr.allOpen n keys [] s.2
+  | .update e sets => Expr.allOpen n keys [] (e :: sets.filterMap id)
+  | .delete e => e.openReads n keys []
+  | .merge s e cs => s.openReads n keys [] ++ Expr.allOpen n keys [] (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
+
+/-- 意味: 文が、名前 `n` のテーブルかビューを、名前（小文字）が `keys` の列で絞らずに読むところ（`Scan.openReads`）。`COPY` と `CLONE` の元の読み取りは、除く。 -/
+def Command.openReads (n : String) (keys : Option (List String)) : Command → List OpenRead
+  | .dml _ d => d.openReads n keys
+  | .create _ _ _ q | .set _ q | .assert q | .query _ q => if q.scan.isCopy then [] else q.scan.openReads n keys []
+  | .gated _ c => c.openReads n keys
+  | .empty .. | .drop .. => []
 
 /-- **Statements BigQuery refuses because of the demand for a partition filter, as far as this is known.** Between this and `Command.sure` lies what is not known. COPY and CLONE of a table that demands a filter were accepted (2026-12-26).
 
 意味: 文が、列 `key` での絞り込みを要求する、名前 `n` のテーブルを、絞り込みなしで読むか（`Scan.openReads`）、BigQuery が絞り込みが無いとして断るとみなす形で変える（`Dml.unfiltered`）こと。一部の道でだけ実行する文も、実行すれば断られるので、同じに見る。
 `COPY` と `CLONE` の元の読み取りは、除く。 -/
-def Command.unfiltered (n : String) (key : Option String) : Command → Bool
-  | .dml t d => t.name == n && d.unfiltered t key || !(d.openReads n key).isEmpty
-  | .create _ _ _ q | .set _ q | .assert q | .query _ q => !q.scan.isCopy && !(q.scan.openReads n key []).isEmpty
-  | .gated _ c => c.unfiltered n key
-  | .empty .. | .drop .. => false
+def Command.unfiltered (n : String) (key : Option String) (c : Command) : Bool :=
+  (match c.ungated with
+    | .dml t d => t.name == n && d.unfiltered t key
+    | _ => false) || !(c.openReads n (key.map ([·.toLower]))).isEmpty
 
-theorem Command.unfiltered_ungated (n : String) (key : Option String) : ∀ c : Command, c.ungated.unfiltered n key = c.unfiltered n key
-  | .gated _ c => by rw [ungated, unfiltered]; exact c.unfiltered_ungated n key
-  | .dml .. | .create .. | .set .. | .assert .. | .query .. | .empty .. | .drop .. => rfl
+/-- 意味: 文が、宣言されたキーを確かめるために Flowtract が加えた ASSERT（`noneBreaks`）であること。著者の文では、出力の列の名前が違う（`RawStmt.commands`）。 -/
+def Command.checksKey (c : Command) : Bool := match c.ungated with
+  | .assert q => q.checksKey
+  | _ => false
 
-/-- 意味: 文の種類と、文が書くテーブル。文を一部の道でだけ実行することも示す。文を名指す文章に使う。例: `MERGE INTO p.mart.stock` -/
+/-- 意味: 文の種類と、文が書くテーブル。文を一部の道でだけ実行することも示す。変数を読む UPDATE と DELETE と、ソースのある UPDATE は、MERGE として読むので、どちらとも言う。ループの条件なども、ASSERT として読む。文を名指す文章に使う。例: `MERGE INTO p.mart.stock` -/
 def Command.kindText : Command → String
   | .dml t (.insert _) => "INSERT INTO " ++ t.name
   | .dml t (.update ..) => "UPDATE " ++ t.name
   | .dml t (.delete _) => "DELETE FROM " ++ t.name
+  | .dml t (.merge _ _ [⟨.both, _, act⟩]) => (if act.isSome then "an UPDATE or a MERGE that updates " else "a DELETE or a MERGE that deletes from ") ++ t.name
   | .dml t (.merge ..) => "MERGE INTO " ++ t.name
   | .dml t .truncate => "TRUNCATE TABLE " ++ t.name
   | .create n .. | .empty n .. => "CREATE TABLE " ++ n
   | .drop n _ => "DROP TABLE " ++ n
-  | .set .. => "SET or DECLARE, or the condition of IF"
-  | .assert _ => "ASSERT"
+  | .set .. => "SET or DECLARE, or the condition of IF or CASE"
+  | .assert _ => "ASSERT, or the condition or the text that IF, CASE, a loop or EXECUTE IMMEDIATE computes"
   | .query .. => "a query"
   | .gated _ c => c.kindText ++ " under a condition"
 
@@ -4583,10 +4591,10 @@ def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
 
 /-- The demand is known here from a CREATE TABLE of the script with the option. The demand of a setting is judged by the same rule after all nodes are read (`Translate.openFault?`).
 
-意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。次の文の一部である計算は、次の文が同じ式を持つので、見ない。`s` は、文の前に見えるもの。 -/
+意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
 def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
-  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => !c.isBeside && c.unfiltered t.name t.splitColumn).map fun t =>
-    .value "script" "a partition filter" ((match cs.find? fun c => !c.isBeside && c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
+  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.unfiltered t.name t.splitColumn).map fun t =>
+    .value "script" "a partition filter" ((match cs.find? fun c => c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
 
 /-- **Clause by clause: which MERGE counts as filtered.**
 
@@ -4631,7 +4639,6 @@ theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Ta
       · have := List.any_eq_false.1 h b hb
         rw [ht] at this; exact absurd rfl this
     · simp only [hn, Bool.false_eq_true, ite_false] at h1
-      have h1 := (Bool.and_eq_true_iff.1 h1).1
       simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h1
       obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := h1
       exact .inl ⟨k, hk, h3, h4⟩
@@ -4653,12 +4660,13 @@ theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Ta
     c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d")) &&
   [merge never [same], merge never [same, insert], merge never [same, insert, gone since], merge never [insert, gone never], .dml ⟨"p.raw.stock", [d, k], []⟩ (.delete never),
     merge plain [⟨.both, never, same.act⟩], merge plain [gone never], merge plain [⟨.both, since, same.act⟩],
+    .dml ⟨"p.raw.stock", [d, k], []⟩ (.merge (.singleRow ⟨[], false, []⟩) both [same]),
     .assert ⟨[], .project ⟨[k'], false, []⟩ [(k', .subquery Build.boolT "EXISTS" [] none (.filter ⟨[d], false, []⟩ (.table ⟨[d], false, []⟩ "p.raw.stock" "" [0]) since))]
       (.singleRow ⟨[], false, []⟩), false⟩].all (fun c => c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d"))
 
-/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/
+/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
-  if c.isBeside then [] else (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any (·.made)).map (·, c)
+  (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any (·.made)).map (·, c)
 
 /-- 意味: 解析した文 `m` のどこかの `OPTIONS` の一覧に、同じ設定（大文字と小文字を区別しない）が 2 度書かれていれば、断る理由。 -/
 def twiceReasons (m : Msg) : List ReadRefusal :=
@@ -4708,6 +4716,18 @@ def Script.Item.added (it : Script.Item) : Bool := match it.kind with
   | .declare .. => Adapter.addedDeclarations.contains it.whole
   | _ => false
 
+/-- **Which commands BigQuery gets.** Told by where they come from, not by their form: the saving and putting back of rows for a ROLLBACK, the new content of a table after an ALTER and the rows of a contract are written by
+Flowtract in place of the statement, and the check of a declared key has a name that no statement has (`keyColumn`). An ASSERT for the condition of a loop or the text of an EXECUTE IMMEDIATE stays: the expression is the author's, and BigQuery computes it.
+
+意味: 文 `it` を読んで得た並び `cs` のうち、BigQuery が文として実行するもの。Flowtract が書いた、行の控えと戻し、ALTER の後の内容、契約の述べる行、宣言されたキーの確認は、無い。次の文の一部である計算も、次の文が同じ式を持つので、無い。`s` は文の前に見えるもの、`m` は解析器の答え。 -/
+def Script.Item.sent (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (cs : List Command) : List Command :=
+  let written : Bool := match it.kind with
+    | .transaction .. | .refill _ => true
+    | _ => match it.raw env s m with
+      | .ok (.alter .., _) => true
+      | _ => false
+  if written then [] else cs.filter fun c => !c.isBeside && !c.checksKey
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -4726,7 +4746,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body; in the default value of a column: the text or the date itself, not converted from a TIMESTAMP), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
-      match ((firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended)).map fun p => ReadRefusal.written (some p.2) p.1).or (s.demandFault? x.1) with
+      match ((firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended)).map fun p => ReadRefusal.written (some p.2) p.1).or (s.demandFault? (it.sent env s m x.1)) with
       | some r => refuse r
       | none =>
         let after := x.2.unzoned
@@ -4735,7 +4755,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
-          visits := s.visits ++ x.1.flatMap s.visitsOf
+          visits := s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
@@ -4851,7 +4871,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (it.sent env s m (z.1.map Original.command)).flatMap s.visitsOf }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -4867,7 +4887,7 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   cases h2
   exact ⟨os, ds, raw, ws, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
 
-/-- 題名: 文を読むと、それまでの文が読むか変えるテーブルに、この文のものが加わる
+/-- 題名: 文を読むと、それまでの文が読むか変えるテーブルに、この文のものが加わる。BigQuery に送られない、Flowtract の書いた文のものは、加わらない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -4876,7 +4896,7 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    x.2.visits = s.visits ++ x.1.flatMap s.visitsOf := by
+    x.2.visits = s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
 
@@ -4884,7 +4904,7 @@ theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 
 行を変える文の形は、`Dml.unfiltered_clauses` が句ごとに述べる。
 
-述べていないこと: 設定だけが要求を書くテーブル。それについては、すべてのノードを読んだ後に調べる（`Translate.step_merge_filtered`）。
+述べていないこと: 設定だけが要求を書くテーブル。それについては、すべてのノードを読んだ後に調べる（`Translate.step_merge_filtered`）。Flowtract が書いた、BigQuery に送られない文（`Script.Item.sent`）。
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -4893,9 +4913,9 @@ theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの
 * `t` — スクリプトの CREATE TABLE が要求を付けたテーブル
-* `c` — 文のすること -/
+* `c` — 文のすることのうち、BigQuery に送られるもの -/
 theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {t : ScopeTable} (ht : t ∈ s.tables)
-    (hf : t.filtered = some true) {c : Command} (hc : c ∈ x.1) (hb : c.isBeside = false) : c.unfiltered t.name t.splitColumn = false := by
+    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) : c.unfiltered t.name t.splitColumn = false := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -4912,7 +4932,7 @@ theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : 
   have h3 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 h3).2) t ht
   refine Bool.eq_false_iff.2 fun hu => h3 ?_
   rw [hf]
-  exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, by rw [hb, hu]; rfl⟩⟩
+  exact Bool.and_eq_true_iff.2 ⟨rfl, List.any_eq_true.2 ⟨c, hc, hu⟩⟩
 
 /-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文に、IF や CASE の分岐の中なら条件を付けたものの、変数を読む所と呼び出しだけを書き直したものだと確かめてある。手続きの本体の文は、呼び出し側の変数を読んでいない
 

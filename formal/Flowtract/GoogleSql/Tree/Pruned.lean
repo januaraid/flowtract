@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.Script.Local
+import Flowtract.GoogleSql.Tree.Script.Nodes
 import Flowtract.GoogleSql.PartitionBy
 
 /-!
@@ -374,11 +375,16 @@ def Scan.isCopy : Scan → Bool
   | .table _ _ a _ => a == copyAlias
   | _ => false
 
-/-- 意味: ノードの処理の、どの場合に実行するどの文の走査についても、`p` が成り立つこと。 -/
+/-- BigQuery never gets this query, so no setting of a table can make it fail. No column of an analyzed statement gets this name as its only output (`RawStmt.commands`).
+
+意味: 問い合わせが、Flowtract が宣言されたキーを確かめるために加えたもの（`keyColumn`）であること。 -/
+def Stmt.checksKey (s : Stmt) : Bool := s.output.map (·.1) == [keyColumn]
+
+/-- 意味: ノードの処理の、どの場合に実行するどの文の走査についても、`p` が成り立つこと。Flowtract が宣言されたキーを確かめるために加えた問い合わせは、BigQuery に送られないので、除く。 -/
 def Stage.allScans (p : Scan → Bool) : Stage → Bool
   | .single _ s | .cached s => p s.scan
-  | .script s _ => s.all (p ·.stmt.scan)
-  | .update c u r => (everyCase c u r).all (p ·.stmt.scan)
+  | .script s _ => s.all fun x => x.stmt.checksKey || p x.stmt.scan
+  | .update c u r => (everyCase c u r).all fun x => x.stmt.checksKey || p x.stmt.scan
 
 /-- 意味: ノードの処理の、どの文でも、テーブル `t` を読むところが、列 `key` を絞っていること。 -/
 def Stage.pruned (s : Stage) : Bool := s.allScans (·.pruned t key [])
@@ -397,42 +403,41 @@ statement is refused. Where there is one, but at a place of which no trial was m
 (`Translate.unsettledText`).
 What BigQuery was seen to do (2026-12-26 and 2026-12-28, single statements): it refuses a read under no condition, under a condition that is true for every row or that is made of variables, and under one on
 another column only, wherever the read stands: in a subquery of any kind, below COUNT(*) that uses no column, on one side of a CROSS JOIN, and in an entry of WITH that also has a read with a filter. It accepts one
-under `WHERE FALSE` and under `LIMIT 0`. The traversal goes into every expression and every scan. Through a scan of which it is not known where the partitioning column goes (GROUPING SETS, PIVOT, UNPIVOT,
-TABLESAMPLE, table functions), any column may be that one (`OpenRead.behind`). -/
+under `WHERE FALSE` and under `LIMIT 0`. The traversal goes into every expression and every scan.
+A condition on something that is computed from the partitioning column is no filter: refused were QUALIFY on ROW_NUMBER ordered by it, HAVING on COUNT(DISTINCT d), a comparison of IF(d IS NULL, 1, 0) and of EXTRACT(DAY FROM d)
+under another name, and IS NULL of the column of the outer side of a LEFT JOIN. So only a column passed on as it is, or changed by a form of `columnForms`, is followed (`Expr.onlyColumn?`), and none through the side of
+an outer join that can be missing, GROUPING SETS or a table function. A view is looked into like a subquery (`Translate.viewReads`): a read of it without a filter was refused, one with a filter on its column accepted. -/
 
-/-- 意味: 絞り込みと認める条件が上に無い、テーブルの読み取り 1 つ。`nested` は、式の中の副問い合わせの読み取りであること。`carried` は、分割の列から計算した、いまの段の列の識別番号。 -/
+/-- 意味: 絞り込みと認める条件が上に無い、テーブルの読み取り 1 つ。`carried` は、分割の列をそのままか、絞り込みと認める関数で変えただけで持つ、いまの段の列の識別番号。空なら、上のどの条件も、これを絞らない。 -/
 structure OpenRead where
-  nested : Bool
   carried : List ColId
   deriving DecidableEq, Repr
 
-/-- 意味: 分割の列がどの列に渡るか分からない段の後の、読み取り。段のどの列も、分割の列から計算したものかもしれないとする。 -/
-def OpenRead.behind (h : Head) (r : OpenRead) : OpenRead := { r with carried := h.all.map (·.id) }
+/-- 意味: 分割の列がどの列にも残らない段の後の、読み取り。 -/
+def OpenRead.lost (_ : OpenRead) : OpenRead := ⟨[]⟩
 
 /-- 意味: 条件が、列 `cs` のどれかを、絞り込みと認める形（`Expr.prunes`）で絞っていること。 -/
 def Expr.filtering (cs : List ColId) (e : Expr) : Bool := e.prunes.any cs.contains
 
-/-- 意味: 列を計算する段の後の、読み取り。`fs` は、計算する列と、そのもとになる列の組。`h` は、段の後の列。 -/
-def OpenRead.through (h : Head) (fs : List (ColId × List ColId)) (r : OpenRead) : OpenRead :=
-  { r with carried := (h.all.map (·.id)).filter fun i => r.carried.contains i || fs.any fun f => f.1 == i && f.2.any r.carried.contains }
+/-- 意味: 列 `cs` を計算する段の後の、読み取り。`h` は、段の後の列。分割の列は、そのままか、絞り込みと認める関数で変えただけの列（`Expr.onlyColumn?`）にだけ残る。 -/
+def OpenRead.through (h : Head) (cs : List (Col × Expr)) (r : OpenRead) : OpenRead :=
+  { r with carried := (h.all.map (·.id)).filter fun i => r.carried.contains i || cs.any fun c => c.1.id == i && c.2.onlyColumn?.any r.carried.contains }
 
-/-- 意味: 条件 `a` の下の読み取り `rs` のうち、条件が分割の列を絞らないもの。副問い合わせの読み取りは、残る。 -/
-def OpenRead.under (a : Expr) (rs : List OpenRead) : List OpenRead := rs.filter fun r => r.nested || !a.filtering r.carried
+/-- 意味: 条件 `a` の下の読み取り `rs` のうち、条件が分割の列を絞らないもの。 -/
+def OpenRead.under (a : Expr) (rs : List OpenRead) : List OpenRead := rs.filter fun r => !a.filtering r.carried
 
-/-- 意味: 列の並び `from` を、同じ位置の `to` に置き換えた、読み取り。数が違えば、`to` のどの列にも渡るかもしれないとする。 -/
+/-- 意味: 種類が `kind` の結合の、片方の側の読み取り `rs`。`side` は、その側の行をすべて残す外部結合の種類（`LEFT` か `RIGHT`）。`on` は、結合の条件。
+条件は、行をすべて残す側を絞らない。行が無いことがある側では、分割の列は、後のどの列にも残らないとする。 -/
+def OpenRead.joined (kind side : String) (on : Option Expr) (rs : List OpenRead) : List OpenRead :=
+  let rs := if kind = "INNER" ∨ kind ≠ side ∧ kind ≠ "FULL" then on.elim rs (OpenRead.under · rs) else rs
+  if kind = "INNER" ∨ kind = side then rs else rs.map (·.lost)
+
+/-- 意味: 列の並び `from` を、同じ位置の `to` に置き換えた、読み取り。 -/
 def OpenRead.renamed (from_ to : List Col) (r : OpenRead) : OpenRead :=
-  { r with carried := if from_.length != to.length then to.map (·.id) else ((from_.zip to).filter (r.carried.contains ·.1.id)).map (·.2.id) }
+  { r with carried := ((from_.zip to).filter (r.carried.contains ·.1.id)).map (·.2.id) }
 
 /-- 意味: 式の中の副問い合わせの読み取り `rs` を、式を計算する段の読み取りにしたもの。上のどの条件も、これを絞らない。 -/
-def nestedIn (rs : List OpenRead) : List OpenRead := if rs.isEmpty then [] else [⟨true, []⟩]
-
-/-- 意味: 窓関数の組が計算する列と、そのもとになる列。 -/
-def WinGroup.sources : WinGroup → List (ColId × List ColId)
-  | .mk ps os fs => fs.map fun f => (f.1.id, (ps.getD []).map (·.1.id) ++ (os.getD []).map (·.col.id) ++ match f.2 with | .mk _ _ as _ _ _ => Expr.readsAll as)
-
-/-- 意味: 集約が使う列。 -/
-def Agg.reads : Agg → List ColId
-  | .mk _ _ as _ _ _ os _ => Expr.readsAll as ++ os.map (·.col.id)
+def nestedIn (rs : List OpenRead) : List OpenRead := if rs.isEmpty then [] else [⟨[]⟩]
 
 mutual
 /-- **A computed column that BigQuery may take for a constant is no column of a table.** BigQuery works out constants before it looks for the filter: with the key `IF(FALSE, u.k, 1)` it was
@@ -495,7 +500,7 @@ def Stmt.tableOutput (vs : List (String × Option (List String))) (s : Stmt) : O
 
 section
 
-variable (t : String) (key : Option String)
+variable (t : String) (keys : Option (List String))
 
 mutual
 /-- 意味: 式の中の副問い合わせの、絞り込みと認める条件が上に無い読み取り。どの種類の副問い合わせも、式のどの位置のものも見る。定数のために計算しない引数（`Expr.reached`）だけは、見ない。
@@ -539,39 +544,39 @@ def TvfArg.allOpen (ws : List (String × List Col × List OpenRead)) : List TvfA
   | .scalar e :: as => nestedIn (e.openReads ws) ++ TvfArg.allOpen ws as
   | .relation s _ :: as => s.openReads ws ++ TvfArg.allOpen ws as
   | .model .. :: as => TvfArg.allOpen ws as
-/-- 意味: 走査の中でテーブル `t` を読むところのうち、上のどの条件（WHERE、HAVING、ON、QUALIFY）も、`t` の列 `key` を、絞り込みと認める形で絞っていないもの。行の列が使われるかどうかは、問わない。
-FALSE の `WHERE` の下と、0 行の `LIMIT` の下は見ない。 -/
+/-- 意味: 走査の中でテーブルかビュー `t` を読むところのうち、上のどの条件（WHERE、HAVING、ON、QUALIFY）も、名前（小文字）が `keys` の列を、絞り込みと認める形で絞っていないもの。行の列が使われるかどうかは、問わない。
+FALSE の `WHERE` の下と、0 行の `LIMIT` の下は見ない。`keys` が「なし」か、`t` にそれらの列が無ければ、どの列が分割の列かもしれないとする。空の並びなら、どの条件も絞らない。 -/
 def Scan.openReads (ws : List (String × List Col × List OpenRead)) : Scan → List OpenRead
   | .singleRow _ | .recursiveRef _ => []
   | .table h n _ _ => if n != t then [] else
-      let ks := (h.all.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
-      [⟨false, if ks.isEmpty then h.all.map (·.id) else ks⟩]
+      let ks := (h.all.filter fun c => keys.any (·.contains c.name.toLower)).map (·.id)
+      [⟨if ks.isEmpty && keys != some [] then h.all.map (·.id) else ks⟩]
   | .withRef h n => match ws.lookup n with
     | some (cs, rs) => rs.map (·.renamed cs h.all)
     | none => []
   | .recursive h b st => Scan.sidesOpen ws h.all b ++ Scan.sidesOpen ws h.all st
   | .filter _ i a => if a.isNever && i.direct then [] else OpenRead.under a (i.openReads ws) ++ nestedIn (a.openReads ws)
-  | .project h cs i => (i.openReads ws).map (·.through h (cs.map fun c => (c.1.id, c.2.reads))) ++ nestedIn (Expr.columnsOpen ws cs)
-  | .aggregate h i ks as => (i.openReads ws).map (·.through h (ks.map (fun c => (c.1.id, c.2.reads)) ++ as.map fun c => (c.1.id, c.2.reads))) ++
+  | .project h cs i => (i.openReads ws).map (·.through h cs) ++ nestedIn (Expr.columnsOpen ws cs)
+  | .aggregate h i ks as => (i.openReads ws).map (·.through h ks) ++
       nestedIn (Expr.columnsOpen ws ks ++ Agg.columnsOpen ws as)
-  | .grouping h i ks as _ _ _ => (i.openReads ws).map (·.behind h) ++ nestedIn (Expr.columnsOpen ws ks ++ Agg.columnsOpen ws as)
+  | .grouping _ i ks as _ _ _ => (i.openReads ws).map (·.lost) ++ nestedIn (Expr.columnsOpen ws ks ++ Agg.columnsOpen ws as)
   | .keyed _ s _ => s.openReads ws
-  | .analytic h i gs => (i.openReads ws).map (·.through h (gs.flatMap (·.sources))) ++ nestedIn (WinGroup.allOpen ws gs)
+  | .analytic h i gs => (i.openReads ws).map (·.through h []) ++ nestedIn (WinGroup.allOpen ws gs)
   | .orderBy _ i _ => i.openReads ws
   | .limit _ i n _ => if isZeroCount n then [] else i.openReads ws
   | .setOp h _ is => Scan.sidesOpen ws h.all is
-  | .join _ _ l r none _ => l.openReads ws ++ r.openReads ws
-  | .join _ _ l r (some a) _ => OpenRead.under a (l.openReads ws ++ r.openReads ws) ++ nestedIn (a.openReads ws)
+  | .join _ k l r none _ => OpenRead.joined k "LEFT" none (l.openReads ws) ++ OpenRead.joined k "RIGHT" none (r.openReads ws)
+  | .join _ k l r (some a) _ => OpenRead.joined k "LEFT" (some a) (l.openReads ws) ++ OpenRead.joined k "RIGHT" (some a) (r.openReads ws) ++ nestedIn (a.openReads ws)
   | .array _ none as _ _ none _ => nestedIn (Expr.allOpen ws as)
   | .array _ none as _ _ (some a) _ => nestedIn (Expr.allOpen ws as ++ a.openReads ws)
-  | .array h (some i) as es _ none _ => (i.openReads ws).map (·.through h (es.map fun c => (c.id, Expr.readsAll as))) ++ nestedIn (Expr.allOpen ws as)
-  | .array h (some i) as es _ (some a) _ =>
-    OpenRead.under a ((i.openReads ws).map (·.through h (es.map fun c => (c.id, Expr.readsAll as)))) ++ nestedIn (Expr.allOpen ws as ++ a.openReads ws)
+  | .array h (some i) as _ _ none _ => (i.openReads ws).map (·.through h []) ++ nestedIn (Expr.allOpen ws as)
+  | .array h (some i) as _ _ (some a) outer =>
+    (if outer then i.openReads ws else OpenRead.under a (i.openReads ws)).map (·.through h []) ++ nestedIn (Expr.allOpen ws as ++ a.openReads ws)
   | .withs _ es q => q.openReads (Scan.entriesOpen ws es)
-  | .tvf h _ _ _ _ as _ _ => (TvfArg.allOpen ws as).map (·.behind h)
-  | .pivot h i ks as e vs _ => (i.openReads ws).map (·.behind h) ++ nestedIn (Expr.columnsOpen ws ks ++ Agg.allOpen ws as ++ e.openReads ws ++ Expr.allOpen ws vs)
-  | .unpivot h i _ _ ls _ ps _ => (i.openReads ws).map (·.behind h) ++ nestedIn (Expr.allOpen ws ls ++ Expr.columnsOpen ws ps)
-  | .sample h i _ e _ => (i.openReads ws).map (·.behind h) ++ nestedIn (e.openReads ws)
+  | .tvf _ _ _ _ _ as _ _ => (TvfArg.allOpen ws as).map (·.lost)
+  | .pivot h i ks as e vs _ => (i.openReads ws).map (·.through h ks) ++ nestedIn (Expr.columnsOpen ws ks ++ Agg.allOpen ws as ++ e.openReads ws ++ Expr.allOpen ws vs)
+  | .unpivot h i _ _ ls _ ps _ => (i.openReads ws).map (·.through h ps) ++ nestedIn (Expr.allOpen ws ls ++ Expr.columnsOpen ws ps)
+  | .sample h i _ e _ => (i.openReads ws).map (·.through h []) ++ nestedIn (e.openReads ws)
 def Scan.sidesOpen (ws : List (String × List Col × List OpenRead)) (to : List Col) : List (Scan × List Col) → List OpenRead
   | [] => []
   | (s, cs) :: is => (s.openReads ws).map (·.renamed cs to) ++ Scan.sidesOpen ws to is
@@ -580,6 +585,9 @@ def Scan.entriesOpen (ws : List (String × List Col × List OpenRead)) : List (S
   | [] => ws
   | (n, s) :: es => Scan.entriesOpen ((n, s.head.all, (s.openReads ws).eraseDups) :: ws) es
 end
+
+/-- 意味: 問い合わせがテーブルかビュー `t` を読むところのうち、絞り込みと認める条件が上に無いもの（`Scan.openReads`）ごとの、分割の列を持つ、出力の列の名前（小文字）。 -/
+def Stmt.openColumns (s : Stmt) : List (List String) := (s.scan.openReads t keys []).map fun r => (s.output.filter (r.carried.contains ·.2.id)).map (·.1.toLower)
 
 end
 
@@ -596,16 +604,16 @@ end
 * `is` — 列の位置
 * `e` — 条件
 * `c` — 分割の列 -/
-theorem Scan.openReads_filter {t p : String} {h g : Head} {a : String} {is : List Nat} {e : Expr} (hr : (Scan.filter h (.table g t a is) e).openReads t (some p) [] = [])
+theorem Scan.openReads_filter {t p : String} {h g : Head} {a : String} {is : List Nat} {e : Expr} (hr : (Scan.filter h (.table g t a is) e).openReads t (some [p.toLower]) [] = [])
     {c : Col} (hc : c ∈ g.all) (hn : c.name.toLower = p.toLower) : e.isNever = true ∨ ∃ v ∈ g.all, v.id ∈ e.prunes ∧ v.name.toLower = p.toLower := by
-  have hk : ((g.all.filter fun c => some c.name.toLower == (some p).map (·.toLower)).map (·.id)).isEmpty = false := by
+  have hk : ((g.all.filter fun c => (some [p.toLower]).any (·.contains c.name.toLower)).map (·.id)).isEmpty = false := by
     rw [List.isEmpty_eq_false_iff]
     exact List.ne_nil_of_mem (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, by simp [hn]⟩))
-  simp only [Scan.openReads, Scan.direct, Bool.and_true, bne_self_eq_false, Bool.false_eq_true, ite_false, hk] at hr
+  simp only [Scan.openReads, Scan.direct, Bool.and_true, bne_self_eq_false, Bool.false_eq_true, ite_false, hk, Bool.false_and] at hr
   split at hr
   · exact .inl ‹_›
   · have h1 := (List.append_eq_nil_iff.1 hr).1
-    simp only [OpenRead.under, List.filter_cons, Bool.false_or, List.filter_nil, ite_eq_right_iff, List.cons_ne_nil, imp_false, Bool.not_eq_true', Bool.not_eq_false, Expr.filtering, List.any_eq_true,
+    simp only [OpenRead.under, List.filter_cons, List.filter_nil, ite_eq_right_iff, List.cons_ne_nil, imp_false, Bool.not_eq_true', Bool.not_eq_false, Expr.filtering, List.any_eq_true,
       List.contains_iff_mem] at h1
     obtain ⟨k, hk, hm⟩ := h1
     obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hm
