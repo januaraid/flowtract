@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Script.Origin
 import Flowtract.Adapter.Settled
 import Flowtract.GoogleSql.Tree.Script.TextUnseen
 import Flowtract.GoogleSql.Tree.Script.Functions
+import Flowtract.GoogleSql.Tree.Script.InOrder
 import Flowtract.Translate.Noted
 import Flowtract.Translate.CalledContracts
 
@@ -171,6 +172,24 @@ Flowtract が作る名前（それを途中に含む名前も）の変数も除�
 theorem step_unseeing {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d (OfScripts i d (OfTexts GoogleSql.Tree.TextsUnseeing)) :=
   step_every_text (fun _ _ _ _ _ h => GoogleSql.Tree.items_unseeing h) h
+
+/-- False only if a script were delivered in which a round of some FOR is missing, stands twice or stands in another place. `Tree.roundsFit` refuses a script whose FORs were not taken apart so.
+
+題名: 渡された変換のどのスクリプトでも、FOR の回は、0 回目から最後の回まで順に 1 度ずつ並び、回と回の間には、中の文から書いたものだけがある
+
+回のそれぞれは、FOR の問い合わせと、そのすぐ後の、行の変数に値を入れる文の 2 つに書いてある。問い合わせを読んだ結果の行の数が、書き並べた回数と同じで、変数に入る値が、その回の番号の行であることは `Tree.for_round` が述べる。
+FOR の中の FOR、ほかの繰り返しや手続きの中の FOR も、外側の回ごとに、同じように並ぶ。行の無い FOR には、回が無い（`Tree.for_unturned`）。
+
+述べていないこと: BigQuery が、問い合わせの順に行を取ること。書かれた FOR のどれもが並びにあることは、`step_loops` による。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_turns {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfTexts GoogleSql.Tree.TurnsWritten)) :=
+  step_every_text (fun _ _ _ _ _ h => GoogleSql.Tree.items_turns h) h
 
 /-! ## What is written around the query -/
 

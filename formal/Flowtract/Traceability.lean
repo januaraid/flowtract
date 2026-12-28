@@ -2357,7 +2357,7 @@ def requirements : List Entry := [
             "行が無ければ、問い合わせだけに書き直し（unturned_pieces）、行が無いことを解析の結果で確かめる（for_unturned）。変数の名前が、宣言されている変数と同じなら断る。中の文は実行されないので読まず、そのことを、外部で確認する前提に挙げる（step_silent）。"]]
           limits := [.list [
             "行が 2 つ以上なら、WITH OFFSET の列の昇順の ORDER BY が要る。公式の文書は、UNNEST が行をどの順に返すかを述べていないので、ORDER BY の無い FOR は、行が 1 つ以下のときだけ受け付け、ほかは断る。受け付けた問い合わせが行を配列の順に返すことは定理で（rounds_order）、信頼するのは、FOR が問い合わせの順に行を取ることだけである。",
-            "for_round は、問い合わせと、すぐ後の文についての定理である。書き並べた全部の回が、0 回目から順に並んでいることは、まだ証明しておらず、この要件の別の条件にしてある。",
+            "for_round は、問い合わせと、すぐ後の文についての定理である。書き並べた全部の回が、0 回目から順に並んでいることは、この要件の別の条件が述べる（step_turns）。",
             "対象は、定数の配列か、整数の定数についての GENERATE_ARRAY の、列だけを選ぶ FOR である。ほかの問い合わせの FOR は断る。"]]
           trust := "変数に入れる文の後の、変数の読み取り。"
           scene := some {
@@ -2526,15 +2526,13 @@ def requirements : List Entry := [
       { title := "FOR を書き並べた回は、0 回目から順に、どの行も 1 度ずつである",
         description := {
           summary := "定数の配列か、整数の GENERATE_ARRAY についての FOR の全部の回が、行の順に、抜けも重なりも無く書き並べてある。行の順は、問い合わせの ORDER BY の決める順である。BigQuery がその順に回すことは信頼し、この条件には含まれない。"
+          technical := "命題は、渡された変換のどのスクリプトについても述べる。FOR の回は、問い合わせと、行の変数に値を入れる文の 2 つに書いてある。問い合わせの行の数が書き並べた回数と同じで、変数に入る値がその番号の行であることは、別の条件が述べる（for_round）。"
+          limits := "BigQuery が、問い合わせの順に行を取ることは信頼する。条件が必ず失敗に至る枝の中の FOR は、その枝ごと、書き並べない。"
           scene := some {
             who := "一覧を FOR で回すスクリプトを検証するデータ開発者"
             situation := "回の順によって、書かれる行が変わる"
-            wants := "書いた順のとおりに検証されていると分かる" }
-          confirm := [
-            { what := "書き並べた回の順と数"
-              how := "translate の出力で、FOR の変数に入れる STRUCT の定数を上から順に見て、配列の要素と、順も数も同じであることを確かめる。" }]
-          notFormal := "まだ証明していない。証明してあるのは、行の数と、1 回分ごとの変数の値である。並び全体についての証明が残っている。" },
-        statements := [] }],
+            wants := "書いた順のとおりに検証されていると分かる" } },
+        statements := [``Flowtract.Translate.step_turns] }],
     theorems := [``Flowtract.GoogleSql.Tree.raw_says, ``Flowtract.GoogleSql.Tree.raw_as_written, ``Flowtract.GoogleSql.Tree.raw_only, ``Flowtract.GoogleSql.Tree.read_only, ``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.Translate.step_dropped, ``Flowtract.GoogleSql.Core.Rel.uncounted_of, ``Flowtract.GoogleSql.Core.Rel.loses_of, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",

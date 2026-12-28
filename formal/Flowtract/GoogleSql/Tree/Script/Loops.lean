@@ -175,6 +175,16 @@ def Prog.closed : Prog α → Bool
   | .each _ b r => b.closed && r.closed
   | .loop _ _ a b r => a.closed && (b.closed && r.closed)
 
+/-- 意味: 部分のうち `f` が何かを返すものが、`each` の行としてだけ現れ、どの `each` の行も `good` に当たること。 -/
+def Prog.counts {μ : Type} (f : α → Option μ) (good : List α → Bool) : Prog α → Bool
+  | .done => true
+  | .stmt a r => (f a).isNone && r.counts f good
+  | .raise _ r => r.counts f good
+  | .ifs _ y n yes no r => (f y).isNone && (f n).isNone && yes.counts f good && no.counts f good && r.counts f good
+  | .guarded b h hd r => (f h).isNone && b.counts f good && hd.counts f good && r.counts f good
+  | .each rows b r => good rows && b.counts f good && r.counts f good
+  | .loop _ d a b r => (f d.out).isNone && (f d.back).isNone && a.counts f good && b.counts f good && r.counts f good
+
 /-- 意味: 繰り返しがあること。 -/
 def Prog.repeats : Prog α → Bool
   | .done => false

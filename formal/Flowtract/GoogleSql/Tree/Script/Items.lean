@@ -2526,11 +2526,26 @@ def withRounds (sql : String) : Control.Prog Part → Numbers → V (Control.Pro
         let w ← withRounds sql r e'
         .ok (.loop k d u v w)
 
+/-- One round of a FOR: its variable, the place of its query, which round it is, counted from 0, and how many there are. -/
+abbrev ForTurn := String × (Nat × Nat) × Nat × Nat
+
+/-- 意味: FOR の 1 回分の、行の変数に値を入れる文なら、どの FOR の何回目か。 -/
+def Shape.turn? : Shape → Option ForTurn
+  | .row name _ q k n => some (name, q, k, n)
+  | _ => none
+
+/-- 意味: 部分の並び `rows` が、1 つの FOR の、0 回目から最後の回までを、順に 1 度ずつ並べたものであること。 -/
+def everyTurn (rows : List Part) : Bool :=
+  match rows.head?.bind (·.shape.turn?) with
+  | some (name, q, _, _) => decide (rows.map (·.shape.turn?) = (List.range rows.length).map fun k => some (name, q, k, rows.length))
+  | none => rows.isEmpty
+
 /-- 意味: 繰り返しを並べて書けることを確かめる。 -/
 def roundsFit (p : Control.Prog Part) : V Unit :=
   if p.repeats && decide (writtenLimit < p.size) then
     refuse (.value "script" "a loop" (toString p.size ++ " statements and conditions, counted for every round") ("at most " ++ toString writtenLimit))
-  else if p.closed then .ok ()
+  else if p.closed then
+    if p.counts (·.shape.turn?) everyTurn then .ok () else refuse (.inconsistent "script" "the rounds of a FOR are not in their order")
   else refuse (.value "script" "EXCEPTION WHEN ERROR" "a loop with a condition, in a block whose handler can end without an error, or in this handler" "a handler that ends with RAISE")
 
 /-- 意味: トランザクションの中の文 `c` が書くテーブル。テーブルを作るか消す文と、変数の値を変える文は、`ROLLBACK` の後の状態が分からないので、断る。 -/
@@ -2900,6 +2915,7 @@ structure Script.Made (served : List Served) (w : JobTexts) (sql : String) (m : 
     (cuts : List Cut) : Prop where
   flow : ∃ q, scriptFlow m = .ok q ∧ withRounds sql q [] = .ok p
   closed : p.closed = true
+  counted : p.counts (·.shape.turn?) everyTurn = true
   flat : ∃ n, p.unroll.flat none 0 = .ok (ops, n)
   cut : ∃ parts, mapV cutsOf ops = .ok parts ∧ parts.flatten = cuts
   transactions : transactions sql false cuts = .ok ()
@@ -2908,13 +2924,16 @@ structure Script.Made (served : List Served) (w : JobTexts) (sql : String) (m : 
 theorem items_made {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) :
     ∃ p ops cuts, Script.Made served w sql m its p ops cuts := by
   obtain ⟨q, p, ops, n, cs, u, _, h1, h2, h3, h4, h5, h6, h7, h, _⟩ := items_steps h
-  refine ⟨p, ops, cs.flatten, ⟨q, h1, h2⟩, ?_, ⟨n, h4⟩, ⟨cs, h5, rfl⟩, h6, u, h7, h⟩
-  unfold roundsFit at h3
-  split at h3
-  · cases h3
-  · split at h3
-    · assumption
+  have hf : p.closed = true ∧ p.counts (·.shape.turn?) everyTurn = true := by
+    unfold roundsFit at h3
+    split at h3
     · cases h3
+    · split at h3
+      · split at h3
+        · exact ⟨‹_›, ‹_›⟩
+        · cases h3
+      · cases h3
+  exact ⟨p, ops, cs.flatten, ⟨q, h1, h2⟩, hf.1, hf.2, ⟨n, h4⟩, ⟨cs, h5, rfl⟩, h6, u, h7, h⟩
 
 /-- 意味: スクリプトから切り出したものの並びで、トランザクションの始まりと終わりが交互に現れ、どれも並びの中で終わること（`Closed`）。 -/
 def TransactionsEnd (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=

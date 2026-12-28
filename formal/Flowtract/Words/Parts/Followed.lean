@@ -52,6 +52,8 @@ reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回�
   := Tree.LoopsWritten
 reading_noun flTextsUnseeing : "EXECUTE IMMEDIATE の文字列から書いたどの文も、契約が答えるものと、USING の値を計算する文と、何もしない文を除き、並びの中でそれより前の文が宣言したどの変数も見えなくすること（Flowtract が作る名前の変数を除く）"
   := Tree.TextsUnseeing
+reading_noun flTurnsWritten : "FOR のどれについても、0 回目から最後の回までが順に 1 度ずつ並び、回と回の間には中の文から書いたものだけがあり、回のそれぞれが、問い合わせと、そのすぐ後の、行の変数に値を入れる文の 2 つに書いてあること"
+  := Tree.TurnsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
 reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) (all : Option (List String)) :
