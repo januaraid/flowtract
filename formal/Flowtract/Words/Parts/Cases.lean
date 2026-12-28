@@ -102,7 +102,7 @@ reading_phrase pcConflictText (us : List String) (w : String) : "テーブル{w}
 reading_phrase pcChangesRows (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の前からある行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesRows n s w
 reading_phrase pcMadeByNode (n : Adapter.RawNode) (t : String) : "{n}のクエリの挙げる名前{t}が、同じノードの前の文が作るテーブルかどうか" := Translate.madeByNode n t
 reading_phrase pcCopiedFrom (w : String) : "名前{w}が写しなら、もとのテーブルの名前（ほかの名前なら、そのもの）" := Translate.copiedFrom w
-reading_phrase pcMakesCopy (n : String) (x : Tree.Node) : "ノード{n}の文{x}が、次の文のために行を写し取るだけのものかどうか" := Translate.makesCopy n x
+reading_phrase pcMakesCopy (n : String) (xs : List Tree.Node) (x : Tree.Node) : "ノード{n}の文の並び{xs}の中の{x}が、次の文のために行を写し取るだけのものかどうか" := Translate.makesCopy n xs x
 reading_phrase pcWriterUnclear (x : Adapter.Writer) : "{x}の実行するもののすべては、文字列から分からないかどうか"
   note "成果物に文が無いもののほか、手続きを呼ぶもの、実行時に文を作るもの、テーブルの名前を変えるもの。" := x.unclear
 reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w

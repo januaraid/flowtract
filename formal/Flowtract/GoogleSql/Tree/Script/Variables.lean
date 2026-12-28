@@ -141,6 +141,27 @@ def heldAs (t : Ty) (v : Value) : Value := match t with
   | .array _ => v.map fun d => .struct [some d]
   | _ => v
 
+/-- **What a variable holds after it was given a value.** The documentation says that a table stores a NULL array as an empty one, and not what a variable does; so both are permitted, and
+which of the two is settled once, when the value is given.
+
+意味: 型 `t` の変数に値 `v` を入れたとき、変数が持ちうる値 `w`。`v` のままか、`v` が NULL の配列なら、空の配列でもよい。 -/
+def Rests (t : Ty) (v w : Value) : Prop := w = v ∨ ((∃ u, t = .array u) ∧ v = none ∧ w = some (.arr []))
+
+/-- 意味: 型が `ts` の変数に、順に値 `vs` を入れたとき、変数が持ちうる値の並び `us`。 -/
+def RestAll (ts : List Ty) (vs us : List Value) : Prop := vs.length = us.length ∧ ∀ x ∈ ts.zip (vs.zip us), Rests x.1 x.2.1 x.2.2
+
+theorem restAll_same (ts : List Ty) : ∀ (vs : List Value), RestAll ts vs vs := fun vs => ⟨rfl, fun x hx => by
+  have h := (List.of_mem_zip hx).2
+  clear hx
+  induction vs with
+  | nil => simp at h
+  | cons v vs ih =>
+    rcases List.mem_cons.1 (by simpa using h) with h | h
+    · rw [h]; exact .inl rfl
+    · exact ih h⟩
+
+theorem restAll_one {t : Ty} {v w : Value} (h : Rests t v w) : RestAll [t] [v] [w] := ⟨rfl, fun x hx => by cases List.mem_singleton.1 hx; exact h⟩
+
 /-- 意味: 変数のテーブルの値を読む式 `e` から、変数の値を取り出す式。 -/
 def takenFrom (t : Ty) (e : Expr) : Expr := match t with
   | .array _ => .getField t e 0

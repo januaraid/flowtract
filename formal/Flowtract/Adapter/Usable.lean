@@ -265,6 +265,115 @@ theorem read_usable {c : Compiled} {i f : Option Compiled} (whole : ∀ x, x = c
     rw [ite_eq_left rfl] at this
     cases this
 
+/-! ### What is the same in every compile result
+
+The reading takes most facts from the compile result of the creation state. That they hold of the others is what `pairProblems` checks; here it is said as a fact about the entries. -/
+
+/-- 意味: `e` のキー `k` に値があれば、`e'` の同じキーに、同じ値があること。 -/
+def Held (k : String) (e e' : Json) : Prop := ∀ v, e.get? k = some v → ∃ w, e'.get? k = some w ∧ v.same w = true
+
+/-- 意味: 節 `sec` の要素 `e` のキーのうち、コンパイル結果の間で、違っても、または並びが違っても、成果物を使えないとはしないもの。`nodes` と `functions` のほかの節では、作成時刻だけである。 -/
+def renderedKeys (sec : String) (e : Json) : List String :=
+  if sec == "nodes" || sec == "functions" then
+    ["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes", "config", "depends_on", "sources", "refs"] ++ if supportedNodeKind (kindOf e) then ["unrendered_config", "tags", "meta"] else []
+  else ["created_at"]
+
+theorem lookup_keep {k : String} {g : String × Json → String × Json} (h1 : ∀ kv, (g kv).1 = kv.1) (h2 : ∀ kv, kv.1 = k → g kv = kv) : ∀ l : List (String × Json), (l.map g).lookup k = l.lookup k
+  | [] => rfl
+  | kv :: l => by
+    obtain ⟨a, v⟩ := kv
+    by_cases h : a = k
+    · rw [List.map_cons, h2 (a, v) h, List.lookup_cons, List.lookup_cons, beq_iff_eq.2 h.symm]
+    · have h3 := h1 (a, v)
+      have hb : (k == a) = false := beq_eq_false_iff_ne.2 fun e => h e.symm
+      rw [List.map_cons, show g (a, v) = (a, (g (a, v)).2) from Prod.ext h3 rfl, List.lookup_cons, List.lookup_cons, hb]
+      exact lookup_keep h1 h2 l
+
+theorem lookup_filter {k : String} {p : String → Bool} (h : p k = true) : ∀ l : List (String × Json), (l.filter fun kv => p kv.1).lookup k = l.lookup k
+  | [] => rfl
+  | (a, v) :: l => by
+    by_cases e : a = k
+    · subst e; rw [List.filter_cons_of_pos (by exact h), List.lookup_cons, List.lookup_cons, beq_self_eq_true]
+    · have hb : (k == a) = false := beq_eq_false_iff_ne.2 fun e' => e e'.symm
+      rw [List.lookup_cons, hb, List.filter_cons]
+      split
+      · rw [List.lookup_cons, hb]; exact lookup_filter h l
+      · exact lookup_filter h l
+
+theorem without_get {drop : List String} {k : String} (h : k ∉ drop) : ∀ e : Json, (e.without drop).get? k = e.get? k
+  | .obj fs => lookup_filter (p := fun a => !drop.contains a) (by simpa using h) fs
+  | .null | .bool _ | .num _ | .str _ | .arr _ => rfl
+
+theorem compared_get {sec k : String} {e : Json} (h : k ∉ renderedKeys sec e) : (compared sec e).get? k = e.get? k := by
+  unfold renderedKeys at h
+  unfold compared
+  split at h
+  · rename_i hs
+    rw [ite_eq_left hs]
+    simp only [List.cons_append, List.nil_append, List.mem_cons, not_or] at h
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h
+    have hd : k ∉ ["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] ++ (if supportedNodeKind (kindOf e) then ["config", "unrendered_config", "tags", "meta"] else []) := by
+      split <;> rename_i hk <;> simp_all
+    rw [← without_get hd e]
+    unfold withoutRendering
+    generalize e.without _ = a
+    cases a with
+    | obj fs =>
+      show ((fs.map _).map _).lookup k = fs.lookup k
+      rw [lookup_keep, lookup_keep]
+      · intro kv; split <;> (try split) <;> rfl
+      · rintro ⟨a, v⟩ rfl; simp [h6, h7]
+      · intro kv; split <;> (try split) <;> rfl
+      · rintro ⟨a, v⟩ rfl; simp [h7, h8, h9]
+    | _ => rfl
+  · rename_i hs
+    rw [ite_eq_right hs]
+    exact without_get h e
+
+theorem held_of_same {a b : Json} (h : a.same b = true) (k : String) : Held k a b := by
+  intro v hv
+  cases a <;> cases b <;> simp only [Json.same, Bool.false_eq_true] at h
+  case obj.obj fs gs =>
+    rw [Bool.and_eq_true] at h
+    exact sameFields_mem h.2 (mem_lookup hv)
+  all_goals cases hv
+
+theorem Usable.second {c : Compiled} {i f : Option Compiled} (h : Usable c i f) {x : Compiled} (hx : i = some x ∨ f = some x) :
+    ∃ m rr m' rr', c.manifest = some m ∧ x.manifest = some m' ∧ SameProject m rr m' rr' := by
+  rcases hx with hx | hx
+  · obtain ⟨m, rr, m', rr', h1, h2, h3⟩ := h.incremental x hx; exact ⟨m, rr, m', rr', h1.manifest, h2.manifest, h3⟩
+  · obtain ⟨m, rr, m', rr', h1, h2, h3⟩ := h.refresh x hx; exact ⟨m, rr, m', rr', h1.manifest, h2.manifest, h3⟩
+
+/-- **What the reading takes from the compile result of the creation state holds of the others.** For a hook of the project these are its kind (`tags`), its place in the order (`index`) and its text before rendering;
+for a macro its body; for a source everything but the time.
+
+題名: 受け付けたどのコンパイル結果にも、作成の状態のものと同じ要素が、同じ依存先で在り、コンパイルのたびに決まるキーのほかは、同じ値を持つ
+
+依存先と、対応していない種別の要素の設定は、並びと、展開で決まる部分を除いて比べたものが同じである（`compared`）。
+
+述べていないこと: 作成の状態の要素に無いキーが、ほかのコンパイル結果の要素にも無いこと。無効にされた要素など、dbt が計算し、読み取りが使わない節（`derivedSections`）のこと。フックのコード、モデルの設定とコードのこと。それぞれの判定（`operationRuns`、`changedSettings`、`flagDependence`）による。
+
+変数:
+* `c` — 作成の状態のコンパイル結果
+* `i`、`f` — 増分の状態のものと、全件更新のもの
+* `x` — そのどちらか
+* `m`、`m'` — `c` と `x` のマニフェスト
+* `sec` — 節。例: `nodes`
+* `id`、`e` — 作成の状態の要素の識別名と内容。例: `on-run-start` のフック
+* `e'` — `x` の同じ要素
+* `k` — キー。例: `index` -/
+theorem same_facts {c : Compiled} {i f : Option Compiled} (h : Usable c i f) {x : Compiled} (hx : i = some x ∨ f = some x) :
+    ∃ m m', c.manifest = some m ∧ x.manifest = some m' ∧ ∀ sec, sec ≠ "metadata" → sec ∉ derivedSections → ∀ id e, (id, e) ∈ entries m sec →
+      ∃ e', (id, e') ∈ entries m' sec ∧ (∀ k, k ∉ renderedKeys sec e → k ∉ renderedKeys sec e' → Held k e e') ∧
+        (∀ k ∈ ["depends_on", "config"], Held k (compared sec e) (compared sec e')) := by
+  obtain ⟨m, rr, m', rr', h1, h2, h3⟩ := h.second hx
+  refine ⟨m, m', h1, h2, fun sec hn hd id e he => ?_⟩
+  obtain ⟨e', h4, h5, -⟩ := h3.within sec hn hd id e he
+  refine ⟨e', h4, fun k hk hk' => ?_, fun k _ => held_of_same h5 k⟩
+  have := held_of_same h5 k
+  unfold Held at this ⊢
+  rwa [compared_get hk, compared_get hk'] at this
+
 end Dbt
 
 /-! ## Dataform -/

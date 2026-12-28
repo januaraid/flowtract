@@ -2628,84 +2628,19 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
 
-/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列が分かれば、それを名指す
-
-どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
-それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残り、その文を名指す（`unsettledText`）。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `rep` — 成果物の読み取りの報告
-* `a` — 読むノードの名前。例: `p.mart.daily`
-* `t` — 絞り込みを要求するテーブルの名前。例: `p.mart.events`
-* `r` — 成果物から読み取った、そのテーブルのノード
-* `n` — 変換したノード
-* `c` — 分割の列。例: `created_at`
-* `s` — 絞っていると分からない文を名指す句（`unsettledText`） -/
-theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.filterReader a t ∈ rep.reading.warnings →
-    a ∈ d.nodes.map (·.name) → a ≠ t →
-      Adapter.filterReader a t ∈ d.warnings ∨ ∃ r ∈ rep.reading.extraction.content.nodes, r.name = t ∧ ∃ c, r.filterOn = some c ∧
-        ((∃ s, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } ∈ d.warnings) ∨
-          ∃ n ∈ d.nodes, n.name = a ∧ (n.source.pruned t (some c) = true ∨ n.source.onlyCopies t = true)) := by
-  obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
-  have hf := fixed_facts hok
-  have er := Option.some.inj (hf'.report.symm.trans hf.report)
-  have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
-  refine ⟨_, hf.report, fun a t hw ha hne => ?_⟩
-  have hc : f.static.tr.closure.contains a = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact ha
-  have hw' : Adapter.filterReader a t ∈ f.static.report.reading.warnings.filter fun w =>
-      (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
-        !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node) := List.mem_filter.2 ⟨hw, by simp [Adapter.filterReader, List.contains_iff_mem.1 hc]⟩
-  by_cases hin : (usedInputs f p.done).any (·.table == a) = true
-  · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩))))
-  · cases hs : filterSettled p.done (Adapter.filterReader a t) with
-    | some w =>
-      have placed : ∀ x, ({ Adapter.filterReader a t with subject := x } : Adapter.Warning).placed f.static.tr.closure = { Adapter.filterReader a t with subject := x } := fun x => by
-        have h : Adapter.flagCodes.contains (Adapter.filterReader a t).code = false := show Adapter.flagCodes.contains "setting_premise" = false by decide +kernel
-        rw [Adapter.Warning.placed, h]; rfl
-      have hu : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
-      have mem : ∀ x, w = { Adapter.filterReader a t with subject := x } → { Adapter.filterReader a t with subject := x } ∈ (assembled sha i f p cl).warnings := fun x e =>
-        List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [hu, Bool.false_eq_true, ite_false, hs, e, Option.map_some, placed]⟩))
-      have e : w = Adapter.filterReader a t ∨ ∃ y ∈ p.done, y.raw.name = t ∧ ∃ c, y.raw.filterOn = some c ∧
-          ∃ s, w = { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } := by
-        unfold filterSettled at hs
-        split at hs
-        · exact .inl (Option.some.inj hs).symm
-        · rename_i y hy
-          have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
-          simp only [ht, ite_false] at hs
-          split at hs
-          · cases hs
-          · have hp := List.find?_some hy
-            simp only [Bool.and_eq_true] at hp
-            obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hp.1
-            have hname : y.raw.name = t := by
-              have h2 := hp.2
-              simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h2
-              have h3 := congrArg Adapter.Warning.subject (h2.resolve_right fun q => ht q.2)
-              simp only [Adapter.filterReader] at h3
-              exact (String.append_right_inj _ |>.1 h3).symm
-            refine .inr ⟨y, List.mem_of_find?_eq_some hy, hname, c, hc, unsettledText p.done y (p.done.filter (·.raw.name == a)), (Option.some.inj hs).symm.trans ?_⟩
-            simp only [columnText, hc, String.append_assoc]; rfl
-      rcases e with e | ⟨y, hym, hname, c, hc, s, e⟩
-      · exact .inl (List.mem_append_left _ (mem _ e))
-      · exact .inr ⟨_, hraw y hym, hname, c, hc, .inl ⟨s, List.mem_append_left _ (mem _ e)⟩⟩
-    | none =>
-      obtain ⟨y, hym, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
-      have eq : t = y.raw.name := by
-        have := congrArg Adapter.Warning.subject ew
-        simp only [Adapter.filterReader] at this
-        exact String.append_right_inj _ |>.1 this
-      obtain ⟨c, hcol⟩ := Option.isSome_iff_exists.1 hy
-      have hg := pruned_of_filtered (d := y) hx (by rw [hxa, ← eq]; exact hne) (hxa ▸ hxn)
-      rw [hcol, ← eq] at hg
-      obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
-      have hl : k < cl.length := by omega
-      refine .inr ⟨_, hraw y hym, eq.symm, c, hcol, .inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg⟩⟩
+omit format toFile d h in
+/-- The warnings of the reading about a node of the closure, on their way into the delivered translation. -/
+theorem assembled_told {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {w : Adapter.Warning} (hw : w ∈ f.static.report.reading.warnings)
+    (hc : w.node ∈ f.static.tr.closure) (hd : w.code ≠ "disabled_table_is_input") :
+    w ∈ (assembled sha i f p cs).warnings ∨ ∀ v, filterSettled p.done w = some v → v.placed f.static.tr.closure ∈ (assembled sha i f p cs).warnings := by
+  have hc : f.static.tr.closure.contains w.node = true := List.contains_iff_mem.2 hc
+  have hd : (w.code == "disabled_table_is_input") = false := by simpa using hd
+  have mem : ∀ {x}, (if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) = some x →
+      x ∈ (assembled sha i f p cs).warnings := fun hx => List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, by
+        simp only [hd, hc, Bool.or_true, Bool.true_or, Bool.false_and, Bool.not_false, Bool.and_true]⟩, hx⟩))
+  by_cases hin : (usedInputs f p.done).any (·.table == w.node) = true
+  · exact .inl (mem (by rw [hin]; rfl))
+  · exact .inr fun v hv => mem (by rw [ite_eq_right hin, hv]; rfl)
 
 /-- 題名: 渡された変換のテーブルを作るノードの、どれかの文の結果に文字列の列があれば、データセットに既定の照合順序が無いことが、外部で確認する前提にある
 

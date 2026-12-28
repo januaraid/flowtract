@@ -190,7 +190,7 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
   constructor
   · intro u hu
     cases hu with
-    | set h1 h2 => exact ⟨_, rfl, .set (h1.wider hM hT) h2, fun _ e => by cases e; exact ⟨_, rfl⟩, nofun⟩
+    | set h1 h0 h2 => exact ⟨_, rfl, .set (h1.wider hM hT) h0 h2, fun _ e => by cases e; exact ⟨_, rfl⟩, nofun⟩
     | setOpen | setShut => exact hw.elim
     | @other c _ hu =>
       cases hu with
@@ -214,7 +214,7 @@ theorem Original.Step.wider {τ τ' : VarTypes} {w : Original} (h : st.More P E 
         · exact absurd rfl hm
   · intro e hu
     cases hu with
-    | unfit h1 h2 => exact .unfit (h1.wider hM hT) h2
+    | unfit h1 h0 h2 => exact .unfit (h1.wider hM hT) h0 h2
     | setErr h1 => exact .setErr (h1.wider hM hT)
     | setOpen | setFlagErr => exact hw.elim
     | @other c _ hu =>

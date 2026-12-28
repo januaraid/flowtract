@@ -588,7 +588,7 @@ def SteadyParent (S : Meaning → Tables) (T0 : String → List Stored) (gone st
 * 指すテーブルの行が期限で消えうる外部キー（`gone`）。確認の後に消えた行を、指す行が残りうる
 * スクリプトの前の行が、読む時によって違いうるテーブルのもの（`Lasting`） -/
 def KeysStand (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (s : Scope) (st : State) : Prop :=
-  ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, s.pending t k = false → (s.keyCheck t k).isSome = true → Lasting S T0 t.name → SteadyParent S T0 gone still k → KeepsKey T0 s t k st
+  ∀ t ∈ s.tables, ∀ k ∈ s.mayHave t, s.pending t k = false → (s.keyCheck t k).isSome = true → Lasting S T0 t.name → SteadyParent S T0 gone still k → KeepsKey T0 s t k st
 
 variable {fades : List String}
 
@@ -610,13 +610,17 @@ theorem KeepsKey.seen {u : ScopeTable} (h : KeepsKey T0 s u k st) (e1 : u.name =
     obtain ⟨a, b, c, ⟨h8, h9⟩, h10⟩ := h7
     exact ⟨a, b, c, ⟨(hs r e).symm.trans h8, h9⟩, h10⟩
 
+theorem mayHave_congr {u t : ScopeTable} (e1 : u.name = t.name) (e2 : u.cols = t.cols) : s.mayHave u = s.mayHave t := by
+  unfold Scope.mayHave ScopeTable.hasColumns
+  rw [e1, e2]
+
 theorem carried (h : KeysStand S T0 gone still s st) (hc : s.carriesKey s' t k = true) (hq : (s'.keyCheck t k).isSome = true) (ht : Lasting S T0 t.name)
     (hr : SteadyParent S T0 gone still k) : KeepsKey T0 s' t k st := by
   simp only [Scope.carriesKey, Bool.and_eq_true, List.any_eq_true, beq_iff_eq, decide_eq_true_eq, List.contains_iff_mem, Bool.not_eq_true'] at hc
   obtain ⟨⟨⟨⟨u, hu, e1, e2⟩, h2⟩, h3⟩, h4⟩ := hc
   have hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1 := fun r e => by rw [e] at h4; simpa using h4
   have hp : s.pending u k = false := by unfold Scope.pending at h3 ⊢; rw [e1]; exact h3
-  exact (h u hu k (by rw [e1]; exact h2) hp (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact ht) hr).seen e1 e2 hs
+  exact (h u hu k (by rw [mayHave_congr e1 e2]; exact h2) hp (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact ht) hr).seen e1 e2 hs
 
 /-- 題名: 文の前で、在ると分かっているどのキーも行が守っていて、文がすることがエラーなく終わるなら、文の後でも、在ると分かっているどのキーも行が守る
 
@@ -679,12 +683,17 @@ theorem keys_lost (hk : KeysStand S T0 gone still s st) (h1 : ∀ n, ∃ left : 
 /-! ## From one statement to the next -/
 
 /-- What is seen of tables, columns and keys is all that `KeysStand` speaks of. -/
-theorem KeysStand.sees (hk : KeysStand S T0 gone still s st) (h1 : ∀ t ∈ s'.tables, ∃ u ∈ s.tables, u.name = t.name ∧ u.cols = t.cols) (h2 : s'.known = s.known) (h3 : s'.keys = s.keys)
+theorem mayHave_scope (h2 : s'.known = s.known) (h : s'.anytime = s.anytime) (h3 : s'.keys = s.keys) : s'.mayHave t = s.mayHave t := by
+  unfold Scope.mayHave
+  rw [h2, h, h3]
+
+theorem KeysStand.sees (hk : KeysStand S T0 gone still s st) (h1 : ∀ t ∈ s'.tables, ∃ u ∈ s.tables, u.name = t.name ∧ u.cols = t.cols) (h2 : s'.known = s.known ∧ s'.anytime = s.anytime) (h3 : s'.keys = s.keys)
     (h4 : s'.given = s.given) (h5 : s'.wrote = s.wrote) (h6 : ∀ n, (Analyzer.nameParts? n).isSome = true → s'.columns? n = s.columns? n) : KeysStand S T0 gone still s' st := by
   intro t ht k hk' hp hq st1 st3
   obtain ⟨u, hu, e1, e2⟩ := h1 t ht
+  have hk' : k ∈ s.mayHave u := by rw [mayHave_congr e1 e2, ← mayHave_scope h2.1 h2.2 h3]; exact hk'
   have hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1 := fun r e => (h6 _ (st3 r e).1).symm
-  refine (hk u hu k (by rw [e1, ← h2, ← h3]; exact hk') ?_ (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact st1) st3).seen e1 e2 hs
+  refine (hk u hu k hk' ?_ (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact st1) st3).seen e1 e2 hs
   unfold Scope.pending at hp ⊢
   rw [e1, ← h4, ← h5]; exact hp
 
@@ -699,7 +708,7 @@ theorem find_named {p : ScopeTable → Bool} {n : String} (hp : ∀ t : ScopeTab
       · exact find_named hp ts
 
 theorem KeysStand.nextJob (hk : KeysStand S T0 gone still s st) : KeysStand S T0 gone still s.nextJob st :=
-  hk.sees (fun t ht => ⟨t, (List.mem_filter.1 ht).1, rfl, rfl⟩) rfl rfl rfl rfl fun n hn => by
+  hk.sees (fun t ht => ⟨t, (List.mem_filter.1 ht).1, rfl, rfl⟩) ⟨rfl, rfl⟩ rfl rfl rfl fun n hn => by
     unfold Scope.columns? Scope.table? Scope.nextJob
     dsimp only
     rw [find_named fun t e => by simp [e, hn]]
@@ -708,7 +717,7 @@ theorem KeysStand.unzoned (hk : KeysStand S T0 gone still s st) : KeysStand S T0
   unfold Scope.unzoned
   split
   · exact hk
-  · refine hk.sees (fun t ht => ?_) rfl rfl rfl rfl fun n _ => ?_
+  · refine hk.sees (fun t ht => ?_) ⟨rfl, rfl⟩ rfl rfl rfl fun n _ => ?_
     · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht; exact ⟨u, hu, rfl, rfl⟩
     · unfold Scope.columns? Scope.table?
       dsimp only
@@ -738,16 +747,17 @@ theorem item_near {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Comma
     (hM : ∀ x ∈ xs, CheckMeant x.1) (hf : ∀ n ∈ fades, n ∈ gone) (hv : ∀ n, ofVariable n = true → Lasting S T0 n ∧ n ∉ fades) (hk : KeysStand S T0 gone still s st) (hr : Script.Near S fades still st xs st') :
     KeysStand S T0 gone still x.2 st' := by
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-  exact (keys_follow hM hf hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) rfl rfl rfl rfl fun _ _ => rfl
+  exact (keys_follow hM hf hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) ⟨rfl, rfl⟩ rfl rfl rfl fun _ _ => rfl
 
 theorem item_keys {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {xs : List (Meaning × Command)} (hx : xs.map (·.2) = x.1)
     (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Lasting S T0 n) (hk : KeysStand S T0 gone [] s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone [] x.2 st' := by
   exact item_near h hx hM (fades := []) nofun (fun n h => ⟨hv n h, nofun⟩) hk hr.near
 
-theorem item_knows {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : x.2.known = s.known := by
+theorem item_knows {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : x.2.known = s.known ∧ x.2.anytime = s.anytime := by
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-  have e : z.2.unzoned.known = z.2.known := by unfold Scope.unzoned; split <;> rfl
-  exact e.trans (of_decide_eq_true (Bool.and_eq_true_iff.1 p.keyed).1)
+  have e : z.2.unzoned.known = z.2.known ∧ z.2.unzoned.anytime = z.2.anytime := by unfold Scope.unzoned; split <;> exact ⟨rfl, rfl⟩
+  have h := of_decide_eq_true (Bool.and_eq_true_iff.1 p.keyed).1
+  exact ⟨e.1.trans h.1, e.2.trans h.2⟩
 
 /-! ## Before the first statement and after the last -/
 
@@ -797,7 +807,7 @@ theorem firstChecks_assert {others : List String} {read : List (String × TableK
     exact checkOf_assert hc
 
 theorem first_near {others : List String} {read : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks others read) (hM : ∀ x ∈ xs, CheckMeant x.1)
-    (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
+    (hb : ∀ t ∈ s.tables, ∀ k ∈ s.mayHave t, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
     (hf : ∀ n ∈ fades, n ∈ gone) (hr : Script.Near S fades still st xs st') : KeysStand S T0 gone still s st' := by
   have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => firstChecks_assert x.2 (hx ▸ List.mem_map_of_mem (f := fun y : Meaning × Command => y.2) hx')
   intro t ht k hk _ hq st1 st3
@@ -827,7 +837,7 @@ theorem first_near {others : List String} {read : List (String × TableKey)} {xs
 * `st` — 確認の前の状態
 * `st'` — 確認の後の状態 -/
 theorem first_keys {others : List String} {read : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks others read) (hM : ∀ x ∈ xs, CheckMeant x.1)
-    (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
+    (hb : ∀ t ∈ s.tables, ∀ k ∈ s.mayHave t, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
     (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone [] s st' :=
   first_near hx hM hb (fades := []) nofun hr.near
 
@@ -838,20 +848,23 @@ theorem last_near {late : List (String × TableKey)} {xs : List (Meaning × Comm
     have := List.mem_map_of_mem (f := (·.2)) hx'
     rw [hx] at this
     obtain ⟨y, _, h⟩ := List.mem_filterMap.1 this
+    obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.1 h
     split at h
     · cases h
-    · obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.1 h; exact keyCheck_assert h
+    · exact keyCheck_assert h
   have spared : ∀ {t k}, SteadyParent S T0 gone still k → Spared T0 s t k st st' := fun st3 => asks_quiet quiet hr fun r e h => (st3 r e).2.2 (hf _ h)
   refine ⟨fun t ht k h1 h2 h3 h4 h5 => (spared h5).holds (hk t ht k h1 h2 h3 h4 h5), fun n k hl t ht hc hq st1 st3 => ?_⟩
   have hn : t.name = n := by simpa using List.find?_some ht
-  by_cases h : (keysOf s.known true n [] [] s.keys).contains k = true
-  · exact (spared st3).holds <| hk t (List.mem_of_find?_eq_some ht) k (by rw [hn]; simpa using h) (by unfold Scope.pending; rw [hg]; rfl) hq st1 st3
+  by_cases h : (s.mayHave t).contains k = true
+  · exact (spared st3).holds <| hk t (List.mem_of_find?_eq_some ht) k (List.contains_iff_mem.1 h) (by unfold Scope.pending; rw [hg]; rfl) hq st1 st3
   · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
     refine asks_hold st1 (fun r e => (st3 r e).2.1.elim (·.drawn) (·.2)) (fun r e h => (st3 r e).2.2 (hf _ h)) ha hM quiet hr ?_
     rw [hx]
     refine List.mem_filterMap.2 ⟨(n, k), hl, ?_⟩
-    rw [Bool.eq_false_iff.2 h, ht]
-    simp [Option.filter, hc, ha]
+    have h' := Bool.eq_false_iff.2 h
+    rw [ht]
+    simp only [Option.filter, hc, ite_true, Option.bind_some, h', ha]
+    rfl
 
 /-- 題名: 最後の文の後の確認を通れば、プロジェクトのほかの要素が、残るテーブルに宣言するキーも、行が守っている
 

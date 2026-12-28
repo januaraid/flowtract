@@ -13,7 +13,7 @@ verification, which is established only with the proof that nothing fails, and i
 * `Like` — how the memory of a written script and the state of the read statements belong together.
 * `test_like` — the leaf for a condition. SET and DECLARE are in `Script.ReferenceAssign`, the statements on tables in `Script.ReferenceMany`.
 * `Takes` — what the expression of a read assignment has to do: the coercion to the type of the variable and its length, precision and scale are in it. `takes_taken` shows it for a type that is the same or of which
-  the documentation says that it is coerced, and only where no value of the expression becomes another one in the variable (`Settled`: no NULL array, which BigQuery may keep or turn into an empty one).
+  the documentation says that it is coerced, and only where what the variable may hold then is what the read variable may hold (`Settled`: a NULL array or an empty one for a NULL array, `Rests`).
 * `readsAny` — **the time.** The read statement of a place starts at a time not before the last one and runs under any meaning the place may have at that time (`Can`). So a
   statement that asks for the current time is covered, with the meanings of all times as those its place may have (`timely_all`). For one that does not, one meaning is enough (`World.Timeless.timely`; `Script.ReferenceTime`
   derives that from the functions it calls).
@@ -396,9 +396,10 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
 変数:
 * `R` — 読んだ部分
 * `E` — テーブルが前からあるか
-* `S` — 前の内容 -/
-theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : R.Does E S (reads R E S) :=
-  ⟨fun _ _ _ _ h => h, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
+* `S` — 前の内容
+* `G` — 文の後に消えていてよい行。`reads` では、何も消えない -/
+theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : R.Does E S G (reads R E S) :=
+  ⟨fun _ _ _ _ h => ⟨_, h, .refl⟩, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
@@ -734,10 +735,10 @@ def Refused (N : Meaning) (T : Tables) (u : Ty) (e : Expr) : Prop :=
 
 /-- **What the expression of a read assignment has to do.** The conversion and the limit of the variable are in it: it is not the written expression but that expression inside a CAST, as the analyzer gives it.
 
-意味: 書かれた式 `e` の値を、型 `u`、制限 `l` の変数に入れるときに許される値を、読んだ式 `e'` がどれも許すか、失敗しうること。書かれたほうが失敗しうるなら、読んだほうも失敗しうること。 -/
+意味: 書かれた式 `e` の値を、型 `u`、制限 `l` の変数に入れるときに許されるどの値も、読んだ式 `e'` の値から変数が持ちうるもの（`Rests`）であるか、読んだ式が失敗しうること。書かれたほうが失敗しうるなら、読んだほうも失敗しうること。 -/
 def Takes (M : Meaning) (u : Ty) (l : Core.Conv) (e e' : Expr) : Prop := ∀ (V : Values) (T : Tables),
   (∀ v, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.ok v) → ∀ r, Converts M (e.coercion u) e.type u l v (some r) →
-      (∃ w, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok w)) ∨ Refused (M.reading V) T u e') ∧
+      (∃ w y, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok y) ∧ Rests u y w) ∨ Refused (M.reading V) T u e') ∧
     ∀ x, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.error x) → Refused (M.reading V) T u e'
 
 /-- 意味: 読んだ式 `e'` が、式 `e` の値に制限 `l` を当てはめた結果を許し、`e` が失敗しうるなら失敗しうること。 -/
@@ -771,11 +772,11 @@ theorem Limits.call {M : Meaning} {l : Core.Conv} {e : Expr} {f : Fn} {t : Ty} {
 /-- 意味: 型 `t` の変数に入れる値を計算する、読んだ式。文書が、変換すると述べる組では、CAST する。 -/
 def taken (t : Ty) (e : Expr) : Expr := if e.coercion t = .cast then .cast t e false else e
 
-/-- 意味: 型 `u` の変数の中で、値 `v` が別の値にならないこと。書き込めないなら、読んだ文の変数のテーブルにも書き込めない。 -/
-def Settled (u : Ty) (v : Value) : Prop := writtenAs u v = .ok v ∨ ((∃ x, writtenAs u v = .error x) ∧ Unfit u v)
+/-- 意味: 型 `u` の変数に入れた値 `v` を、テーブルに書き込むときと同じに扱った結果が、読んだ文でも変数が持ちうる値であること。書き込めないなら、読んだ文の変数のテーブルにも書き込めない。 -/
+def Settled (u : Ty) (v : Value) : Prop := (∃ w, writtenAs u v = .ok w ∧ Rests u v w) ∨ ((∃ x, writtenAs u v = .error x) ∧ Unfit u v)
 
-/-- **The read expression for a value whose coercion is known**, with the limit of the variable. Where the value could be a NULL array, `Settled` fails: BigQuery's pages permit a variable to hold an empty array then,
-and the read statement gives it NULL only.
+/-- **The read expression for a value whose coercion is known**, with the limit of the variable. Where the value is a NULL array, BigQuery's pages permit the variable to hold it
+or an empty array, and so does the read statement (`Rests`).
 
 題名: 値の型が変数の型と同じか、文書が暗黙に変換すると述べる組で、変数の中で値が変わらないなら、CAST して制限を当てはめる式は、書かれた代入のすることを許すか、失敗しうる
 
@@ -790,7 +791,7 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
   intro V T
   -- a value behind the conversion
   have go : ∀ w, Expr.Ev (M.reading V) (.mk T []) .empty .empty (taken u e) (.ok w) → ∀ r, Kept u l w r →
-      (∃ w, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok w)) ∨ Refused (M.reading V) T u e' := by
+      (∃ w y, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok y) ∧ Rests u y w) ∨ Refused (M.reading V) T u e' := by
     intro w h1 r h2
     have h3 := (hl V T).1 w h1
     unfold Kept at h2
@@ -798,9 +799,9 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
     · rename_i z hz
       rw [hz] at h3
       rcases h2 with rfl | rfl
-      · exact .inl ⟨z, rfl, h3⟩
-      · rcases hu V T z h3 with h4 | ⟨_, h4⟩
-        · exact .inl ⟨z, h4, h3⟩
+      · exact .inl ⟨z, z, rfl, h3, .inl rfl⟩
+      · rcases hu V T z h3 with ⟨w', h4, h5⟩ | ⟨_, h4⟩
+        · exact .inl ⟨w', z, h4, h3, h5⟩
         · exact .inr (.inr ⟨z, h3, h4⟩)
     · rename_i x hx
       rw [hx] at h3
@@ -831,18 +832,21 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
 * `u` — 変数の型
 * `s` — その SQL の型
 * `v` — 値 -/
-theorem settled_plain {u : Ty} {s : Core.SqlType} (hs : u.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled u v := .inl (by
-  simp only [writtenAs, hs, write_same ha]; rfl)
+theorem settled_plain {u : Ty} {s : Core.SqlType} (hs : u.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled u v := .inl ⟨v, by
+  simp only [writtenAs, hs, write_same ha]; rfl, .inl rfl⟩
 
-/-- 題名: 要素が値の形を変えずに書き込める配列の変数では、NULL でない配列は、変わらないか、書き込めない
+/-- 題名: 要素が値の形を変えずに書き込める配列の変数では、NULL でない配列は、変わらないか、書き込めない。NULL の配列は、空の配列になる
 
 変数:
 * `t` — 要素の型
 * `s` — その SQL の型
-* `d` — 値 -/
-theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s.storedAsIs = true) (d : Core.Datum) : Settled (.array t) (some d) := by
+* `v` — 値 -/
+theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled (.array t) v := by
   have h1 : (Ty.array t).sql? = some (.array s) := by simp [Ty.sql?, hs]
   have h2 : (heldIn (.array t)).sql? = some (.struct [("value", .array s)]) := by simp [heldIn, Ty.sql?, Ty.sql?.fields, hs]
+  cases v with
+  | none => exact .inl ⟨some (.arr []), by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields]; rfl, .inr ⟨⟨_, rfl⟩, rfl, rfl⟩⟩
+  | some d =>
   cases hw : d.write (.array s) with
   | none => exact .inr ⟨⟨_, by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl⟩, _, h2,
       by simp [heldAs, Core.Row.write, Core.Datum.writeFields, Core.Datum.write, hw]⟩
@@ -855,12 +859,27 @@ theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s
         rw [writeElems_same ha h3]
       | _ => simp only [Core.Datum.write] at hw; exact (Option.some.inj hw).symm
     subst this
-    exact .inl (by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl)
+    exact .inl ⟨_, by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl, .inl rfl⟩
+
+/-- 題名: 読み取りが受け付ける型の変数に入れた値を、書き込むときと同じに扱った結果は、読んだ文でも変数が持ちうる値である
+
+変数:
+* `u` — 変数の型
+* `v` — 値 -/
+theorem settled_steady {u : Ty} (hu : u.sql?.isSome = true) (h : Ty.steady u = true) (v : Value) : Settled u v := by
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hu
+  unfold Ty.steady at h
+  split at h
+  · rename_i e
+    simp only [Ty.sql?, Option.map_eq_some_iff] at hs
+    obtain ⟨a, ha, rfl⟩ := hs
+    exact settled_array ha (by simpa [ha] using h) v
+  · exact settled_plain hs (by simpa [hs] using h) v
 
 /-- The value of a written assignment is one that the read expression has, or the table of the variable refuses it. -/
 theorem takes_ok (h : Like W S P wr Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
     (ht : Takes N t l e e') {r : Except Err Value} (hg : W.Given N m t l e (some r)) :
-    (∃ w, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok w)) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
+    (∃ w y, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok y) ∧ Rests t y w) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
   obtain ⟨x, h1, h2⟩ := hg
   match x, h1, h2 with
   | some (.ok v), h1, h2 => exact (ht (s.values τ) (s.tables (S N))).1 v (h.eval hS hv hP h1) r h2

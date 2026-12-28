@@ -156,15 +156,6 @@ theorem setOf_log {s : Scope} {declared : Bool} {names : List String} {q : Stmt}
   dsimp only
   split <;> exact fun _ h => h
 
-theorem holdZone_log {s : Scope} {q : Stmt} {x : List Original × Scope} (h : s.holdZone q = .ok x) : s.log ⊆ x.2.log := by
-  unfold Scope.holdZone at h
-  dsimp only at h
-  split at h
-  · split at h
-    · cases h
-    · cases h; exact fun _ hx => inZone_log _ _ hx
-  · cases h
-
 /-- 意味: 文 `it` が作る関数の名前。`r` は、文の答えを読んだもの。関数を作らない文では「なし」。 -/
 def Script.Item.makes? (it : Script.Item) (r : V (RawStmt × List (Col × String))) : Option String :=
   match it.kind, r with
@@ -208,9 +199,7 @@ theorem steps_log {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : M
        cases h
        exact same rfl rfl)
   · cases h; exact ⟨inZone_log _ _, nofun⟩
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact ⟨holdZone_log h, nofun⟩
+  · cases h
   · obtain ⟨⟨r, joined⟩, h0, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
