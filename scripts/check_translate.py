@@ -330,7 +330,9 @@ def check_valid_orders_of(r, tmp, answers, fw):
     constant = re.search(r'^schemas\s*=\s*"([^"]+)"', manifest, re.M).group(1)
     root = re.search(r'^roots\s*=\s*\["([^"]+)"', manifest, re.M).group(1)
     lib = re.search(r'^lib\s*=\s*"([^"]+)"', manifest, re.M).group(1)
-    printed = subprocess.run([str(r.generator), "--root", root, "--lib", str(project / lib), "--schemas", constant], cwd=project, capture_output=True, env=r.env)
+    # the generator looks for the compiled modules of the formal package in LEAN_PATH; the product sets it from what lake says
+    package = str(Path(__file__).resolve().parent.parent / "formal/.lake/build/lib/lean")
+    printed = subprocess.run([str(r.generator), "--root", root, "--lib", str(project / lib), "--schemas", constant], cwd=project, capture_output=True, env={**r.env, "LEAN_PATH": package})
     check(printed.returncode == 0 and identity.get("schemasSha256") == sha(printed.stdout), f"{fw}: schemasSha256 is the SHA-256 of what the model generator prints")
     code, last, _ = r.target(fw, VALID_ORDERS, operation="translate-input")
     handed = answer(last) or {}
