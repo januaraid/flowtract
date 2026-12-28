@@ -47,7 +47,8 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
       Chosen desk tables moved n b (updateScript (fadingNode fading n) (startOf n moved tables) own texts)
 
 /-- 意味: 場合 `b` にノード `n` が実行するもの。
-* `query` — 1 つの問い合わせ。これは、渡された木 `source` そのものである。
+* `query` — 1 つの問い合わせ。これは、渡された木 `source` そのものである。外部テーブルを作る操作では、CREATE EXTERNAL TABLE の文の代わりに、ファイルの行を読む
+  問い合わせ（`filesQuery`）である。
 * `cached` — マテリアライズドビュー。同じ問い合わせを、作成と更新の計算としてと、読む文に見えるものとして、順に置く。
 * `script` — スクリプト `w` の文の並び `cs`。どの文も、送るジョブの文字列から切り出した文への答えを読んだものである（`Jobs`）。古い分割の行が期限で消えるテーブルを
   読むか作るときは、それを書き加える（`Script.commands`。無ければ `cs` のまま）。`ms` は、文ごとの、
@@ -371,7 +372,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) (GoogleSql.Tree.nodes_together h2), fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
-    | query | view => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | query | view | outer => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | script | update | operation | keeps => cases hS
   | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>
@@ -379,7 +380,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
-    | only | update | keeps => cases hS
+    | only | update | keeps | outer => cases hS
     | script hq hk hi hj hg =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
@@ -400,7 +401,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
-    | script | only | operation => cases hS
+    | script | only | operation | outer => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm
       subst hcols

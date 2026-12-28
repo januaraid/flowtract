@@ -675,6 +675,8 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
   · exact silent (functionOf_nil r h)
   · dsimp only at h
     split at h
+    · obtain ⟨_, rfl⟩ := dropObject_ok h; exact nofun
+    split at h
     · cases h
     split at h
     · cases h
@@ -722,6 +724,11 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
   · split at h
     · cases h
     · exact silent ((passOver_noted (s' := r.2) (cs := r.1) h).1)
+  · cases filesOf_ok h; exact nofun
+  · cases modelOf_ok h
+    intro x hx
+    obtain ⟨_, -, rfl⟩ := List.mem_map.1 hx
+    trivial
 
 /-- **A table with a limit is never filled by CREATE TABLE AS itself**, which would write the values as the query gives them. It is made empty, and an INSERT, of which
 `commands_applied` speaks, adds the rows.

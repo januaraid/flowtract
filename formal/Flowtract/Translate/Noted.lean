@@ -391,6 +391,22 @@ theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
               | refresh _ _ _ e4 => rw [hi] at e4; cases e4
       · cases h
 
+theorem filesStep_holds {a : Around} {x : Mentioned} {tables : List Schema.Table} {cs s ex' d cols ex}
+    (h : filesStep sha a tables x cs s ex' = .ok (.done d cols ex)) : cs = [] ∧ checkScopes x.node tables none [s] = .ok () ∧ Holds s.notes [s] d := by
+  unfold filesStep at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · split at h
+      · cases h
+      · obtain ⟨_, hp, h⟩ := bind_ok h
+        obtain ⟨_, -, h⟩ := bind_ok h
+        cases h
+        exact ⟨rfl, hp, fun _ ht => List.mem_eraseDups.2 (List.mem_cons_of_mem _ ht), fun t ht => by
+          cases List.mem_singleton.1 ht; exact ⟨fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h⟩⟩
+    · cases h
+
 theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {texts : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
     (h : operationStep sha desk D moved a tables x start texts = .ok (.done d cols ex)) : AllNoted desk start.there x.node d := by
@@ -406,6 +422,11 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
       · cases h
       rename_i hf
       replace hf := by simpa using hf
+      split at h
+      · obtain ⟨rfl, -, hh⟩ := filesStep_holds h
+        exact allNoted_once hi hc hj (.inl (by simp [keepsOwn])) (hh.scope (by simp) fun _ ht => ht) hf
+      split at h
+      · cases h
       split at h
       · cases h
       · split at h
@@ -720,6 +741,11 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     split at h
     · cases h
     · have hj := Desk.jobs_ok h1
+      split at h
+      · cases h
+      split at h
+      · obtain ⟨rfl, hp, -⟩ := filesStep_holds h
+        exact allPass_once hi hc hj (.inl (by simp [keepsOwn])) (.plain hp (List.mem_singleton.2 rfl))
       split at h
       · cases h
       split at h

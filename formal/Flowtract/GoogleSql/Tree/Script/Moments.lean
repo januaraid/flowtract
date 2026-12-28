@@ -151,6 +151,7 @@ theorem commands_within {s : Scope} {place : Option String} {joined : List (Col 
     stays
     all_goals first
       | exact relies_within s _ _
+      | unstored
       | (dsimp only; split <;> exact stays_ok (relies_within s _ _))
 
 theorem steps_within {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :

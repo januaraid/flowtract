@@ -602,6 +602,25 @@ end
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
 
+/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの名前。例: `p.raw.files` では `p.raw.files@files`。 -/
+def filesName (n : String) : String := n ++ "@files"
+
+/-- 意味: 外部テーブル `n` を読むことの意味。列 `cols` を持つ入力テーブル（`filesName`）の、すべての行とすべての列を渡す問い合わせ。 -/
+def filesQuery (n : String) (cols : List GoogleSql.Tree.Col) : GoogleSql.Tree.Stmt :=
+  ⟨cols.map fun c => (c.name, c), .table ⟨cols, false, []⟩ (filesName n) "the files of an external table" (List.range cols.length), false⟩
+
+/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの宣言。列は、文が書いたもの。どの列も、NULL であってよい。 -/
+def filesTable (n : String) (cols : List GoogleSql.Tree.Col) : Schema.Table :=
+  outputTable (filesName n) (cols.filterMap fun c => c.type.sql?.map (c.name, ·))
+
+/-- 意味: ノード `n` の処理が、外部テーブルを読むこと（`filesQuery`）なら、その列。 -/
+def filesOf? (n : String) : GoogleSql.Tree.Stage → Option (List GoogleSql.Tree.Col)
+  | .single true ⟨_, .table h m _ _, _⟩ => if m = filesName n then some h.all else none
+  | _ => none
+
+theorem filesOf_query (n : String) (cols : List GoogleSql.Tree.Col) : filesOf? n (.single true (filesQuery n cols)) = some cols := by
+  simp [filesOf?, filesQuery]
+
 /-- 意味: `keptNote` の、テーブルの名前の後の文。 -/
 def keptEnding : String :=
   " is there before the run, it has the partitioning and the clustering that the CREATE TABLE IF NOT EXISTS of the operation writes. The statement leaves such a table as it is, for example one that an older version of the operation made. The later statements are read with what the statement writes: BigQuery refuses to set partition_expiration_days of a table that is not partitioned by a date or a time, and to drop, rename or convert a column by which the table is partitioned or clustered."
@@ -727,6 +746,9 @@ def usesTable (reads versions left : List String) (t : String) : Bool :=
 
 theorem usesTable_reads {reads versions left : List String} {t : String} (h : t ∈ reads) : usesTable reads versions left t = true := by
   simp [usesTable, h]
+
+/-- 意味: ノードが外部テーブルなら、そのファイルの行を表す入力テーブルの名前。 -/
+def CoreNode.files (n : CoreNode) : List String := if (filesOf? n.name n.source).isSome then [filesName n.name] else []
 
 /-- 意味: ノードの文が、テーブル `t` を名前で挙げること（`usesTable`）。 -/
 def CoreNode.uses (n : CoreNode) (t : String) : Bool := usesTable n.reads n.versions (n.name :: (n.source.others n.name).map (·.1)) t
@@ -959,8 +981,15 @@ def maker (d : Delivered) (t : String) : String :=
 テーブルを読んでよいかどうかと、後のノードがどちらの内容を読むかで、どちらも処理から決まるからである。 -/
 def _root_.Flowtract.Translate.CoreNode.graphKind (n : CoreNode) : Dependency.NodeKind := if n.source.isUpdate then .incremental else kindOfName n.kind
 
-/-- 意味: ノード `n` の文が名前で挙げる過去の版（`p.raw.orders@past`）のうち、入力テーブルであるもの。もとのテーブルを操作が書き換えても、版は入力テーブルのままである。 -/
-def versionsOf (d : Delivered) (n : CoreNode) : List String := n.versions.filter (d.inputs.map (·.table)).contains
+/-- 意味: 入力テーブル `t` が、閉包の操作が作る外部テーブルの、ファイルの行を表すもの（`filesTable`）であること。その列は、CREATE EXTERNAL TABLE の文が書く列である。 -/
+def isFiles (d : Delivered) (t : Schema.Table) : Bool := d.nodes.any fun n => (filesOf? n.name n.source).any fun cols => decide (t = filesTable n.name cols)
+
+theorem isFiles_iff {d : Delivered} {t : Schema.Table} : d.isFiles t = true ↔ ∃ n ∈ d.nodes, ∃ cols, filesOf? n.name n.source = some cols ∧ t = filesTable n.name cols := by
+  simp [isFiles, List.any_eq_true, Option.any_eq_true]
+
+/-- 意味: ノード `n` の文が名前で挙げる過去の版（`p.raw.orders@past`）と、外部テーブルのノードのファイル（`CoreNode.files`）のうち、入力テーブルであるもの。もとのテーブルを
+操作が書き換えても、版は入力テーブルのままである。 -/
+def versionsOf (d : Delivered) (n : CoreNode) : List String := (n.versions ++ n.files).filter (d.inputs.map (·.table)).contains
 
 /-- A node of the dependency graph: its declared dependencies that are tables or views, the tables its translated query reads as its
 references (`Translate.step` has already compared what each query reads with the dependency information of the

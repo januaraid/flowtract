@@ -120,6 +120,24 @@ def alterNote (what name : String) (cast known : Bool) : String :=
     " or is protected by a policy." ++
     (if cast then " A converted column has the values that CAST gives." else "")
 
+/-- **An external table stores nothing**: every statement that reads it reads the files. The documentation promises no consistency: what a statement gets
+when the files change while it reads is not stated. `kept`: the statement says IF NOT EXISTS, and leaves whatever has the name.
+
+意味: 外部テーブル `name` を作る文についての前提の文。 -/
+def filesNote (name : String) (kept : Bool) : String :=
+  "On " ++ name ++ ": an external table stores no rows; every statement that reads it reads its files. Confirm outside that CREATE EXTERNAL TABLE succeeds, that the files can be read with the \
+    columns and the types that it writes whenever a statement of the pipeline reads them, and that they do not change while one statement reads them." ++
+    if kept then " The statement says IF NOT EXISTS: confirm also that whatever has this name already is an external table with these columns." else ""
+
+/-- 意味: モデル `name` を作る文についての前提の文。 -/
+def modelNote (name : String) : String :=
+  "On " ++ name ++ ": a model has no rows. Confirm outside that CREATE MODEL succeeds, with its options, its TRANSFORM and its training. What a function answers with this model is said by the \
+    external contract of the function alone."
+
+/-- 意味: 行を持たないもの（モデル、外部テーブル）を消す DROP（`what`）についての前提の文。 -/
+def droppedNote (what name : String) : String :=
+  "On " ++ name ++ ": " ++ what ++ " removes no rows that are stored in a table. Confirm outside that it succeeds, and that nothing uses the name before it is made again."
+
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=
   "One or more parts of a script that run only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) were not read: they change nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."

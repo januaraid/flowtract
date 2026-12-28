@@ -384,6 +384,11 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
     | some (some ps) => if ps.length = cs.length ∧ ps.all (fun p => cs.any fun c => sameColumn p c.1) then none else
         some ("a foreign key to other columns of " ++ to ++ " than its primary key (" ++ ", ".intercalate ps ++ ")")
 
+/-- 意味: 文が作った、保存した行を持たないもの。`files` は、外部テーブルなら、その列。モデルなら「なし」。 -/
+structure ScopeObject where
+  name : String
+  files : Option (List Col)
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -417,7 +422,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
-* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
+* `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`）
+* `objects` — ここまでの文が作った、保存した行を持たないもの（外部テーブルとモデル） -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -449,12 +455,16 @@ structure Scope where
   owed : List (List String × KeyFact) := []
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
+  objects : List ScopeObject := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
 
 /-- 意味: いま使える、本体を読む関数のすべて。 -/
 def Scope.readables (s : Scope) : List (ScopeFun ⊕ ScopeTemplate) := s.funs.map .inl ++ s.templates.map .inr
+
+/-- 意味: 外部テーブルを作る文があったこと。 -/
+def Scope.outer (s : Scope) : Bool := s.objects.any (·.files.isSome)
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
@@ -645,7 +655,8 @@ def scriptKinds : List String :=
   ["RESOLVED_QUERY_STMT", "RESOLVED_INSERT_STMT", "RESOLVED_UPDATE_STMT", "RESOLVED_DELETE_STMT", "RESOLVED_MERGE_STMT", "RESOLVED_TRUNCATE_STMT",
     "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT",
     "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT",
-    "RESOLVED_CREATE_FUNCTION_STMT", "RESOLVED_CREATE_INDEX_STMT", "RESOLVED_ALTER_INDEX_STMT", "RESOLVED_DROP_INDEX_STMT"]
+    "RESOLVED_CREATE_FUNCTION_STMT", "RESOLVED_CREATE_INDEX_STMT", "RESOLVED_ALTER_INDEX_STMT", "RESOLVED_DROP_INDEX_STMT",
+    "RESOLVED_CREATE_EXTERNAL_TABLE_STMT", "RESOLVED_CREATE_MODEL_STMT"]
 
 /-- 意味: スクリプトの文を解析するときの設定。許す文の種類だけが違う。 -/
 def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds }
@@ -1328,6 +1339,42 @@ def alterIndexRule : Rule Msg Kept := keep "ResolvedAlterIndexStmtProto" ["paren
 
 def dropIndexRule : Rule Msg Kept := keep "ResolvedDropIndexStmtProto" ["parent", "is_if_exists", "name", "table_name_path", "index_type"]
 
+/-- What every CREATE says first: its name, its scope, its mode. -/
+abbrev RawNamed := Option Unit × List String × String × String
+
+def namedRule : Rule Msg RawNamed :=
+  message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")
+
+/-- The answer for a CREATE EXTERNAL TABLE: name, options, columns, connection, and the columns of WITH PARTITION COLUMNS. -/
+abbrev RawFiles := RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept × Option Kept
+
+def filesRule (e : Rule Msg Expr) : Rule Msg RawFiles :=
+  (message "ResolvedCreateExternalTableStmtProto"
+    (fMsg _ "parent" (message "ResolvedCreateTableStmtBaseProto"
+      (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
+        fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "connection_list" keepAll)) **
+      fMsg? _ "with_partition_columns" keepAll)).comp
+    (Rule.build (fun ((n, o, c, v, l, t, k), p) => .ok (n, o, c, v, l, t, k, p)) (fun (n, o, c, v, l, t, k, p) => ((n, o, c, v, l, t, k), p))
+      (by intro ⟨⟨n, o, c, v, l, t, k⟩, p⟩ b h; cases h; rfl))
+
+/-- The answer for a CREATE MODEL: name, options, the columns and the query of AS, several named queries, TRANSFORM, whether it is remote, connection, and
+the columns of INPUT and OUTPUT. -/
+abbrev RawModel := RawNamed × List RawOption × List (String × Col) × Option Scan × List Kept × (List Kept × List Kept × List Kept × List Kept) × Option Bool × Option Kept × List Kept × List Kept
+
+def modelRule (s : Rule Msg Scan) : Rule Msg RawModel :=
+  message "ResolvedCreateModelStmtProto"
+    (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
+      fMsg? _ "query" s ** fMsgs _ "aliased_query_list" keepAll **
+      (fMsgs _ "transform_input_column_list" keepAll ** fMsgs _ "transform_list" keepAll ** fMsgs _ "transform_output_column_list" keepAll **
+        fMsgs _ "transform_analytic_function_group_list" keepAll) **
+      (fOpt _ "is_remote").andThen (Rule.opt (vBool "ResolvedCreateModelStmtProto" "is_remote")) ** fMsg? _ "connection_list" keepAll **
+      fMsgs _ "input_column_definition_list" keepAll ** fMsgs _ "output_column_definition_list" keepAll)
+
+/-- 意味: テーブルでなく、保存した行を持たないものを作る文を、解析器の答えのまま写したもの。 -/
+inductive RawObject where
+  | files (c : RawFiles)
+  | model (c : RawModel)
+
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
   | query (s : Stmt)
@@ -1344,6 +1391,7 @@ inductive RawStmt where
   | alter (view : Bool) (a : RawAlter)
   | options (path : List String) (options : List RawOption) (quiet : Option Bool)
   | index (x : RawIndex)
+  | unstored (x : RawObject)
 
 def rawTag : RawStmt → String
   | .query _ => "resolved_query_stmt_node"
@@ -1358,7 +1406,7 @@ def rawTag : RawStmt → String
   | .access .. => "resolved_grant_or_revoke_stmt_node"
   | .alter .. => "resolved_alter_object_stmt_node"
   | .options .. => "resolved_alter_table_set_options_stmt_node"
-  | .index (.create _) => "resolved_create_statement_node"
+  | .index (.create _) | .unstored _ => "resolved_create_statement_node"
   | .index (.alter _) => "resolved_alter_object_stmt_node"
   | .index (.drop _) => "resolved_drop_index_stmt_node"
 
@@ -1377,20 +1425,22 @@ def alterObject (e : Rule Msg Expr) : Rule Msg ((Bool × RawAlter) ⊕ Kept) :=
      arm "resolved_alter_index_stmt_node" alterIndexRule .inr (fun | .inr k => some k | _ => none) (fun _ => rfl)]
     (fun | .inl (true, _) => "resolved_alter_view_stmt_node" | .inl (false, _) => "resolved_alter_table_stmt_node" | .inr _ => "resolved_alter_index_stmt_node") (fun _ => [])
 
-def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction ⊕ Kept) :=
+def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg ((RawTable ⊕ RawObject) ⊕ RawFunction ⊕ Kept) :=
   choice "AnyResolvedCreateStatementProto"
-    [arm "resolved_create_table_stmt_base_node" (createTable e s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
+    [arm "resolved_create_table_stmt_base_node" (createTable e s) (fun | .inl c => .inl (.inl c) | .inr f => .inl (.inr (.files f)))
+      (fun | .inl (.inl c) => some (.inl c) | .inl (.inr (.files f)) => some (.inr f) | _ => none) (fun c => by rcases c with c | c <;> rfl),
+     arm "resolved_create_model_stmt_node" (modelRule s) (fun m => .inl (.inr (.model m))) (fun | .inl (.inr (.model m)) => some m | _ => none) (fun _ => rfl),
      arm "resolved_create_function_stmt_node" functionRule (fun f => .inr (.inl f)) (fun | .inr (.inl f) => some f | _ => none) (fun _ => rfl),
      arm "resolved_create_index_stmt_node" createIndexRule (fun k => .inr (.inr k)) (fun | .inr (.inr k) => some k | _ => none) (fun _ => rfl)]
-    (fun | .inl _ => "resolved_create_table_stmt_base_node" | .inr (.inl _) => "resolved_create_function_stmt_node" | .inr (.inr _) => "resolved_create_index_stmt_node") (fun _ => [])
+    (fun | .inl (.inr (.model _)) => "resolved_create_model_stmt_node" | .inl _ => "resolved_create_table_stmt_base_node" | .inr (.inl _) => "resolved_create_function_stmt_node" | .inr (.inr _) => "resolved_create_index_stmt_node") (fun _ => [])
 where
-  createTable (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
+  createTable (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFiles) :=
     choice "AnyResolvedCreateTableStmtBaseProto"
-      [⟨"resolved_create_table_stmt_node", createEmpty e s⟩,
-       ⟨"resolved_create_table_as_select_stmt_base_node",
-        oneArm "AnyResolvedCreateTableAsSelectStmtBaseProto" "resolved_create_table_as_select_stmt_node"
-          (createAs e s)⟩]
-      (fun c => if c.2.2.2.2.isSome then "resolved_create_table_as_select_stmt_base_node" else "resolved_create_table_stmt_node")
+      [arm "resolved_create_table_stmt_node" (createEmpty e s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
+       arm "resolved_create_table_as_select_stmt_base_node"
+        (oneArm "AnyResolvedCreateTableAsSelectStmtBaseProto" "resolved_create_table_as_select_stmt_node" (createAs e s)) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
+       arm "resolved_create_external_table_stmt_node" (filesRule e) .inr (fun | .inr c => some c | _ => none) (fun _ => rfl)]
+      (fun | .inr _ => "resolved_create_external_table_stmt_node" | .inl c => if c.2.2.2.2.isSome then "resolved_create_table_as_select_stmt_base_node" else "resolved_create_table_stmt_node")
       (fun _ => [])
   createAs (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     message "ResolvedCreateTableAsSelectStmtProto" (fMsg _ "parent" (asBase e s))
@@ -1435,9 +1485,9 @@ where
         (message "ResolvedTruncateStmtProto" (fMsg _ "table_scan" tableRule))
         (fun t => .truncate t) (fun | .truncate t => some t | _ => none) (fun _ => rfl),
       arm "resolved_create_statement_node" (createStatement e s)
-        (fun | .inl c => .create c | .inr (.inl f) => .function f | .inr (.inr k) => .index (.create k))
-        (fun | .create c => some (.inl c) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr k)) | _ => none)
-        (fun c => by rcases c with c | c | c <;> rfl),
+        (fun | .inl (.inl c) => .create c | .inl (.inr o) => .unstored o | .inr (.inl f) => .function f | .inr (.inr k) => .index (.create k))
+        (fun | .create c => some (.inl (.inl c)) | .unstored o => some (.inl (.inr o)) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr k)) | _ => none)
+        (fun c => by rcases c with (c | c) | c | c <;> rfl),
       arm "resolved_drop_stmt_node"
         (message "ResolvedDropStmtProto"
           (fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
@@ -3010,6 +3060,19 @@ def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUp
 /-- 意味: 索引の文を短く書いたもの。例: `CREATE VECTOR INDEX i`。 -/
 def RawIndex.said (x : RawIndex) : String := x.verb ++ " " ++ x.sort.getD "" ++ " INDEX " ++ pathName x.name
 
+/-- 意味: 作るものの名前。 -/
+def RawObject.name : RawObject → String
+  | .files c => pathName c.1.2.1
+  | .model c => pathName c.1.2.1
+
+/-- 意味: 保存した行を持たないものを作る文についての前提の文。 -/
+def RawObject.note : RawObject → String
+  | .files c => filesNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS")
+  | .model c => modelNote (pathName c.1.2.1)
+
+/-- 意味: 保存した行を持たないものの種類で、DROP の対象になるもの。 -/
+def rowless : List String := ["MODEL", "EXTERNAL TABLE"]
+
 /-- 意味: 索引の文についての前提の文。 -/
 def RawIndex.note (x : RawIndex) : String := passedNote x.said (pathName x.table) (indexEffect (x.sort == some "SEARCH"))
 
@@ -3023,7 +3086,128 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
   | .create c => describedNotes place c
   | .index x => [x.note]
+  | .unstored x => [x.note]
+  | .drop object quiet path _ => if rowless.contains object then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
   | _ => []
+
+/-- 意味: 外部テーブルを作る文に書かれていてもよい設定。どれも、どのファイルをどう読んで行にするかか、説明であり、行は入力としてどんな行でもよいものとするので、
+値は見ない。期限（`expiration_timestamp`）は入らない。 -/
+def filesOptions : List String :=
+  describingOptions ++ ["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "column_name_character_map", "compression", "date_format", "datetime_format",
+    "decimal_target_types", "enable_list_inference", "enable_logical_types", "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "format",
+    "hive_partition_uri_prefix", "ignore_unknown_values", "json_extension", "max_bad_records", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers",
+    "object_metadata", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri", "require_hive_partition_filter", "sheet_range",
+    "skip_leading_rows", "source_column_match", "strict_mode", "time_format", "time_zone", "timestamp_format", "uris"]
+
+/-- 意味: 名前 `name` の、保存した行を持たないものを作るか消す文を断る理由。`what` は文の種類。 -/
+def Scope.objectFault? (s : Scope) (what name : String) : Option (String × String) :=
+  if (Analyzer.nameParts? name).isNone || name.toList.contains '@' then some ("the name " ++ name, "a name project.dataset.name, without @")
+  else if (s.table? name).isSome then some (name ++ ", which is a table here", "another name than that of a table; " ++ what ++ " does not take the place of a table")
+  else none
+
+/-- 意味: 保存した行を持たないものを消す文。後のノードがその名前を使うかどうかは、ここでは分からないので、前提の文に残す。外部テーブルは、自分の名前のものだけを受け付ける。 -/
+def Scope.dropObject (s : Scope) (object name : String) (notes : List String) : V (List Command × Scope) :=
+  match s.objectFault? ("DROP " ++ object) name with
+  | some (a, b) => notCovered ("DROP " ++ object) a b
+  | none =>
+    if object = "EXTERNAL TABLE" ∧ name ≠ s.target then notCovered "DROP EXTERNAL TABLE" name "the external table that the same operation makes again under its own name"
+    else .ok ([], { s with notes := s.notes ++ notes, objects := s.objects.filter (·.name != name) })
+
+/-- **An external table** is no table of the model that holds rows: it is a query on an input of its own (`filesOf`), evaluated anew by every statement that reads it. A
+column with NOT NULL, a length or a precision gives no premise about the files: nothing is assumed that the documentation does not promise.
+
+意味: CREATE EXTERNAL TABLE の文。列の一覧の無い文（自動検出）は、列が分からないので断る。 -/
+def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
+  let what := "CREATE EXTERNAL TABLE"
+  let ((_, path, scope, mode), options, defs, _, like, _, _, parts) := c
+  let name := pathName path
+  let shape := defs.map fun d => (d.1, d.2.1)
+  let cols := defs.map fun d => d.2.2.2.2.1
+  match s.objectFault? what name with
+  | some (a, b) => notCovered what a b
+  | none =>
+    withReasons ((options.filterMap fun o => if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead filesOptions o.2.1))) ++ defs.flatMap columnReasons) do
+    if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "an external table that stays"
+    else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
+    else if like.any (·.1.isSome) then notCovered what "LIKE" "a list of columns"
+    else if parts.isSome then notCovered what "WITH PARTITION COLUMNS" "a list of columns only"
+    else if let some x := cols.find? (·.type.sql?.isNone) then notCovered what ("the column " ++ x.name ++ " of a type whose values the model does not have") "columns of types that can be read, or a view of the files that is made outside"
+    else if defs.isEmpty then notCovered what ("no list of columns for " ++ name ++ ", so that BigQuery takes the columns from the files, which are not known here") "a list of the columns with their types after the name"
+    else if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
+    else match LetterCase.sameLetters? (shape.map (·.1)) with
+      | some (a, b) => notCovered what ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more"
+      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := ⟨name, some cols⟩ :: s.objects.filter (·.name != name) })
+
+/-- 意味: スクリプトが作るモデルの名前。 -/
+def Scope.modelNames (s : Scope) : List String := (s.objects.filter (·.files.isNone)).map (·.name)
+
+/-- **A model has no rows.** The query of AS is a statement that has to succeed, as any other; what is learned from it is not part of the model.
+
+意味: CREATE MODEL の文。残る文は、学習に使う問い合わせだけである。 -/
+def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
+  let what := "CREATE MODEL"
+  let ((_, path, scope, mode), options, out, query, several, _, _, _, _, _) := c
+  let name := pathName path
+  match s.objectFault? what name with
+  | some (a, b) => notCovered what a b
+  | none =>
+    if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "a model that stays"
+    else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
+    else if !several.isEmpty then notCovered what "several named queries in AS (…)" "one query after AS"
+    else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
+    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := ⟨name, none⟩ :: s.objects.filter (·.name != name) })
+
+theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {r : List Command × Scope} (h : s.dropObject object name notes = .ok r) :
+    ∃ objects, r = ([], { s with notes := s.notes ++ notes, objects }) := by
+  unfold Scope.dropObject at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h; exact ⟨_, rfl⟩
+
+/-- 題名: 読めた CREATE EXTERNAL TABLE は、実行する文を何も残さず、前提の文と、列の分かった外部テーブルを 1 つ残す
+
+変数:
+* `s` — 文の前に見えるもの
+* `c` — CREATE EXTERNAL TABLE の文
+* `r` — 文を読んだ結果 -/
+theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
+    r = ([], { s with
+      notes := s.notes ++ [(RawObject.files c).note]
+      objects := ⟨pathName c.1.2.1, some (c.2.2.1.map fun d => d.2.2.2.2.1)⟩ :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+  unfold Scope.filesOf at h
+  dsimp only at h
+  split at h
+  · cases h
+  · replace h := (withReasons_ok.1 h).2
+    repeat' split at h
+    all_goals cases h
+    rfl
+
+/-- 題名: 読めた CREATE MODEL は、学習に使う問い合わせだけを実行する文として残し、前提の文を加える
+
+変数:
+* `s` — 文の前に見えるもの
+* `c` — CREATE MODEL の文
+* `r` — 文を読んだ結果 -/
+theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
+    r = (c.2.2.2.1.toList.map fun q => .query false ⟨c.2.2.1, q, false⟩, { s with
+      notes := s.notes ++ [(RawObject.model c).note]
+      objects := ⟨pathName c.1.2.1, none⟩ :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+  unfold Scope.modelOf at h
+  dsimp only at h
+  split at h
+  · cases h
+  · repeat' split at h
+    all_goals cases h
+    rfl
+
+/-- For a property of a scope that a statement about something without rows does not touch: it changes `notes` and `objects` only. -/
+macro "unstored" : tactic => `(tactic| (intro r h; first
+  | (with_reducible have k := dropObject_ok h); obtain ⟨_, k⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
+  | (with_reducible have k := filesOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
+  | (with_reducible have k := modelOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h))
 
 /-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。`s` は、文の前に見えるもの。 -/
 def RawStmt.silentNotes (s : Scope) (place : Option String) (st : RawStmt) : List String :=
@@ -3231,9 +3415,10 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
   | .function f => s.functionOf f
-  | .drop object quiet path _ =>
+  | .drop object quiet path mode =>
     let name := pathName path
-    if object ≠ "TABLE" then notCovered "DROP" object "TABLE"
+    if rowless.contains object then s.dropObject object name ((RawStmt.drop object quiet path mode).passedNotes s place)
+    else if object ≠ "TABLE" then notCovered "DROP" object "TABLE"
     else if name.toList.contains '.' && (Analyzer.nameParts? name).isNone then
       notCovered "DROP TABLE" ("the name " ++ name ++ ", which does not say the project and the dataset") "a name project.dataset.table, or that of a temporary table"
     else
@@ -3261,6 +3446,8 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .index x => match x.sort with
     | none => notCovered (x.verb ++ " INDEX") "an index that is neither a SEARCH INDEX, a VECTOR INDEX nor an AI INDEX" "one of these"
     | some _ => s.passOver x.said (pathName x.table) ((RawStmt.index x).passedNotes s place) "TABLE" false
+  | .unstored (.files c) => s.filesOf c
+  | .unstored (.model c) => s.modelOf c
 
 /-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
 theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}

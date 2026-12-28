@@ -218,6 +218,7 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
       draws
       all_goals first
         | exact functions_of (relies_functions s _ _)
+        | unstored
         | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
   cases r with
   | function f => exact fun r h g hg => (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩

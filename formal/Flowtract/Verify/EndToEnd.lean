@@ -85,9 +85,11 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
   rw [Delivered.graph_find h1 hn]
   simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  have hv : t.table ∈ n.versions → t.table ∈ T.versionsOf n := fun h => List.mem_filter.2 ⟨h, List.contains_iff_mem.2 hs⟩
-  refine ⟨List.contains_iff_mem.2 (List.mem_append.2 (h3.imp (fun h => List.mem_filter.2 ⟨List.mem_map.2 ⟨t.table, h.2, hmk⟩, ?_⟩) fun h => hv h.1)), t.table,
-    List.mem_append_left _ (List.mem_append.2 (h3.imp (fun h => List.mem_map.2 ⟨t.table, h.1, hmk⟩) fun h => hv h.1)), hres⟩
+  have hv : t.table ∈ n.versions ++ n.files → t.table ∈ T.versionsOf n := fun h => List.mem_filter.2 ⟨h, List.contains_iff_mem.2 hs⟩
+  replace h3 : (t.table ∈ n.reads ∧ t.table ∈ n.dependencies) ∨ t.table ∈ n.versions ++ n.files :=
+    h3.elim (fun h => .inr (List.mem_append_right _ h)) (·.imp id fun h => List.mem_append_left _ h.1)
+  refine ⟨List.contains_iff_mem.2 (List.mem_append.2 (h3.imp (fun h => List.mem_filter.2 ⟨List.mem_map.2 ⟨t.table, h.2, hmk⟩, ?_⟩) hv)), t.table,
+    List.mem_append_left _ (List.mem_append.2 (h3.imp (fun h => List.mem_map.2 ⟨t.table, h.1, hmk⟩) hv)), hres⟩
   simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.contains_iff_mem]
   exact ⟨hne, .inl hs⟩
 
@@ -781,9 +783,10 @@ structure FactsHold (i : Input) (L : Project) : Prop where
 theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=
   (certDeclared_iff _ _).1 (hf.declared (by rw [established_certified i L h]))
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言に、ほかの宣言が同じ行について述べる期限を加えたものか、閉包の操作が作る外部テーブルの、書かれた列を持つファイルの行である
 
-**The schemas the goals state are the ones the project declares.** Every input table of the translation, with its columns, types and
+**The schemas the goals state are the ones the project declares.** Every input table of the translation other than the files of an external table that an operation
+of the closure makes (their columns are those of the CREATE EXTERNAL TABLE statement, and nothing else is said of their rows), with its columns, types and
 modes, is the one declaration of that table in the project's constant; only the expiration can be another: where a declaration of the same rows under another
 name (a wildcard table and one of its tables) states one, any row may be gone (`Translate.aged`), which permits more runs, never fewer. So a goal has no premise about a column (that it is not NULL,
 for example) that the author did not declare, whatever the program that read the constant made of it.
@@ -795,7 +798,8 @@ for example) that the author did not declare, whatever the program that read the
 * `L` — プロジェクトの実際の定義
 * `t` — 閉包が読む外部入力テーブルの、今回の実行での宣言。例: `raw.orders` の 6 列 -/
 theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ t ∈ i.translation.inputs, (L.schemas.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf L.schemas)) = [t] := by
+    ∀ t ∈ i.translation.inputs, (L.schemas.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf L.schemas)) = [t] ∨
+      ∃ n ∈ i.translation.nodes, ∃ cols, Translate.filesOf? n.name n.source = some cols ∧ t = Translate.filesTable n.name cols := by
   rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
   exact established_inputs i L h
 
@@ -819,7 +823,7 @@ theorem deliverable_of_step {sha : ByteArray → String} {i : Translate.StepInpu
     (hu : v.unread = unreadOf v.translation v.declared (lookedNames v.system v.consts)) : deliverable v = true := by
   obtain ⟨declared, h1, h2⟩ := Translate.step_inputs_declared h
   cases hd.symm.trans h1
-  exact Bool.and_eq_true_iff.2 ⟨Bool.and_eq_true_iff.2 ⟨decide_eq_true (Translate.step_checked h), List.all_eq_true.2 fun t ht => decide_eq_true (h2 t ht)⟩, decide_eq_true hu⟩
+  exact Bool.and_eq_true_iff.2 ⟨Bool.and_eq_true_iff.2 ⟨decide_eq_true (Translate.step_checked h), List.all_eq_true.2 fun t ht => Bool.or_eq_true_iff.2 ((h2 t ht).imp (decide_eq_true ·) Delivered.isFiles_iff.2)⟩, decide_eq_true hu⟩
 
 /-- 意味: 要件体系が名前で挙げた前提すべて（共通の前提と、すべての命題の前提。重複なく）の、検証での参照。正常実行は、このすべての
 もとで証明する。 -/

@@ -151,6 +151,7 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
     retains
     all_goals first
       | exact copied_of (relies_copied s _ _)
+      | unstored
       | (dsimp only; split <;> exact retains_ok (copied_of (relies_copied s _ _)))
 
 theorem steps_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.copied s.copied (it.steps env s m read) := fun _ h => by

@@ -654,11 +654,12 @@ def premisesOk (i : Input) : Bool :=
 
 /-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
 プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。期限は、同じ行について述べるほかの宣言の
-ものを加えて比べる（`Translate.aged`）。変換と同じ規則である（`deliverable_of_step`）。
+ものを加えて比べる（`Translate.aged`）。変換と同じ規則である（`deliverable_of_step`）。閉包の操作が作る外部テーブルの、ファイルの行を表す入力だけは、宣言が無く、列は
+CREATE EXTERNAL TABLE の文が書くものである。
 
 例: プロジェクトが `amount` を NULLABLE と宣言しているのに、変換が REQUIRED としていれば、満たさない。 -/
 def declaredInputs (i : Input) : Bool :=
-  i.translation.inputs.all fun t => decide ((i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t])
+  i.translation.inputs.all fun t => decide ((i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t]) || i.translation.isFiles t
 
 /-- 意味: `modelOf` の、SQL の読む入力だけのもの。要件の文だけが名前を挙げるテーブルは入らない。 -/
 def readModel (t : Delivered) : Program := { modelOf t with inputs := t.goal.inputs }
@@ -1313,20 +1314,21 @@ theorem established_deliverable (i : Input) (L : Project) (h : Cli.exitCode (out
     exact absurd h (fault_exit i o hf)
   | none => exact of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).1).1
 
-/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
+/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものか、閉包の操作が作る外部テーブルの、書かれた列を持つファイルの行である
 
 変数:
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
 * `L` — プロジェクトの定義。例: `libOf i.consts`
 * `t` — 閉包が読む外部入力テーブルの宣言。例: `raw.orders` の 6 列 -/
 theorem established_inputs (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ t ∈ i.translation.inputs, (i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t] := by
+    ∀ t ∈ i.translation.inputs, (i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t] ∨
+      ∃ n ∈ i.translation.nodes, ∃ cols, Translate.filesOf? n.name n.source = some cols ∧ t = Translate.filesTable n.name cols := by
   unfold outcomeWith at h
   cases hf : fault i with
   | some o =>
     rw [hf] at h
     exact absurd h (fault_exit i o hf)
-  | none => exact fun t ht => of_decide_eq_true (List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).1).2 t ht)
+  | none => exact fun t ht => (Bool.or_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).1).2 t ht)).imp of_decide_eq_true Translate.Delivered.isFiles_iff.1
 
 /-- **A proof the checkers accept is a theorem the fact table accepts.** If the kernel
 checker and the audit of a run accept the identity `prf` for the goal `g`, then some item

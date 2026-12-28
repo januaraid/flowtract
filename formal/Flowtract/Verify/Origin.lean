@@ -472,7 +472,9 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) : fault (i.from t rv) = fault i := by
   have hd : deliverable (i.from t rv) = deliverable i := by
     have hi : t.inputs = i.translation.inputs := h.inputs
+    have hf : ∀ x, (i.from t rv).translation.isFiles x = i.translation.isFiles x := fun x => by simp only [Delivered.isFiles, Input.from, h.nodes]
     unfold deliverable declaredInputs
+    simp only [hf]
     rw [show decide (i.from t rv).translation.Checked = decide i.translation.Checked from decide_eq_decide.2 h.checked]
     simp only [Input.from, hi, h.unreadOf]
     rfl

@@ -97,6 +97,7 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
     retains
     all_goals first
       | exact recalled_of (relies_recalled s _ _)
+      | unstored
       | (dsimp only; split <;> exact retains_ok (recalled_of (relies_recalled s _ _)))
 
 theorem steps_recalled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.replaced s.replaced (it.steps env s m read) := fun _ h => by

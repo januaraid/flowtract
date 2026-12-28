@@ -794,6 +794,17 @@ theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (
             · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _
       · exact refuses_failed _
 
+theorem refuses_filesStep (sha : ByteArray → String) (a : Around) (ts : List Schema.Table) (x : Mentioned) (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope)
+    (ex : List Exchange) : Refuses k (filesStep sha a ts x cs s ex) := by
+  unfold filesStep; dsimp only
+  split
+  · exact refuses_unsupported _ _ _
+  · split
+    · split
+      · exact refuses_unsupported _ _ _
+      · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_bind (refuses_convertedAll _ _ _) fun _ => refuses_ok _
+    · exact refuses_unsupported _ _ _
+
 theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)
     (x : Mentioned) (start : Start) (texts : List String) : Refuses k (operationStep sha desk D moved a ts x start texts) := by
   unfold operationStep; dsimp only
@@ -803,6 +814,10 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
     split
     · exact refuses_ok _
     · split
+      · exact refuses_unsupported _ _ _
+      split
+      · exact refuses_filesStep _ _ _ _ _ _ _
+      split
       · exact refuses_unsupported _ _ _
       split
       · exact refuses_unsupported _ _ _

@@ -180,6 +180,7 @@ theorem commands_forms {s : Scope} {place : Option String} {joined : List (Col Ã
     forms
     all_goals first
       | exact without_forms s _
+      | unstored
       | exact relies_forms s _ _
       | (dsimp only; split <;> exact forms_ok (relies_forms s _ _))
 

@@ -339,6 +339,8 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
 * `operation` — 操作。文の並びは、操作の SQL から来る。後に残るのは、宣言した自分のテーブルと、`ws` のうちで、文が書いた最後の版が残って
   いるものである（`GoogleSql.Tree.Names.kept`）。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
   ほかの要素が、そのテーブルに宣言するキーの確認が、終わりに続く。
+* `outer` — 外部テーブルを作る操作。文の並びには、ほかに実行するものが残らない。処理は、外部テーブルの名前を持つ、ファイルの行の入力テーブル（`filesTable`）を
+  読む問い合わせで、読む文ごとに計算する。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作。テーブルが無いときの文の並びも、在るときの文の並びも、操作の同じ SQL から来る。`own` は、
   テーブルが無いときの文が残すテーブルで、在るときの文は、そのテーブルが在るものとして読む。全件更新は無い。`fading` は、文が分割の期限を設定したテーブルを
   すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。 -/
@@ -361,19 +363,27 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
-      (t.kept (operationOuts n ws)).lookup n.name = ownName? n → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
+      (∀ v, (t.kept (operationOuts n ws)).lookup n.name = some v → ownName? n = some v) → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
+  | outer {texts s cols} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts [] s → s.objects = [⟨n.name, some cols⟩] → Origin snap desk ages tables moved n sql (.single true (filesQuery n.name cols))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → Origin snap desk ages tables moved n sql (.update c u none)
 
 /-- The tree says which node is a view. -/
 theorem Origin.isView {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
-    (h : Origin snap desk ages tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) : s.isView = (!snap && n.kind == .view) := by
+    (h : Origin snap desk ages tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) :
+    s.isView = (!snap && n.kind == .view || n.kind == .operation && s.isView) := by
+  cases hk : n.kind == .operation with
+  | true => rw [eq_of_beq hk]; cases snap <;> rfl
+  | false =>
+  rw [Bool.false_and, Bool.or_false]
+  have hk : n.kind ≠ .operation := by simpa using hk
   cases h with
   | query | view => exact stageOf_isView ..
+  | outer _ h => exact absurd h hk
   | script _ hk | only _ hk => simp [GoogleSql.Tree.Stage.isView, not_view hk]
-  | operation _ hk => simp [GoogleSql.Tree.Stage.isView, hk]
-  | keeps _ hk => simp [GoogleSql.Tree.Stage.isView, hk]
+  | operation _ h | keeps _ h => exact absurd h hk
   | update hi =>
     cases hk : n.kind.computed with
     | false => simp [GoogleSql.Tree.Stage.isView, not_view hk]
@@ -381,9 +391,10 @@ theorem Origin.isView {snap : Bool} {desk : String → Desk} {ages tables : List
 
 /-- The tree says which node a reader sees as the result of its query. -/
 theorem Origin.isRead {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
-    (h : Origin snap desk ages tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) : s.isRead = (!snap && n.kind.computed) := by
+    (h : Origin snap desk ages tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) (ho : n.kind ≠ .operation) : s.isRead = (!snap && n.kind.computed) := by
   cases h with
   | query | view => exact stageOf_isRead ..
+  | outer _ h => exact absurd h ho
   | script _ hk | only _ hk => simp [GoogleSql.Tree.Stage.isRead, hk]
   | operation _ hk | keeps _ hk => simp [GoogleSql.Tree.Stage.isRead, Dependency.NodeKind.computed, hk]
   | update hi =>
@@ -395,7 +406,7 @@ theorem stageOf_own (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.
     (stageOf snap k s).own? n = some (if (stageOf snap k s).isUpdate then GoogleSql.Core.after n else n) := by
   cases snap <;> cases k <;> rfl
 
-/-- What a node leaves under its own name is its last content. Only an operation without a declared output leaves nothing there. -/
+/-- What a node leaves under its own name is its last content. Only an operation can leave nothing there. -/
 theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
     (h : Origin snap desk ages tables moved n sql s) {v : String} (hv : s.own? n.name = some v) :
     v = if s.isUpdate then GoogleSql.Core.after n.name else n.name := by
@@ -405,13 +416,12 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Sc
     simp only [GoogleSql.Tree.Stage.own?, List.lookup_cons_self, Option.some.injEq] at hv
     exact hv.symm
   | operation _ _ _ _ _ _ hl =>
-    change List.lookup n.name _ = some v at hv
-    rw [hl] at hv
+    replace hv := hl v hv
     unfold ownName? at hv
     split at hv
     · cases hv
     · cases hv; rfl
-  | only | update | keeps => cases hv; rfl
+  | only | update | keeps | outer => cases hv; rfl
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (n : RawNode) : String → Desk :=
@@ -799,6 +809,26 @@ theorem keptStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
               exact ⟨e1, e2, e3, e4 ▸ .keeps hq hv hi hc (Script.read_ends h1) ho hm (Script.read_ends h2) (by simpa [or_imp, forall_and] using hf), e5⟩
       · cases h
 
+theorem filesStep_done {desk : String → Desk} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table}
+    {texts : List String} {cs s ex' d cols ex} (hq : queryOnly x.node = false) (hv : x.node.kind = .operation) (hi : x.node.incremental = none)
+    (hc : jobsOf x.node [] .create = .ok texts) (hj : Jobs (desk "create") 0 (.start x.node.name none (aroundTables x.node tables)) texts cs s)
+    (h : filesStep sha a tables x cs s ex' = .ok (.done d cols ex)) :
+    d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ Origin false desk a.ages tables moved x.node x.sql d.source ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
+  unfold filesStep at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i hs
+      split at h
+      · cases h
+      · rename_i hn
+        obtain ⟨_, -, h⟩ := bind_ok h
+        obtain ⟨_, -, h⟩ := bind_ok h
+        cases h
+        exact ⟨rfl, rfl, rfl, .outer hq hv hi hc hj (by rw [hs, Classical.not_not.1 (not_or.1 hn).1]), nofun⟩
+    · cases h
+
 theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table}
     {texts : List String} {d : Done} {cols ex} (hq : queryOnly x.node = false) (hv : x.node.kind = .operation) (hi : x.node.incremental = none)
     (hc : jobsOf x.node [] .create = .ok texts)
@@ -812,6 +842,10 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     split at h
     · cases h
     · split at h
+      · cases h
+      split at h
+      · exact filesStep_done hq hv hi hc (Desk.jobs_ok h1) h
+      split at h
       · cases h
       split at h
       · cases h
@@ -987,7 +1021,7 @@ theorem Done.atReading_facts (d : Done) : d.atReading.raw = d.raw ∧ d.atReadin
 /-- Of the finished nodes only the target can change, and only from a view (logical or materialized) to a table. -/
 theorem settled_get (t : String) (ds : List Done) : (settled t ds).length = ds.length ∧ (settled t ds).map (·.raw.name) = ds.map (·.raw.name) ∧
     ∀ (k : Nat) (h : k < ds.length) (h' : k < (settled t ds).length), (settled t ds)[k] = ds[k] ∨
-      ds[k].raw.name = t ∧ ds[k].source.isRead = true ∧ (settled t ds)[k] = ds[k].atReading := by
+      ds[k].raw.name = t ∧ ds[k].raw.kind.computed = true ∧ ds[k].source.isRead = true ∧ (settled t ds)[k] = ds[k].atReading := by
   unfold settled
   split
   · refine ⟨by simp, ?_, fun k h h' => ?_⟩
@@ -1001,7 +1035,7 @@ theorem settled_get (t : String) (ds : List Done) : (settled t ds).length = ds.l
       split
       · rename_i hn
         cases hv : ds[k].source.isRead with
-        | true => exact .inr ⟨hn, rfl, rfl⟩
+        | true => exact .inr ⟨hn.1, hn.2, rfl, rfl⟩
         | false =>
           left
           unfold Done.atReading
@@ -1020,7 +1054,7 @@ theorem Done.atReading_source {d : Done} {k : Dependency.NodeKind} {s : GoogleSq
   cases k <;> first | rfl | cases hk
 
 theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} {env : GoogleSql.Tree.Env} {g : Graph} {x : Mentioned} {d : Done}
-    (h : NodeFacts false ds rs f env g x d) (hv : d.source.isRead = true) : NodeFacts true ds rs f env g x d.atReading := by
+    (h : NodeFacts false ds rs f env g x d) (hk : d.raw.kind ≠ .operation) (hv : d.source.isRead = true) : NodeFacts true ds rs f env g x d.atReading := by
   obtain ⟨e1, e2, e3, -, e5⟩ := d.atReading_facts
   obtain ⟨moved, ho⟩ := h.origin
   refine ⟨e1.trans h.raw, e2.trans h.sql, e3 ▸ h.tables, ⟨moved, ?_⟩, by rw [e5, e3]; exact h.reads, e3 ▸ h.ages⟩
@@ -1034,6 +1068,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
     rw [Done.atReading_source hs hk]
     exact .view (snap := true) hq hk hi ho'
   | script | only | update | operation | keeps => cases hv
+  | outer _ h => exact absurd h hk
 
 /-- 題名: 読み終えたノードが実行環境について挙げた前提は、渡される変換の前提に必ず載る -/
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
@@ -1108,9 +1143,12 @@ theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Con
       obtain ⟨i1, i2⟩ := ih h
       simp only [List.zipWith_cons_cons, List.map_cons, i1, i2, coreNode, h1, and_self]
 
-theorem mem_usedInputs {f : Fixed} {done : List Done} {t : Schema.Table} (ht : t ∈ f.static.sources) :
+theorem mem_usedInputs {f : Fixed} {done : List Done} (h : declaredFault? f done = none) {t : Schema.Table} (ht : t ∈ f.static.sources) :
     t ∈ usedInputs f done ↔ (∃ e ∈ done, e.uses t.table = true) ∧ t.table ∉ (treesOf done).leaves := by
-  simp [usedInputs, ht]
+  have hn : t ∉ done.flatMap (·.outer) := fun hi => ((outerFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2).1).2 _ (List.mem_map_of_mem hi)).1 (List.mem_map_of_mem ht)
+  unfold usedInputs
+  rw [List.mem_append, or_iff_left hn]
+  simp [ht]
 
 /-- The delivered nodes read what the finished ones read. -/
 theorem assembled_reads {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) (t : String) :
@@ -1219,16 +1257,46 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
           exact ⟨⟨L, hL, k1⟩, k2.trans ht, rfl, hf.2.1, hf.2.2.1, hf.2.2.2.1, hf.2.2.2.2⟩
         · cases h
 
+/-- 意味: 渡された変換 `d` の入力テーブルが、どれも、宣言された入力か、閉包の操作が作る外部テーブルのファイルの行を表すもので、名前がすべて異なり、ノードの名前とも、
+ファイルから作るテーブルの名前とも（宣言された入力でなければ）異なること。 -/
+structure Delivered.InputsOf (d : Delivered) (f : Fixed) : Prop where
+  from_ : ∀ t ∈ d.inputs, t ∈ f.static.sources ∨
+    (∃ n ∈ d.nodes, ∃ cols, filesOf? n.name n.source = some cols ∧ t = filesTable n.name cols) ∧ t.table ∉ d.nodes.map (·.name) ∧ t.table ∉ f.static.files
+  distinct : (f.static.sources.map (·.table)).Nodup → (d.inputs.map (·.table)).Nodup
+
+theorem usedInputs_of {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (ht : (assembled sha i f p cs).trees = treesOf p.done) (h : declaredFault? f p.done = none) :
+    (assembled sha i f p cs).InputsOf f := by
+  have hn : (assembled sha i f p cs).nodes.map (·.name) = p.done.map (·.raw.name) := by
+    have := congrArg (List.map (·.1)) ht
+    simpa [Delivered.trees, treesOf, Function.comp_def] using this
+  obtain ⟨h1, h2⟩ := outerFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2).1
+  refine ⟨fun t hi => ?_, fun hs => ?_⟩
+  · rcases List.mem_append.1 (show t ∈ usedInputs f p.done from hi) with hi | hi
+    · exact .inl (List.mem_filter.1 hi).1
+    · obtain ⟨-, k2, k3⟩ := h2 _ (List.mem_map_of_mem hi)
+      obtain ⟨e, he, hi⟩ := List.mem_flatMap.1 hi
+      obtain ⟨cols, hc, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hi)
+      have : (e.raw.name, e.source) ∈ (assembled sha i f p cs).trees := by rw [ht]; exact List.mem_map_of_mem he
+      obtain ⟨n, hn', e1⟩ := List.mem_map.1 this
+      obtain ⟨e1, e2⟩ := Prod.mk.inj e1
+      exact .inr ⟨⟨n, hn', cols, by rw [e1, e2]; exact hc, by rw [e1]⟩, by rw [hn]; exact k2, k3⟩
+  · show ((usedInputs f p.done).map (·.table)).Nodup
+    unfold usedInputs
+    rw [List.map_append]
+    refine List.nodup_append.2 ⟨(List.filter_sublist.map _).nodup hs, h1, ?_⟩
+    rintro a ha b hb rfl
+    exact (h2 a hb).1 ((List.filter_sublist.map _).subset ha)
+
 /-- Everything a run says that ends with a translation. -/
 theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f ds mentioned, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
       mentioned.map (fun m : Mentioned => (m.node, m.sql)) = f.static.sqls ∧
       checkClosure (graphOf sha (checkedContent f) mentioned) f.static.tr.name f.static.tr.closure = true ∧
-      d.target = f.static.tr.name ∧ (d.inputs.Sublist f.static.sources ∧ ∀ t ∈ f.static.sources, t ∈ d.inputs ↔ (∃ n ∈ d.nodes, n.uses t.table = true) ∧ t.table ∉ d.trees.leaves) ∧ d.nodes.map (·.name) = f.static.tr.closure ∧
+      d.target = f.static.tr.name ∧ (d.InputsOf f ∧ ∀ t ∈ f.static.sources, t ∈ d.inputs ↔ (∃ n ∈ d.nodes, n.uses t.table = true) ∧ t.table ∉ d.trees.leaves) ∧ d.nodes.map (·.name) = f.static.tr.closure ∧
       d.Checked ∧ (∃ cs, GoogleSql.Tree.Stages.conv (d.treeDecls f.contracts) d.trees d.target = .ok cs ∧
         d.nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map fun x => (x.name, x.cols, x.stage)) ∧
       ∀ n ∈ d.nodes, ∃ x ∈ mentioned, ∃ (e : Done) (snap : Bool), (snap = true → n.name = d.target ∧ e.raw.kind.computed = true ∧ targetPremise e.raw ∈ d.readingPremises) ∧ NodeFacts snap ds i.responses f (d.treeDecls f.contracts).env (graphOf sha (checkedContent f) mentioned) x e ∧
-        n.name = e.raw.name ∧ n.view = (!snap && e.raw.kind == .view) ∧ n.kind = Adapter.kindName e.raw.kind ∧ n.source = e.source ∧ n.dependencies = e.raw.declaredDeps ∧ n.reads = e.reads ∧ n.calls = e.calls ∧ columnFault? n.columns = none ∧
+        n.name = e.raw.name ∧ n.view = (!snap && e.raw.kind == .view || e.raw.kind == .operation && e.source.isView) ∧ n.kind = Adapter.kindName e.raw.kind ∧ n.source = e.source ∧ n.dependencies = e.raw.declaredDeps ∧ n.reads = e.reads ∧ n.calls = e.calls ∧ columnFault? n.columns = none ∧
         (∀ p ∈ Adapter.outsidePremises f.static.report.reading, e.raw.concerned p = true → p ∈ d.readingPremises ∧ e.raw.name ∈ d.concerning p) ∧
         (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (e.raw.kind = .operation → f.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
@@ -1261,6 +1329,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
               · rename_i hlen
                 split at hfin
                 · cases hfin
+                rename_i hdecl
                 split at hfin
                 · exact absurd hfin stopReasons_ne
                 · rename_i cs hconv
@@ -1297,8 +1366,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                     have hlen' : cs.length = p.done.length := by simpa [treesOf] using congrArg List.length hshape
                     obtain ⟨h1, h2⟩ := assembled_nodes (sha := sha) (i := i) (f := f) (p := p) (cs := cs) (by
                       simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape)
+                    have hof := usedInputs_of (sha := sha) (i := i) h2 hdecl
                     replace h2 : ({ assembled sha i f p cs with readings := ns, apart := ap } : Delivered).trees = treesOf p.done := h2
-                    refine ⟨f, ds, mg.1, hs, hds, hm, hc, rfl, ⟨List.filter_sublist, fun t ht => (mem_usedInputs ht).trans (and_congr (assembled_reads (sha := sha) (i := i) (f := f) hlen' t.table) (iff_of_eq (congrArg (fun x : GoogleSql.Tree.Stages => ¬t.table ∈ x.leaves) h2.symm)))⟩, ?_, ⟨hck.typed, hck.target, hck.view, hck.distinct, hck.states, hck.ordered, hck.apart, hck.reads⟩, ⟨cs, ?_, h1⟩, ?_⟩
+                    refine ⟨f, ds, mg.1, hs, hds, hm, hc, rfl, ⟨⟨hof.1, hof.2⟩, fun t ht => (mem_usedInputs hdecl ht).trans (and_congr (assembled_reads (sha := sha) (i := i) (f := f) hlen' t.table) (iff_of_eq (congrArg (fun x : GoogleSql.Tree.Stages => ¬t.table ∈ x.leaves) h2.symm)))⟩, ?_, ⟨hck.typed, hck.target, hck.view, hck.distinct, hck.states, hck.ordered, hck.apart, hck.reads⟩, ⟨cs, ?_, h1⟩, ?_⟩
                     · rw [← hsame]
                       have := congrArg (List.map (·.1)) h2
                       simpa [Delivered.trees, treesOf, Function.comp_def] using this
@@ -1313,25 +1383,22 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                       have hxv := (hs.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)).2.2
                       obtain ⟨snap, hsnap, hK⟩ : ∃ snap, (snap = true → p.done[k].raw.name = f.static.tr.name ∧ p.done[k].raw.kind.computed = true ∧ p.done[k].source.isRead = false) ∧
                           NodeFacts snap ds i.responses f (treeDecls f.static.sources f.contracts).env (graphOf sha (checkedContent f) mg.1) x p.done[k] := by
-                        rcases s3 k hk0 hk with e | ⟨e1, e2, e3⟩
+                        rcases s3 k hk0 hk with e | ⟨e1, ec, e2, e3⟩
                         · rw [e]; exact ⟨false, nofun, hN'⟩
                         · rw [e3]
-                          refine ⟨true, fun _ => ⟨by rw [p0.done[k].atReading_facts.1]; exact e1, ?_, ?_⟩, hN'.atReading e2⟩
-                          · obtain ⟨moved, ho⟩ := hN'.origin
-                            have := ho.isRead (by rw [hN'.raw]; exact hxv)
-                            rw [p0.done[k].atReading_facts.1]
-                            rw [e2] at this; simpa using this.symm
-                          · obtain ⟨moved, ho⟩ := (hN'.atReading e2).origin
-                            simpa using ho.isRead (by rw [(hN'.atReading e2).raw]; exact hxv)
+                          have hop : p0.done[k].raw.kind ≠ .operation := fun e => by rw [e] at ec; cases ec
+                          refine ⟨true, fun _ => ⟨by rw [p0.done[k].atReading_facts.1]; exact e1, by rw [p0.done[k].atReading_facts.1]; exact ec, ?_⟩, hN'.atReading hop e2⟩
+                          obtain ⟨moved, ho⟩ := (hN'.atReading hop e2).origin
+                          simpa using ho.isRead (by rw [(hN'.atReading hop e2).raw]; exact hxv) (by rw [p0.done[k].atReading_facts.1]; exact hop)
                       refine ⟨x, hx, p.done[k], snap, fun hsn => ?_, hK, ?_⟩
                       · obtain ⟨a1, a2, a3⟩ := hsnap hsn
                         exact ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_left _ (List.mem_append_right _
                           (List.mem_map_of_mem (List.mem_filter.2 ⟨List.getElem_mem hk, by simp [a2, a3]⟩)))⟩
-                      have hv : (cs[k].stage.isView) = (!snap && p.done[k].raw.kind == .view) := by
+                      have hv : (cs[k].stage.isView) = (!snap && p.done[k].raw.kind == .view || p.done[k].raw.kind == .operation && p.done[k].source.isView) := by
                         have := congrArg (fun l => (l[k]?).map (·.2.2)) hshape
                         have this : cs[k].stage.isView = p.done[k].source.isView := by simpa [treesOf, hk, hlen'] using this
                         obtain ⟨moved, ho⟩ := hK.origin
-                        rw [this, ho.isView (by rw [hK.raw]; exact hxv)]
+                        rw [this]; exact ho.isView (by rw [hK.raw]; exact hxv)
                       rw [List.getElem_zipWith]
                       refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_, assembled_concerned (sha := sha) (i := i) (f := f) (cs := cs) (List.getElem_mem hk),
                         fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
@@ -1347,7 +1414,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         have hj0 : j < p0.done.length := by omega
                         obtain ⟨y, hy, hY⟩ := hN p0.done[j] (by rw [← hd]; exact List.getElem_mem hj0)
                         have hr : p.done[j].raw = y.node := by
-                          rcases s3 j hj0 hj with e | ⟨-, -, e⟩
+                          rcases s3 j hj0 hj with e | ⟨-, -, -, e⟩
                           · rw [e]; exact hY.raw
                           · rw [e, p0.done[j].atReading_facts.1]; exact hY.raw
                         rw [List.getElem_zipWith] at hne ⊢
@@ -1716,7 +1783,7 @@ theorem step_tables : ((d.inputs ++ d.states).map (·.table)).Nodup := by
   have h1 : (d.inputs.map (·.table)).Nodup := by
     obtain ⟨f, -, -, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hsrc⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
-    refine (h2.1.map _).nodup ?_
+    refine h2.1.distinct ?_
     obtain ⟨vs, hvs, hnd, hout⟩ := hf.sources
     rw [hvs]
     refine List.nodup_append.2 ⟨?_, hnd, ?_⟩
@@ -1771,12 +1838,13 @@ theorem filter_once {α β : Type} [DecidableEq β] {f : α → β} : ∀ {l : L
 * `declared` — プロジェクトが宣言したテーブル
 * `t` — 入力テーブル。例: `p.raw.log_1` が期限つきで宣言されているときの `p.raw.log_*` -/
 theorem step_inputs_declared : ∃ declared, Schema.ofJson i.schemas = .ok declared ∧
-    ∀ t ∈ d.inputs, (declared.filter (·.table = t.table)).map (aged (agesOf declared)) = [t] := by
-  obtain ⟨f, p, cs, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
-  obtain ⟨declared, digest, h1, -, h2⟩ := (fixed_facts hok).declared
+    ∀ t ∈ d.inputs, (declared.filter (·.table = t.table)).map (aged (agesOf declared)) = [t] ∨
+      ∃ n ∈ d.nodes, ∃ cols, filesOf? n.name n.source = some cols ∧ t = filesTable n.name cols := by
+  obtain ⟨f, ds, me, hf, -, -, -, -, h0, -⟩ := run_facts (step_done h)
+  obtain ⟨declared, digest, h1, -, h2⟩ := hf.declared
   obtain ⟨h3, h4⟩ := declaredSchemas_once h1
-  refine ⟨declared, h3, fun t ht => ?_⟩
-  obtain ⟨b, hb, e⟩ := h2 t (List.mem_filter.1 ht).1
+  refine ⟨declared, h3, fun t ht => (h0.1.from_ t ht).imp (fun ht => ?_) (·.1)⟩
+  obtain ⟨b, hb, e⟩ := h2 t ht
   have hs : b.table = t.table := by simpa using List.find?_some hb
   have ha : i.ages = agesOf declared := by simp only [StepInput.ages, h3]
   rw [← hs, filter_once h4 (List.mem_of_find?_eq_some hb), List.map_singleton, ← ha, ← e]
@@ -2035,7 +2103,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
   refine ⟨_, hf.report, fun a t hw ha hne => ?_⟩
   have hc : f.static.tr.closure.contains a = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact ha
   have hw' : Adapter.filterReader a t ∈ f.static.report.reading.warnings.filter fun w =>
-      (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+      (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ (f.static.sources.map (·.table) ++ (usedInputs f p.done).map (·.table))).contains w.node) &&
         !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node) := List.mem_filter.2 ⟨hw, by simp [Adapter.filterReader, List.contains_iff_mem.1 hc]⟩
   by_cases hin : (usedInputs f p.done).any (·.table == a) = true
   · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
@@ -2134,7 +2202,7 @@ def Aging (i : StepInput) (tables : List Schema.Table) : Prop :=
 theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, ∃ snap, (snap = true → n.name = d.target ∧ raw.kind.computed = true ∧ targetPremise raw ∈ d.readingPremises) ∧
-      raw.name = n.name ∧ n.view = (!snap && raw.kind == .view) ∧ n.kind = Adapter.kindName raw.kind ∧ (raw.kind.computed = true → plainView raw = true) ∧ n.dependencies = raw.declaredDeps ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧
+      raw.name = n.name ∧ n.view = (!snap && raw.kind == .view || raw.kind == .operation && n.source.isView) ∧ n.kind = Adapter.kindName raw.kind ∧ (raw.kind.computed = true → plainView raw = true) ∧ n.dependencies = raw.declaredDeps ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧
         Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
         (∀ t ∈ n.reads, t ∈ raw.declaredDeps ∧ isPlaced d n.name t) ∧ (∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps) ∧
           (∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (isPlaced d n.name t ∨ isExternal cs t = true ∨
@@ -2201,7 +2269,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
           hvs ▸ List.mem_append_left vs (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩)
         obtain ⟨u, hu, rfl⟩ := List.mem_map.1 this
         exact .inl (List.mem_map_of_mem ((h2.2 u hu).2 ⟨(hr.resolve_right fun h => h hp.1).imp fun _ h => ⟨h.1, usesTable_reads h.2⟩, hl⟩))
-  refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩, fun a ha u hu hau => ?_,
+  refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw, e4], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩, fun a ha u hu hau => ?_,
     hN.raw ▸ p1, hN.raw ▸ p2, by rw [← hN.raw, ← hf.ages.1]; exact p3, p4, fun w hw => ⟨(p5 w (hN.raw ▸ hw)).1, hN.raw ▸ (p5 w (hN.raw ▸ hw)).2.1, hN.raw ▸ (p5 w (hN.raw ▸ hw)).2.2.1, fun m hm' hne => ((p5 w (hN.raw ▸ hw)).2.2.2 m hm' hne).imp_left fun ⟨⟨y, hy, h4, h5⟩, h6⟩ => ⟨⟨y.node, (hf.nodes (y.node, y.sql) (hm ▸ List.mem_map.2 ⟨y, hy, rfl⟩)).1, h4, h5⟩, h6⟩⟩⟩
   · rw [e4]; rw [hN.raw, hN.sql, hf.ages.1] at ho; exact ho
   · obtain ⟨h1, h2⟩ := hN.tables t (hN.reads t (e5 ▸ ht))
@@ -2305,7 +2373,7 @@ SQL は、1 つの問い合わせのノードではコンパイル済み SQL、�
 theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-      ∃ snap, (snap = true → n.name = d.target ∧ raw.kind.computed = true ∧ targetPremise raw ∈ d.readingPremises) ∧ n.view = (!snap && raw.kind == .view) ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
+      ∃ snap, (snap = true → n.name = d.target ∧ raw.kind.computed = true ∧ targetPremise raw ∈ d.readingPremises) ∧ n.view = (!snap && raw.kind == .view || raw.kind == .operation && n.source.isView) ∧ ∃ sql tables moved, queryOf cs raw = .ok sql ∧ (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
         Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
@@ -2381,7 +2449,7 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
   | query hq' => rw [hq] at hq'; cases hq'
   | view _ _ _ hs => exact ⟨tables, moved, !snap && raw.kind == .view, _, hs, stageOf_forms ..⟩
   | script _ hk' | only _ hk' => rw [hk] at hk'; cases hk'
-  | operation _ hk' | keeps _ hk' => rw [hk'] at hk; cases hk
+  | operation _ hk' | keeps _ hk' | outer _ hk' => rw [hk'] at hk; cases hk
   | update hi => have := hp hk; simp [plainView, hi] at this
 
 /-- 題名: 渡された変換では、マテリアライズドビューは、対象のほかはどれも、作成と更新の計算と読む文に見えるビューとの組として載り、対象なら、読んだ時点の結果を写し取ったテーブルとして、前提の文とともに載る
@@ -2417,7 +2485,7 @@ theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
     cases a5 with
     | query | view => rw [hk]; exact ⟨_, rfl⟩
     | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
-    | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
+    | operation _ hk' | keeps _ hk' | outer _ hk' => rw [hk'] at hkc; cases hkc
     | update hi => have := hp hkc; simp [plainView, hi] at this
   obtain ⟨s, hs⟩ := form
   refine ⟨fun hne => ?_, fun he => ?_⟩
@@ -2479,7 +2547,7 @@ theorem step_view_rows : ∃ rep, i.reading.report = some rep ∧
   cases a5 with
   | query | view => rw [hk]; cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
   | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
-  | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
+  | operation _ hk' | keeps _ hk' | outer _ hk' => rw [hk'] at hkc; cases hkc
   | update hi => have := hp hkc; simp [plainView, hi] at this
 
 /-- **The shape a run leaves is the shape the next run finds.**
@@ -2542,7 +2610,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
-  | script | only | operation => cases hs
+  | script | only | operation | outer => cases hs
   | update _ hj hc ho _ ht hu hcols hr _ =>
     cases hs
     subst hcols
@@ -2608,7 +2676,7 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
-  | script | only | operation => cases hs
+  | script | only | operation | outer => cases hs
   | update _ hj hc ho _ ht hu hcols _ _ =>
     cases hs
     subst hcols
@@ -2808,6 +2876,12 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
     | incremental => simp [Has, hi] at hp
     | refresh => simp [Has, hi] at hp
+  | @outer texts s cols hq hk hi hj hg _ =>
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
   | @keeps texts fading c s own u s' hq hk hi hj hc ho hm hu hf =>
     obtain ⟨_, _, hu, -⟩ := hu
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ _ _ _ _ => ⟨texts, hj, hu.asWritten⟩⟩
@@ -2846,16 +2920,18 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
 * `d` — 渡された変換
 * `t` — 外部の入力テーブル。例: `raw.orders`
 * `n` — ノード -/
-theorem step_inputs_read : ∀ t ∈ d.inputs, ∃ n ∈ d.nodes, (t.table ∈ n.reads ∧ t.table ∈ n.dependencies) ∨
+theorem step_inputs_read : ∀ t ∈ d.inputs, ∃ n ∈ d.nodes, t.table ∈ n.files ∨ (t.table ∈ n.reads ∧ t.table ∈ n.dependencies) ∨
     (t.table ∈ n.versions ∧ (GoogleSql.Tree.current t.table ∈ n.reads ∧ GoogleSql.Tree.current t.table ∈ n.dependencies ∨
       GoogleSql.Tree.current t.table = n.name ∨ GoogleSql.Tree.current t.table ∈ (n.source.others n.name).map (·.1))) := by
   obtain ⟨f, -, -, -, -, -, -, -, h2, -⟩ := run_facts (step_done h)
   obtain ⟨rep, cs, -, -, hn⟩ := step_reads_declared h
   intro t ht
-  obtain ⟨n, hn', hr⟩ := ((h2.2 t (h2.1.subset ht)).1 ht).1
+  rcases h2.1.from_ t ht with hs | ⟨⟨n, hn', cols, hc, rfl⟩, -⟩
+  case inr => exact ⟨n, hn', .inl (by unfold CoreNode.files; rw [hc]; exact List.mem_singleton_self _)⟩
+  obtain ⟨n, hn', hr⟩ := ((h2.2 t hs).1 ht).1
   obtain ⟨raw, -, -, e, hd, -⟩ := hn n hn'
   simp only [CoreNode.uses, usesTable, Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem, List.mem_cons] at hr
-  exact ⟨n, hn', hr.imp (fun h => ⟨h, e ▸ (hd _ h).1⟩) fun h => ⟨h.1, h.2.imp_left fun h => ⟨h, e ▸ (hd _ h).1⟩⟩⟩
+  exact ⟨n, hn', .inr <| hr.imp (fun h => ⟨h, e ▸ (hd _ h).1⟩) fun h => ⟨h.1, h.2.imp_left fun h => ⟨h, e ▸ (hd _ h).1⟩⟩⟩
 
 /-- 題名: 渡された変換のノードの名前は、すべて異なり、外部の入力テーブルの名前とも異なる -/
 theorem step_apart : (d.nodes.map (·.name)).Nodup ∧ ∀ t ∈ d.inputs, t.table ∉ d.nodes.map (·.name) := by
@@ -2865,8 +2941,10 @@ theorem step_apart : (d.nodes.map (·.name)).Nodup ∧ ∀ t ∈ d.inputs, t.tab
   rw [h3]
   refine ⟨c1, fun t ht hn => ?_⟩
   obtain ⟨vs, hvs, -, hout⟩ := hf.sources
+  rcases h2.1.from_ t ht with hs | ⟨-, h, -⟩
+  case inr => exact h (h3 ▸ hn)
   have h4 : t.table ∈ f.static.tr.sources := by
-    rcases List.mem_append.1 (hvs ▸ List.mem_map_of_mem (f := Schema.Table.table) (h2.1.subset ht)) with h | h
+    rcases List.mem_append.1 (hvs ▸ List.mem_map_of_mem (f := Schema.Table.table) hs) with h | h
     · exact (List.mem_filter.1 h).1
     · exact absurd hn (hout _ h).2.2
   rw [show f.static.tr.sources = Adapter.closureSources f.static.content f.static.tr.closure from hsrc] at h4
@@ -2892,7 +2970,8 @@ NULL を許さない列や、ファイルが持てない形の列は無く、`co
 theorem step_seed_declared : ∃ rep, i.reading.report = some rep ∧
     ∀ x ∈ rep.reading.fileTables, ∀ t ∈ d.inputs, t.table = x.name → seedFault? x t = none := by
   obtain ⟨f, ds, me, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
-  exact ⟨_, hf.report, fun x hx t ht he => hf.seeds x hx t (h2.1.subset ht) he⟩
+  exact ⟨_, hf.report, fun x hx t ht he => (h2.1.from_ t ht).elim (fun hs => hf.seeds x hx t hs he) fun hs =>
+    absurd (List.mem_map.2 ⟨x, hx, he.symm⟩) hs.2.2⟩
 
 /-- 題名: SQL が全件更新の指定に依存しうることについての警告は、渡された変換のノードについてのものなら、必ず変換に載る
 
@@ -2959,17 +3038,20 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
 * `w` — 読み取りの警告。例: シード `raw.country_names` の読み込みについてのもの -/
 theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
     ∀ w ∈ rep.reading.warnings, w.node ∈ d.inputs.map (·.table) → w ∈ d.warnings := by
-  obtain ⟨f, p, cl, hfix, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hfix, ⟨_, _, rfl⟩, -, hnm, -⟩ := run_assembled (step_done h)
+  have htr := (assembled_nodes (sha := sha) (i := i) (f := f) hnm).2
   have hf := fixed_facts hfix
   refine ⟨_, hf.report, fun w hw hn => ?_⟩
-  have hn' : w.node ∈ f.static.sources.map (·.table) := (List.filter_sublist.map _).subset hn
+  have hn' : w.node ∈ f.static.sources.map (·.table) ++ (usedInputs f p.done).map (·.table) := List.mem_append_right _ hn
   have hl : w.node ∉ (treesOf p.done).leaves := by
     obtain ⟨t, ht, e⟩ := List.mem_map.1 hn
-    have := (List.mem_filter.1 ht).2
-    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
-    exact e ▸ this.2
+    intro hl
+    obtain ⟨n, hn, h1⟩ := List.mem_flatMap.1 hl
+    obtain ⟨m, hm, e1⟩ := List.mem_map.1 (show n ∈ (assembled sha i f p cl).trees by rw [htr]; exact hn)
+    cases e1
+    exact ((step_checked h).ordered m hm w.node h1).2.2.2.2 t ht |>.1 e
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, ?_⟩))
-  · have e : (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node = true := List.contains_iff_mem.2 (List.mem_append_right _ hn')
+  · have e : (f.static.tr.sources ++ (f.static.sources.map (·.table) ++ (usedInputs f p.done).map (·.table))).contains w.node = true := List.contains_iff_mem.2 (List.mem_append_right _ hn')
     rw [e]
     simp [hl]
   · obtain ⟨t, ht, e⟩ := List.mem_map.1 hn

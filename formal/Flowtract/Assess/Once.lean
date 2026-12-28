@@ -346,7 +346,7 @@ def Ready.atReading (y : Ready ds cs) : Ready ds cs :=
 
 /-- `Translate.Progress.settled`. -/
 def Partial.settled (p : Partial ds cs) (target : String) : Partial ds cs :=
-  { p with done := if p.done.any (!·.done.source.isView) then p.done.map fun y => if y.done.raw.name = target then y.atReading else y else p.done }
+  { p with done := if p.done.any (!·.done.source.isView) then p.done.map fun y => if y.done.raw.name = target ∧ y.done.raw.kind.computed = true then y.atReading else y else p.done }
 
 theorem Partial.settled_plain (p : Partial ds cs) (target : String) : (p.settled target).plain = p.plain.settled target := by
   unfold Partial.settled Translate.Progress.settled Translate.settled Partial.plain

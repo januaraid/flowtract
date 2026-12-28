@@ -185,6 +185,13 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     split
     · exact retains_notCovered
     · exact passOver_retains
+  case h_16 => unstored
+  case h_17 => unstored
+  case h_9 =>
+    dsimp only
+    split
+    · unstored
+    · retains
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     dsimp only
@@ -299,6 +306,18 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     split at h
     · cases h
     · exact (passOver_noted h).2 ▸ List.mem_append_right _ ht
+  case h_9 =>
+    simp only [RawStmt.passedNotes] at ht
+    split at ht
+    · rename_i hc
+      dsimp only at h
+      rw [ite_eq_left hc] at h
+      obtain ⟨_, e⟩ := dropObject_ok h
+      cases e
+      exact List.mem_append_right _ (by simp only [RawStmt.passedNotes, hc, ite_true]; exact ht)
+    · cases ht
+  case h_16 => cases filesOf_ok h; exact List.mem_append_right _ ht
+  case h_17 => cases modelOf_ok h; exact List.mem_append_right _ ht
   all_goals cases ht
 
 theorem optionNotes_some {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : optionNotes gone place kind name actions ≠ [] := by
@@ -363,6 +382,14 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     split at h
     · cases h
     · exact .inr ⟨List.cons_ne_nil _ _, hp⟩
+  case h_9 =>
+    dsimp only at h
+    split at h
+    · rename_i hc
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hc, ite_true, List.nil_append]; exact List.cons_ne_nil _ _, hp⟩
+    · exact (no (by acts) h).elim
+  case h_16 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
+  case h_17 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
   all_goals
     refine (no ?_ h).elim
     try dsimp only
@@ -609,6 +636,13 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     split
     · exact retains_notCovered
     · exact fun r h => passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
+  case h_16 => unstored
+  case h_17 => unstored
+  case h_9 =>
+    dsimp only
+    split
+    · unstored
+    · retains
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     dsimp only
@@ -924,6 +958,18 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
            | (unfold fadeNote; simp only [String.append_assoc]; exact on_toConfirm _)
            | (unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _))
 
+theorem RawObject.note_toConfirm (x : RawObject) : toConfirm x.note = true := by
+  have key : ∃ t, x.note = "On " ++ t := by
+    cases x with
+    | files c =>
+      unfold RawObject.note filesNote
+      exact ⟨_, by simp only [String.append_assoc]; rfl⟩
+    | model c =>
+      unfold RawObject.note modelNote
+      exact ⟨_, by simp only [String.append_assoc]; rfl⟩
+  obtain ⟨t, h⟩ := key
+  rw [h]; exact on_toConfirm t
+
 /-- 補助定理: 読み飛ばす文についての前提は、どれも、ノードの名前とともに挙げるものである。 -/
 theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt} : ∀ t ∈ st.silentNotes s place, toConfirm t = true := by
   have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
@@ -963,6 +1009,12 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
     · cases List.mem_singleton.1 ht
       exact passed ..
+    · cases List.mem_singleton.1 ht
+      exact RawObject.note_toConfirm _
+    · split at ht
+      · cases List.mem_singleton.1 ht
+        simp only [droppedNote, String.append_assoc]; exact on_toConfirm _
+      · cases ht
     · cases ht
 
 /-- 題名: キーを加える文が受け付けられるのは、キーの列が、どれもテーブルに 1 度だけある、キーにできる型の列のときだけで、IF NOT EXISTS と書かれていなければ、さらに、そのキーがまだ無いと同じスクリプトの前の文から分かるときだけである
