@@ -25,7 +25,8 @@ which means that it is not known: the premise stays. Each entry of the lists car
   `FORMAT_TIMESTAMP` with another format, `TIMESTAMP_TRUNC(c, HOUR, zone)` (Q5; by DAY, MONTH and YEAR it was accepted), `FORMAT_DATE`, `FORMAT_DATETIME`, `FORMAT` and `CAST(c AS STRING)`, `EXTRACT(MONTH FROM c)`, `c + INTERVAL …`, `RANGE_BUCKET(c, …)` and `c + 1` of an INT64,
   `c IS NOT DISTINCT FROM …`, and a comparison with `RAND()` or a scalar subquery.
 * **Taken together without a statement for each pair**: a form of the column with any of `comparisons`, any value of `Expr.beforehand` in the place of a constant, the conditions on the column alone (`Expr.columnAlone?`) with each type
-  a partitioning column can have, the sides of an OR (`Expr.restricts`), and any place where a filter can stand (WHERE, ON). What the source of a MERGE has to do with it says `Dml.filters`.
+  a partitioning column can have, the sides of an OR (`Expr.restricts`), and any place where a filter can stand: WHERE, and in a MERGE also ON and the condition of WHEN NOT MATCHED BY SOURCE (the ON of a JOIN does not count). The clauses and the source of a MERGE have a say too (`Dml.filters`), and
+  in the condition of WHEN NOT MATCHED BY SOURCE fewer forms count (`Expr.nullTests`).
 * **Not tried, so not accepted**: the units that `columnForms` leaves out, and `IS NULL` and the like of a function of the column.
 
 So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: `DATE` of a DATE or of a number.
@@ -207,6 +208,18 @@ where
   every : List Expr → List ColId
     | [] => []
     | a :: as => if as.isEmpty then a.restricts else a.restricts.filter (every as).contains
+
+/-- In the condition of `WHEN NOT MATCHED BY SOURCE` BigQuery refused `c IS NULL`, `c IS NOT NULL` and the two joined by OR, and accepted `c >= …`, `c = …`, `c != …`, an OR of two equalities and
+`DATE_TRUNC(c, MONTH) = …` (2026-12-28, once each). `NOT IN` was not tried there, nor any of these joined by AND with another filter, so all of them leave the premise.
+
+意味: 条件を `AND` と `OR` で分けたどれかの部分が、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` であるときの、その列の識別番号。 -/
+def Expr.nullTests : Expr → List ColId
+  | .call f _ as => if f.name = "GoogleSQL:$and" ∨ f.name = "GoogleSQL:$or" then every as else if f.name = "GoogleSQL:$not_equal" then [] else (Expr.columnAlone? f as).toList
+  | _ => []
+where
+  every : List Expr → List ColId
+    | [] => []
+    | a :: as => a.nullTests ++ every as
 
 /-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件では、そのどれか 1 つが絞る列、`OR` でつないだ条件では、どの側もがその列だけについてのものである列（`Expr.restricts`）。 -/
 def Expr.prunes : Expr → List ColId
@@ -608,6 +621,8 @@ theorem Expr.prunes_or {f : Fn} {ty : Ty} {as : List Expr} {i : ColId} (h : f.na
   [null, call "$not" [null], call "$or" [null, call "$not" [null]], call "$or" [same, same, same], call "$not_equal" [now, c "DATE"], call "$not" [call "$in" [c "DATE", now, now]],
      call "$and" [call "$or" [less, null], other], call "$or" [call "$and" [less, less], same]].all (·.prunes.contains 1) &&
     [call "$or" [same, other], call "$or" [same, call "$and" [less, other]], call "$or" [], call "$not" [same], call "$is_null" [call "date" [c "TIMESTAMP"]],
-     call "$is_not_distinct_from" [c "DATE", now]].all (·.prunes == [])
+     call "$is_not_distinct_from" [c "DATE", now]].all (·.prunes == []) &&
+    [null, call "$not" [null], call "$or" [null, call "$not" [null]], call "$and" [less, null]].all (·.nullTests.contains 1) &&
+    [less, call "$or" [same, same], call "$not_equal" [now, c "DATE"]].all (·.nullTests == [])
 
 end Flowtract.GoogleSql.Tree

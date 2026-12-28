@@ -626,12 +626,12 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **Without the premise, every statement that reads or changes an input table is recognised as filtered.**
 
-題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、それまでに同じスクリプトが作ったものでない、読むか変えるどのテーブルとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、テーブルの同じ 1 つのありうる分割を表す列を絞っている
+題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、それまでに同じスクリプトが作ったものでない、読むか変えるどのテーブルとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、テーブルの同じ 1 つのありうる分割を表す列を絞っている。その列が分割の列だと宣言から分からなければ、列の名前が前提に挙がっている
 
 入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。前提は、入力テーブルが絞り込みを要求しないことである。ビューは、要求を読み手に残す。テーブルは、文に書かれた名前で見分けるので、スクリプトが行を変えた後の読み取りも、作り直す前の読み取りも、過去の版の読み取りも、同じテーブルについてのものである。
 絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。取り込みの時刻の分割は、`_PARTITIONTIME` と `_PARTITIONDATE` のどちらで絞ってもよい。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
 
-述べていないこと: 絞られている列が、実際のテーブルの分割の列であること。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
+述べていないこと: 絞られている列が、実際のテーブルの分割の列であること（宣言から分からないときの前提は、`columnPremises` が作る）。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -655,7 +655,8 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
       (∀ t ∈ outerTables f.static.files done,
         (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
           (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true) ∨
-          ∃ cs ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ ∃ c ∈ cs, a.2.sure (viewColumns done) a.1 (some c) = true) ∧
+          ∃ cs ∈ splitColumns t, (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ ∃ c ∈ cs, a.2.sure (viewColumns done) a.1 (some c) = true) ∧
+            (splitStated t = true ∨ ∃ ts bs, (∀ c ∈ cs, c ∈ bs) ∧ GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) bs ∈ ts ∧ (x.raw.name, GoogleSql.Tree.columnInputNote ts) ∈ d.statementPremises)) ∧
       (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw path) 0 before texts z →
@@ -663,7 +664,7 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun x hx => ⟨fun t ht => ?_, fun hq => ?_⟩⟩
   · by_cases hm : GoogleSql.Tree.current t.table ∈ openInputs (openTables f.static.files done) done x
-    · refine .inl ⟨_, hm, hd.opened (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ite_eq_right ?_⟩)⟩
+    · refine .inl ⟨_, hm, hd.opened (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ite_eq_right ?_⟩))⟩
       intro he
       have he : openInputs (openTables f.static.files done) done x = [] := List.isEmpty_iff.1 he
       rw [he] at hm
@@ -671,13 +672,19 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     · refine .inr ((open_inputs_sound hx ht hm).imp id fun h => ?_)
       have free : ∀ {a}, a ∈ x.visitsTo done (GoogleSql.Tree.current t.table) → a.2.sure (viewColumns done) a.1 none = false →
           a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none := fun ha hn => List.mem_filter.2 ⟨ha, by rw [hn]; rfl⟩
+      by_cases h0 : ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true
+      · exact .inl h0
+      have ⟨a₀, h1⟩ := Classical.not_forall.1 h0
+      have ⟨ha₀, h1⟩ := Classical.not_imp.1 h1
+      have h1 := free ha₀ (Bool.eq_false_iff.2 h1)
       rcases Bool.or_eq_true_iff.1 h with h | h
-      · refine .inl fun a ha => ?_
-        cases hn : a.2.sure (viewColumns done) a.1 none with
-        | true => rfl
-        | false => rw [List.isEmpty_iff.1 h] at free; cases free ha hn
+      · rw [List.isEmpty_iff.1 h] at h1; cases h1
       · obtain ⟨c, hc, h⟩ := List.any_eq_true.1 h
-        refine .inr ⟨c, hc, fun a ha => ?_⟩
+        refine .inr ⟨c, hc, fun a ha => ?_, ?_⟩
+        case refine_2 =>
+          cases hs : splitStated t with
+          | true => exact .inl rfl
+          | false => obtain ⟨ts, bs, h2, h3, h4⟩ := taken_columns_named hx ht hs hc h1 h; exact .inr ⟨ts, bs, h2, h3, hd.opened h4⟩
         cases hn : a.2.sure (viewColumns done) a.1 none with
         | true => exact .inl rfl
         | false => exact .inr (List.any_eq_true.1 (List.all_eq_true.1 h a (free ha hn)))

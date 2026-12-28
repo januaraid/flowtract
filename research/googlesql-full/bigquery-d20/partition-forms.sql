@@ -276,11 +276,28 @@ DELETE FROM ds.d20f_d WHERE d IS NOT NULL AND v = 99;
 UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 
 -- Part M: the source of a MERGE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. Every condition was joined by AND with s.v = t.v.
+--   Which WHEN clauses the statements had was not reported.
 --   source (SELECT ... FROM a table): accepted with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP and a DATETIME column, and on a TIMESTAMP column with ts >= a constant,
 --     DATE(ts) >=, TIMESTAMP_TRUNC(ts, DAY) >=, ts IS NULL, ts IS NOT NULL, ts = a constant OR ts IS NULL.
 --   source (SELECT DATE '...' d, 1 v), a row of constants: refused with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP, a DATETIME and an INT64 column and on _PARTITIONTIME.
 --     Other conditions were not tried with such a source.
 --   accepted: DELETE with (c IS NULL OR c IS NOT NULL) on a TIMESTAMP and a DATETIME column, UPDATE with it on a TIMESTAMP column.
+
+-- Part S: MERGE with WHEN NOT MATCHED BY SOURCE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. t is partitioned by a DATE column d that can be NULL and demands a filter,
+-- the source u is a plain table, joined by s.k = t.k.
+--   with WHEN NOT MATCHED [BY TARGET] THEN INSERT and WHEN NOT MATCHED BY SOURCE: refused with d >= a constant or d = a constant in ON, in the condition of BY SOURCE, in WHEN MATCHED, or in all of them;
+--     with and without WHEN MATCHED; BY SOURCE with DELETE and with UPDATE. Accepted: ON FALSE with the INSERT and a filter in the condition of BY SOURCE, also (d IS NULL OR d IS NOT NULL).
+--   with WHEN MATCHED and BY SOURCE, no INSERT:
+--     accepted with d >=, = or != a constant, an OR of two equalities, or DATE_TRUNC(d, MONTH) = a constant, in ON and in the condition of BY SOURCE; with the filter in the condition of BY SOURCE only;
+--       with d IS NOT NULL in ON and d >= a constant in the condition of BY SOURCE.
+--     refused with d IS NOT NULL, d IS NULL, or (d IS NULL OR d IS NOT NULL) in the condition of BY SOURCE, also when ON has d >= a constant.
+-- Part T: checks of the rule by an independent review, 2026-12-28, one run each, as shapes. All were accepted:
+--   on a NOT NULL column: IS NOT NULL, IS NULL, the condition of dbt, also in a MERGE.
+--   MERGE without INSERT: a constant key beside a table, no equality in ON, MAX or COUNT as the source. ON FALSE with INSERT and a table read only in a scalar subquery.
+--   the conditions of parts O and Q over a subquery, a join, the kept side of a LEFT JOIN, and UNNEST; an OR of sides of different forms; != and NOT IN with CURRENT_DATE or CURRENT_TIMESTAMP;
+--     NULL in the list of NOT IN; _PARTITIONTIME != a constant; a constant IN (d).
+--   TIMESTAMP_TRUNC with the zones Asia/Kolkata and America/New_York and with a zone in a variable; a variable in OR and in !=.
+--   on TIMESTAMP columns partitioned by month and by hour: TIMESTAMP_TRUNC, DATE_TRUNC, TIMESTAMP_DIFF, EXTRACT(DATE FROM ...), IS NULL OR IS NOT NULL.
 
 -- Cleanup
 DROP TABLE ds.d20f_d;

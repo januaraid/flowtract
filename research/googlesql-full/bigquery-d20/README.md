@@ -39,7 +39,7 @@
 
 **Flowtract での扱い。** 「文書が挙げる関数なら、ほかの引数が定数であれば、どれも要求を満たす」という読み方は、P27 と P28 で否定された。関数、列の型、引数の数と順、単位、書式は、受け付けるのを観察したものだけを認める（`formal/Flowtract/GoogleSql/Tree/Pruned.lean` の `columnForms`）。O と Q の部で受け付けた条件は、文書に無いので、観察だけを根拠に認める。`IS NULL`、`IS NOT NULL`、`!=`、`NOT IN` は、列そのものについてのものに限る（`Expr.columnAlone?`）。`OR` は、どの側も、同じ列だけについての認める条件であるときに限る（`Expr.restricts`）。どの条件の組も試したわけではない。入力テーブルの INT64 の列の条件は、宣言が分割のしかたを書けないので、前提を残す。C6 の形は、文書に無いので、断ったままにする。
 
-**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。
+**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。どの `WHEN` の句を持つ文だったかは、報告に無い。
 
 | ソース | 条件 | 答え |
 |---|---|---|
@@ -47,6 +47,17 @@
 | 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
 
 dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。
+
+**MERGE の `WHEN NOT MATCHED BY SOURCE`。** DATE の列 `d` で分割したテーブルと、ふつうのテーブルのソースで、1 回ずつ試した（形は partition-forms.sql の S の部）。
+
+| 句 | 条件 | 答え |
+|---|---|---|
+| `INSERT` と `BY SOURCE`（`WHEN MATCHED` はあってもなくても） | `d >= 定数` か `d = 定数` を、`ON`、`BY SOURCE` の条件、`WHEN MATCHED`、そのすべてに | どれも断られた |
+| 同じ句で `ON FALSE` | `BY SOURCE` の条件に絞り込み。`(d IS NULL OR d IS NOT NULL)` も | 受け付けた |
+| `WHEN MATCHED` と `BY SOURCE`、`INSERT` なし | `>=`、`=`、`!=`、2 つの `=` の `OR`、`DATE_TRUNC(d, MONTH) =` を、`ON` と `BY SOURCE` の両方に。`BY SOURCE` だけに。`ON` に `d IS NOT NULL`、`BY SOURCE` に `d >= 定数` | どれも受け付けた |
+| 同じ句 | `BY SOURCE` の条件に `d IS NOT NULL`、`d IS NULL`、その 2 つの `OR`。`ON` に `d >= 定数` があるときも | どれも断られた |
+
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 
