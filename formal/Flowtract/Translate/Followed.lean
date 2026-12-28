@@ -1350,7 +1350,7 @@ theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
         (∃ b ∈ done.flatMap (·.bodies), b.1 = g.1) ∧
         ∀ r, Reached (done.flatMap (·.bodies)) c.callee.fn r → ∀ b ∈ done.flatMap (·.bodies), GoogleSql.mayName r b.1 = true →
           ∃ ns, b.2 = some ns ∧ GoogleSql.Tree.unclear? ns = none ∧ (∀ t ∈ GoogleSql.Tree.bodyTables ns, ∀ w ∈ writtenTables f.static.content.nodes done, mayRead t w = false) ∧
-            ∀ k ∈ GoogleSql.Tree.routineNames ns, ∀ m ∈ makersOf (outsideOf f.static.content.nodes done), GoogleSql.mayName k m.1 = false := by
+            ∀ k ∈ GoogleSql.Tree.routineNames ns, ∀ m ∈ outsideOf f.static.writers f.static.content.nodes done, GoogleSql.mayName k m.1 = false := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, fixed_kinds hf.made hds, hd, fun e he g hg c hc e' he' hu p q hn => ?_⟩
   obtain ⟨_, hx, -⟩ := hd.fits
@@ -1360,9 +1360,9 @@ theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
 
 /-- **No contract stands for a definition of the project that was not read.**
 
-題名: 渡された変換で、契約で読んだ関数と、契約の効果で置き換えた手続きは、既定のプロジェクトが何であれ、依存閉包の外のノードの文が作るものとは違う
+題名: 渡された変換で、契約で読んだ関数と、契約の効果で置き換えた手続きは、既定のプロジェクトが何であれ、依存閉包の外の要素（プロジェクト全体のフックも）の文が作るものとは違う
 
-述べていないこと: 成果物の字面に `CREATE FUNCTION` か `CREATE PROCEDURE` の形で現れない作り方（組み立てた文字列、実行の中でマクロが送る文）で作るもの。プロジェクトの外で作られるもの。どちらも、契約の前提として外部で確認する。
+述べていないこと: 成果物の字面に `CREATE FUNCTION` か `CREATE PROCEDURE` の形で現れない作り方（実行の中で組み立てる文字列、実行の中でマクロが送る文、書き出されていないフック）で作るもの。プロジェクトの外で作られるもの。どちらも、契約の前提として外部で確認する。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1374,18 +1374,17 @@ theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
 * `done` — 読み終えたノードの並び
 * `e` — 呼ぶノード
 * `n` — 呼ばれる関数か手続きの名前
-* `x` — 依存閉包の外のノード
-* `g` — それが作る関数か手続きの名前
+* `m` — 成果物の要素が作る関数か手続きの名前と、その要素の名前
 * `p`、`q` — それぞれの文を実行するプロジェクト -/
 theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, ∀ n, n ∈ e.calls.map (·.fn) ∨ n ∈ e.answered → ∀ x ∈ f.static.content.nodes, (∀ e' ∈ done, e'.raw.name ≠ x.name) → ∀ g ∈ x.routines, ∀ p q,
-        GoogleSql.resolved p n ≠ GoogleSql.resolved q g := by
+      ∀ e ∈ done, ∀ n, n ∈ e.calls.map (·.fn) ∨ n ∈ e.answered → ∀ m ∈ makersOf f.static.writers f.static.content.nodes, (∀ e' ∈ done, e'.raw.name ≠ m.2) → ∀ p q,
+        GoogleSql.resolved p n ≠ GoogleSql.resolved q m.1 := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.made, hds, hd, fun e he n hn x hx ho g hg p q => ?_⟩
+  refine ⟨f, ds, done, hf.made, hds, hd, fun e he n hn m hm ho p q => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact contract_waits (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).1 he hn hx ho hg p q
+  exact contract_waits (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).1 he hn hm ho p q
 
 /-- 題名: 渡された変換で、関数を作る文を述べる契約を使ったなら、変換を作ったどれかのノードの文が、その名前でありうる関数を作る
 

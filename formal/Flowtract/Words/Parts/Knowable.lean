@@ -260,9 +260,10 @@ reading_phrase knDoneBodies (d : Translate.Done) : "{d}の文が作る、残る�
 reading_phrase knWritten (ns : List Adapter.RawNode) (ds : List Translate.Done) : "プロジェクトのノード{ns}と、変換したノード{ds}が書くテーブルとビューの名前の一覧" := Translate.writtenTables ns ds
 reading_phrase knReached (bs : Translate.Bodies) (f g : String) : "関数{f}から、本体の呼び出しを何段でもたどって、関数{g}に着く（本体の一覧：{bs}）" note "{f}自身にも着く。" := Translate.Reached bs f g
 reading_noun knMakers : "作り手の一覧" note "関数か手続きの名前と、それを作るノードの名前の組の並び。" := Translate.Makers
-reading_phrase knMakersOf (ns : List Adapter.RawNode) : "ノード{ns}の文が作る関数と手続きの、名前と作り手の一覧" := Translate.makersOf ns
-reading_phrase knOutsideOf (ns : List Adapter.RawNode) (ds : List Translate.Done) : "プロジェクトのノード{ns}のうち、変換したノード{ds}でないものの一覧" := Translate.outsideOf ns ds
-reading_phrase knElsewhere (ns : List Adapter.RawNode) (ds : List Translate.Done) : "変換したノード{ds}が契約で読む関数か手続きを、プロジェクトのノード{ns}のうち変換していないものが作りうるときの、断る理由" note "無ければ値なし。" := Translate.elsewhereFault? ns ds
+reading_phrase knMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きの、名前と作り手の一覧" := Translate.makersOf ws ns
+reading_phrase knOutsideOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きのうち、変換したノード{ds}の作るものを除いた、名前と作り手の一覧" := Translate.outsideOf ws ns ds
+reading_phrase knElsewhere (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "変換したノード{ds}が契約で読む関数か手続きを、ほかの要素が作りうるときの、断る理由（成果物の要素の文：{ws}、ノード：{ns}）" note "無ければ値なし。" := Translate.elsewhereFault? ws ns ds
+reading_phrase knStaticWriters (s : Translate.Static) : "{s}の、成果物のすべての要素が送るSQLの一覧" := s.writers
 reading_phrase knUnclear (ns : Tree.BodyNames) : "{ns}から、本体が何を読むかを決められない理由（無ければ値なし）" := Tree.unclear? ns
 reading_phrase knBodyTables (ns : Tree.BodyNames) : "{ns}のうち、テーブルかビューとして読まれる名前の一覧" := Tree.bodyTables ns
 reading_phrase knRoutineNames (ns : Tree.BodyNames) : "{ns}のうち、データセットの中の関数と表関数の名前の一覧" := Tree.routineNames ns
@@ -273,8 +274,8 @@ reading_phrase knTableBase (t : String) : "テーブルの名前{t}から、分�
 reading_names Flowtract.Translate.reached_apart : written => "書かれるテーブル", made => "プロジェクトの作る関数", outside => "閉包の外の作る関数", bs => "本体の一覧", f => "関数の名前", g => "着く関数", b => "着いた定義", ns => "本体の名前", t => "読むテーブル", w => "パイプラインのテーブル", h => "呼ばれる関数", m => "閉包の外の関数"
 reading_names Flowtract.Translate.apart_resolved : t => "読むテーブル", w => "書かれるテーブル", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト", a => "プロジェクトの名前", d => "データセットの名前", n => "名前の最後の部分", n' => "書かれるテーブルの最後の部分", pre => "名前の始まり"
 reading_names Flowtract.Translate.step_unwritten : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "作り手のノード", "g" => "関数の定義", "c" => "契約", "e'" => "呼ぶノード", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "r" => "着く関数", "b" => "本体の記録", "ns" => "本体の名前", "t" => "読むテーブル", "w" => "書かれるテーブル", "k" => "呼ばれる関数", "m" => "閉包の外の関数"
-reading_names Flowtract.Translate.step_waits : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "呼ぶノード", "n" => "呼ばれる名前", "x" => "閉包の外のノード", "e'" => "変換したノードの一つ", "g" => "閉包の外の関数", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
-reading_names Flowtract.Translate.contract_waits : nodes => "プロジェクトのノード", done => "変換したノード", d => "呼ぶノード", n => "呼ばれる名前", x => "閉包の外のノード", e => "変換したノードの一つ", f => "閉包の外の関数", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.step_waits : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "呼ぶノード", "n" => "呼ばれる名前", "m" => "作られる関数", "e'" => "変換したノードの一つ", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.contract_waits : ws => "要素の文", nodes => "プロジェクトのノード", done => "変換したノード", d => "呼ぶノード", n => "呼ばれる名前", m => "作られる関数", e => "変換したノードの一つ", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
 reading_names Flowtract.GoogleSql.Tree.names_shown : ds => "記述子", b => "本体の構文木", x => "本体の節", n => "書かれた名前の一つ", d => "節の型", f => "節の項目", u => "項目の使いみち", label => "使いみちの語", w => "項目の名前"
 reading_names Flowtract.Translate.step_present : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "c" => "契約", "e'" => "呼ぶノード", "e" => "作り手のノード", "g" => "関数の定義"
 reading_names Flowtract.Translate.step_recorded : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "読んだノード", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "n" => "作る関数の名前", "commands" => "読んだ文の並び", "s" => "終わりの範囲"

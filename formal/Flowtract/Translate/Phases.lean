@@ -589,6 +589,9 @@ def Static.drops (st : Static) : Bool := decide (st.report.reading.extraction.fr
 /-- 意味: ツールがファイルから行を入れるテーブル（dbt の seed）の名前。 -/
 def Static.files (st : Static) : List String := st.report.reading.fileTables.map (·.name)
 
+/-- 意味: 成果物のすべての要素が送る SQL。プロジェクト全体のフックも入る。 -/
+def Static.writers (st : Static) : List Adapter.Writer := st.report.reading.writers
+
 /-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
 def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
   let typed (o : Cli.Opt) : String := (inv.get o).getD ""

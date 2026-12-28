@@ -1043,23 +1043,12 @@ def calledProcedure? (o : Obstacle) : Option String :=
   | [_, rest] => (rest.splitOn " in script").head?
   | _ => none
 
-/-- 意味: 契約が無いことによる妨げのうち、ノード `nodes` のどれかが作る手続きを呼ぶものを、契約では除けないものとして述べ直したもの。閉包がその両方を含む変換は、
-そのような契約を断る（`Translate.twofoldFault?`）。 -/
+/-- 意味: 契約が無いことによる妨げのうち、ノード `nodes` のどれかが作る手続きを呼ぶものを、契約では除けないものとして述べ直したもの。変換は、
+呼ぶノードがそれを待っていてもいなくても、そのような契約を断る（`Translate.twofoldFault?`、`Translate.elsewhereFault?`）。 -/
 def procedureElsewhere (nodes : List RawNode) (o : Obstacle) : Obstacle :=
   match (calledProcedure? o).bind fun f => (makers nodes).find? fun x => GoogleSql.mayName x.1 f with
   | some x => { o with feature := .matter .statement, detail := "the statement calls the procedure " ++ x.1 ++ ", which the node " ++ x.2 ++
       " makes in another job. Flowtract follows a procedure only in the job that makes it, and accepts no contract in its place: make it in the script that calls it" }
-  | none => o
-
-/-- 意味: ノード `n` の妨げを、手続きを作るノードから述べ直したもの。`n` 自身と、`n` が待つノードは、どの閉包でも `n` とともにあるので、契約では除けない。
-ほかのノードが作るなら、両方を閉包に含むテーブルについてだけ除けないので、そのことを書き足す。 -/
-def procedureMade (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
-  if (calledProcedure? o).isNone then o else
-  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps.eraseDups
-  let o := procedureElsewhere (p.content.nodes.filter fun d => d.name == n.name || before.contains d.name) o
-  match (calledProcedure? o).bind fun f => (makers p.content.nodes).find? fun x => GoogleSql.mayName x.1 f with
-  | some x => { o with detail := o.detail ++ ". The node " ++ x.2 ++ ", for which this node does not wait, makes " ++ x.1 ++
-      ": no contract is accepted for a table that depends on both nodes. Make the procedure in the script that calls it" }
   | none => o
 
 /-- 意味: 番号 `j` のジョブ `text` の文のうち、Flowtract が加えた宣言（`Script.Item.added`）の番号。利用者の SQL ではないので、使っているものに挙げない。 -/
@@ -1168,7 +1157,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
+        let reasons := (refusedStatement D stop found).map (procedureElsewhere p.content.nodes ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         let defs := definitionsMade (desk "create") creation
         .done ((parts.map fun q => { q with
           converted := false
