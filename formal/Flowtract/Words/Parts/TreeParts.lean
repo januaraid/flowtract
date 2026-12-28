@@ -79,9 +79,16 @@ reading_phrase groupingBodyWords (h : Tree.Head) (s : Tree.Scan) (ks : List (Tre
     "{h}を渡す、{s}の行のキー{ks}の集計{as}を、項目{gs}が表す集合ごとに行って UNION ALL でつないだ走査（GROUPING の列：{cs}）" := Tree.groupingBody h s ks as gs cs
 reading_phrase groupingColsAll (gs : List Tree.GroupingSet) : "項目{gs}に出てくる列の並び" := Tree.GroupingSet.colsAll gs
 reading_phrase groupingMaxSets : "1 つの集約に許すグループ化の集合の数の上限" note "4096。解析器の参照実装の上限と同じ。" := Tree.maxGroupingSets
-reading_phrase groupingReasonsWords (ks : List (Tree.Col × Tree.Expr)) (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) :
-    "キー{ks}、項目{gs}、GROUPING の列{cs}からなるグループ化の記述を断る理由の一覧"
-  note "キーでない列を指すもの、グループ化の集合の無い GROUPING、多すぎる集合を断る。" := Tree.groupingReasons ks gs cs
+reading_phrase groupingAggArgs (a : Tree.Agg) : "{a}が行ごとに計算する式の一覧" := Tree.Agg.args a
+reading_phrase groupingReadHere (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) : "キー{ks}の式と集約{as}の引数が、入力の行から読む列の番号の一覧" := Tree.readHere ks as
+reading_phrase groupingOnceApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}の行で、列そのものでないキー{ks}を先に計算しても、キーの式と集約{as}の引数の値が変わらないと列の番号から分かるかどうか"
+  note "読む列が、どれも入力の列で、計算した列ではないこと。" := Tree.onceApart h ks as
+reading_phrase groupingKeysApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}の行のキー{ks}と集約{as}の列を、番号で見分けられるかどうか" := Tree.keysApart h ks as
+reading_phrase groupingReasonsWords (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) :
+    "{h}の行のキー{ks}、集約{as}、項目{gs}、GROUPING の列{cs}からなるグループ化の記述を断る理由の一覧"
+  note "番号を見分けられない列、キーでない列を指すもの、グループ化の集合の無い GROUPING、集合を表さない項目、多すぎる集合を断る。" := Tree.groupingReasons h ks as gs cs
 
 /-! ## GoogleSql/Tree/Keys.lean -/
 
@@ -92,6 +99,10 @@ reading_phrase keysKeyCol (i : Tree.ColId) (c : Tree.Col) : "{c}の値の組を�
 reading_phrase keysGroupKey (e : Tree.Expr) : "式{e}の値の入る組を表す文字列を計算する式" := Tree.groupKey e
 reading_phrase keysMaxId (cs : List Tree.Col) : "{cs}の列番号の最大値（列が無ければ 0）" := Tree.maxId cs
 reading_phrase keysIsCol (e : Tree.Expr) : "{e}が、同じ問い合わせの列をそのまま読む式かどうか" := Tree.Expr.isCol e
+reading_phrase keysTextAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}を渡す、{s}の行のキー{ks}を必要なら組を表す文字列に置き換えた集計{as}" := Tree.textAggregate h s ks as
+reading_phrase keysKeyRead (k : Tree.Col × Tree.Expr) : "先に計算した行から読む形にしたキー{k}" := Tree.keyRead k
+reading_phrase keysKeyInput (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) : "{s}の行に、キー{ks}のうち列そのものでないものの値の列を足した走査" := Tree.keyInput s ks
 reading_phrase keysAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、組を表す文字列をキーに使った、{s}の行のキー{ks}ごとの集計{as}"
   note "同じ組に入る値が 1 つとは限らない型のキーだけを、文字列に置き換える。そのキーの列には、組のどれかの値（ANY_VALUE）が入る。" := Tree.keyedAggregate h s ks as

@@ -14,7 +14,7 @@
 
 | 書くもの | いつ | 定義 | 在るもの | 要るもの |
 |---|---|---|---|---|
-| `UNION DISTINCT`: `UNION ALL` の `GROUP BY` | 同じ型の列がある | `readSetOp`・`keyedUnion` | 同上 | 同上 |
+| `UNION DISTINCT`: `UNION ALL` の `GROUP BY` | 同じ型の列がある | `readSetOp`・`keyedUnion` | 無い | 本体を使わない意味と、それを失わない定理 |
 | `INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の印を付けた `GROUP BY` | 同じ型の列がある | `keyedSources`・`bySource` | 印の書き方の定理 `plainSet_ev`（両方向）は、キーで組にできる列の場合だけ | 同上 |
 | `PIVOT`: 印を `HAVING MAX` にした `GROUP BY` | 使わない列に同じ型の列がある | `readPivot`・`Agg.marked` | `plainPivot_ev`（両方向）は、キーで組にできる列の場合だけ | 同上。`Agg.marked` の定理も要る |
 | ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列 | INTERVAL の列で分ける | `readAnalytic`・`keyedAnalytic` | 同上の部品だけ | 同上 |
@@ -26,8 +26,8 @@
 | 書くもの | 定義 | 独立の意味 | 定理 | 向き・残り |
 |---|---|---|---|---|
 | `WITH(x AS …, …)` の式 | `withBody`（WithExpr.lean） | `With.Ev` | `withExpr_sound`・`withExpr_read`・`withExpr_direct` | 失わない |
-| `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE`（キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT） | `readAggregate`・`keyedAggregate`（Keys.lean） | `KeyGroups.Ev`（KeyedMean.lean） | `keyedAggregate_all` | 失わない。前提: その型のキーは列そのもの、列の番号は互いに違う、足した 2 つの関数は契約として宣言されていない。**前提が製品の経路で成り立つことは未証明** |
-| `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | `groupingBody`（Grouping.lean） | `GroupingSets.Ev`（GroupingMean.lean） | `grouping_all`、項目の表す集合の `rollup_sets`・`cube_sets` | 失わない。前提は上の行と同じものと、集合が 1 つ以上あること。**同じく未証明** |
+| `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE`（キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT） | `readAggregate`・`keyedAggregate`（Keys.lean） | `KeyGroups.Ev`（KeyedMean.lean） | `keyedAggregate_all` | 失わない。列そのものでないキーも含む（`keyedOnce`）。列の番号を見分けられることは、読み取りが確かめる（`keysApart`。違えば断る）。足した 2 つの関数に契約が無いことは `Translate.case_keys`。組のどの値が表示されるかは観察に基づく仮定。**読んだ木の中のどの走査も検査を通っていることは、まだ定理でない** |
+| `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | `groupingBody`（Grouping.lean） | `GroupingSets.Ev`（GroupingMean.lean） | `grouping_all`、項目の表す集合の `rollup_sets`・`cube_sets` | 失わない。前提は、読み取りの検査 `groupingReasons` が理由を挙げないことだけ。**残りは上の行と同じ** |
 | 条件の付いた `UNNEST` の結合 | `arrayOn`（ArrayOn.lean） | `Unnest.Ev` | `UnnestOn.arrayOn_all`、逆向きの `arrayOn_ok`・`arrayOn_error` | 両方向（エラーは、要素の数が INT64 を超える場合だけ増える） |
 | 計算し直すと変わる項目の結合 | `againScan`・`againScanRule`（Again.lean、AgainPass.lean） | `Again.Ev` | `againScan_all`・`againJoin_all` | 失わない。書けない形は前提 `evaluationsPremise` |
 | `TO_JSON_STRING` の引数の、ゼロの符号 | `drawnArgs`・`jsonArgument`（Read.lean、Signed.lean） | `Meaning.zeros` | `signedCall_ev`・`json_written` | 失わない |
@@ -56,7 +56,16 @@
 | 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr`、変える所の一覧 `Restated` と、ほかを変えないこと `stated_rewritten` | 一覧の書き直しがもとの SQL と同じ意味であることは、公式の文書を根拠とする信頼 |
 | 値の意味を持たない列の型 | `blinded`（Script/Blind.lean） | `blinded_same` | 漏れた列は、変換が断る |
 | CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps`、取り出したものの関係 `AsksFor` と `stated_says` | |
-| 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠 | 名前の一覧にする |
+| 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠、名前の一覧 `leftOut` | |
+
+関係「答えが木を言う」（`Says`・`AnswerSays`）が比べず、`leftOut` にも無いもの。木の意味はこれらに依るので、**この関係だけでは、問い合わせの意味は決まらない**。
+
+| 比べないもの | 定義 | 残り |
+|---|---|---|
+| 集約の引数の後ろに並べた、ORDER BY のキーの式（言うのは項目だけ） | `Agg.join` | キーの式が項目の式であることを、木の条件にする |
+| 長さや桁の付いた `CAST` の、内側の `CAST` の型と、数の定数の型 | `castExpr` | 読み取りの書く形であることを、木の条件にする |
+| 読み取りが添えた本体（1 章、2 章） | `Scan.keyed`・`.grouping`・`Expr.withExpr` | 本体が、その定義の書くものであることを、木の条件にする |
+| 読む前の書き直し。関係の中に、書き直す関数がそのまま現れる | `Restated` | 関数ごとに、意味を変えない定理 |
 
 ## 4. スクリプトの文を読むときに書くもの
 
@@ -84,7 +93,7 @@
 ## 5. 順序の提案
 
 1. 組を表す文字列の残りの 4 つ（1 章）。
-2. 済んだものの前提を、製品の経路で成り立つことまで示す。
+2. 読んだ木についての条件（本体が定義どおり、検査を通っている）と、1 つの答えの言う問い合わせが、意味の同じものに限られること。
 3. 4 章の太字。
 
 ## 6. 番号で書かれる値
@@ -93,7 +102,7 @@
 `2222014a4f44d99f2e2029f7fc315329ba451efd` の `datetime.proto`・`rounding_mode.proto`・`normalize_mode.proto`・`bitwise_agg_mode.proto`）と比べ、読み取りの使う 27 個の番号のどれにも違いは無かった。
 
 - `Tree.officialNumbers` は、番号と公式の名前の一覧。`Tree.numberFault?` は、それを記述子集合と比べる。今の記述子集合にはこの 4 つのファイルが無いので、まだ `step` から呼べない。
-- `Proto.Descriptors.checked` は、`descriptor.proto` の手書きの番号を確かめる。記述子集合を、それから作った表で復号し、公式の名前だけで読んだ宣言が、番号で読んだ宣言と同じことを求める。今の記述子集合で成り立つ。
+- `Proto.Descriptors.checked` は、`descriptor.proto` の手書きの番号を確かめる。`step` が、実行ごとに 1 度呼ぶ（`Translate.checkBundle_says`。違えば、道具の失敗として終わる）。記述子集合を、それから作った表で復号し、公式の名前だけで読んだ宣言が、番号で読んだ宣言と同じことを求める。今の記述子集合で成り立つ。
 
 記述子集合は `analyzer/BUILD.bazel` の独立したターゲットで、WebAssembly のモジュールを作り直さずに広げられる。`descriptor_set` の `deps` を次の 5 つにし、`//:descriptor_set` だけを作る
 （`DO_NOT_TRACK=1` を付ける）。その後に `analyzer/bundle.sha256` と `Pinned.lean` の記述子集合の SHA-256 を直す。

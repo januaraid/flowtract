@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.GroupingTotal
+import Flowtract.GoogleSql.Tree.GroupingMean
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Listed
@@ -138,6 +138,20 @@ theorem case_totals (d : Delivered) (cs : List ContractDecl) (p : String → Goo
   · exact key "$greater" (by decide +kernel) h
   · exact key "rand" (by decide +kernel) h
   · exact key "$less" (by decide +kernel) h
+
+/-- 題名: 組を表す文字列でまとめる書き方に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+The two functions the reader adds for a grouping of equal values that differ have a semantics, and no contract answers a function that has one (`known_no_contract`).
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_keys (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).KeysOwn := by
+  intro n hn
+  refine (known_no_contract [] cs (f := GoogleSql.Tree.addedFn n) ?_ :)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+  rcases hn with rfl | rfl <;> decide +kernel
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 

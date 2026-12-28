@@ -26,8 +26,8 @@ def ShownOf (shown : List Value) (rows : List (Asn × List Value)) : Prop := ∀
 /-- 意味: キーの値が `k` と同じ組に入る行。 -/
 def groupOf (keys : List (Col × Expr)) (rows : List (Asn × List Value)) (k : List Value) : List (Asn × List Value) := rows.filter fun r => sameKey keys r.2 k
 
-/-- 意味: 行 `l` を、1 つ以上のキー `keys` の値の等しさでまとめた結果。組ごとに 1 行で、キーの列には、その組のどれかの行の値が、集約の列には、組の行についての値が入る。
-キーの式か、どれかの組の集約が失敗すれば、全体が失敗しうる。 -/
+/-- 意味: 行 `l` を、1 つ以上のキー `keys` の値の等しさでまとめた結果。組ごとに 1 行で、キーの列には、その組のどれかの行の値が、集約の列には、組の行についての値が入る。どの行の値が入るかは、公式の文書に無い。
+組の中の値であることは、BigQuery の観察に基づく仮定である。キーの式か、どれかの組の集約が失敗すれば、全体が失敗しうる。 -/
 inductive KeyGroups.Ev (M : Meaning) (x : Ctx) (o : Asn) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (l : List Asn) : Except Err (List Asn) → Prop where
   | rows {kv ks g} : ArgRows.Ev M x o (keys.map (·.2)) l (.ok kv) → (∀ k ∈ ks, k ∈ kv) → ks.Pairwise (fun a b => sameKey keys a b = false) →
       (∀ k ∈ kv, ∃ k' ∈ ks, sameKey keys k k' = true) →
@@ -79,8 +79,8 @@ theorem writtenKeys_exact {first : Nat} : ∀ {keys : List (Col × Expr)} {n : N
     have hk : k.1.inexact = false := by simpa using List.filter_eq_nil_iff.1 h k (.head _)
     rw [writtenKeys_cons, writtenKeys_exact (List.filter_eq_nil_iff.2 fun a ha => List.filter_eq_nil_iff.1 h a (.tail _ ha)), hk]; rfl
 
-theorem keyedAggregate_plain {h : Head} {i : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} (hc : PlainKeys keys) :
-    ∃ first, (∀ c ∈ h.all, c.id < first) ∧ keyedAggregate h i keys aggs = .aggregate h i (writtenKeys first 0 keys) (shownAggs keys ++ aggs) := by
+theorem textAggregate_eq (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) :
+    ∃ first, (∀ c ∈ h.all, c.id < first) ∧ textAggregate h i keys aggs = .aggregate h i (writtenKeys first 0 keys) (shownAggs keys ++ aggs) := by
   have hm : ∀ (l : List Nat) (a : Nat), a ≤ l.foldl max a ∧ ∀ n ∈ l, n ≤ l.foldl max a := fun l => by
     induction l with
     | nil => exact fun a => ⟨Nat.le_refl _, nofun⟩
@@ -91,30 +91,9 @@ theorem keyedAggregate_plain {h : Head} {i : Scan} {keys : List (Col × Expr)} {
       rcases List.mem_cons.1 hn with rfl | hn
       · simp only [List.foldl_cons]; omega
       · exact h2 n hn
-  refine ⟨maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1, fun c hc => ?_, ?_⟩
-  · refine Nat.lt_succ_of_le ((hm _ 0).2 _ (List.mem_map_of_mem ?_))
-    simp [hc]
-  unfold keyedAggregate
-  dsimp only
-  split
-  · rename_i he
-    have he := List.isEmpty_iff.1 he
-    rw [writtenKeys_exact he]; unfold shownAggs; rw [he]; rfl
-  · have ho : (keys.filter (·.1.inexact)).filter (fun k => !k.2.isCol) = [] := List.filter_eq_nil_iff.2 fun k hk => by
-      simp [hc k (List.mem_filter.1 hk).1 (List.mem_filter.1 hk).2]
-    rw [ho]
-    simp only [List.isEmpty_nil, ↓reduceIte]
-    congr 1
-    · unfold writtenKeys
-      refine List.map_congr_left fun k hk => ?_
-      split
-      · rename_i hi
-        rw [ite_eq_left (hc k.1 (by obtain ⟨a, b⟩ := k; exact (List.mem_zipIdx' hk).2 ▸ List.getElem_mem _) hi)]
-      · rfl
-    · unfold shownAggs
-      congr 1
-      refine List.map_congr_left fun k hk => ?_
-      rw [ite_eq_left (hc k (List.mem_filter.1 hk).1 (List.mem_filter.1 hk).2)]
+  refine ⟨maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1, fun c hc => ?_, rfl⟩
+  refine Nat.lt_succ_of_le ((hm _ 0).2 _ (List.mem_map_of_mem ?_))
+  simp [hc]
 
 /-! ## Evaluation -/
 
@@ -402,25 +381,17 @@ private theorem exists_nodup : ∀ kv : List (List Value), ∃ ks : List (List V
     · exact ⟨ks, h, fun k => by rw [h', List.mem_cons]; exact ⟨.inr, fun e => e.elim (fun e => e ▸ hm) id⟩⟩
     · exact ⟨v :: ks, List.nodup_cons.2 ⟨fun e => hm ((h' v).1 e), h⟩, fun k => by rw [List.mem_cons, List.mem_cons, h']⟩
 
-/-- 題名: 組を表す文字列でまとめる書き方は、値の等しさでまとめた結果を、エラーも含めて、どれも許す
+/-- 意味: まとめた結果 `res` の行から、列 `h` を渡したものを、走査 `s` がどれも許すこと。エラーなら、そのエラーを許すこと。 -/
+def Scan.Passes (M : Meaning) (x : Ctx) (o : Asn) (h : Head) (s : Scan) : Except Err (List Asn) → Prop
+  | .ok g => ∀ l', Delivered h g l' → Scan.Ev M x o s (.ok l')
+  | .error e => Scan.Ev M x o s (.error e)
 
-**The scan the reader writes for GROUP BY of FLOAT64, INTERVAL and what holds them loses no result of `KeyGroups.Ev`.** Which value of the group is shown is free, per column.
-
-変数:
-* `D` — 宣言
-* `w`、`node` — 世界と、ノードの名前
-* `x`、`o` — 走査の外側
-* `h` — 渡す列
-* `i`、`l` — 入力と、その行
-* `keys`、`aggs` — キーと、作成者の書いた集約
-* `res` — 値の等しさでまとめた結果 -/
-theorem keyedAggregate_all (hD : D.KeysOwn) {h : Head} {i : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} (hc : PlainKeys keys) (hk : keys ≠ [])
+/-- What the reader writes for keys that are columns loses no result of `KeyGroups.Ev`. -/
+theorem textAggregate_all (hD : D.KeysOwn) {h : Head} {i : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} (hc : PlainKeys keys) (hk : keys ≠ [])
     (hn : ((keys.map (·.1) ++ aggs.map (·.1)).map (·.id)).Nodup) {l : List Asn} (hi : Scan.Ev (meaning D w node) x o i (.ok l)) {res : Except Err (List Asn)}
     (hr : KeyGroups.Ev (meaning D w node) x o keys aggs l res) :
-    match res with
-    | .ok g => ∀ l', Delivered h g l' → Scan.Ev (meaning D w node) x o (keyedAggregate h i keys aggs) (.ok l')
-    | .error e => Scan.Ev (meaning D w node) x o (keyedAggregate h i keys aggs) (.error e) := by
-  obtain ⟨first, hf, e⟩ := keyedAggregate_plain (h := h) (i := i) (aggs := aggs) hc
+    Scan.Passes (meaning D w node) x o h (textAggregate h i keys aggs) res := by
+  obtain ⟨first, hf, e⟩ := textAggregate_eq h i keys aggs
   rw [e]
   have hw : writtenKeys first 0 keys ≠ [] := by
     cases keys with
@@ -470,9 +441,7 @@ theorem keyedAggregate_all (hD : D.KeysOwn) {h : Head} {i : Scan} {keys : List (
     unfold Delivered at hd ⊢
     rw [same h7]; exact hd
 
-theorem keyedAggregate_input {M : Meaning} {h : Head} {i : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} (hc : PlainKeys keys) {e : Err}
-    (hi : Scan.Ev M x o i (.error e)) : Scan.Ev M x o (keyedAggregate h i keys aggs) (.error e) := by
-  obtain ⟨first, -, eq⟩ := keyedAggregate_plain (h := h) (i := i) (aggs := aggs) hc
-  rw [eq]; exact .input (List.mem_singleton.2 rfl) hi
+theorem textAggregate_input {M : Meaning} {h : Head} {i : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {e : Err}
+    (hi : Scan.Ev M x o i (.error e)) : Scan.Ev M x o (textAggregate h i keys aggs) (.error e) := .input (List.mem_singleton.2 rfl) hi
 
 end Flowtract.GoogleSql.Tree

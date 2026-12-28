@@ -1,7 +1,7 @@
 import Flowtract.GoogleSql.Tree.Names.Number
 import Flowtract.GoogleSql.Tree.Names.Text
 import Flowtract.GoogleSql.Tree.Names.Time
-import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Tree.Say.Words
 import Flowtract.Proto.OwnTable
 
 /-!
@@ -61,6 +61,11 @@ theorem forms_listed (f : NormalForm) : ("googlesql.functions.NormalizeMode", fo
     textOps.lookup ("GoogleSQL:normalize", [(formNumber f).2]) = some (.fn (.builtin (.text (.normalize f)))) ∧
     textOps.lookup ("GoogleSQL:normalize_and_casefold", [(formNumber f).2]) = some (.fn (.builtin (.text (.normalizeAndCasefold f)))) := by
   cases f <;> exact ⟨by decide +kernel, rfl, rfl⟩
+
+/-- The mode the reader takes out of BIT_AND, BIT_OR and BIT_XOR is STRICT in the list. -/
+theorem strict_listed : (bitModeName, "STRICT", 1) ∈ officialNumbers ∧
+    Say.strict = Say.any "AnyResolvedExprProto" "resolved_literal_node" (Say.literal (.enum bitModeName bitModeFile) (.enum 1) false 0) :=
+  ⟨List.mem_append_right _ (List.mem_singleton.2 rfl), rfl⟩
 
 theorem rounds_listed : numberOps.lookup ("GoogleSQL:round", [roundHalfAway]) = some (.fn (.builtin (.number (.roundMode false)))) ∧
     numberOps.lookup ("GoogleSQL:round", [roundHalfEven]) = some (.fn (.builtin (.number (.roundMode true)))) := ⟨rfl, rfl⟩

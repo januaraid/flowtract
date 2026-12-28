@@ -38,19 +38,28 @@ def Expr.isCol : Expr → Bool
   | .col _ false => true
   | _ => false
 
+/-- 意味: 値の等しさで組にできない型のキーを、その値の組を表す文字列に置き換えた集約。そのキーの列には ANY_VALUE で組のどれかの値を入れる。 -/
+def textAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
+  let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
+  .aggregate h i (keys.zipIdx.map fun k => if k.1.1.inexact then (keyCol (first + k.2) k.1.1, groupKey k.1.2) else k.1)
+    ((keys.filter (·.1.inexact)).map (fun k => (k.1, .mk (addedFn "GoogleSQL:any_value") k.1.type [k.2] false "" none [] none)) ++ aggs)
+
+/-- The key as it is read from the rows on which it is computed already. -/
+def keyRead (k : Col × Expr) : Col × Expr := if k.2.isCol then k else (k.1, .col k.1 false)
+
+/-- 意味: 入力の行に、列そのものでないキーの式の値の列を足したもの。 -/
+def keyInput (i : Scan) (keys : List (Col × Expr)) : Scan :=
+  let once := keys.filter fun k => !k.2.isCol
+  .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i
+
 /-- 意味: `GROUP BY` の集約。値の等しさで組にできない型のキーがあれば、その値の組を表す文字列をキーにし、列には ANY_VALUE で組のどれかの値を入れる。
-キーの式は、行ごとに 1 度だけ計算する。
+キーの式は、行ごとに 1 度だけ、先に計算する。
 
 例: `SELECT x, SUM(y) FROM t GROUP BY x`（`x` は FLOAT64）は、`SELECT ANY_VALUE(x), SUM(y) FROM t GROUP BY 「x の組を表す文字列」`。 -/
 def keyedAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
-  let inexact := keys.filter (·.1.inexact)
-  if inexact.isEmpty then .aggregate h i keys aggs else
-  let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
-  let once := inexact.filter fun k => !k.2.isCol
-  let arg (k : Col × Expr) : Expr := if k.2.isCol then k.2 else .col k.1 false
-  .aggregate h (if once.isEmpty then i else .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i)
-    (keys.zipIdx.map fun k => if k.1.1.inexact then (keyCol (first + k.2) k.1.1, groupKey (arg k.1)) else k.1)
-    (inexact.map (fun k => (k.1, .mk (addedFn "GoogleSQL:any_value") k.1.type [arg k] false "" none [] none)) ++ aggs)
+  if (keys.filter (·.1.inexact)).isEmpty then .aggregate h i keys aggs
+  else if keys.all (·.2.isCol) then textAggregate h i keys aggs
+  else textAggregate h (keyInput i keys) (keys.map keyRead) aggs
 
 /-- 意味: `UNION DISTINCT` を、`UNION ALL` の行の、すべての列での `GROUP BY` として書いたもの。 -/
 def keyedUnion (h : Head) (is : List (Scan × List Col)) : Scan :=

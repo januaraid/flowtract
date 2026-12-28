@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Keys
+import Flowtract.GoogleSql.Tree.ArrayOn
 
 /-!
 # Flowtract.GoogleSql.Tree.Grouping — GROUPING SETS, ROLLUP, CUBE and GROUPING as a union
@@ -115,11 +115,33 @@ end
 /-- 意味: 1 つの集約に許すグループ化の集合の数の上限。解析器の参照実装の上限（`AggregateOp::kMaxGroupingSets`）と同じ。 -/
 def maxGroupingSets : Nat := 4096
 
-/-- 意味: `GROUPING SETS` などの記述を断る理由。キーでない列を指すもの、集合の無い `GROUPING`、多すぎる集合。 -/
-def groupingReasons (keys : List (Col × Expr)) (sets : List GroupingSet) (calls : List (Col × Col)) : List ReadRefusal :=
+/-- The expressions an aggregate computes for each row. -/
+def Agg.args : Agg → List Expr
+  | .mk _ _ as .. => as
+
+/-- 意味: キーの式と集約の引数が、入力の行から読む列の番号。 -/
+def readHere (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : List ColId :=
+  ((Exprs.around (keys.map (·.2) ++ aggs.flatMap (·.2.args))).filter fun k => !k.2).map (·.1.id)
+
+/-- **When the keys may be computed beforehand** (`keyInput`).
+
+意味: 列そのものでないキーを先に計算しても、式の値が変わらないこと。計算した列には値の意味があり、キーの式と集約の引数が読む列は、入力の列で、計算した列ではない。 -/
+def onceApart (i : Head) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Bool :=
+  let once := keys.filter fun k => !k.2.isCol
+  once.all (·.1.type.sql?.isSome) && (readHere keys aggs).all fun c => i.ids.contains c && !(once.map (·.1.id)).contains c
+
+/-- 意味: 集約の列の番号がすべて違い、組を表す文字列をキーにするときには、キーを先に計算しても式の値が変わらないこと。 -/
+def keysApart (i : Head) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Bool :=
+  distinctIds (keys.map (·.1) ++ aggs.map (·.1)) && (!keys.any (·.1.inexact) || keys.all (·.2.isCol) || onceApart i keys aggs)
+
+/-- 意味: `GROUP BY` の記述を断る理由。番号を見分けられない列、キーでない列を指すもの、集合の無い `GROUPING`、集合を表さない項目、多すぎる集合。 -/
+def groupingReasons (i : Head) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (sets : List GroupingSet) (calls : List (Col × Col)) : List ReadRefusal :=
+  (if keysApart i keys aggs then []
+    else [.value "ResolvedAggregateScan" "group_by_list" "columns that cannot be told apart by their numbers" "columns with numbers of their own"]) ++
   (if (GroupingSet.colsAll sets ++ calls.map (·.1)).all (keys.map (·.1)).contains then []
     else [.inconsistent "ResolvedAggregateScan" "a grouping set with a column that is no key"]) ++
   (if sets.isEmpty && !calls.isEmpty then [.value "ResolvedAggregateScan" "grouping_call_list" "GROUPING without grouping sets" "none"] else []) ++
+  (if !sets.isEmpty && GroupingSet.countAll sets == 0 then [.value "ResolvedAggregateScan" "grouping_set_list" "items without a grouping set" "at least one grouping set"] else []) ++
   (if GroupingSet.countAll sets ≤ maxGroupingSets then []
     else [.value "ResolvedAggregateScan" "grouping_set_list" "more than 4096 grouping sets" "at most 4096"])
 

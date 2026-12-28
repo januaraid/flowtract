@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.GroupingTotal
-import Flowtract.GoogleSql.Tree.KeyedMean
+import Flowtract.GoogleSql.Tree.KeyedOnce
 
 /-!
 # Flowtract.GoogleSql.Tree.GroupingMean — what GROUPING SETS, ROLLUP and CUBE mean, and that the union written for them loses nothing of it
@@ -58,6 +58,50 @@ theorem cube_sets {ps : List (List Col)} {s : List Col} : s ∈ (GroupingSet.cub
 theorem subsets_length {α : Type} : ∀ as : List α, (subsets as).length = 2 ^ as.length
   | [] => rfl
   | a :: as => by simp only [subsets, List.length_append, List.length_map, subsets_length as, List.length_cons]; omega
+
+/-! ### Their number, which the reader checks -/
+
+mutual
+/-- 題名: 数えた集合の数は、表す集合の並びの長さである
+
+変数:
+* `g` — GROUPING SETS などの項目 -/
+theorem count_expand : ∀ g : GroupingSet, g.expand.length = g.count
+  | .set _ => rfl
+  | .rollup ps => by simp [GroupingSet.expand, GroupingSet.count]
+  | .cube ps => by simp [GroupingSet.expand, GroupingSet.count, subsets_length]
+  | .list gs => countAll_expand gs
+  | .product gs => countProduct_expand gs
+theorem countAll_expand : ∀ gs : List GroupingSet, (GroupingSet.expandAll gs).length = GroupingSet.countAll gs
+  | [] => rfl
+  | g :: gs => by rw [GroupingSet.expandAll, List.length_append, count_expand g, countAll_expand gs]; rfl
+theorem countProduct_expand : ∀ gs : List GroupingSet, (GroupingSet.expandProduct gs).length = GroupingSet.countProduct gs
+  | [] => rfl
+  | g :: gs => by
+    rw [GroupingSet.expandProduct, List.length_flatMap, GroupingSet.countProduct, ← count_expand g, ← countProduct_expand gs]
+    simp only [List.length_map]
+    generalize g.expand = l
+    induction l with
+    | nil => simp
+    | cons a l ih => simp only [List.map_cons, List.sum_cons, ih, List.length_cons]; rw [Nat.succ_mul, Nat.add_comm]
+end
+
+theorem reasons_apart {i : Head} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {sets : List GroupingSet} {calls : List (Col × Col)}
+    (h : groupingReasons i keys aggs sets calls = []) : keysApart i keys aggs = true := by
+  unfold groupingReasons at h
+  simp only [List.append_eq_nil_iff] at h
+  by_cases hk : keysApart i keys aggs = true
+  · exact hk
+  · rw [ite_eq_right hk] at h; cases h.1.1.1.1
+
+theorem reasons_sets {i : Head} {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {sets : List GroupingSet} {calls : List (Col × Col)}
+    (h : groupingReasons i keys aggs sets calls = []) (hs : sets ≠ []) : GroupingSet.expandAll sets ≠ [] := fun e => by
+  have h0 : GroupingSet.countAll sets = 0 := by rw [← countAll_expand, e]; rfl
+  unfold groupingReasons at h
+  simp only [List.append_eq_nil_iff] at h
+  have := h.1.2
+  rw [ite_eq_left (by rw [h0]; cases sets with | nil => exact absurd rfl hs | cons => rfl)] at this
+  cases this
 
 /-! ## The meaning -/
 
@@ -119,23 +163,22 @@ theorem outside_values (M : Meaning) (r : Asn) (l : List (Col × Option Int)) :
   | nil => trivial
   | cons c l ih => obtain ⟨c, v⟩ := c; exact ⟨by cases v <;> exact is_lit rfl, ih⟩
 
-theorem oneSet_all (hD : D.TotalsOwn) (hO : D.KeysOwn) (hk : PlainKeys keys) (hn : ((keys.map (·.1) ++ aggs.map (·.1)).map (·.id)).Nodup) {set : List Col} {l : List Asn}
+theorem oneSet_all (hD : D.TotalsOwn) (hO : D.KeysOwn) (ha : keysApart i.head keys aggs = true) {set : List Col} {l : List Asn}
     {res : Except Err (List Asn)} (hi : Scan.Ev (meaning D w node) x o i (.ok l)) (hs : OneSet.Ev (meaning D w node) x o h keys aggs calls set l res) :
     Scan.Ev (meaning D w node) x o (groupedBy h i keys aggs calls set) res := by
-  have hk' : PlainKeys (keys.filter (set.contains ·.1)) := fun k hm => hk k (List.mem_filter.1 hm).1
-  have hn' : (((keys.filter (set.contains ·.1)).map (·.1) ++ aggs.map (·.1)).map (·.id)).Nodup := hn.sublist (((List.filter_sublist.map _).append (List.Sublist.refl _)).map _)
+  have ha' := keysApart_filter (set.contains ·.1) ha
   cases hs with
   | total h0 h1 h2 =>
     refine (groupedTotal_iff hD (no_key h0)).2 (.inr ⟨l, _, hi, h1, ?_⟩)
     rw [totalRow_eq h0]
     exact h2.imp (congrArg _) fun h => ⟨h.1, congrArg _ h.2⟩
   | totalErr h0 h1 => exact (groupedTotal_iff hD (no_key h0)).2 (.inl ⟨_, rfl, .inr ⟨l, hi, h1⟩⟩)
-  | groupsErr h0 h1 => rw [groupedBy_keys h0]; exact project_err.2 (.inl (keyedAggregate_all hO hk' h0 hn' hi h1))
+  | groupsErr h0 h1 => rw [groupedBy_keys h0]; exact project_err.2 (.inl (keyedAggregate_all hO h0 ha' hi h1))
   | @groups g h0 h1 =>
     rw [groupedBy_keys h0]
     let ids := (⟨h.all.filter ((keys.filter (set.contains ·.1)).map (·.1) ++ aggs.map (·.1)).contains, false, []⟩ : Head).ids
     refine .project (l := g.map (Asn.only ids)) (k := g.map fun r => (r.only ids).with (.of ((outsideSet h keys calls set).map (·.1.id)) ((outsideSet h keys calls set).map fun c => c.2.map .int)))
-      (keyedAggregate_all hO hk' h0 hn' hi h1 _ (List.Perm.refl _)) (computed_ok.2 ?_) ?_
+      (keyedAggregate_all hO h0 ha' hi h1 _ (List.Perm.refl _)) (computed_ok.2 ?_) ?_
     · clear h1
       induction g with
       | nil => trivial
@@ -171,22 +214,23 @@ theorem inputs_sets {M : Meaning} {f : List Col → Scan} : ∀ {ss : List (List
 * `sets` — GROUPING SETS などの項目
 * `calls` — `GROUPING` の呼び出し
 * `res` — 許される結果 -/
-theorem grouping_all (hD : D.TotalsOwn) (hO : D.KeysOwn) (hk : PlainKeys keys) (hn : ((keys.map (·.1) ++ aggs.map (·.1)).map (·.id)).Nodup)
-    (hs : GroupingSet.expandAll sets ≠ []) {res : Except Err (List Asn)}
+theorem grouping_all (hD : D.TotalsOwn) (hO : D.KeysOwn) (hg : groupingReasons i.head keys aggs sets calls = []) (hs : sets ≠ []) {res : Except Err (List Asn)}
     (hr : GroupingSets.Ev (meaning D w node) x o h i keys aggs sets calls res) :
     Scan.Ev (meaning D w node) x o (.grouping h i keys aggs sets calls (groupingBody h i keys aggs sets calls)) res := by
+  have ha := reasons_apart hg
+  have hs := reasons_sets hg hs
   have err : ∀ {s : List Col} {e}, s ∈ GroupingSet.expandAll sets → Scan.Ev (meaning D w node) x o (groupedBy h i keys aggs calls s) (.error e) →
       Scan.Ev (meaning D w node) x o (.grouping h i keys aggs sets calls (groupingBody h i keys aggs sets calls)) (.error e) := fun hm he =>
     .groupingErr (.unionErr (.err (List.mem_map.2 ⟨_, hm, rfl⟩) he))
   cases hr with
   | rows h1 h2 h3 h4 =>
-    exact .grouping (.unionAll (inputs_sets (sets_all (fun _ _ => oneSet_all hD hO hk hn h1) h2) h3) h4) (by split <;> first | rfl | exact List.Perm.refl _)
-  | setErr h1 h2 h3 => exact err h2 (oneSet_all hD hO hk hn h1 h3)
+    exact .grouping (.unionAll (inputs_sets (sets_all (fun _ _ => oneSet_all hD hO ha h1) h2) h3) h4) (by split <;> first | rfl | exact List.Perm.refl _)
+  | setErr h1 h2 h3 => exact err h2 (oneSet_all hD hO ha h1 h3)
   | inputErr h1 =>
     obtain ⟨s, hm⟩ := List.exists_mem_of_ne_nil _ hs
     refine err hm ?_
     by_cases h0 : keys.filter (s.contains ·.1) = []
     · exact (groupedTotal_iff hD (no_key h0)).2 (.inl ⟨_, rfl, .inl h1⟩)
-    · rw [groupedBy_keys h0]; exact project_err.2 (.inl (keyedAggregate_input (fun k hm => hk k (List.mem_filter.1 hm).1) h1))
+    · rw [groupedBy_keys h0]; exact project_err.2 (.inl (keyedAggregate_input h1))
 
 end Flowtract.GoogleSql.Tree

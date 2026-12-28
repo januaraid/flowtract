@@ -1112,7 +1112,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
               fMsgs _ "grouping_set_list" (groupingRule 4) **
               fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
                 (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
-            (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
+            (Rule.check fun (_, i, k, a, g, c) => groupingReasons i.head k a g c)))))
       (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then readAggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
       (fun
         | .aggregate h i k a | .keyed _ (.aggregate h i k a) _ => some (h, i, k, a, [], [])

@@ -5,8 +5,11 @@ import Flowtract.Translate.StepSound
 # Flowtract.Translate.AnswerSays — what is read of an answer is what the answer says
 
 `Answers` says where a tree comes from: the answer of this run, decoded, was turned into the tree by the definitions of the reader. `answers_say` leads from there to
-a sentence that does not name the reader: the decoded answer says the query (`Tree.AnswerSays`), in the official names of the resolved AST. So the trust in the analyzer can be written
-as "what the answer of the analyzer says is what BigQuery takes the statement for", without our own reading in it.
+a sentence that does not name the rules of the reader: the decoded answer says the query (`Tree.AnswerSays`), in the official names of the resolved AST.
+
+**The sentence does not determine the meaning of the query.** Two queries that mean different things can be said by one answer, because these parts of a tree are not compared: the body the reader
+writes beside a scan or an expression (`Scan.keyed`, `Scan.grouping`, `Expr.withExpr`), the keys of ORDER BY among the arguments of an aggregate, and the types inside a CAST with a length or digits.
+What is written anew before the reading (`Tree.Restated`) is described by the functions that write it. So trust in the analyzer alone does not yet follow from it.
 -/
 
 namespace Flowtract.Translate
@@ -20,8 +23,8 @@ def AnswerFor (ds : Proto.Descriptors) (rs : List Response) (cs : List ContractD
 
 /-- 題名: 渡された答えから読んだ問い合わせは、その答えが、公式の名前で言う問い合わせである
 
-**解析器の答えを読み取る Flowtract の処理は、信頼するものに含まれない。** 答えが問い合わせの答えであっても、テーブルを作る文の答えであっても成り立つ。読む前に書き直す所と、
-比べない項目は、どれも一覧に名前で挙げてある（`Tree.Restated`、`Tree.besideQuery`、`Tree.leftOut`）。
+答えが問い合わせの答えであっても、テーブルを作る文の答えであっても成り立つ。**問い合わせの意味は、これだけでは決まらない。** 読み取りが添える書き方の本体、集約の ORDER BY のキーの式、
+長さや桁の付いた CAST の内側の型は、比べない。読む前に書き直す所は `Tree.Restated`、比べない項目は `Tree.besideQuery` と `Tree.leftOut` にある。
 
 変数:
 * `ds` — メッセージの型の記述
