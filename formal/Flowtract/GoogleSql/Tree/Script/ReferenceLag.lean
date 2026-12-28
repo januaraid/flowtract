@@ -90,9 +90,29 @@ theorem ends_lag_fail (hg : Grows g) {f : Flow α} {s s0 u0 : State × Nat} (hl 
   match o, h2 with
   | .fail u, h2 => exact ⟨u, h1⟩
 
+/-- 題名: 文の間に消えてよい行が多いほど、読んだスクリプトのしうることも多い
+
+変数:
+* `g`、`g'` — 時刻ごとの、消えていてよい行。`g'` のほうが多い
+* `f` — 読んだスクリプト -/
+theorem ends_more {g' : Nat → String → List Value → Prop} (hg : ∀ k n r, g k n r → g' k n r) : ∀ (f : Flow α) {s : State × Nat} {o : Out (State × Nat)}, (readsAny Can g R E S).Ends f s o → (readsAny Can g' R E S).Ends f s o
+  | .done, _, _, h | .raise .., _, _, h => h
+  | .stmt a r, _, _, h => by
+    have one : ∀ {s x}, (readsAny Can g R E S).step a s x → (readsAny Can g' R E S).step a s x := fun ⟨k, M, st, x, h1, h2, h3, h4⟩ => ⟨k, M, st, x, h1, h2, h3.mono fun _ _ => hg _ _ _, h4⟩
+    exact h.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1, one h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, one h1, ends_more hg r h2⟩
+  | .ifs c _ _ yes no r, _, _, h => by
+    have test : ∀ {s b t}, (readsAny Can g R E S).test c s b t → (readsAny Can g' R E S).test c s b t := fun ⟨k, M, st, h1, h2, h3, h4⟩ => ⟨k, M, st, h1, h2, h3.mono fun _ _ => hg _ _ _, h4⟩
+    have one : ∀ {s x}, (readsAny Can g R E S).choice c ((readsAny Can g R E S).Ends yes) ((readsAny Can g R E S).Ends no) s x → (readsAny Can g' R E S).choice c ((readsAny Can g' R E S).Ends yes) ((readsAny Can g' R E S).Ends no) s x :=
+      Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, test h1, h2⟩) (Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, test h1, ends_more hg yes h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, test h1, ends_more hg no h2⟩)
+    exact h.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1, one h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, one h1, ends_more hg r h2⟩
+  | .guarded b _ h r, _, _, h1 => by
+    have one : ∀ {s x}, Control.caught ((readsAny Can g R E S).Ends b s) ((readsAny Can g R E S).Ends h) x → Control.caught ((readsAny Can g' R E S).Ends b s) ((readsAny Can g' R E S).Ends h) x :=
+      Or.imp (fun ⟨t, h2, h3⟩ => ⟨t, ends_more hg b h2, h3⟩) fun ⟨t, h2, h3⟩ => ⟨t, ends_more hg b h2, ends_more hg h h3⟩
+    exact h1.imp (fun ⟨t, h2, h3⟩ => ⟨t, h2, one h3⟩) fun ⟨t, h2, h3⟩ => ⟨t, one h2, ends_more hg r h3⟩
+
 theorem Level.lag {m : Memory} {u u0 : State × Nat} (h : Level W S P wr Γ m u0) (hl : Lags (W.Off P) u u0) : Level W S P wr Γ m u := by
-  obtain ⟨⟨st, h1, h2⟩, h3, h4⟩ := h
-  exact ⟨⟨st, Worn.later h3.1 hl.2 h1, h2⟩, ⟨Nat.le_trans hl.1 h3.1, h3.2⟩, h4⟩
+  obtain ⟨⟨st, h1, h2⟩, h3⟩ := h
+  exact ⟨⟨st, Worn.later h3.1 hl.2 h1, h2⟩, ⟨Nat.le_trans hl.1 h3.1, h3.2⟩⟩
 
 /-- 題名: 行が消えた後の状態から、読んだものが、書かれたもののすることを許すなら、まだ消えていない状態からも許す
 
@@ -116,9 +136,9 @@ theorem Meets.lag {f : Flow α} {s s0 : State × Nat} {o : Outcome} (h : Meets (
 * `m'` — 時間がたった後の、書かれたスクリプトの状態
 * `s` — 読んだ文の状態 -/
 theorem Level.even {m m' : Memory} {s : State × Nat} (h : Level W S P wr Γ m s) (ha : W.Ages m m') :
-    ∃ st, Lags (W.Off P) s (st, m'.clock) ∧ Like W S P wr Γ m' st ∧ m'.Past m'.clock ∧ (m'.saved = none ∨ W.Lasting) ∧ ∀ n, P n = true → st.lookup n = s.1.lookup n := by
-  obtain ⟨⟨st, h1, h2⟩, h3, h4⟩ := h.ages ha
-  exact ⟨st, ⟨h3.1, h1⟩, h2, ⟨Nat.le_refl _, h3.2⟩, h4, fun n hn => h1.same fun r hr => by rw [hr.1] at hn; cases hn⟩
+    ∃ st, Lags (W.Off P) s (st, m'.clock) ∧ Like W S P wr Γ m' st ∧ m'.Past m'.clock ∧ ∀ n, P n = true → st.lookup n = s.1.lookup n := by
+  obtain ⟨⟨st, h1, h2⟩, h3⟩ := h.ages ha
+  exact ⟨st, ⟨h3.1, h1⟩, h2, ⟨Nat.le_refl _, h3.2⟩, fun n hn => h1.same fun r hr => by rw [hr.1] at hn; cases hn⟩
 
 theorem Lags.own {s s0 : State × Nat} (h : Lags (W.Off P) s s0) {n : String} (hn : P n = true) : s0.1.lookup n = s.1.lookup n := h.2.same fun r hr => by rw [hr.1] at hn; cases hn
 

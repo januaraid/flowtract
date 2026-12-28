@@ -542,12 +542,11 @@ def World.Off (W : World) (P : String → Bool) (k : Nat) (n : String) (r : List
 def World.Lasting (W : World) : Prop := ∀ k n r, ¬ W.gone k n r
 
 /-- **The read script may stand at an earlier time, and have rows that are gone in the written one**: a statement for which nothing is read takes time, and what was read does not. The next read statement loses them before
-it starts. Inside a transaction the current time stands still while the clock goes on, so there nothing may be lost: a script with both is not covered.
+it starts. Inside a transaction the current time stands still while the clock goes on, and nothing is lost there (`World.Ages`).
 
-意味: 読んだものの状態から、いまの時刻までに消えてよい行のいくつかが消えたものが、`Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。
-トランザクションの中なら、どの行も期限によって消えないこと。 -/
+意味: 読んだものの状態から、いまの時刻までに消えてよい行のいくつかが消えたものが、`Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。 -/
 def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop :=
-  (∃ st, s.1.Worn (W.Off P m.clock) st ∧ Like W S P wr Γ m st) ∧ m.Past s.2 ∧ (m.saved = none ∨ W.Lasting)
+  (∃ st, s.1.Worn (W.Off P m.clock) st ∧ Like W S P wr Γ m st) ∧ m.Past s.2
 
 /-- 題名: 前の文の時刻が、いまの文での現在の時刻より遅くなければ、もっと後に始まる文での現在の時刻よりも遅くない
 
@@ -569,17 +568,11 @@ theorem Worn.later {P : String → Bool} {j k : Nat} {s st u : State} (hk : j �
 
 theorem Memory.past_ages {m m' : Memory} {j : Nat} (h : m.Past j) (h' : W.Ages m m') : m'.Past j ∧ m.clock ≤ m'.clock := by
   have := h'.now
-  obtain ⟨k, T, _, _, rfl⟩ := h'
+  obtain ⟨k, T, _, _, _, rfl⟩ := h'
   unfold Memory.Past Memory.clock at *
   cases hs : m.saved with
   | none => simp only [hs, Option.elim] at h ⊢; exact ⟨⟨Nat.le_trans h.1 this, Nat.le_refl _⟩, this⟩
   | some v => simp only [hs, Option.elim] at h ⊢; exact ⟨⟨h.1, Nat.le_trans h.2 this⟩, Nat.le_refl _⟩
-
-theorem World.Lasting.ages (h : W.Lasting) {m m' : Memory} (h' : W.Ages m m') : ∃ k, m.now ≤ k ∧ m' = m.at k := by
-  have e : W.still = W := by
-    have : W.gone = fun _ _ _ => False := funext fun k => funext fun n => funext fun r => eq_false (h k n r)
-    unfold World.still; rw [← this]
-  exact ages_still.1 (e.symm ▸ h')
 
 /-- **What time takes from the written script it can take from the read one.**
 
@@ -591,13 +584,14 @@ theorem World.Lasting.ages (h : W.Lasting) {m m' : Memory} (h' : W.Ages m m') : 
 * `m` — 書かれたスクリプトの状態
 * `m'` — 時間がたった後の、書かれたスクリプトの状態
 * `s` — 読んだ文の状態 -/
-theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m m' : Memory} {s : State} (h : Like W S P wr Γ m s) (h' : W.Ages m m') (hc : m.saved = none ∨ W.Lasting) :
+theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m m' : Memory} {s : State} (h : Like W S P wr Γ m s) (h' : W.Ages m m') :
     ∃ st, s.Worn (W.Off P m'.clock) st ∧ Like W S P wr Γ m' st := by
-  rcases hc with hc | hc
-  · have hw := h'.worn
+  cases hc : m.saved with
+  | none =>
+    have hw := h'.worn
     have hl := h'.lookup
     have hr := h.wrote.ages h'
-    obtain ⟨k, T, _, _, rfl⟩ := h'
+    obtain ⟨k, T, _, _, _, rfl⟩ := h'
     have e : ({ m with tables := T, now := k } : Memory).clock = k := by unfold Memory.clock; simp only [hc]; rfl
     rw [e]
     have hw' : m.tables.Worn (W.Off P k) T := fun n => (hw n).imp_right fun ⟨A, B, h1, h2, ⟨r, hr, h3⟩, h4⟩ => by
@@ -606,7 +600,8 @@ theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String �
     obtain ⟨st, h1, h2, h3⟩ := h.tables.worn hw'
     have hv : ∀ n, P n = true → T.lookup n = m.tables.lookup n := fun n hn => ((hl n).2 (h.clean n hn)).trans (h.clean n hn).symm
     exact ⟨st, h1, h2, fun n hn => (hl n).2 (h.clean n hn), h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (h3 _ (hv _ (h.vars x hx).1)).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hr⟩
-  · obtain ⟨k, _, rfl⟩ := hc.ages h'
+  | some v =>
+    obtain ⟨k, _, rfl⟩ := ages_still.1 ((ages_inside (by rw [hc]; rfl)).1 h')
     exact ⟨s, .refl, h.at k⟩
 
 /-- 題名: 時間がたっても、読んだ文の状態は、書かれたスクリプトの状態に対応したままである
@@ -618,22 +613,22 @@ theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String �
 * `m'` — 時間がたった後の、書かれたスクリプトの状態
 * `s` — 読んだ文の状態 -/
 theorem Level.ages {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m m' : Memory} {s : State × Nat} (h : Level W S P wr Γ m s) (h' : W.Ages m m') : Level W S P wr Γ m' s := by
-  obtain ⟨⟨st, h1, h2⟩, h3, h4⟩ := h
+  obtain ⟨⟨st, h1, h2⟩, h3⟩ := h
   obtain ⟨h5, h6⟩ := Memory.past_ages h3 h'
-  obtain ⟨u, h7, h8⟩ := h2.ages h' h4
-  exact ⟨⟨u, Worn.later h6 h1 h7, h8⟩, h5, by obtain ⟨_, _, _, _, rfl⟩ := h'; exact h4⟩
+  obtain ⟨u, h7, h8⟩ := h2.ages h'
+  exact ⟨⟨u, Worn.later h6 h1 h7, h8⟩, h5⟩
 
 /-- A correspondence of the states themselves, at the present time. -/
-theorem Like.level {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State × Nat} (h : Like W S P wr Γ m s.1) (hk : m.Past s.2) (hc : m.saved = none ∨ W.Lasting) :
-    Level W S P wr Γ m s := ⟨⟨_, .refl, h⟩, hk, hc⟩
+theorem Like.level {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State × Nat} (h : Like W S P wr Γ m s.1) (hk : m.Past s.2) :
+    Level W S P wr Γ m s := ⟨⟨_, .refl, h⟩, hk⟩
 
 /-- What changes neither the time nor what a rollback would restore. -/
 theorem Level.map {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ Γ' : Scene} {m m' : Memory} {s : State × Nat} (h : Level W S P wr Γ m s) (e : (m'.now, m'.saved) = (m.now, m.saved)) (hf : ∀ st, Like W S P wr Γ m st → Like W S P wr Γ' m' st) :
     Level W S P wr Γ' m' s := by
-  obtain ⟨⟨st, h1, h2⟩, h3, h4⟩ := h
+  obtain ⟨⟨st, h1, h2⟩, h3⟩ := h
   obtain ⟨e1, e2⟩ := Prod.mk.inj e
   have e3 : m'.clock = m.clock := by unfold Memory.clock; rw [e1, e2]
-  exact ⟨⟨st, e3 ▸ h1, hf _ h2⟩, by unfold Memory.Past at *; rw [e3, e1]; exact h3, e2 ▸ h4⟩
+  exact ⟨⟨st, e3 ▸ h1, hf _ h2⟩, by unfold Memory.Past at *; rw [e3, e1]; exact h3⟩
 
 /-- **The definitions that were read permit what the written ones permit.** `Γ.funs` are the written definitions, whose bodies may call one another; those of `τ` may have the calls in their bodies replaced.
 
@@ -755,9 +750,9 @@ variable {R : Parts α} {Can : α → Nat → Meaning → Prop}
 theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hW : W.Timely Γ (Can c) fun N m => W.Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) Γ) :
     SimTest W (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (R.cond c) c := by
   rintro m s h m' N ha h1 b ⟨r, h2, h3⟩
-  obtain ⟨⟨st, hw, h⟩, hk, hc⟩ := h.ages ha
+  obtain ⟨⟨st, hw, h⟩, hk⟩ := h.ages ha
   obtain ⟨M, hM, hW⟩ := hW m' N h.zone h.saved h.funs h1
-  refine ⟨(st, m'.clock), h.level ⟨Nat.le_refl _, hk.2⟩ hc, ?_⟩
+  refine ⟨(st, m'.clock), h.level ⟨Nat.le_refl _, hk.2⟩, ?_⟩
   match r, h2, h3 with
   | some (.ok v), h2, h3 =>
     simp only [metBy] at h3

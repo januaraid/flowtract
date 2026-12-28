@@ -356,11 +356,11 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
           | .error _ => spoilt m
         | .error _ => spoilt m).elim fun o h => ⟨o, .inr h⟩
   | .start, m => by
-    show ∃ o, Started m o
-    unfold Started
+    show ∃ o, W.Started m o
+    unfold World.Started
     split
     · exact ⟨_, rfl⟩
-    · exact ⟨_, m.now, Nat.le_refl _, rfl⟩
+    · exact ⟨_, m, .refl, rfl⟩
   | .rollback, m => by
     show ∃ o, RolledBack m o
     unfold RolledBack
@@ -608,8 +608,8 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
             | .error _ => ended_spoilt
           | .error _ => ended_spoilt) h
   | .start, _, m => by
-    show ¬ Started m .going
-    unfold Started
+    show ¬ W.Started m .going
+    unfold World.Started
     split
     · nofun
     · rintro ⟨_, _, e⟩; cases e

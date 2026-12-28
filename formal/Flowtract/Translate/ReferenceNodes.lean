@@ -229,7 +229,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
   obtain ⟨h3, h4⟩ := GoogleSql.Tree.Reference.job_permits (G := goneAt D world (W.Off P)) (fun i j N ⟨k, u, e⟩ n r h => ⟨j, k, _, u, e, h⟩) (fun i j => ⟨_, 0, 0, rfl⟩) hS hP hr h (m := { funs := F }) (s := ([], 0)) GoogleSql.Tree.Reference.Like.start k
   refine ⟨fun m hm new hleft => ?_, fun m hm => ?_⟩
   · obtain ⟨κ, hκ, r', hr', h5⟩ := h3 m hm
-    rcases h5 with ⟨u, h6, j, ⟨⟨st, h7, h8⟩, h9, -⟩, -, h10⟩ | ⟨u, h6⟩
+    rcases h5 with ⟨u, h6, j, ⟨⟨st, h7, h8⟩, h9⟩, -, h10⟩ | ⟨u, h6⟩
     case inr =>
       obtain ⟨e, he⟩ := bounded (fun i => (κ i).1) is.length
       obtain ⟨_, _, _, _, _, _, g3⟩ := join hκ he hr'

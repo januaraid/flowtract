@@ -53,7 +53,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
         ∃ z, (readsAny Can (W.Off P) R W.there S).Ends (.stmt r.a .done) s (.fail z)) ∧
       ∀ e, Stored (.struct fs) (some (.struct r.row)) (.error e) → ∃ z, (readsAny Can (W.Off P) R W.there S).Ends (.stmt r.a .done) s (.fail z) := by
   obtain ⟨b, hs, hbt, hbc, hb⟩ := hr
-  obtain ⟨⟨st, hw0, hm'⟩, hk, hcalm⟩ := hm
+  obtain ⟨⟨st, hw0, hm'⟩, hk⟩ := hm
   have hw : writtenAs (.struct fs) (some (.struct r.row)) = .ok (some (.struct r.row)) := by simp only [writtenAs, hq, write_same hy]; rfl
   refine ⟨fun w h => ?_, fun e h => by rcases h with h | h; cases h; rw [hw] at h; cases h⟩
   have hw : w = some (.struct r.row) := by rcases h with h | h; cases h; rfl; rw [hw] at h; cases h; rfl
@@ -66,7 +66,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
     exact ⟨by rw [hq]; rfl, steady_ok (by simp [Ty.steady, hq, hy])⟩
   rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := st) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, _, rfl, hbl.symm, hb _ _, restAll_same _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
   · cases h1
-    refine .inl ⟨_, ends_worn hM hk.1 hw0 h2, Like.level (m := m.turned x (.struct fs) (some (.struct r.row))) (s := (_, m.clock)) ⟨?_, ?_, ?_, ?_, ?_, hm'.funs, hm'.rest, hm'.saved, hm'.zone, hm'.wrote⟩ ⟨Nat.le_refl _, hk.2⟩ hcalm⟩
+    refine .inl ⟨_, ends_worn hM hk.1 hw0 h2, Like.level (m := m.turned x (.struct fs) (some (.struct r.row))) (s := (_, m.clock)) ⟨?_, ?_, ?_, ?_, ?_, hm'.funs, hm'.rest, hm'.saved, hm'.zone, hm'.wrote⟩ ⟨Nat.le_refl _, hk.2⟩⟩
     · exact More.overAll hm'.clean hm'.tables fun y hy => by
         have := (List.of_mem_zip hy).1
         rw [hbt] at this; rw [List.mem_singleton.1 this]; exact hP
