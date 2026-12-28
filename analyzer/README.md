@@ -402,6 +402,11 @@ runs this self-test on Linux, Windows and macOS. Its first complete run (on comm
 byte-identical to `bundle.sha256` on the Linux runner and passed the self-test on Linux x86_64, Windows x86_64,
 macOS arm64 and macOS x86_64. That is one run per system, not a guarantee for other machines.
 
+The module pinned now (`f9484dbd…`, 26,592,618 bytes; the bridge with several cases per table function) was built
+once, on a GitHub runner. The self-test passed for it on commit 8b1e2a64 (run 52224972297) on Linux x86_64, Windows
+x86_64 and macOS arm64 with the committed tables of answers, table names, scripts and limits unchanged. The larger
+corpus of the earlier comparisons was not run again.
+
 ## Updating the official source
 
 1. Change `GOOGLESQL_TAG` and `GOOGLESQL_COMMIT`; check that the patches still apply (the build fails if not)
