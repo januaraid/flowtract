@@ -183,6 +183,12 @@ def descriptorFields : List Field :=
     { key := "jobLabels", cls := .noEffect
       why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
 
+/-- The keys of `actionDescriptor` of a table made by a program: its mode is no refused setting there; it says what `jitCode` says.
+
+意味: 実行時にプログラムがクエリを作るテーブルの、`actionDescriptor` のキーの表。`compilationMode` は、断る設定ではなく、テーブルをプログラムが作ることを表すものとして挙げる。 -/
+def programDescriptorFields : List Field :=
+  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, why := "the program in jitCode makes the query of the table when it runs" } else f
+
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
 
@@ -484,7 +490,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, programDescriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -1355,15 +1361,14 @@ def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
   settingsIn fields "" t ++
   settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
   settingsIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
-  settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
+  settingsIn (if isJitTable t then programDescriptorFields else descriptorFields) "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (settingsIn columnFields "actionDescriptor.columns.")
 
 /-- 意味: 名前 `name` のテーブルか操作に宣言された設定の一覧。ほかの種類のアクションでは空。 -/
 def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
   match (entries j "tables").find? (nameOf · == name) with
-  -- The mode of a table made by a program is no refused setting: it says what `jitCode` says.
-  | some t => (actionSettings (fieldsOf t) t).filter fun s => !(isJitTable t && s.key == "actionDescriptor.compilationMode")
+  | some t => actionSettings (fieldsOf t) t
   | none => (((entries j "operations").find? (nameOf · == name)).map (actionSettings operationFields)).getD []
 
 /-- 意味: アクション一つの設定が伴う、外で確認する事実の一覧。`fields` は、アクションの種類に応じたキーの表。 -/

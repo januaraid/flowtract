@@ -4715,7 +4715,7 @@ warning, with its identifier.** It does not put the artifact outside the support
 
 **組み込み以外のパッケージのマクロで、組み込みのマクロに取って代わりうるもの（`replacesBuiltin`）が
 マニフェストにあれば、読み取りの警告に、そのマクロの識別名を対象とする警告
-（`macro_may_replace_builtin`）が必ずある。** 警告は、成果物を対応範囲の外にしない。この定理が
+（`macro_may_replace_builtin`）が、そのマクロについて確かめることの文とともに、必ずある。** 警告は、成果物を対応範囲の外にしない。この定理が
 述べるのは「規則に当たるマクロは必ず警告として報告される」ことだけである。規則に当たらない
 マクロが更新の文を変えないこと、警告の無い成果物で更新の処理が標準のものであることは述べて
 いない（更新の処理が標準のものであることは、外部で確認する前提）。
@@ -4731,11 +4731,11 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
     (hm : c.manifest = some m) (kv : String × Json) (hkv : kv ∈ entries m "macros")
     (hb : isBuiltinMacro kv.2 = false)
     (hr : replacesBuiltin (builtinBases m) (kv.2.getStr? "name") = true) :
-    ∃ w ∈ (read c i f).warnings, w.code = "macro_may_replace_builtin" ∧ w.subject = kv.1 := by
-  have hw : ∃ w ∈ macroWarnings m, w.code = "macro_may_replace_builtin" ∧ w.subject = kv.1 :=
-    ⟨_, List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hb, hr]⟩, rfl⟩, rfl, rfl⟩
-  obtain ⟨w, hw, hcode, hsubject⟩ := hw
-  refine ⟨w, ?_, hcode, hsubject⟩
+    ∃ w ∈ (read c i f).warnings, w.code = "macro_may_replace_builtin" ∧ w.subject = kv.1 ∧ w.confirm = macroPremise m (kv.2.getStr? "name") := by
+  have hw : ∃ w ∈ macroWarnings m, w.code = "macro_may_replace_builtin" ∧ w.subject = kv.1 ∧ w.confirm = macroPremise m (kv.2.getStr? "name") :=
+    ⟨_, List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hb, hr]⟩, rfl⟩, rfl, rfl, rfl⟩
+  obtain ⟨w, hw, hcode, hsubject, hconfirm⟩ := hw
+  refine ⟨w, ?_, hcode, hsubject, hconfirm⟩
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw)))
