@@ -90,8 +90,9 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
+  note "外部契約、BigQuery の文書から取った性質、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
+reading_phrase asMarkDocumented : "BigQuery の文書から取った性質に頼ることを示す印" := Mark.documented
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
 reading_phrase asMarkSession : "結果が実行する人に依りうることを示す印" := Mark.session
@@ -259,7 +260,7 @@ reading_phrase asNamesId (n : String) : "{n}の SQL が挙げるテーブルを�
 reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無", "c" => "使い回す変換"
-reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "r" => "頼るもの", "p" => "生成した前提", "u" => "実行の前からあるテーブル", "q" => "文の前提"
+reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "c" => "使う契約", "r" => "頼るもの", "p" => "生成した前提", "u" => "実行の前からあるテーブル", "q" => "文の前提"
 reading_names Flowtract.Assess.blocked_not_inRange : "t" => "対象の診断", "first" => "既出の判定", "n" => "ノードの診断", "place" => "頼るものの位置", "more" => "続きの文字"
 reading_names Flowtract.Assess.targets_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "t" => "対象の診断"
 reading_names Flowtract.Assess.marks_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "block" => "続いた行", "n" => "ノードの診断", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"

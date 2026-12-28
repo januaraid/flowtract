@@ -8,8 +8,12 @@ vector gives NULL, that two values with one identifier in a vector are an error,
 say how the sums and the root are rounded, nor that a distance is not negative.
 
 The page says nothing of NULL elements, of an empty vector, of an identifier that only one vector has, of NaN and infinite values, of a NULL as the kind, and of a vector of zeros
-with COSINE. The published distances (COSINE_DISTANCE, `public/functions/distance.cc`) fail for some of these, and where a square leaves the range of FLOAT64. So all of
-them may fail here, and `DistanceKind.fits` says for which arguments the function does not.
+with COSINE. The published distances of GoogleSQL, which are other functions (COSINE_DISTANCE, `public/functions/distance.cc`), fail for some of these, and where a square leaves the range
+of FLOAT64. So all of them may fail here, and `DistanceKind.fits` says for which arguments the function does not.
+
+**Nor does the page say in which type the sums are computed, or that a call with ordinary vectors succeeds.** That the calls of `fits` succeed rests on observations
+(research/googlesql-full/bigquery-d20, "ML.DISTANCE and VECTOR_SEARCH"): vectors of INT64, NUMERIC and BIGNUMERIC with sizes whose squares and differences leave the range of their type
+gave a distance, so the sums are not computed in these types. `bounded` stays within the sizes that were tried.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -34,10 +38,14 @@ def component? : Value → Option (Option Datum × Datum)
   | some (.struct _) | none => none
   | some m => some (none, m)
 
-/-- 意味: 大きさを 2 乗して足し合わせても、FLOAT64 の範囲に収まること。FLOAT64 では絶対値が 1e140 以下、ほかの型ではいつでも。 -/
+/-- 意味: 大きさが、計算の失敗しない範囲にあること。FLOAT64 では、絶対値が 1e140 以下で、2 乗して足し合わせても FLOAT64 の範囲に収まる。正確な数の型では、失敗しないと観測した大きさまで。INT64 はどの値も、NUMERIC は
+絶対値が 9e28 以下、BIGNUMERIC は 5e38 以下。 -/
 def bounded : Datum → Bool
   | .float x => x.abs.le (.ofScientific 1 140)
-  | _ => true
+  | .int _ => true
+  | .numeric n => n.natAbs ≤ 9 * 10 ^ 37
+  | .bignumeric n => n.natAbs ≤ 5 * 10 ^ 76
+  | _ => false
 
 /-- 意味: 大きさが 0 でなく、2 乗しても 0 に丸められないこと。FLOAT64 では絶対値が 1e-140 以上であること。 -/
 def sizable : Datum → Bool
@@ -165,6 +173,7 @@ example : isNull [none, v [f 1]] ∧ isNull [v [f 1], none, some (.str "COSINE")
 example : fails [v [f 4, f 0], v [f 3, f 2]] = false ∧ fails [v [f 4, f 0], v [f 3]] = true ∧ fails [v [f 4], v [none]] = true ∧ fails [v [], v []] = true ∧
     fails [v [named "a" 1, named "b" 2], v [named "b" 1, named "a" 0], some (.str "MANHATTAN")] = false ∧
     fails [v [named "a" 1], v [named "b" 1]] = true ∧ fails [v [f 0], v [f 1], some (.str "COSINE")] = true ∧
+    fails [v [some (.numeric (9 * 10 ^ 37))], v [some (.numeric 0)]] = false ∧ fails [v [some (.numeric (95 * 10 ^ 36))], v [some (.numeric 0)]] = true ∧
     fails [v [f 0, f 1], v [f 1, f 0], some (.str "COSINE")] = false ∧ fails [v [f 1], v [f 1], some (.str "cosine")] = true := by decide +kernel
 end Examples
 

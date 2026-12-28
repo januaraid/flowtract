@@ -43,7 +43,8 @@ structure Layout where
   結果の型で見分ける。
 * `given` — 表関数の、宣言した定数の引数のそれぞれを、契約の呼び出しが渡すかどうか。
 * `spelling` — SQL での書き方。書き方が 2 通りある相手は、対応も 2 つある。
-* `repeats` — プロジェクトの契約が、同じ引数に同じ結果を約束していること。`contract` は、約束を除いたものである。 -/
+* `repeats` — プロジェクトの契約が、同じ引数に同じ結果を約束していること。`contract` は、約束を除いたものである。
+* `exact` — Flowtract が 1 つの呼び出しの形から作った契約であること。その形とまったく同じ呼び出しにだけ使う（`shapeFits`）。 -/
 structure Extern where
   name : String
   context : Option Int
@@ -51,6 +52,7 @@ structure Extern where
   given : List Bool := []
   spelling : Option Spelling := some ⟨contract.callee.fn, true, true⟩
   repeats : Bool := false
+  exact : Bool := false
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where
@@ -95,6 +97,16 @@ def relationNames (resolved : List Kept) : List (Option String) :=
       | _ => none
     | _ => none
 
+/-- 意味: 渡された表のそれぞれの、列の、書かれたとおりの名前と型。名前の無い列と、値の意味を持たない型では、その所が「なし」。 -/
+def relationColumns (resolved : List Kept) : List (List (Option String × Option SqlType)) :=
+  (resolved.filterMap fun k => oneMsg k.msg "relation_argument").map fun r => ((r.get? "column").getD []).map fun
+    | .msg c => ((match c.get? "name" with
+        | some [.str n] => some n
+        | _ => none), (oneMsg c "type").bind fun t => match ty.parse t with
+        | .ok t => t.sql?
+        | .error _ => none)
+    | _ => (none, none)
+
 /-- 意味: 渡された列 `names` の中での、契約の列の位置。大文字と小文字は区別しない。無い列や、2 つある列があれば「なし」。 -/
 def positions (names : List (Option String)) : List String → Option (List Nat)
   | [] => some []
@@ -135,6 +147,15 @@ def namesFit (c : Contract) (resolved : List Kept) : Bool := match c.form with
   | .rowwise .. => (positions (relationNames resolved) c.inputs).isSome
   | _ => decide (relationNames resolved = c.inputs.map fun n => some n.toLower)
 
+/-- 意味: 呼び出しが渡す列の型が、契約の述べるとおりであること。行ごとの関数では、契約が名前を挙げた列だけを比べる。 -/
+def columnsFit (c : Contract) (resolved : List Kept) : Bool :=
+  let types := (relationColumns resolved).map (·.map (·.2))
+  match c.form with
+  | .rowwise i _ => (positions (relationNames resolved) c.inputs).any fun is => decide (is.map (fun j => (types.flatten[j]?).join) = i.map some)
+  | .table i _ => decide (types.flatten = i.map some)
+  | .tables is _ => decide (types = is.map (·.map some))
+  | _ => true
+
 /-- 意味: 答えの中の表関数の呼び出しの、定数の引数の型。書かれた順で、渡していない引数の分も並ぶ。 -/
 def constTypes (sig : Sig) : List (Option SqlType) := sig.args.filterMap fun a => a.type.map Ty.sql?
 
@@ -143,11 +164,17 @@ def typesFit (c : Contract) (sig : Sig) (vs : Row) : Bool :=
   let given := (vs.zip (constTypes sig)).filter fun x => decide (x.1 ≠ omitted)
   decide ((constTypes sig).length = vs.length ∧ given.length = c.consts.length) && (given.zip c.consts).all fun x => decide (x.1.1 = none ∨ x.1.2 = some x.2)
 
-/-- 意味: 答えの中の表関数の呼び出しが、契約の述べる呼び出しであること。関数の名前、番号、モデルのほか、渡した定数の引数がどれか（`vs`）、その型、契約が値を述べる引数の値、渡した列の名前が、
-どれも契約のとおりである。 -/
+/-- 意味: 呼び出しの、渡した列の名前と、渡した定数の引数の型が、契約に書いてあるものとまったく同じであること。名前の大文字と小文字も、NULL とだけ書いた引数の型も比べる。1 つの呼び出しの形から作った契約だけに求める。 -/
+def shapeFits (c : Contract) (sig : Sig) (resolved : List Kept) (vs : Row) : Bool :=
+  decide ((relationColumns resolved).flatten.map (·.1) = c.inputs.map some ∧
+    ((vs.zip (constTypes sig)).filter fun x => decide (x.1 ≠ omitted)).map (·.2) = c.consts.map some)
+
+/-- 意味: 答えの中の表関数の呼び出しが、契約の述べる呼び出しであること。関数の名前、番号、モデルのほか、渡した定数の引数がどれか（`vs`）、その型、契約が値を述べる引数の値、渡した列の名前と型が、
+どれも契約のとおりである。`exact` の契約では、名前と型が、書いてあるものとまったく同じである（`shapeFits`）。 -/
 def Extern.takes (e : Extern) (name : String) (sig : Sig) (model : Option String) (resolved : List Kept) (vs : Row) : Bool :=
   decide (e.name = name ∧ e.contract.callee.model = model ∧ e.given = vs.map fun v => decide (v ≠ omitted)) &&
-    e.answers sig && namesFit e.contract resolved && typesFit e.contract sig vs && e.contract.meets (givenOf vs)
+    e.answers sig && namesFit e.contract resolved && columnsFit e.contract resolved && typesFit e.contract sig vs && e.contract.meets (givenOf vs) &&
+    (!e.exact || shapeFits e.contract sig resolved vs)
 
 /-- 意味: 答えの中の表関数の呼び出しに使う契約。呼び出しが 2 つ以上の契約に合えば、どれとも決めず、「なし」とする。 -/
 def Decls.tvf? (D : Decls) (name : String) (sig : Sig) (model : Option String) (resolved : List Kept) (vs : Row) : Option Contract :=
@@ -155,7 +182,7 @@ def Decls.tvf? (D : Decls) (name : String) (sig : Sig) (model : Option String) (
   | [e] => some e.contract
   | _ => none
 
-/-- 題名: 表関数の呼び出しに使う契約は、プロジェクトの契約の中で、その呼び出しに合うただ 1 つのものである -/
+/-- 題名: 表関数の呼び出しに使う契約は、プロジェクトの契約と Flowtract が呼び出しの形から作った契約の中で、その呼び出しに合うただ 1 つのものである -/
 theorem Decls.tvf_only {D : Decls} {name : String} {sig : Sig} {model : Option String} {resolved : List Kept} {vs : Row} {c : Contract}
     (h : D.tvf? name sig model resolved vs = some c) : ∃ e ∈ D.externs, e.contract = c ∧ e.takes name sig model resolved vs = true ∧
       ∀ e' ∈ D.externs, e'.takes name sig model resolved vs = true → e' = e := by
@@ -189,7 +216,7 @@ def constsFit (c : Contract) (args : List TvfArg) : Bool :=
   decide (given.length = c.consts.length) && (given.zip c.consts).all fun x => x.1.1 || decide (x.1.2 = some x.2)
 
 /-- 意味: 答えの中の結果の列の名前が、契約の出力の列のとおりであること。1 つの関数に出力の違う契約が 2 つ以上あるときに、別の契約の列の名前で
-結果を読むことを防ぐ。 -/
+結果を読むことを防ぐ。列の型は、ここではなく、計画の全体の型を調べるとき（`checked`）に確かめる。 -/
 def outputsFit (c : Contract) (out : List (String × Ty)) : Bool :=
   let names := out.map (·.1.toLower)
   match c.form with
@@ -221,6 +248,9 @@ def difference (c : Contract) (resolved : List Kept) (args : List TvfArg) : Stri
   let consts := args.filterMap fun | .scalar x => if constOf x = some omitted then none else some x.type.show | _ => none
   "; ".intercalate
     ((if namesFit c resolved then [] else ["the columns it hands over are " ++ listed cols ++ ", the contract names " ++ listed (c.inputs.map (·.toLower))]) ++
+     (if !namesFit c resolved || columnsFit c resolved then [] else ["the columns it hands over have the types " ++
+        listed ((relationColumns resolved).flatten.map fun x => x.1.getD "(without a name)" ++ " " ++ (x.2.map (·.text)).getD "(a type without value semantics)") ++
+        ", the contract states " ++ listed ((c.inputs.zip (match c.form with | .tables is _ => is.flatten | f => f.input)).map fun x => x.1 ++ " " ++ x.2.text)]) ++
      (if constsFit c args then [] else ["its constant arguments have the types " ++ listed consts ++ ", the contract states " ++
         listed ((c.consts.zipIdx.map fun (t, i) => (match c.options[i]? with | some n => if n = "" then "" else n ++ " => " | none => "") ++ t.text))]) ++
      (let vs := args.filterMap fun | .scalar x => if constOf x = some omitted then none else some (constOf x).join | _ => none
@@ -1037,7 +1067,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
 def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × List (Rel × Nat))
   | [] => .ok ([], none, [])
   | .scalar e :: as => do
-    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
+    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants; BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter, and of the settings of other functions its pages do not say whether a variable is allowed") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
   | .model n i :: as => do

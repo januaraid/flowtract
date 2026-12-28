@@ -2,7 +2,7 @@ import Flowtract.Words.Conversion
 import Flowtract.Words.Assess
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.Render
-import Flowtract.Translate.Made
+import Flowtract.Translate.MadeApart
 
 /-!
 # Words for the choice of a contract, and for `ML.DISTANCE`
@@ -53,10 +53,16 @@ reading_phrase ctTopK (os : List String) (vs : Row) : "名前が{os}、値が{vs
 reading_phrase ctSearchedClause (w : List Nat) (os : List String) (a : Args) (t : Table) :
     "結果{t}の行が、引数{a}について、参照文書の述べるとおりである（表の列の数は{w}、定数の引数の名前は{os}）"
   note "どの行も、検索の行と探される行の組であり、検索の 1 行に対しては、多くても top_k 行である。" := Clause.searched w os a t
-reading_phrase ctMadeAsk (c : String) : "Flowtract が作った契約{c}についての確認" := Translate.madeAsk c
+reading_phrase ctMadeAsk (c : String) : "BigQuery の文書から取った、{c}の性質についての確認" := Translate.madeAsk c
 
 reading_names Flowtract.Translate.withSearches_only : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "c" => "使う契約", "x" => "述べられた契約", "s" => "その形", "i" => "その番号"
 reading_names Flowtract.Translate.ContractDecl.builtin_realizable : "d" => "作った契約のデータ"
-reading_names Flowtract.GoogleSql.Core.searched_bound : "widths" => "表の列の数", "options" => "引数の名前", "a" => "引数", "t" => "結果", "k" => "上限", "x" => "検索の行"
+reading_names Flowtract.GoogleSql.Core.searched_rows : "ts" => "探される表の型", "us" => "検索の表の型", "B" => "探される表", "Q" => "検索の表", "options" => "引数の名前", "a" => "引数",
+  "t" => "結果", "k" => "上限", "x" => "検索の行", "y" => "探される行", "r" => "結果の行"
+reading_names Flowtract.Translate.made_one : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "e" => "前の対応", "e'" => "後の対応", "name" => "答えの関数名", "sig" => "答えのシグネチャ",
+  "model" => "渡したモデル", "rs" => "渡した表の形", "vs" => "定数の値", "x" => "述べられた契約"
+reading_phrase ctExternExact (e : Tree.Extern) : "{e}の契約が、1 つの呼び出しの形から作ったもので、その形とまったく同じ呼び出しにだけ使われるかどうか" := e.exact
+reading_phrase ctColumnsFit (c : Core.Contract) (rs : List Tree.Kept) : "渡した引数の形{rs}の中の、表の列の型が、{c}の述べるとおりかどうか"
+  note "行ごとの関数では、契約が名前を挙げた列だけを比べる。" := Tree.columnsFit c rs
 
 end Flowtract.Words

@@ -12,7 +12,8 @@ with equal arguments may give different results, and any call may fail.
 
 A project may **declare** a contract (`Contract`): the types of the call, and clauses that say
 what is known. A goal speaks about every world that conforms to the declared contracts
-(`World.Conforms`). What a contract does not say is not available to a proof.
+(`World.Conforms`). What a contract does not say is not available to a proof. For `VECTOR_SEARCH` alone, where the project declares nothing, two properties
+taken from the documentation of BigQuery stand in the same form (`Clause.searched`, `Translate.withSearches`).
 
 **One shape for every form.** The arguments of a call are constants and a table, the result is
 a table:

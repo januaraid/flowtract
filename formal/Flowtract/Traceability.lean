@@ -1373,7 +1373,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Core.Rel.fault_permitted, ``Flowtract.GoogleSql.Core.Rel.combine_errs, ``Flowtract.GoogleSql.Core.Closure.Holds.no_fault] },
       { title := "意味も契約も無い関数の呼び出しは、変換されない",
         description := {
-          summary := "対応していない関数の呼び出しを、近似や推測で置き換えることはしない。呼び出しは、意味を定めた関数か、プロジェクトが契約を宣言した外部の処理に限る。"
+          summary := "対応していない関数の呼び出しを、近似や推測で置き換えることはしない。呼び出しは、意味を定めた関数か、プロジェクトが契約を宣言した外部の処理か、公式の文書から取った性質だけを仮定する VECTOR_SEARCH に限る。"
           scene := some {
             who := "データ開発者"
             situation := "SQL の中の 1 つの関数に、Flowtract がまだ意味を与えていない"
@@ -1402,7 +1402,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Adapter.Dataform.jit_table_read, ``Flowtract.Adapter.Dbt.program_table_read, ``Flowtract.Adapter.Dataform.jit_key_unsupported, ``Flowtract.Adapter.Dbt.program_key_unsupported, ``Flowtract.Adapter.definition_external, ``Flowtract.Translate.queryOf_sql, ``Flowtract.Translate.queryOf_contract, ``Flowtract.Translate.queryOf_missing, ``Flowtract.Translate.queryOf_code, ``Flowtract.Translate.step_external] },
       { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、Flowtract が意味を与えている GoogleSQL の関数や、別の宣言と取り違えられない",
         description := {
-          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。1 つの表関数に契約がいくつあっても、使うのは、渡した列の名前、定数の引数の型、契約が決めている値まで呼び出しと合う、ただ 1 つの契約である。2 つ以上が合う呼び出しは断る。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
+          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。1 つの表関数に契約がいくつあっても、使うのは、渡した列の名前と型、定数の引数の型、契約が決めている値まで呼び出しと合う、ただ 1 つの契約である。2 つ以上が合う呼び出しは断る。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
           scene := some {
             who := "機械学習の予測を使う SQL を検証するデータ開発者"
             situation := "2 つのモデルについて、別々の契約を宣言した"
@@ -1417,9 +1417,9 @@ def requirements : List Entry := [
           limits := "名前の書き方は、渡された変換の、問い合わせ 1 つで作るどのノードについても step_query_names が、前後に実行する文と増分更新の文については step_names_clear が述べる。契約の無い関数の名前は、ここでは述べない。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
         statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.GoogleSql.Tree.Decls.tvf_only, ``Flowtract.GoogleSql.Tree.Decls.tvf_added, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
-      { title := "プロジェクトが契約を述べていない VECTOR_SEARCH の呼び出しには、参照文書が結果の行について述べることだけを前提とする契約を、Flowtract が呼び出しの形から作り、最も近い行が返ることも、呼び出しが成功することも仮定しない",
+      { title := "プロジェクトが契約を述べていない VECTOR_SEARCH の呼び出しについては、BigQuery の文書が結果の行について述べる 2 つの性質だけを前提とし、最も近い行が返ることも、呼び出しが成功することも仮定しない",
         description := {
-          summary := "作る契約が述べるのは、結果のどの行も、検索の表の 1 行と、探される表の 1 行の組であることと、検索の 1 行に対する行が、多くても top_k 行（書かなければ 10 行）であることだけである。top_k の値が 1 以上の定数でなければ、行数の上限は述べない。プロジェクトが VECTOR_SEARCH の契約を 1 つでも述べていれば、作らない。作った契約は、前提として、プロジェクトの契約と区別して示す。"
+          summary := "前提とするのは、結果のどの行も、検索の表の 1 行と、探される表の 1 行の組であることと、検索の 1 行に対する行が、多くても top_k 行（書かなければ 10 行）であることだけである。top_k の値が 1 以上の定数でなければ、行数の上限は述べない。プロジェクトが VECTOR_SEARCH の契約を 1 つでも述べていれば、この扱いはしない。前提の一覧では、プロジェクトの契約と区別して示す。"
           scene := some {
             who := "似た問い合わせを探す SQL を、列の違う表について何か所も書くデータ開発者"
             situation := "呼び出しごとに契約を書くのは手間で、確かめたいのは、結果に元の表に無い番号が現れないことである"
@@ -1427,11 +1427,12 @@ def requirements : List Entry := [
           technical := [.list [
             "プロジェクトの契約はそのまま残り、加わるのは、契約の述べられていない VECTOR_SEARCH についてのものだけである（withSearches_only）。",
             "作った契約は、どの引数にも失敗を許すので、いつも満たせ、証明目標を空虚にしない（builtin_realizable）。",
-            "結果の行数は、検索の表の同じ行 1 つにつき top_k 行を超えない（searched_bound）。"]]
-          limits := "呼び出しが失敗しうるので、作った契約だけでは、正常実行は証明できず、検証は成立しない。成立させるには、呼び出しが失敗しないと言える根拠を確かめて、プロジェクトの契約に書く。索引を使う検索は近似であり、最も近い行であることを要件にするなら、それも契約に書く。"
+            "渡した 2 つの表について、結果のどの行も、検索の表の行と探される表の行の組であり、検索の表の同じ行 1 つにつき top_k 行を超えない（searched_rows）。",
+            "列の名前や型の違う表に対する呼び出しが 1 つの依存閉包にいくつあっても、1 つの呼び出しに 2 つの形が合うことは無い（made_one）。"]]
+          limits := "呼び出しが失敗しうるので、これだけでは、正常実行は証明できず、検証は成立しない。成立させるには、呼び出しが失敗しないと言える根拠を確かめて、プロジェクトの契約に書く。索引を使う検索は近似であり、最も近い行であることを要件にするなら、それも契約に書く。使う上限が、SQL の呼び出しに書かれた top_k の値から決まることを、文から結果まで通して述べた定理は無い。"
           trust := "BigQuery が、VECTOR_SEARCH の参照文書の述べるとおりの行を返すこと。検証のたびに、外部で確認する前提として示す。" },
-        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_bound] },
-      { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
+        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_rows, ``Flowtract.Translate.made_one] },
+      { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、読み込むファイルの場所、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
         description := {
           summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面と、読み込むファイルの場所に結び付くので、本体を 1 文字でも変えるか、読み込むファイルを変えれば、前の契約は使われず、文は断られる。ファイルの内容が変わらないことは、外部で確認する。",
           scene := some {
@@ -5733,9 +5734,9 @@ def requirements : List Entry := [
             wants := "直すべきことと、調べるべきことの両方を、1 回の診断で知る" } },
         statements := [``Flowtract.Assess.inRange_iff, ``Flowtract.Assess.obstacle_class_listed, ``Flowtract.Assess.below_listed,
           ``Flowtract.Assess.blocked_not_inRange, ``Flowtract.Assess.classes_shown] },
-      { title := "「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るか、条件に守られない式を持つか、テーブルを読む論理ビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルの過去の時点の内容、入力テーブルが絞り込みを要求しないこと、そのほか文について外で確かめることに頼るか、宣言されたキーを守ることの証明が要るときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される",
+      { title := "「範囲内」の対象が外部契約か、BigQuery の文書から取った外部の処理の性質か、Flowtract の生成する前提に頼るか、条件に守られない式を持つか、テーブルを読む論理ビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルの過去の時点の内容、入力テーブルが絞り込みを要求しないこと、そのほか文について外で確かめることに頼るか、宣言されたキーを守ることの証明が要るときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される",
         description := {
-          summary := "「範囲内」は、無条件に証明できるという意味ではない。依存閉包のどこかで契約のある外部の処理を呼んでいれば「外部契約に頼る」、件数や長さが INT64 に収まることを仮定することになるなら、その前提の種類を、対象に印として付ける。`IF` などの条件が副問い合わせや外部の呼び出しを守らない式があるときも、対象が、パイプラインのテーブルができた後に読む論理ビューであるときも、行が宣言されたキーを守ることを正常実行の証明が示さなければならないときも、印を付ける。増分更新のテーブルが在るなら期待する列を持つこと、既定のタイムゾーンが UTC であること、過去の時点の内容を読むテーブルがその時点に宣言した列を持っていたこと、入力テーブルがパーティションの絞り込みを要求しないこと、文が成功することなど、変換が外で確かめることとして述べるものにも、印を付ける。どの対象にも当てはまる前提（宣言したスキーマなど）には、印を付けない。"
+          summary := "「範囲内」は、無条件に証明できるという意味ではない。依存閉包のどこかで契約のある外部の処理を呼んでいれば「外部契約に頼る」、プロジェクトが契約を述べていない VECTOR_SEARCH を呼んでいれば「BigQuery の文書から取った性質に頼る」、件数や長さが INT64 に収まることを仮定することになるなら、その前提の種類を、対象に印として付ける。`IF` などの条件が副問い合わせや外部の呼び出しを守らない式があるときも、対象が、パイプラインのテーブルができた後に読む論理ビューであるときも、行が宣言されたキーを守ることを正常実行の証明が示さなければならないときも、印を付ける。増分更新のテーブルが在るなら期待する列を持つこと、既定のタイムゾーンが UTC であること、過去の時点の内容を読むテーブルがその時点に宣言した列を持っていたこと、入力テーブルがパーティションの絞り込みを要求しないこと、文が成功することなど、変換が外で確かめることとして述べるものにも、印を付ける。どの対象にも当てはまる前提（宣言したスキーマなど）には、印を付けない。"
           scene := some {
             who := "形式検証の導入の範囲を決める人"
             situation := "「範囲内」と出た最終テーブルの上流に、機械学習の予測を呼び出すテーブルがある"
@@ -5822,9 +5823,9 @@ def requirements : List Entry := [
           limits := "何を欠陥とするかは、read の規則と同じである。成果物の全体が読めないときや、欠陥のあるノードを除いても欠陥が残るときは、診断を渡さない。" },
         statements := [``Flowtract.Assess.split_blame, ``Flowtract.Assess.split_sound, ``Flowtract.Assess.blamed_not_inRange, ``Flowtract.Assess.split_complete, ``Flowtract.Assess.defective_not_inRange,
           ``Flowtract.Assess.defects_announced] },
-      { title := "診断の初めに、最終テーブルが、範囲内、契約があれば範囲内、情報が足りない、判定できない、範囲外、成果物の欠陥のどれか 1 つに分けて数えられ、どれも抜けも重なりもせず、範囲内のうち外部契約に頼るものの数も示される",
+      { title := "診断の初めに、最終テーブルが、範囲内、契約があれば範囲内、情報が足りない、判定できない、範囲外、成果物の欠陥のどれか 1 つに分けて数えられ、どれも抜けも重なりもせず、範囲内のうち外部契約か BigQuery の文書から取った外部の処理の性質に頼るものの数も示される",
         description := {
-          summary := "「範囲内」に数えるのは、変換が渡された対象だけである。そのうち外部契約に頼るものの数を添える。件数つきの集計（--summary counts）にも、同じ件数が入る。スキーマ、テーブルの宣言、dbt のコンパイル結果のように、渡せば済む情報が足りない対象は、解析できなかった対象と分ける。「契約があれば範囲内」に数えるのは、契約が無いことと、その結果のほかに妨げが見つかっていない対象である。妨げが 2 種類以上ある対象は、範囲外を判定できないより先に数えるというように、決まった順で 1 つに入れる。どの妨げがあるかは、詳しい一覧に残る。"
+          summary := "「範囲内」に数えるのは、変換が渡された対象だけである。そのうち外部の処理についての契約か、BigQuery の文書から取った性質に頼るものの数を添える。件数つきの集計（--summary counts）にも、同じ件数が入る。スキーマ、テーブルの宣言、dbt のコンパイル結果のように、渡せば済む情報が足りない対象は、解析できなかった対象と分ける。「契約があれば範囲内」に数えるのは、契約が無いことと、その結果のほかに妨げが見つかっていない対象である。妨げが 2 種類以上ある対象は、範囲外を判定できないより先に数えるというように、決まった順で 1 つに入れる。どの妨げがあるかは、詳しい一覧に残る。"
           scene := some {
             who := "導入を検討している開発責任者"
             situation := "外部の AI から診断を受け取り、詳しい一覧を読む前に全体の様子をつかもうとしている"

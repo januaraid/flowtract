@@ -35,12 +35,12 @@ the function whose registration the answer names (`extern_registered`).
 * A table function has the model first (if it has one), then the tables, then the constant arguments (`VECTOR_SEARCH` has the
   column to search between its two tables). To the analyzer the constant arguments may have any type and may be missing; one
   that is missing arrives as a value that marks it (`Tree.omitted`). The conversion then accepts only a call with exactly the
-  ones a contract names, field names included, and with the declared input columns (`Tree.Decls.tvf?`): the analyzer
+  ones a contract names, field names included, and with the declared input columns, names and types (`Tree.Decls.tvf?`): the analyzer
   would convert one STRUCT to another by position. So a call that leaves out an argument the contract states is refused.
 * The output columns are those of the contract a call fits. The declaration has one case per contract: what the model, the tables
   and the constant arguments of a call are, and the columns such a call has (`caseMsg`); the bridge of the analyzer gives a call the
-  columns of the first case it fits. Nothing is trusted in this choice: the conversion finds the contract itself, and compares its
-  columns with the ones of the answer (`Tree.outputsFit`).
+  columns of the first case it fits. The bridge compares the names of the input columns, not their types. Nothing is trusted in this choice: the conversion finds the contract itself, compares the
+  names of its columns with the ones of the answer (`Tree.outputsFit`), and the types when it checks the plan (`Tree.checked`).
 -/
 
 namespace Flowtract.Translate
@@ -216,7 +216,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
   | .type f => "the contract of " ++ f ++ ": it has an array of arrays, which GoogleSQL does not have"
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
-  | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored)"
+  | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored; the types of the input columns tell two contracts of a table function apart only if their results have the same columns)"
   | .fixed f => "the contract of " ++ f ++ ": fixed states a value for a constant argument it does not have, for a field that the STRUCT does not have, or of another type than the argument"
   | .undecided f x => "the contract of " ++ f ++ ": the value of " ++ x ++ " decides the columns or the number of the rows of the result, and the contract does not say for which value it is meant; state it in fixed"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
@@ -294,12 +294,16 @@ def fixedOk (c : ContractDecl) (x : Core.Fixed) : Bool := match x.value, fixedTy
   | .bool _, some .bool | .int _, some .int64 | .text _, some .string => true
   | _, _ => false
 
-/-- The arguments of functions of BigQuery whose value decides the columns of the result (reference pages of the functions, section
-"Output"): a field of the settings.
+/-- The settings of functions of BigQuery whose value decides the columns of the result, as far as they were looked at. **The list is not complete**: of a function that is not here
+(`ML.PREDICT`, `ML.FORECAST`, `AI.GENERATE_TABLE` and others) nothing is asked, and `constantsAsk` says that the contract has to hold for the values of the SQL.
 
-意味: 結果の列を決める設定の項目。`ML.GENERATE_TEXT` では `flatten_json_output` と `ground_with_google_search`、`ML.GENERATE_EMBEDDING` では `flatten_json_output`。 -/
-def decidingFields (fn : String) : List String :=
-  if fn = "ML.GENERATE_TEXT" then ["flatten_json_output", "ground_with_google_search"] else if fn = "ML.GENERATE_EMBEDDING" then ["flatten_json_output"] else []
+意味: 結果の列を決める設定の項目と、その根拠。`ML.GENERATE_TEXT` では `flatten_json_output` と `ground_with_google_search`、`ML.GENERATE_EMBEDDING` では `flatten_json_output`。ほかの関数の設定は調べていない。 -/
+def decidingRule : Grounded (String → List String) where
+  grounds := [.states "bigqueryml-syntax-generate-text#output", .states "bigqueryml-syntax-generate-embedding#output"]
+  rule fn := if fn = "ML.GENERATE_TEXT" then ["flatten_json_output", "ground_with_google_search"] else if fn = "ML.GENERATE_EMBEDDING" then ["flatten_json_output"] else []
+
+/-- 意味: 結果の列を決める設定の項目（`decidingRule`）。 -/
+def decidingFields : String → List String := decidingRule.rule
 
 /-- 意味: 結果の列か行数を決めるのに、契約が値を述べていない引数か項目。`VECTOR_SEARCH` の `top_k` は、契約が行数を約束するときだけ数える。 -/
 def undecided (c : ContractDecl) : List String :=
@@ -344,14 +348,15 @@ def spelled (a b : String) : List DeclareRefusal :=
 def valuesApart (c c' : ContractDecl) : Bool :=
   c.fixed.any fun x => c'.fixed.any fun y => x.arg = y.arg ∧ fold x.field = fold y.field ∧ x.value ≠ y.value
 
-/-- One contract and the ones after it. Of table functions the types and the stated values of the constant arguments tell two contracts apart as well. A temporary function is found by its code as well (`Tree.Decls.codeCall`), so that two contracts about one name, with different code,
+/-- One contract and the ones after it. Of table functions the types and the stated values of the constant arguments tell two contracts apart as well; so do the types of the input columns, where the
+results have the same columns: the bridge gives a call the columns of the first contract with its input names. A temporary function is found by its code as well (`Tree.Decls.codeCall`), so that two contracts about one name, with different code,
 are told apart. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
-      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false else c.form.input = c'.form.input) ∧
+      (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false ∧ (tablesOf c.form = tablesOf c'.form ∨ outOf c.form ≠ outOf c'.form) else c.form.input = c'.form.input) ∧
       ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
     then [.twice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++
@@ -470,6 +475,7 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   given := if r.kind.isTable then givenBy c (declaredOptions r.fn r.decls) else []
   spelling := some ⟨r.fn, groupOf r.place = "routine", kindOf c.form ≠ .rowwise || c.placement.isSome⟩
   repeats := c.same.isSome
+  exact := c.made
 
 /-- 意味: 解析器が初めから持つ関数についての契約 `c` の対応。名前と、引数と結果の型で見分ける。 -/
 def ownExtern (c : ContractDecl) : Tree.Extern where
@@ -753,14 +759,14 @@ theorem extern_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.exte
 * `c` — 見つかった契約 -/
 theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs = externs cs) {n : String} {g : Tree.Sig} {m : Option String}
     {rs : List Tree.Kept} {vs : Core.Row} {c : Core.Contract} (h : D.tvf? n g m rs vs = some c) :
-    ∃ d ∈ cs, c = d.contract ∧ d.callee.model = m ∧ Tree.namesFit c rs = true ∧ Tree.typesFit c g vs = true ∧
+    ∃ d ∈ cs, c = d.contract ∧ d.callee.model = m ∧ Tree.namesFit c rs = true ∧ Tree.columnsFit c rs = true ∧ Tree.typesFit c g vs = true ∧
       c.meets (Tree.givenOf vs) = true ∧ IsCallOf cs n g d := by
   obtain ⟨e, h1, rfl, h2, -⟩ := D.tvf_only h
   rw [hD] at h1
   simp only [Tree.Extern.takes, Bool.and_eq_true, decide_eq_true_eq] at h2
-  obtain ⟨⟨⟨⟨⟨rfl, h3, -⟩, h4⟩, h8⟩, h9⟩, h10⟩ := h2
+  obtain ⟨⟨⟨⟨⟨⟨⟨rfl, h3, -⟩, h4⟩, h8⟩, h11⟩, h9⟩, h10⟩, -⟩ := h2
   obtain ⟨d, h5, h6, h7⟩ := answers_call h1 h4
-  exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h9, h10, h7⟩
+  exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h11, h9, h10, h7⟩
 
 /-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の、その本体の関数について、その型で宣言された契約だけである
 

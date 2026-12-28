@@ -14,7 +14,9 @@ of both tables, the types and the names of its constant arguments — is all tha
 
 The shapes are read off the answers of the analyzer (`searches`) and handed to the conversion with them (`StepInput.made`). **Nothing is trusted in
 the reading of the shapes**: a contract is made of a shape alone, it says the same of every shape, and the conversion uses it for a call only where the call has this
-shape (`Tree.Decls.tvf?`). A shape that is read wrongly, or not at all, leaves the call without a contract, and the statement is refused.
+shape, names, letter case and types (`Tree.shapeFits`); no two shapes fit one call (`made_one`). A shape that is read wrongly, or not at all, leaves the call without a contract, and the statement is refused.
+
+The shapes are read before the conversion starts and are not part of what identifies the semantics; the contract made from them is.
 
 One contract of the project for `VECTOR_SEARCH` turns this off for the whole project: whoever states one says what holds of all calls.
 -/
@@ -37,6 +39,9 @@ structure Searched where
   options : List String := []
   deriving DecidableEq
 
+/-- 意味: 形の中の定数の引数が、`VECTOR_SEARCH` の引数を、その順に、多くても 1 度ずつ並べたもので、どれにも型があること。 -/
+def Searched.listed (s : Searched) : Bool := s.options.isSublist vectorOptions && s.consts.length = s.options.length
+
 /-- 意味: 形 `s` を書いた文。契約の識別値の代わりに使う。 -/
 def Searched.text (s : Searched) : String :=
   let columns (l : List (String × SqlType)) := "[" ++ ", ".intercalate (l.map fun x => x.1.quote ++ " " ++ x.2.text) ++ "]"
@@ -46,7 +51,7 @@ def Searched.text (s : Searched) : String :=
 結果の行について述べることは、`ContractDecl.builtin` が加える。`i` は、同じ関数のほかの形と見分けるための番号。 -/
 def Searched.contract (s : Searched) (i : Nat) : ContractDecl where
   index := 0
-  callee := ⟨vectorSearch, none, "from the documentation, shape " ++ toString (i + 1)⟩
+  callee := ⟨vectorSearch, none, "from the BigQuery documentation, shape " ++ toString (i + 1)⟩
   form := .tables [s.base.map (·.2), s.query.map (·.2)] [("query", .struct s.query), ("base", .struct s.base), ("distance", .float64)]
   inputs := (s.base ++ s.query).map (·.1)
   consts := s.consts
@@ -58,7 +63,7 @@ def Searched.contract (s : Searched) (i : Nat) : ContractDecl where
 
 /-- 意味: プロジェクトの契約 `cs` に、形 `made` から作った契約を加えたもの。プロジェクトが `VECTOR_SEARCH` の契約を述べていれば、加えない。 -/
 def withSearches (cs : List ContractDecl) (made : List Searched) : List ContractDecl :=
-  if cs.any (·.callee.fn = vectorSearch) then cs else cs ++ made.eraseDups.zipIdx.map fun x => x.1.contract x.2
+  if cs.any (·.callee.fn = vectorSearch) then cs else cs ++ (made.eraseDups.filter (·.listed)).zipIdx.map fun x => x.1.contract x.2
 
 @[simp] theorem withSearches_nil (cs : List ContractDecl) : withSearches cs [] = cs := by simp [withSearches]
 
@@ -77,18 +82,9 @@ theorem withSearches_only {cs : List ContractDecl} {made : List Searched} :
   · rename_i hn
     refine ⟨fun _ h => List.mem_append_left _ h, fun c h => (List.mem_append.1 h).imp_right fun h => ?_⟩
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-    exact ⟨by simpa using hn, x.1, List.mem_eraseDups.1 (List.fst_mem_of_mem_zipIdx hx), x.2, rfl⟩
+    exact ⟨by simpa using hn, x.1, List.mem_eraseDups.1 (List.mem_filter.1 (List.fst_mem_of_mem_zipIdx hx)).1, x.2, rfl⟩
 
 /-! ## The shapes in an answer -/
-
-/-- 意味: 答えの中の、渡された表の列の名前と型。値の意味を持たない型の列があれば「なし」。 -/
-def relationColumns (r : Msg) : Option (List (String × SqlType)) := ((r.get? "column").getD []).mapM fun
-  | .msg c => do
-    let some [.str n] := c.get? "name" | none
-    match GoogleSql.Tree.ty.parse (← GoogleSql.Tree.oneMsg c "type") with
-    | .ok t => t.sql?.map (n, ·)
-    | .error _ => none
-  | _ => none
 
 /-- 意味: 答えの中の引数が、渡していないことの印（`Tree.omitted`）であること。 -/
 def isOmitted (a : Msg) : Bool :=
@@ -105,10 +101,10 @@ def isOmitted (a : Msg) : Bool :=
 def searchOf (c : Msg) : Option Searched := do
   let some [.str n] := (← GoogleSql.Tree.oneMsg c "tvf").get? "name" | none
   if n ≠ vectorSearch then none
-  let tables ← (((← GoogleSql.Tree.oneMsg c "signature").get? "argument").getD []).filterMap (fun
-    | .msg a => GoogleSql.Tree.oneMsg a "relation_argument"
-    | _ => none) |>.mapM relationColumns
-  let [base, query] := tables | none
+  let handed := (((← GoogleSql.Tree.oneMsg c "signature").get? "argument").getD []).filterMap fun
+    | .msg a => some (⟨a⟩ : GoogleSql.Tree.Kept)
+    | _ => none
+  let [base, query] ← (GoogleSql.Tree.relationColumns handed).mapM (·.mapM fun x => do pure (← x.1, ← x.2)) | none
   let .ok sig := GoogleSql.Tree.sigRule.parse (← GoogleSql.Tree.oneMsg c "function_call_signature") | none
   let args := ((c.get? "argument_list").getD []).filterMap fun
     | .msg a => if (GoogleSql.Tree.oneMsg a "expr").isSome then some a else none

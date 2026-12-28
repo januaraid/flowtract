@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Contract
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Ground
 
 /-!
 # Flowtract.GoogleSql.Tree.Template — the text of a contract to begin with
@@ -101,43 +102,57 @@ def constant (written : String → String) (cut : List Token → List (List Toke
       fs.map fun f => f.1 ++ match f.2 with | some (_, some b) => if b then " TRUE" else " FALSE" | some (t, none) => " " ++ t.text | none => ""⟩
   | ts => ⟨typeOr place ((constantOf ts).map (·.1)), [], []⟩
 
-/-- The new columns, as the official reference pages state them (read on 2026-12-28): `ML.GENERATE_TEXT`, section "Output"; `ML.GENERATE_EMBEDDING`, section "Output".
+/-- The new columns, as the official reference pages state them (read on 2026-12-28).
 
 意味: 行ごとの表関数が足す列。設定の項目 `settings` の名前と真偽値から決まる。公式の頁から決まらない所は、埋める所にする。ほかの関数では「なし」。 -/
-def newColumns (fn : String) (settings : List (String × Option Bool)) : Option (List String) :=
-  let column (n : String) (t : SqlType) := "(" ++ n.quote ++ ", " ++ typeText t ++ ")"
-  -- left out: the default of the page; given and not a constant: not known
-  let on (f : String) (default : Bool) : Option Bool := match settings.find? (·.1 = f) with
-    | some x => x.2
-    | none => some default
-  if fn = "ML.GENERATE_TEXT" then some <|
-    match on "flatten_json_output" false with
-    | some false => [column "ml_generate_text_result" .json, column "ml_generate_text_status" .string]
-    | some true => [column "ml_generate_text_llm_result" .string] ++
-        (if settings.any (·.1 = "safety_settings") then [column "ml_generate_text_rai_result" .string] else []) ++
-        (match on "ground_with_google_search" false with
-          | some true => [column "ml_generate_text_grounding_result" .string]
-          | some false => []
-          | none => [hole "with ground_with_google_search TRUE: (\"ml_generate_text_grounding_result\", .string)"]) ++
-        [column "ml_generate_text_status" .string]
-    | none => [hole "the columns depend on the value of flatten_json_output"]
-  else if fn = "ML.GENERATE_EMBEDDING" then some <|
-    match on "flatten_json_output" true with
-    | some false => [column "ml_generate_embedding_result" .json, column "ml_generate_embedding_status" .string]
-    | some true => [column "ml_generate_embedding_result" (.array .float64),
-        hole ("for a remote model, by its kind: text embedding and gemini-embedding-2: (\"ml_generate_embedding_statistics\", .json), (\"ml_generate_embedding_status\", .string); " ++
-          "open models: (\"ml_generate_embedding_status\", .string); multimodalembedding@001: (\"ml_generate_embedding_status\", .string), and for images and videos also " ++
-          "(\"ml_generate_embedding_start_sec\", .int64), (\"ml_generate_embedding_end_sec\", .int64); for PCA and autoencoders nothing, or (\"trial_id\", .int64) after hyperparameter tuning")]
-    | none => [hole "the columns depend on the value of flatten_json_output"]
-  else if fn = "ML.PREDICT" then some [hole "the columns the model adds"]
-  else none
+def newColumnsRule : Grounded (String → List (String × Option Bool) → Option (List String)) where
+  grounds := [.states "bigqueryml-syntax-generate-text#output", .states "bigqueryml-syntax-generate-embedding#output"]
+  rule fn settings :=
+    let column (n : String) (t : SqlType) := "(" ++ n.quote ++ ", " ++ typeText t ++ ")"
+    -- left out: the default of the page; given and not a constant: not known
+    let on (f : String) (default : Bool) : Option Bool := match settings.find? (·.1 = f) with
+      | some x => x.2
+      | none => some default
+    if fn = "ML.GENERATE_TEXT" then some <|
+      match on "flatten_json_output" false with
+      | some false => [column "ml_generate_text_result" .json, column "ml_generate_text_status" .string]
+      | some true => [column "ml_generate_text_llm_result" .string] ++
+          (if settings.any (·.1 = "safety_settings") then [column "ml_generate_text_rai_result" .string] else []) ++
+          (match on "ground_with_google_search" false with
+            | some true => [column "ml_generate_text_grounding_result" .string]
+            | some false => []
+            | none => [hole "with ground_with_google_search TRUE: (\"ml_generate_text_grounding_result\", .string)"]) ++
+          [column "ml_generate_text_status" .string]
+      | none => [hole "the columns depend on the value of flatten_json_output"]
+    else if fn = "ML.GENERATE_EMBEDDING" then some <|
+      match on "flatten_json_output" true with
+      | some false => [column "ml_generate_embedding_result" .json, column "ml_generate_embedding_status" .string]
+      | some true => [column "ml_generate_embedding_result" (.array .float64),
+          hole ("for a remote model, by its kind: text embedding and gemini-embedding-2: (\"ml_generate_embedding_statistics\", .json), (\"ml_generate_embedding_status\", .string); " ++
+            "open models: (\"ml_generate_embedding_status\", .string); multimodalembedding@001: (\"ml_generate_embedding_status\", .string), and for images and videos also " ++
+            "(\"ml_generate_embedding_start_sec\", .int64), (\"ml_generate_embedding_end_sec\", .int64); for PCA and autoencoders nothing, or (\"trial_id\", .int64) after hyperparameter tuning")]
+      | none => [hole "the columns depend on the value of flatten_json_output"]
+    else if fn = "ML.PREDICT" then some [hole "the columns the model adds"]
+    else none
 
-/-- The column of its input a function reads (the same pages, "Arguments"). -/
-def readColumn (fn : String) : Option String :=
-  if fn = "ML.GENERATE_TEXT" then some "prompt" else if fn = "ML.GENERATE_EMBEDDING" then some "content" else none
+/-- 意味: `newColumnsRule` の述べる列。 -/
+def newColumns : String → List (String × Option Bool) → Option (List String) := newColumnsRule.rule
 
-/-- 意味: `VECTOR_SEARCH` の定数の引数。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。 -/
-def vectorOptions : List String := ["column_to_search", "query_column_to_search", "top_k", "distance_type", "options"]
+/-- 意味: 関数が読む、入力の列の名前と、その根拠。 -/
+def readColumnRule : Grounded (String → Option String) where
+  rule fn := if fn = "ML.GENERATE_TEXT" then some "prompt" else if fn = "ML.GENERATE_EMBEDDING" then some "content" else none
+  grounds := [.states "bigqueryml-syntax-generate-text#arguments", .states "bigqueryml-syntax-generate-embedding#arguments"]
+
+/-- 意味: 関数が読む、入力の列の名前。 -/
+def readColumn : String → Option String := readColumnRule.rule
+
+/-- 意味: `VECTOR_SEARCH` の定数の引数と、その根拠。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。検索の行を 1 つの値で渡す書き方（`query_value`）は、含まない。 -/
+def vectorOptionsRule : Grounded (List String) where
+  rule := ["column_to_search", "query_column_to_search", "top_k", "distance_type", "options"]
+  grounds := [.states "search_functions#vector_search"]
+
+/-- 意味: `VECTOR_SEARCH` の定数の引数。 -/
+def vectorOptions : List String := vectorOptionsRule.rule
 
 /-- 意味: 定数の引数を、契約に書く順に並べたもの。`VECTOR_SEARCH` では、名前の無いものにも位置から名前を付け、参照文書の順にする。 -/
 def ordered (fn : String) (consts : List (String × List Token)) : List (String × List Token) :=

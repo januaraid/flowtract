@@ -108,7 +108,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 
    | JSON の `overview` の語 | 意味 | 次にすること |
    |---|---|---|
-   | `within` | いまある情報で変換できる。外部契約に頼るものの数を、同じ行に添える（`withinRestingOnContract`） | 要件を書き始める。契約に頼るものは、契約が守られることを外で確かめる |
+   | `within` | いまある情報で変換できる。外部契約か、BigQuery の文書から取った性質に頼るものの数を、同じ行に添える（`withinRestingOnContract`） | 要件を書き始める。契約に頼るものは、契約が守られることを外で確かめる |
    | `needsDefinition` | 外部契約を宣言すれば変換できる見込みがある。契約が無いままで調べられた範囲に、ほかの妨げは無い。宣言した後に、別の妨げが見つかることはある | `contractsNeeded` を見て契約の案を作る（下） |
    | `missingInformation` | 外部の入力テーブルのスキーマ、SQL が読むテーブルの宣言、dbt のコンパイル結果のどれかが足りない | 足りないものを渡して、もう一度診断する |
    | `undetermined` | 文を解析できなかったか、全体を調べられなかった。足りない情報は見つかっていない | 解析器のメッセージを読む |
@@ -166,6 +166,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | 印 | 意味 |
 |---|---|
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
+| `rests on properties taken from the BigQuery documentation` | 対象か、その上流のどこかが `VECTOR_SEARCH` を呼び、プロジェクトがその契約を述べていない。BigQuery の文書から取った 2 つの性質（`docs/translate-guide.md` 2 章）だけを仮定するので、変換はできる。文書は、呼び出しが成功するとは述べていないので、正常実行は証明できない。**`verify` で検証を成立させるには、`VECTOR_SEARCH` の外部契約をプロジェクトに書く必要がある** |
 | `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることや、現在の日付・時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |

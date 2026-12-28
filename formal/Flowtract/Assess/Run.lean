@@ -692,7 +692,9 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
     (ht : t ∈ (result b asked pool s).targets) (h : .inRange ∈ t.classes) :
     ∃ format toFile T,
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
-      (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
+      (∀ n ∈ T.nodes, ∀ f ∈ n.calls, (∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
+        ((∃ c ∈ targetContracts b pool t.name t.closure, c.made = true ∧ c.callee = f) → .documented ∈ t.marks) ∧
+        ((¬∃ c ∈ targetContracts b pool t.name t.closure, c.made = true ∧ c.callee = f) → .contract ∈ t.marks)) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
       (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
       (∀ x ∈ T.stages, ∀ q ∈ x.2.queries, (q.uses (GoogleSql.Core.Fn.variesBy .moment) = true → .moment ∈ t.marks) ∧
@@ -710,7 +712,11 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun hk => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := targetContracts b pool t.name t.closure).2 ⟨n, hn, hg⟩
-    exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
+    have hk := Rests.contract_marked hm
+    have hd := Rests.mem_documented (cs := targetContracts b pool t.name t.closure) (T := T) (f := g)
+    refine ⟨⟨_, hr, hm⟩, fun h => ?_, fun h => ?_⟩ <;> rw [TargetReport.marks, hr]
+    · rwa [if_pos (hd.2 ⟨⟨n, hn, hg⟩, h⟩)] at hk
+    · rwa [if_neg fun x => h (hd.1 x).2] at hk
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.varying_marked hx hq

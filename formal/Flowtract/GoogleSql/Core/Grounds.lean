@@ -174,8 +174,10 @@ def OtherFact.grounds : OtherFact → List Ground
   | .safeIpFromString => [.never "net_functions", .source "public/functions/net.cc"]
   | .ipFromString | .ipToString => [.named "net_functions", .source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.named "compression-functions", .source "public/functions/compression.cc"]
-  -- the page names two failures; where the published distances fail beside them, it may fail too (`DistanceKind.fits`)
-  | .mlDistance => [.named "bigqueryml-syntax-distance"]
+  -- the page names two failures and no condition of success; where the published distances fail beside them, it may fail too (`DistanceKind.fits`)
+  | .mlDistance => [.named "bigqueryml-syntax-distance",
+      .seen "no failure for INT64 (the largest and the smallest value), NUMERIC (9e28 and -9e28) and BIGNUMERIC (5e38 and -5e38), with each kind of distance",
+      .conservative "neither the page nor the observations cover larger sizes, NaN, infinite values and an identifier that only one vector has: such a call may fail"]
 
 /-- 意味: 引数の型ごとに分けた関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。 -/
 def TypedKind.grounds : TypedKind → List Ground
@@ -363,8 +365,9 @@ def OtherFact.nonNullGrounds : OtherFact → List Ground
   | .sessionUser => [.states "security_functions"]
   | .ipFromString | .ipToString => [.source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.source "public/functions/compression.cc"]
-  -- "Returns NULL if either vector1 or vector2 is NULL"
-  | .mlDistance => [.named "bigqueryml-syntax-distance"]
+  -- "Returns NULL if either vector1 or vector2 is NULL"; the page does not say that nothing else gives NULL
+  | .mlDistance => [.named "bigqueryml-syntax-distance",
+      .seen "no NULL for vectors that are not NULL: an error for different lengths, a NULL element and an empty or a zero vector with COSINE; 0 for two empty vectors with EUCLIDEAN"]
   | .host | .publicSuffix | .regDomain | .safeIpFromString => []
 
 /-- 意味: 引数の型ごとに分けた関数が、NULL の引数に NULL を返すとみなす根拠。 -/

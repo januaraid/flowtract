@@ -38,6 +38,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 
 意味: 変換された対象について、証明が何に頼ることになるか。
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
+* `documented` — そのうち、プロジェクトが契約を述べず、BigQuery の文書から取った性質だけを仮定するもの（`Translate.Searched.contract`）。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
 * `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
 * `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。結果はほかのもの（`Core.Rest`）にも依りうる。それらには印を付けないので、
@@ -54,6 +55,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
 structure Rests where
   contracts : List Callee
+  documented : List Callee
   premises : List (SizeKind × List String)
   clock : List String
   moment : List String
@@ -74,6 +76,7 @@ structure Rests where
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
+    documented := (T.nodes.flatMap (·.calls)).eraseDups.filter fun f => cs.any fun c => c.made && c.callee = f
     premises := T.premises
     clock := T.clockNodes
     moment := T.stages.varying .moment
@@ -109,10 +112,11 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
-意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
+意味: 「範囲内」の対象に付ける印。外部契約に頼ること、BigQuery の文書から取った性質に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
 マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、テーブルを過去の時点の内容で読むこと。 -/
 inductive Mark where
   | contract
+  | documented
   | size (k : SizeKind)
   | clock
   | moment
@@ -131,7 +135,7 @@ inductive Mark where
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .datetime, .openInput, .statements, .keys, .earlier]
+def all : List Mark := [.contract, .documented, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .datetime, .openInput, .statements, .keys, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -142,6 +146,7 @@ theorem mem_all (m : Mark) : m ∈ all := by
 /-- 意味: 印の名前。 -/
 def name : Mark → String
   | .contract => "rests on an external contract"
+  | .documented => "rests on properties taken from the BigQuery documentation"
   | .size .count => "premise added by Flowtract: COUNT within INT64"
   | .size .rowNumber => "premise added by Flowtract: ROW_NUMBER within INT64"
   | .size .length => "premise added by Flowtract: length of a string or an array within INT64"
@@ -163,6 +168,8 @@ def name : Mark → String
 
 /-- 意味: 印の説明。どの診断にも同じ文を使う。 -/
 def text : Mark → String
+  | .documented =>
+    "A table calls VECTOR_SEARCH, itself or in a table upstream, and the project states no contract for it. What is proved then rests on two properties taken from the BigQuery documentation (reference page \"Search functions\"): a row of the result pairs a row of the query table with a row of the base table, and a row of the query table gets at most top_k rows. The page does not say that a call succeeds, so normal execution cannot be proved: before flowtract verify can establish the verification of such a table, the project has to state an external contract for VECTOR_SEARCH that says when the call does not fail."
   | .contract =>
     "What is proved for the table holds only as far as the external processing it calls, itself or in a table upstream, behaves as the contract in the Lean project says. That it does is confirmed outside Flowtract."
   | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
@@ -196,7 +203,8 @@ end Mark
 /-- 意味: 頼るものから、印を決める。 -/
 def Rests.marks (r : Rests) : List Mark :=
   Mark.all.filter fun
-    | .contract => !r.contracts.isEmpty
+    | .contract => r.contracts.any fun f => !r.documented.contains f
+    | .documented => !r.documented.isEmpty
     | .size k => r.premises.any (·.1 == k)
     | .clock => !r.clock.isEmpty
     | .moment => !r.moment.isEmpty
@@ -212,10 +220,20 @@ def Rests.marks (r : Rests) : List Mark :=
     | .openInput => !r.openInputs.isEmpty
     | .statements => !r.statements.isEmpty
 
-theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : .contract ∈ r.marks :=
-  List.mem_filter.2 ⟨Mark.mem_all _, by cases hc : r.contracts with
-    | nil => rw [hc] at h; cases h
-    | cons => rfl⟩
+/-- 意味: 契約のある相手には、プロジェクトの契約か、文書から取った性質かの、どちらかの印が付く。 -/
+theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : if f ∈ r.documented then .documented ∈ r.marks else .contract ∈ r.marks := by
+  split
+  · rename_i hd
+    exact List.mem_filter.2 ⟨Mark.mem_all _, by cases hc : r.documented with
+      | nil => rw [hc] at hd; cases hd
+      | cons => rfl⟩
+  · rename_i hd
+    exact List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨f, h, by simpa using hd⟩⟩
+
+/-- 意味: 文書から取った性質だけを仮定する相手は、契約の一覧で、Flowtract が作ったものの相手である。 -/
+theorem Rests.mem_documented {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
+    f ∈ (Rests.of cs T).documented ↔ (∃ n ∈ T.nodes, f ∈ n.calls) ∧ ∃ c ∈ cs, c.made = true ∧ c.callee = f := by
+  simp [Rests.of, List.mem_eraseDups, List.mem_flatMap]
 
 theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r.premises) : .size p.1 ∈ r.marks :=
   List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨p, h, by simp⟩⟩
