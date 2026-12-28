@@ -1,7 +1,8 @@
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.KeysTold
-import Flowtract.Translate.KeysAlong
+import Flowtract.Translate.KeysMeanwhile
+import Flowtract.Words.Parts.Meanwhile
 
 /-!
 # Flowtract.Words.Parts.Key — words for the keys that a table is declared to have
@@ -33,10 +34,10 @@ reading_phrase kySteady (S : Tree.Meaning → Tree.Tables) (T0 : String → List
 reading_phrase kyKeepsKey (T0 : String → List Tree.Stored) (s : Tree.Scope) (t : Tree.ScopeTable) (k : TableKey) (st : Tree.State) :
     "状態{st}で、{s}に見えるテーブル{t}の行が、キー{k}を守る（スクリプトの前の行は{T0}）" := Tree.KeepsKey T0 s t k st
 reading_phrase kyNear (S : Tree.Meaning → Tree.Tables) (gone still : List String) (st : Tree.State) (xs : List (Tree.Meaning × Tree.Command)) (st' : Tree.State) :
-    "状態{st}から文{xs}を順に行い、エラーなく{st'}に来る。走査は行のいくつかを欠いてよく、文の後には{gone}のテーブルの行が消えてよい（スクリプトの前の内容は{S}、どの文も書かないテーブルは{still}）"
-  note "キーの確認は、行を在るとおりに読んでも通る。" := Tree.Script.Near S gone still st xs st'
+    "状態{st}から文{xs}を順に行い、エラーなく{st'}に来る（文の後に行が消えてよいテーブルは{gone}、スクリプトの前の内容は{S}、どの文も書かないテーブルは{still}）"
+  note "走査は、行のいくつかを欠いてよい。キーの確認は、行を在るとおりに読んでも通る。" := Tree.Script.Near S gone still st xs st'
 reading_phrase kyFirm (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (k : TableKey) :
-    "キー{k}の指すテーブルの行は、どの文が読んでも同じか、書かないテーブルの行として{T0}にあり、書いた後に期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）" := Tree.Firm S T0 gone still k
+    "キー{k}の指すテーブルの行は、どの文が読んでも同じか、書かないテーブルの消える前の行であり、書いた後に期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）" := Tree.Firm S T0 gone still k
 reading_phrase kyKeysStand (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (s : Tree.Scope) (st : Tree.State) :
     "状態{st}で、{s}に見えるどのテーブルに在るかもしれないどのキーも、いまの行が守る（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）"
   note "確認を作れないキー、契約の述べる処理の途中にあるキー、指すテーブルの行が期限で消えうるキー、前の行が読む時によって違いうるテーブルのキーは除く。" := Tree.KeysStand S T0 gone still s st
@@ -103,6 +104,30 @@ reading_phrase kyHoldsAlong (desk : String → Translate.Desk) (n : Adapter.RawN
     "ノード{n}のスクリプト{w}の、最初の文から最後の文まで、どの文の前でも、そこに在る宣言されたどのキーも、行が守っているか、実行はそこまで進まない（読み取りの材料は{desk}）"
   note "ほかの要素が書かないテーブルの主キーは、実行の前の行が守っていたとする。確認の後に期限で行が消えることは除く。" := Translate.HoldsAlong desk n w
 
+/-! ## While rows expire -/
+
+reading_phrase kyValued (T : Tree.Tables) (n : String) (cols : List (String × Option Tree.Ty)) : "{T}で、テーブル{n}に内容があり、どの行にも、列{cols}の値がある" := Tree.Valued T n cols
+reading_phrase kyAnswerable (T : Tree.Tables) (c : Tree.Command) : "文{c}がキーの確認で、その読むどのテーブルの行にも、{T}で、確認が知る列の値がある" := Tree.Command.Answerable T c
+reading_phrase kySafe (D : Tree.Decls) (W : String → World) (E : String → Option Bool) (S : String → Tree.Tables) (A : Tree.Wear) (st : Tree.State) (C : Tree.Shapes) (xs : List Tree.Timed) :
+    "行がどこで消えても、状態{st}から文{xs}を行う、どの実行にもエラーが許されない（宣言は{D}、文ごとの環境は{W}、前からあるかは{E}、文ごとの内容は{S}、消えうる行は{A}、テーブルの列は{C}）" := Tree.Script.Safe D W E S A st C xs
+reading_phrase kyShown (D : Tree.Decls) (W : String → World) (E : String → Option Bool) (S : String → Tree.Tables) (A : Tree.Wear) (st : Tree.State) (C : Tree.Shapes) (xs : List Tree.Timed) :
+    "状態{st}から文{xs}を行って、キーの確認に着くとき、確認の読むテーブルのどの行にも、確認が知る列の値がある（宣言は{D}、文ごとの環境は{W}、前からあるかは{E}、文ごとの内容は{S}、消えうる行は{A}、テーブルの列は{C}）" := Tree.Script.Shown D W E S A st C xs
+reading_phrase kyEverSeen (S : String → Tree.Tables) (ks : List String) : "文{ks}のどれかのときに、スクリプトの外に在る内容（文ごとの内容は{S}）" := Tree.everSeen S ks
+reading_phrase kyExpiring (D : Tree.Decls) (W : String → World) (E : String → Option Bool) (S : String → Tree.Tables) (A : Tree.Wear) (T0 : String → List Tree.Stored) (gone still : List String) (st : Tree.State) (C : Tree.Shapes)
+    (xs : List Tree.Timed) (st' : Tree.State) :
+    "行が期限でどこで消えてもよいものとして、状態{st}から文{xs}を順に行い、エラーなく{st'}に終わった（宣言は{D}、文ごとの環境は{W}、前からあるかは{E}、文ごとの内容は{S}、消えうる行は{A}、消える前の行は{T0}、行が消えうるテーブルは{gone}、どの文も書かないテーブルは{still}、テーブルの列は{C}）"
+  note "この文の並びの、どの実行にもエラーが許されないとする。" := Translate.Expiring D W E S A T0 gone still st C xs st'
+reading_phrase kyHoldsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (n : Adapter.RawNode) (w : Translate.Script) :
+    "行が期限でどこで消えても、ノード{n}のスクリプト{w}のどの文の前でも、そこに在る宣言されたどのキーも、消える前の行について守られているか、実行はそこまで進まない（宣言は{D}、読み取りの材料は{desk}）"
+  note "スクリプトが自分で書くテーブルのうち、行が期限で消えうるものを指す外部キーは除く。" := Translate.HoldsMeanwhile D desk n w
+reading_phrase kyEndsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (there : Tree.Surroundings) (n : Adapter.RawNode) (t : String) (k : TableKey) :
+    "行が期限でどこで消えても、ノード{n}のどのスクリプトの終わりにも、テーブル{t}に残る行が、指すテーブルの消える前の行について、キー{k}を守る（宣言は{D}、読み取りの材料は{desk}、最初の文から見えるものは{there}）" := Translate.EndsMeanwhile D desk there n t k
+reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノード{done}の読むか作るテーブルに在りうるキーの、テーブルの名前との一覧" := Translate.keysMet done
+reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
+reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
+reading_phrase kyNearBoth (done : List Translate.Done) (d : Translate.Done) (t p : String) : "{done}の 1 つである{d}が、テーブル{t}と{p}の両方を、ビューを通すものも含めて、読むか書くかどうか" := d.nearBoth done t p
+reading_phrase kyAgedText (t : String) (k : TableKey) (p : String) : "テーブル{t}のキー{k}の指すテーブル{p}の行が、期限で消えうるときの前提の文" := GoogleSql.agedText t k p
+
 /-! ## Names -/
 
 reading_names Flowtract.GoogleSql.Tree.declared_key_asked : "M" => "関数の意味", "T" => "読むテーブルの内容", "s" => "確認の所の範囲", "t" => "キーのあるテーブル", "k" => "宣言されたキー", "c" => "置く確認", "content" => "テーブルの行", "rs" => "文の結果"
@@ -118,6 +143,11 @@ reading_names Flowtract.Translate.step_keys_first : "sha" => "SHA-256の計算",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
 reading_names Flowtract.Translate.step_keys_hold : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
+reading_names Flowtract.Translate.step_keys_meanwhile : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
+  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "p" => "前からあるかの場合"
+reading_names Flowtract.Translate.step_keys_aged : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "t" => "テーブル", "k" => "キー", "r" => "参照先の列", "before" => "前のノード", "e" => "読むか書くノード", "after" => "後のノード", "earlier" => "確認より前のノード", "a" => "最後の確認のノード", "later" => "確認より後のノード",
+  "tables" => "依存先のテーブル", "x" => "ノード", "p" => "前からあるかの場合", "n" => "ノードの名前"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"
 

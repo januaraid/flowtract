@@ -63,6 +63,14 @@ theorem Script.Shown.rest {st st1 st2 : State} {C C1 : Shapes} {x : Timed} {xs :
     (c : Step.Free D W E S A st C x (.ok (st1, C1))) (d : A.Dated C1 st1 (S x.node)) (e : A.Gap W C1 x st1 st2) : Script.Shown D W E S A st2 C1 xs :=
   fun ws y ys st3 hx hr => h (x :: ws) y ys st3 (by rw [hx]; rfl) (.next a b c d e hr)
 
+theorem Went.untouched {M : Meaning} {T : Tables} {st st' : State} {c : Command} (h : Went M T st c st') {n : String} (h1 : n ∉ c.writes) (h2 : n ∉ c.dropped) : st'.lookup n = st.lookup n := by
+  cases h with
+  | wrote => exact zip_untouched h1
+  | same => rfl
+  | dropped h =>
+    subst h
+    rw [List.lookup_cons, beq_eq_false_iff_ne.2 fun h => h2 (List.mem_singleton.2 h)]
+
 /-- **A run in which rows expire passes every check also on the rows as they are.**
 
 題名: 行がどこで消える実行にもエラーが許されないなら、エラーなく終わったどの実行でも、キーの確認は、行を在るとおりに読んでも通る
@@ -73,23 +81,27 @@ theorem Script.Shown.rest {st st1 st2 : State} {C C1 : Shapes} {x : Timed} {xs :
 * `E` — テーブルが在るかどうか
 * `A` — どのテーブルの行が期限で消えうるか
 * `gone` — スクリプトが書いた後に、行が期限で消えうるテーブル
-* `still` — どの文も書かず、消さないテーブル
+* `still` — どの文も書かず、消さないテーブル。その行が期限で消えることは、文ごとの外の内容 `S` に含まれる
 * `ks` — 文の名前
 * `xs` — 読んだ文
 * `st`、`C` — 最初の文の前の状態
 * `st'` — 後の状態 -/
-theorem Script.Free.near {gone still ks : List String} (hD : ∀ w n, CheckGiven (meaning D w n)) (hg : ∀ n, A.age n ≠ .never → n ∈ gone) :
-    ∀ {xs : List Timed} {st st' : State} {C : Shapes}, (∀ x ∈ xs, x.node ∈ ks) → (∀ x ∈ xs, ∀ n ∈ still, n ∉ x.read.writes ∧ n ∉ x.read.dropped) →
+theorem Script.Free.near {gone still ks : List String} (hD : ∀ w n, CheckGiven (meaning D w n)) (hg : ∀ n, A.age n ≠ .never → n ∈ gone ∨ n ∈ still) :
+    ∀ {xs : List Timed} {st st' : State} {C : Shapes}, (∀ x ∈ xs, x.node ∈ ks) → (∀ x ∈ xs, ∀ n ∈ still, n ∉ x.read.writes ∧ n ∉ x.read.dropped) → (∀ n ∈ still, st.lookup n = none) →
       Script.Safe D W E S A st C xs → Script.Shown D W E S A st C xs → Script.Free D W E S A st C xs (st', none) →
       Script.Near (everSeen S ks) gone still st (xs.map fun x => (meaning D (W x.node) x.node, x.read)) st'
-  | [], _, _, _, _, _, _, _, h => by cases h; exact .done
-  | x :: xs, st, st', C, hk, hs, safe, shown, h => by
+  | [], _, _, _, _, _, _, _, _, h => by cases h; exact .done
+  | x :: xs, st, st', C, hk, hs, h0, safe, shown, h => by
     cases h with
     | next a b c d e hr =>
       rename_i st1 C1 st2
-      refine .next (T := S x.node) (st1 := st1) (fun n rows h => ⟨meaning D (W x.node) x.node, x.node, hk x List.mem_cons_self, h⟩) (hs x List.mem_cons_self) ?_ ?_
-        (Script.Free.near hD hg (fun y hy => hk y (List.mem_cons_of_mem _ hy)) (fun y hy => hs y (List.mem_cons_of_mem _ hy)) (safe.rest a b c d e) (shown.rest a b c d e) hr)
-      · cases c with
+      have went : Went (meaning D (W x.node) x.node) (S x.node) st x.read st1 := ?went
+      have out : ∀ n ∈ still, st1.lookup n = none := fun n hn => (went.untouched (hs x List.mem_cons_self n hn).1 (hs x List.mem_cons_self n hn).2).trans (h0 n hn)
+      have fade : Fades gone st1 st2 := ?fade
+      refine .next (T := S x.node) (st1 := st1) (fun n rows h => ⟨meaning D (W x.node) x.node, x.node, hk x List.mem_cons_self, h⟩) (hs x List.mem_cons_self) went fade
+        (Script.Free.near hD hg (fun y hy => hk y (List.mem_cons_of_mem _ hy)) (fun y hy => hs y (List.mem_cons_of_mem _ hy)) (fun n hn => ((fade n).resolve_right fun ⟨_, _, _, _, h, _⟩ => by rw [out n hn] at h; cases h).trans (out n hn)) (safe.rest a b c d e) (shown.rest a b c d e) hr)
+      case went =>
+        cases c with
         | idle _ h => exact step_went h
         | run hc h =>
           split
@@ -106,13 +118,14 @@ theorem Script.Free.near {gone still ks : List String} (hD : ∀ w n, CheckGiven
             cases res with
             | ok rs => exact ⟨rs, h1⟩
             | error e => exact absurd (.stop a b (.fail hc (Command.free_whole h1))) (safe st e)
-      · unfold Wear.Gap at e
+      case fade =>
+        unfold Wear.Gap at e
         split at e
         · exact e ▸ .refl
         · intro n
           rcases e n with h | ⟨f, rows, rows', h1, h2, h3, lost, h4, -⟩
           · exact .inl h
-          · refine .inr ⟨hg n fun h0 => ?_, rows, rows', lost, h2, h3, h4⟩
+          · refine .inr ⟨(hg n fun h0 => ?_).resolve_right fun hn => (by rw [out n hn] at h2; cases h2), rows, rows', lost, h2, h3, h4⟩
             unfold Wear.now at h1
             rw [h2, Option.isSome_some, ite_eq_left rfl, h0] at h1
             obtain ⟨cols, -, h1⟩ := Option.bind_eq_some_iff.1 h1

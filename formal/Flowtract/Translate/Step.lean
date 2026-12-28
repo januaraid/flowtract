@@ -2325,13 +2325,34 @@ def keyFault? (done : List Done) : Option (String × String × String) :=
 def agesIn (done : List Done) (p : String) : Bool :=
   done.any fun d => (d.raw.name == p && d.raw.expires.loses) || d.fading.contains p || d.tables.any fun t => t.table == p && t.expires.loses
 
-/-- What is not proved is told where it applies, not refused: rows of the parent that go by age after a check (`GoogleSql.agedText`).
+/-- 意味: ノード `e` の文が、テーブル `t` を作るか、行を書きうること。 -/
+def Done.writesTo (e : Done) (t : String) : Bool := e.makes t || e.raw.beside.contains t
 
-意味: 在りうる外部キーのうち、指すテーブルの行が期限で消ええて、どれかのノードが両方のテーブルを読むか書くもの。ノードと、前提の文の組。 -/
+/-- **The last word on a key before a reading.** The nodes are given from the reader back to the first one.
+
+意味: 読むノードから前へさかのぼって、テーブル `t` を最後に書いたノードが、どの実行でも、行がキー `k` を守ることを確かめ（`Done.asks`）、そのノードも、その後のどのノードも、キーの指すテーブル `p` を書かないこと。
+`t` を、閉包の外の要素も書くときは「いいえ」。 -/
+def askedLast (t : String) (k : GoogleSql.TableKey) (p : String) : List Done → Bool
+  | [] => false
+  | a :: before => !a.writesTo p && if a.writesTo t then a.asks t k && !a.raw.rewritten.contains t else askedLast t k p before
+
+/-- 意味: パイプラインの読むか作るテーブルに在りうるキーの、テーブルとの組。 -/
+def keysMet (done : List Done) : List (String × GoogleSql.TableKey) :=
+  (done.flatMap (·.raw.known) ++ (done.flatMap fun d => d.leaves.map (·.name)).eraseDups.flatMap fun t => (keysLeft done t).map (t, ·)).eraseDups
+
+/-- 意味: ノード `d` が、テーブル `t` と `p` の両方を、ビューを通すものも含めて、読むか書くこと。 -/
+def Done.nearBoth (done : List Done) (d : Done) (t p : String) : Bool := let near := d.meets done ++ d.leaves.map (·.name); near.contains t && near.contains p
+
+/-- 意味: テーブル `t` と、キー `k` の指すテーブル `p` の両方を読むか書くノードのうち、最後の確認の後に `p` を書いたか、確認が無いために、期限で消えた `p` の行のことを、`askedLast` が覆わない、最初のもの。 -/
+def agedReader? (done : List Done) (t : String) (k : GoogleSql.TableKey) (p : String) : Option Done :=
+  (done.zipIdx.find? fun x => x.1.nearBoth done t p && !askedLast t k p (done.take (x.2 + 1)).reverse).map (·.1)
+
+/-- What is not proved is told where it applies, not refused: rows of the parent that go by age, where the table was written after the last check of the key or by the node that checks it (`GoogleSql.agedText`). For the other
+readings the key was checked against rows that every later scan may still find (`Translate.step_keys_aged`).
+
+意味: 在りうる外部キーのうち、指すテーブルの行が期限で消ええて、両方のテーブルを読むか書くノードのどれかを、`askedLast` が覆わないもの。ノードと、前提の文の組。 -/
 def agedPremises (done : List Done) : List (String × String) :=
-  let keys := done.flatMap (·.raw.known) ++ (done.flatMap fun d => d.leaves.map (·.name)).eraseDups.flatMap fun t => (keysLeft done t).map (t, ·)
-  keys.eraseDups.filterMap fun (t, k) => k.refers.bind fun r => if !agesIn done r.1 then none else
-    (done.find? fun d => let near := d.meets done ++ d.leaves.map (·.name); near.contains t && near.contains r.1).map fun d => (d.raw.name, GoogleSql.agedText t k r.1)
+  (keysMet done).filterMap fun (t, k) => k.refers.bind fun r => if !agesIn done r.1 then none else (agedReader? done t k r.1).map fun d => (d.raw.name, GoogleSql.agedText t k r.1)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). **What the SQL of the pipeline writes is always checked there, and refused where it cannot be** (`GoogleSql.Tree.Scope.unseenRefs`,
@@ -2344,9 +2365,9 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
 * 依存閉包の外の要素が宣言するキーのうち、パイプラインの SQL が作らないテーブルのものと、確かめるもの（`strayKeys`）と、読み切れない文（`unreadKeys`）
 * LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
-* 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと（`agedPremises`） -/
+* 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと。最後の確認の後に指すテーブルを書くノードがあるときなどだけ（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
     let ended := ((d.keys.flatMap fun ks => (ks.map (·.1) ++ d.there).eraseDups.flatMap fun t =>
         let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
@@ -2356,7 +2377,7 @@ def keyPremises (done : List Done) : List (String × String) :=
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keysSure done x.2).map fun x =>
-      (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) ((d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups)) ++ agedPremises done
+      (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) ((d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
 
 /-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
 
