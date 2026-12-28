@@ -658,7 +658,9 @@ def scriptKinds : List String :=
     "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT",
     "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT",
     "RESOLVED_CREATE_FUNCTION_STMT", "RESOLVED_CREATE_INDEX_STMT", "RESOLVED_ALTER_INDEX_STMT", "RESOLVED_DROP_INDEX_STMT",
-    "RESOLVED_CREATE_EXTERNAL_TABLE_STMT", "RESOLVED_CREATE_MODEL_STMT"]
+    "RESOLVED_CREATE_EXTERNAL_TABLE_STMT", "RESOLVED_CREATE_MODEL_STMT",
+    "RESOLVED_ALTER_MODEL_STMT", "RESOLVED_ALTER_SCHEMA_STMT", "RESOLVED_ALTER_MATERIALIZED_VIEW_STMT", "RESOLVED_CREATE_SCHEMA_STMT",
+    "RESOLVED_EXPORT_MODEL_STMT", "RESOLVED_EXPORT_DATA_STMT"]
 
 /-- 意味: スクリプトの文だけで許す構文。問い合わせには現れない。 -/
 def scriptFeatures : List String := ["FEATURE_CREATE_EXTERNAL_TABLE_WITH_PARTITION_COLUMNS"]
@@ -1380,6 +1382,51 @@ inductive RawObject where
   | files (c : RawFiles)
   | model (c : RawModel)
 
+/-- 意味: 設定だけを変えてよい、テーブルでもビューでもないものの種類。モデル、データセット、マテリアライズドビュー。 -/
+inductive AsideKind where
+  | model
+  | schema
+  | cached
+  deriving DecidableEq, Repr
+
+def AsideKind.said : AsideKind → String
+  | .model => "MODEL"
+  | .schema => "SCHEMA"
+  | .cached => "MATERIALIZED VIEW"
+
+/-- The answer for a CREATE SCHEMA: name and options. A default collation is not accepted by the analyzer (`fIdle`). -/
+abbrev RawSchema := (RawNamed × List RawOption) × Option Unit
+
+/-- The answer for an EXPORT MODEL: name, connection, options. -/
+abbrev RawModelExport := List String × Option Kept × List RawOption
+
+/-- The answer for an EXPORT DATA: connection, options, the columns and the query. -/
+abbrev RawDataExport := Option Kept × List RawOption × List (String × Col) × Option Unit × Scan
+
+/-- **A statement that touches no row and no column of a table**, and makes nothing that a query reads: the settings of a model, a dataset or a materialized view, a new
+dataset, and what is written outside the tables.
+
+意味: テーブルの行にも列にも、問い合わせが読むものにも関わらない文を、解析器の答えのまま写したもの。 -/
+inductive RawAside where
+  | alter (kind : AsideKind) (a : RawAlter)
+  | schema (c : RawSchema)
+  | model (c : RawModelExport)
+  | data (c : RawDataExport)
+
+def schemaRule : Rule Msg RawSchema :=
+  oneArm "AnyResolvedCreateSchemaStmtBaseProto" "resolved_create_schema_stmt_node"
+    (message "ResolvedCreateSchemaStmtProto"
+      (fMsg _ "parent" (message "ResolvedCreateSchemaStmtBaseProto" (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule)) **
+        fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto")))
+
+def modelExportRule : Rule Msg RawModelExport :=
+  message "ResolvedExportModelStmtProto" (fTexts _ "model_name_path" ** fMsg? _ "connection_list" keepAll ** fMsgs _ "option_list" optionRule)
+
+def dataExportRule (s : Rule Msg Scan) : Rule Msg RawDataExport :=
+  message "ResolvedExportDataStmtProto"
+    (fMsg? _ "connection_list" keepAll ** fMsgs _ "option_list" optionRule **
+      fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) ** fIdle _ "is_value_table" (.bool false) ** fMsg _ "query" s)
+
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
   | query (s : Stmt)
@@ -1397,6 +1444,7 @@ inductive RawStmt where
   | options (path : List String) (options : List RawOption) (quiet : Option Bool)
   | index (x : RawIndex)
   | unstored (x : RawObject)
+  | aside (x : RawAside)
 
 def rawTag : RawStmt → String
   | .query _ => "resolved_query_stmt_node"
@@ -1411,8 +1459,10 @@ def rawTag : RawStmt → String
   | .access .. => "resolved_grant_or_revoke_stmt_node"
   | .alter .. => "resolved_alter_object_stmt_node"
   | .options .. => "resolved_alter_table_set_options_stmt_node"
-  | .index (.create _) | .unstored _ => "resolved_create_statement_node"
-  | .index (.alter _) => "resolved_alter_object_stmt_node"
+  | .index (.create _) | .unstored _ | .aside (.schema _) => "resolved_create_statement_node"
+  | .index (.alter _) | .aside (.alter ..) => "resolved_alter_object_stmt_node"
+  | .aside (.model _) => "resolved_export_model_stmt_node"
+  | .aside (.data _) => "resolved_export_data_stmt_node"
   | .index (.drop _) => "resolved_drop_index_stmt_node"
 
 /-- A GRANT, or a REVOKE (`true`). -/
@@ -1422,22 +1472,29 @@ def accessRule : Rule Msg (Bool × RawGrant) :=
      arm "resolved_revoke_stmt_node" (message "ResolvedRevokeStmtProto" (fMsg _ "parent" grantRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
     (fun v => if v.1 then "resolved_revoke_stmt_node" else "resolved_grant_stmt_node") (fun _ => [])
 
-/-- An ALTER of a table, of a view (`true`), or of an index. -/
-def alterObject (e : Rule Msg Expr) : Rule Msg ((Bool × RawAlter) ⊕ Kept) :=
+/-- An ALTER of a table, of a view (`true`), of an index, or of something else that has settings only. -/
+def alterObject (e : Rule Msg Expr) : Rule Msg ((Bool × RawAlter) ⊕ Kept ⊕ AsideKind × RawAlter) :=
   choice "AnyResolvedAlterObjectStmtProto"
     [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inl (false, v)) (fun | .inl (false, v) => some v | _ => none) (fun _ => rfl),
      arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inl (true, v)) (fun | .inl (true, v) => some v | _ => none) (fun _ => rfl),
-     arm "resolved_alter_index_stmt_node" alterIndexRule .inr (fun | .inr k => some k | _ => none) (fun _ => rfl)]
-    (fun | .inl (true, _) => "resolved_alter_view_stmt_node" | .inl (false, _) => "resolved_alter_table_stmt_node" | .inr _ => "resolved_alter_index_stmt_node") (fun _ => [])
+     arm "resolved_alter_index_stmt_node" alterIndexRule (fun k => .inr (.inl k)) (fun | .inr (.inl k) => some k | _ => none) (fun _ => rfl),
+     arm "resolved_alter_model_stmt_node" (message "ResolvedAlterModelStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inr (.inr (.model, v)))
+      (fun | .inr (.inr (.model, v)) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_schema_stmt_node" (message "ResolvedAlterSchemaStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inr (.inr (.schema, v)))
+      (fun | .inr (.inr (.schema, v)) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_materialized_view_stmt_node" (message "ResolvedAlterMaterializedViewStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inr (.inr (.cached, v)))
+      (fun | .inr (.inr (.cached, v)) => some v | _ => none) (fun _ => rfl)]
+    (fun | .inl (true, _) => "resolved_alter_view_stmt_node" | .inl (false, _) => "resolved_alter_table_stmt_node" | .inr (.inl _) => "resolved_alter_index_stmt_node" | .inr (.inr (.model, _)) => "resolved_alter_model_stmt_node" | .inr (.inr (.schema, _)) => "resolved_alter_schema_stmt_node" | .inr (.inr (.cached, _)) => "resolved_alter_materialized_view_stmt_node") (fun _ => [])
 
-def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg ((RawTable ⊕ RawObject) ⊕ RawFunction ⊕ Kept) :=
+def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg ((RawTable ⊕ RawObject) ⊕ RawFunction ⊕ Kept ⊕ RawSchema) :=
   choice "AnyResolvedCreateStatementProto"
     [arm "resolved_create_table_stmt_base_node" (createTable e s) (fun | .inl c => .inl (.inl c) | .inr f => .inl (.inr (.files f)))
       (fun | .inl (.inl c) => some (.inl c) | .inl (.inr (.files f)) => some (.inr f) | _ => none) (fun c => by rcases c with c | c <;> rfl),
      arm "resolved_create_model_stmt_node" (modelRule s) (fun m => .inl (.inr (.model m))) (fun | .inl (.inr (.model m)) => some m | _ => none) (fun _ => rfl),
      arm "resolved_create_function_stmt_node" functionRule (fun f => .inr (.inl f)) (fun | .inr (.inl f) => some f | _ => none) (fun _ => rfl),
-     arm "resolved_create_index_stmt_node" createIndexRule (fun k => .inr (.inr k)) (fun | .inr (.inr k) => some k | _ => none) (fun _ => rfl)]
-    (fun | .inl (.inr (.model _)) => "resolved_create_model_stmt_node" | .inl _ => "resolved_create_table_stmt_base_node" | .inr (.inl _) => "resolved_create_function_stmt_node" | .inr (.inr _) => "resolved_create_index_stmt_node") (fun _ => [])
+     arm "resolved_create_index_stmt_node" createIndexRule (fun k => .inr (.inr (.inl k))) (fun | .inr (.inr (.inl k)) => some k | _ => none) (fun _ => rfl),
+     arm "resolved_create_schema_stmt_base_node" schemaRule (fun c => .inr (.inr (.inr c))) (fun | .inr (.inr (.inr c)) => some c | _ => none) (fun _ => rfl)]
+    (fun | .inl (.inr (.model _)) => "resolved_create_model_stmt_node" | .inl _ => "resolved_create_table_stmt_base_node" | .inr (.inl _) => "resolved_create_function_stmt_node" | .inr (.inr (.inl _)) => "resolved_create_index_stmt_node" | .inr (.inr (.inr _)) => "resolved_create_schema_stmt_base_node") (fun _ => [])
 where
   createTable (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFiles) :=
     choice "AnyResolvedCreateTableStmtBaseProto"
@@ -1490,9 +1547,9 @@ where
         (message "ResolvedTruncateStmtProto" (fMsg _ "table_scan" tableRule))
         (fun t => .truncate t) (fun | .truncate t => some t | _ => none) (fun _ => rfl),
       arm "resolved_create_statement_node" (createStatement e s)
-        (fun | .inl (.inl c) => .create c | .inl (.inr o) => .unstored o | .inr (.inl f) => .function f | .inr (.inr k) => .index (.create k))
-        (fun | .create c => some (.inl (.inl c)) | .unstored o => some (.inl (.inr o)) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr k)) | _ => none)
-        (fun c => by rcases c with (c | c) | c | c <;> rfl),
+        (fun | .inl (.inl c) => .create c | .inl (.inr o) => .unstored o | .inr (.inl f) => .function f | .inr (.inr (.inl k)) => .index (.create k) | .inr (.inr (.inr c)) => .aside (.schema c))
+        (fun | .create c => some (.inl (.inl c)) | .unstored o => some (.inl (.inr o)) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr (.inl k))) | .aside (.schema c) => some (.inr (.inr (.inr c))) | _ => none)
+        (fun c => by rcases c with (c | c) | c | c | c <;> rfl),
       arm "resolved_drop_stmt_node"
         (message "ResolvedDropStmtProto"
           (fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
@@ -1507,8 +1564,11 @@ where
         (fun (r, g) => .access r g) (fun | .access r g => some (r, g) | _ => none) (fun _ => rfl),
       arm "resolved_alter_object_stmt_node"
         (alterObject e)
-        (fun | .inl (v, a) => .alter v a | .inr k => .index (.alter k)) (fun | .alter v a => some (.inl (v, a)) | .index (.alter k) => some (.inr k) | _ => none)
-        (fun c => by rcases c with c | c <;> rfl),
+        (fun | .inl (v, a) => .alter v a | .inr (.inl k) => .index (.alter k) | .inr (.inr (k, a)) => .aside (.alter k a))
+        (fun | .alter v a => some (.inl (v, a)) | .index (.alter k) => some (.inr (.inl k)) | .aside (.alter k a) => some (.inr (.inr (k, a))) | _ => none)
+        (fun c => by rcases c with c | c | c <;> rfl),
+      arm "resolved_export_model_stmt_node" modelExportRule (fun c => .aside (.model c)) (fun | .aside (.model c) => some c | _ => none) (fun _ => rfl),
+      arm "resolved_export_data_stmt_node" (dataExportRule s) (fun c => .aside (.data c)) (fun | .aside (.data c) => some c | _ => none) (fun _ => rfl),
       arm "resolved_drop_index_stmt_node" dropIndexRule (fun k => .index (.drop k)) (fun | .index (.drop k) => some k | _ => none) (fun _ => rfl),
       arm "resolved_alter_table_set_options_stmt_node"
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
@@ -3075,6 +3135,47 @@ def RawObject.note : RawObject → String
   | .files c => filesNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS")
   | .model c => modelNote (pathName c.1.2.1)
 
+/-- 意味: `RawAside` の文を短く書いたもの。例: `CREATE SCHEMA IF NOT EXISTS`。 -/
+def RawAside.said : RawAside → String
+  | .alter k _ => "ALTER " ++ k.said
+  | .schema c => if c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS" then "CREATE SCHEMA IF NOT EXISTS" else "CREATE SCHEMA"
+  | .model _ => "EXPORT MODEL"
+  | .data _ => "EXPORT DATA"
+
+/-- 意味: `RawAside` の文についての前提の文。`target` は、文を送るノードの名前。 -/
+def RawAside.note (target : String) : RawAside → String
+  | .alter k (path, a) => passedNote (RawAside.alter k (path, a)).said (pathName path) optionEffect
+  | .schema c => passedNote (RawAside.schema c).said (pathName c.1.1.2.1) datasetEffect
+  | .model c => passedNote (RawAside.model c).said (pathName c.1) exportEffect
+  | .data c => passedNote (RawAside.data c).said target exportEffect
+
+/-- 意味: 文が計算する問い合わせ。書き出すのは、その行だけである。 -/
+def RawAside.queries : RawAside → List Command
+  | .data (_, _, out, _, q) => [.query false ⟨out, q, false⟩]
+  | _ => []
+
+/-- 意味: データセットとモデルなどの文に書かれていてもよい設定。データセットの既定の期限、照合順序、丸め方、過去を読める時間の長さは、後の文の結果を変えるので入らない。 -/
+def RawAside.options : RawAside → List String
+  | .alter .schema _ => describingOptions ++ ["storage_billing_model"]
+  | .alter _ _ => describingOptions
+  | .schema _ => describingOptions ++ ["location", "storage_billing_model"]
+  | .model _ | .data _ => []
+
+/-- 意味: `RawAside` の文を断る理由。 -/
+def RawAside.fault? (s : Scope) (x : RawAside) : Option (String × String) :=
+  let named (os : List RawOption) := (os.find? fun o => !(x.options.contains o.2.1 && o.2.2.1.isConstant)).map fun o => ("the option " ++ o.2.1, acceptedInstead x.options o.2.1)
+  match x with
+  | .alter k (path, actions, _) =>
+    if k ≠ .schema && ((Analyzer.nameParts? (pathName path)).isNone || (s.table? (pathName path)).isSome) then some ("the name " ++ pathName path, "a name project.dataset.name that is not the name of a table here")
+    else actions.findSome? fun
+      | .options os => named os
+      | _ => some ("a change that is no SET OPTIONS", "SET OPTIONS")
+  | .schema ((n, os), _) =>
+    if n.2.2.1 ≠ "CREATE_DEFAULT_SCOPE" then some ("a scope", "a dataset that stays")
+    else if n.2.2.2 ≠ "CREATE_DEFAULT" ∧ n.2.2.2 ≠ "CREATE_IF_NOT_EXISTS" then some ("OR REPLACE", "CREATE SCHEMA IF NOT EXISTS")
+    else named os
+  | .model _ | .data _ => none
+
 /-- 意味: 保存した行を持たないものの種類で、DROP の対象になるもの。 -/
 def rowless : List String := ["MODEL", "EXTERNAL TABLE"]
 
@@ -3092,6 +3193,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .create c => describedNotes place c
   | .index x => [x.note]
   | .unstored x => [x.note]
+  | .aside x => [x.note s.target]
   | .drop object quiet path _ => if rowless.contains object then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
   | _ => []
 
@@ -3173,6 +3275,27 @@ def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
     else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
     else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := { name, files := none } :: s.objects.filter (·.name != name) })
 
+/-- **A statement beside the tables** changes nothing that a query reads. The query of an EXPORT DATA has to succeed, as any other.
+
+意味: `RawAside` の文。残る文は、EXPORT DATA の問い合わせだけである。 -/
+def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
+  match x.fault? s with
+  | some (a, b) => notCovered x.said a b
+  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target] })
+
+/-- 題名: テーブルの行にも列にも関わらない文は、読めれば、前提の文を 1 つ残し、ほかに見えるものを何も変えない。実行する文として残るのは、EXPORT DATA の問い合わせだけである
+
+変数:
+* `s` — 文の前に見えるもの
+* `x` — 読んだ文。例: `CREATE SCHEMA IF NOT EXISTS`
+* `r` — 文を読んだ結果 -/
+theorem asideOf_ok {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s.asideOf x = .ok r) :
+    r = (x.queries, { s with notes := s.notes ++ [x.note s.target] }) := by
+  unfold Scope.asideOf at h
+  split at h
+  · cases h
+  · cases h; rfl
+
 theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {r : List Command × Scope} (h : s.dropObject object name notes = .ok r) :
     ∃ objects, r = ([], { s with notes := s.notes ++ notes, objects }) := by
   unfold Scope.dropObject at h
@@ -3223,6 +3346,7 @@ theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s
 macro "unstored" : tactic => `(tactic| (intro r h; first
   | (with_reducible have k := dropObject_ok h); obtain ⟨_, k⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := filesOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
+  | (with_reducible have k := asideOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := modelOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h))
 
 /-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。`s` は、文の前に見えるもの。 -/
@@ -3434,7 +3558,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .drop object quiet path mode =>
     let name := pathName path
     if rowless.contains object then s.dropObject object name ((RawStmt.drop object quiet path mode).passedNotes s place)
-    else if object ≠ "TABLE" then notCovered "DROP" object "TABLE"
+    else if object ≠ "TABLE" then notCovered "DROP" object ("TABLE, EXTERNAL TABLE or MODEL" ++ groundOf ("DROP " ++ object))
     else if name.toList.contains '.' && (Analyzer.nameParts? name).isNone then
       notCovered "DROP TABLE" ("the name " ++ name ++ ", which does not say the project and the dataset") "a name project.dataset.table, or that of a temporary table"
     else
@@ -3464,6 +3588,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     | some _ => s.passOver x.said (pathName x.table) ((RawStmt.index x).passedNotes s place) "TABLE" false
   | .unstored (.files c) => s.filesOf c
   | .unstored (.model c) => s.modelOf c
+  | .aside x => s.asideOf x
 
 /-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
 theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}

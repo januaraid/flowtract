@@ -1893,6 +1893,7 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     reads := d.reads
     versions := d.versions
     calls := d.calls
+    models := d.models
     source := d.source }
 
 /-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/

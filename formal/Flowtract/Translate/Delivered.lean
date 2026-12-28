@@ -732,6 +732,8 @@ structure CoreNode where
   reads : List String
   versions : List String
   calls : List Callee
+  /-- The models that its statements make (`GoogleSql.Tree.Scope.modelNames`). -/
+  models : List String
   source : GoogleSql.Tree.Stage
 
 /-- 意味: 論理ビューのノードか。 -/

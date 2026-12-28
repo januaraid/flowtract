@@ -65,6 +65,32 @@ def acceptedInstead (accepted : List String) (n : String) : String :=
   ", ".intercalate accepted ++ " (" ++ n ++ ": " ++
     ((settings.find? (·.name == n)).bind (·.later)).getD "what it does to later statements is not known here" ++ ")"
 
+/-! ## Statements that are not read -/
+
+/-- **Why a kind of DDL statement is refused, and what to write instead.** Kinds that are read are not in the list, and of one that is not in it no reason is known here.
+
+意味: スクリプトの文の種類のうち、断るものと、その根拠。 -/
+def statementGrounds : List (String × String) :=
+  let policy := "it changes which rows a later statement finds in the table, and the model has no such change; keep the policies outside the pipeline"
+  let routine := "a routine of this kind stays after the script, and its definition is not read; define it outside the closure and state an external contract for its calls"
+  let whole := "it takes away, or brings back, every table of a dataset at once; name the tables one by one"
+  [ ("CREATE VIEW", "a view that an operation makes is not read yet; make it a node of its own, of the type view"),
+    ("DROP VIEW", "the views of the pipeline are its nodes; what a script takes away is followed for tables alone"),
+    ("CREATE MATERIALIZED VIEW", "a materialized view that an operation makes is not read yet; make it a node of its own"),
+    ("DROP MATERIALIZED VIEW", "the views of the pipeline are its nodes; what a script takes away is followed for tables alone"),
+    ("CREATE ROW ACCESS POLICY", policy), ("DROP ROW ACCESS POLICY", policy), ("DROP ALL ROW ACCESS POLICIES", policy), ("ALTER ALL ROW ACCESS POLICIES", policy),
+    ("CREATE SNAPSHOT TABLE", "a snapshot is not read yet; where a table that can be changed will do, write CREATE TABLE … CLONE"),
+    ("DROP SNAPSHOT TABLE", "whether a later statement reads the snapshot is not followed"),
+    ("CREATE PROCEDURE", routine), ("CREATE TABLE FUNCTION", routine), ("DROP PROCEDURE", routine), ("DROP TABLE FUNCTION", routine), ("DROP FUNCTION", routine),
+    ("DROP SCHEMA", whole), ("UNDROP", whole),
+    ("LOAD DATA", "the rows it writes come from files; read the files through CREATE EXTERNAL TABLE, or load them outside into a declared input table"),
+    ("CREATE EXTERNAL SCHEMA", "the tables of such a dataset come from another catalog; make it outside, and declare the tables that are read"),
+    ("CREATE PROPERTY GRAPH", "graphs and the queries on them are not read"),
+    ("CREATE CONNECTION", "it gives access to a system outside; make the connection outside the pipeline") ]
+
+/-- 意味: 文の種類 `k` を断る根拠を、句点の代わりの記号に続けたもの。根拠が一覧に無ければ空。 -/
+def groundOf (k : String) : String := ((statementGrounds.lookup k).map (": " ++ ·)).getD ""
+
 /-! ## Rights
 
 Which roles may be given: `Flowtract.GoogleSql.Roles`. -/
@@ -84,6 +110,12 @@ approximate. The rows and the columns of the table stay. When the index is fille
 def indexEffect (exact : Bool) : String :=
   if exact then "changes how fast SEARCH finds rows" else
     "asks for vectors of one length without a NULL element in the column, and changes which rows an approximate search such as VECTOR_SEARCH can find"
+
+/-- 意味: データセットを作る文がすること。 -/
+def datasetEffect : String := "makes a dataset, or finds one, and changes no table"
+
+/-- 意味: 書き出す文がすること。 -/
+def exportEffect : String := "writes to a place outside the tables of the pipeline"
 
 /-- 意味: 分割の期限を NULL にする文が変えるもの。 -/
 def clearEffect : String := "takes the expiration of its partitions away"

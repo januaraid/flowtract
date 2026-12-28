@@ -3,6 +3,7 @@ import Flowtract.Translate.Declare
 import Flowtract.Translate.Places
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
+import Flowtract.GoogleSql.Tree.Script.Passed
 
 /-!
 # Flowtract.Translate.Phases — the parts of a step before a statement is read
@@ -282,7 +283,7 @@ def statementKind? (text : String) : Option String :=
 /-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
-  if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
+  if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range" ++ GoogleSql.Tree.groundOf k
   else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
     "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body reads a table; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then

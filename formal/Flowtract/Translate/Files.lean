@@ -60,7 +60,8 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
 
 /-- 題名: 渡された変換で、閉包の操作が作るモデルを使うノードは、作る操作を待つ別のノードであり、同じモデルを作る操作は 1 つだけである
 
-意味: `done` は、変換が読み終えた、閉包のノード。モデルの名前は、同じものを指しうるかどうか（`GoogleSql.mayName`）で比べる。
+意味: `models` は、ノードの文が CREATE MODEL で作るモデルの名前、`calls` は、ノードの文が呼ぶ、契約で述べる相手。モデルの名前は、同じものを指しうるかどうか
+（`GoogleSql.mayName`）で比べる。待つとは、宣言された依存をたどって、その操作に着くことである。
 
 述べていないこと: モデルが何を答えるか。それは、モデルを使う関数の外部契約だけが述べる。
 
@@ -68,16 +69,31 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換 -/
-theorem step_models (h : step sha i = .done format toFile d) : ∃ done : List Done, done.map (·.raw.name) = d.nodes.map (·.name) ∧
-    ∀ a ∈ done, ∀ b ∈ done, ∀ m ∈ a.models,
-      ((∃ c ∈ b.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
-        b.raw.name ≠ a.raw.name ∧ b.raw.name ∈ waiters a.raw.name (done.map fun x => (x.raw.name, x.raw.declaredDeps))) ∧
-      (b.raw.name ≠ a.raw.name → ∀ k ∈ b.models, GoogleSql.mayName k m = false) := by
-  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, hnm, -, ⟨-, hdecl⟩, -⟩ := run_assembled (step_done h)
-  refine ⟨p.done, ?_, fun a ha b hb m hm => modelFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hdecl).2).2 ha hb hm⟩
+* `d` — 渡された変換
+* `a` — モデルを作る操作のノード
+* `b` — 閉包のノード
+* `m` — モデルの名前 -/
+theorem step_models (h : step sha i = .done format toFile d) : ∀ a ∈ d.nodes, ∀ b ∈ d.nodes, ∀ m ∈ a.models,
+    ((∃ c ∈ b.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
+      b.name ≠ a.name ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
+    (b.name ≠ a.name → ∀ k ∈ b.models, GoogleSql.mayName k m = false) := by
+  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, -, -, ⟨-, hdecl⟩, -⟩ := run_assembled (step_done h)
+  have hm := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hdecl).2).2
   subst hd
-  refine List.ext_getElem (by simp [assembled, hlen]) fun k h1 h2 => ?_
-  simp [assembled, coreNode]
+  have hw : ((assembled sha i f p cs).nodes.map fun x => (x.name, x.dependencies)) = p.done.map fun x => (x.raw.name, x.raw.declaredDeps) := by
+    refine List.ext_getElem (by simp [assembled, hlen]) fun k h1 h2 => ?_
+    simp [assembled, coreNode]
+  have of : ∀ n ∈ (assembled sha i f p cs).nodes, ∃ e ∈ p.done, n.name = e.raw.name ∧ n.calls = e.calls ∧ n.models = e.models := by
+    intro n hn
+    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hn
+    have hk' : k < p.done.length := by simp [assembled, hlen] at hk; omega
+    exact ⟨p.done[k], List.getElem_mem _, by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode]⟩
+  intro a ha b hb m hma
+  obtain ⟨x, hx, x1, -, x3⟩ := of a ha
+  obtain ⟨y, hy, y1, y2, y3⟩ := of b hb
+  have key := modelFault_none hm hx hy (x3 ▸ hma)
+  dsimp only at hw ⊢
+  rw [x1, y1, y2, y3, hw]
+  exact key
 
 end Flowtract.Translate

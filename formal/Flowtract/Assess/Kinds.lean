@@ -105,7 +105,7 @@ def Apart.makers : Apart → List String
 意味: テーブルもビューも作らず、行も変えないと分かっている文。`Apart.makers` の文は含まない。 -/
 def tableless : List String :=
   ["QUERY", "ASSERT", "IF", "RAISE", "RETURN", "GRANT", "REVOKE",
-    "DROP EXTERNAL TABLE", "DROP MODEL", "ALTER MODEL", "DROP INDEX", "DROP SEARCH INDEX", "DROP VECTOR INDEX", "DROP AI INDEX",
+    "DROP EXTERNAL TABLE", "DROP MODEL", "ALTER MODEL", "EXPORT MODEL", "EXPORT DATA", "CREATE SCHEMA", "ALTER SCHEMA", "ALTER MATERIALIZED VIEW", "DROP INDEX", "DROP SEARCH INDEX", "DROP VECTOR INDEX", "DROP AI INDEX",
     "ALTER INDEX", "ALTER SEARCH INDEX", "ALTER VECTOR INDEX", "ALTER AI INDEX"]
 
 /-- 意味: 文の種類が `kinds` のすべてである操作が、行を持つテーブルもビューも残さないと分かるなら、作るものの種類。いくつもあれば、`Apart.all` の順で最初のもの。

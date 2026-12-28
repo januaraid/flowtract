@@ -729,6 +729,12 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
     intro x hx
     obtain ⟨_, -, rfl⟩ := List.mem_map.1 hx
     trivial
+  · rename_i x
+    cases asideOf_ok h
+    intro y hy
+    cases x with
+    | data c => cases List.mem_singleton.1 hy; trivial
+    | _ => cases hy
 
 /-- **A table with a limit is never filled by CREATE TABLE AS itself**, which would write the values as the query gives them. It is made empty, and an INSERT, of which
 `commands_applied` speaks, adds the rows.

@@ -187,6 +187,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     · exact passOver_retains
   case h_16 => unstored
   case h_17 => unstored
+  case h_18 => unstored
   case h_9 =>
     dsimp only
     split
@@ -318,6 +319,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     · cases ht
   case h_16 => cases filesOf_ok h; exact List.mem_append_right _ ht
   case h_17 => cases modelOf_ok h; exact List.mem_append_right _ ht
+  case h_18 => cases asideOf_ok h; exact List.mem_append_right _ ht
   all_goals cases ht
 
 theorem optionNotes_some {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : optionNotes gone place kind name actions ≠ [] := by
@@ -390,6 +392,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     · exact (no (by acts) h).elim
   case h_16 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
   case h_17 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
+  case h_18 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
   all_goals
     refine (no ?_ h).elim
     try dsimp only
@@ -638,6 +641,7 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     · exact fun r h => passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
   case h_16 => unstored
   case h_17 => unstored
+  case h_18 => unstored
   case h_9 =>
     dsimp only
     split
@@ -970,6 +974,10 @@ theorem RawObject.note_toConfirm (x : RawObject) : toConfirm x.note = true := by
   obtain ⟨t, h⟩ := key
   rw [h]; exact on_toConfirm t
 
+theorem RawAside.note_toConfirm (target : String) (x : RawAside) : toConfirm (x.note target) = true := by
+  have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
+  cases x <;> (unfold RawAside.note; exact passed _ _ _)
+
 /-- 補助定理: 読み飛ばす文についての前提は、どれも、ノードの名前とともに挙げるものである。 -/
 theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt} : ∀ t ∈ st.silentNotes s place, toConfirm t = true := by
   have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
@@ -1011,6 +1019,8 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
       exact passed ..
     · cases List.mem_singleton.1 ht
       exact RawObject.note_toConfirm _
+    · cases List.mem_singleton.1 ht
+      exact RawAside.note_toConfirm _ _
     · split at ht
       · cases List.mem_singleton.1 ht
         simp only [droppedNote, String.append_assoc]; exact on_toConfirm _
