@@ -73,6 +73,7 @@ import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
 import Flowtract.Words.Parts.TreeParts
+import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
 import Flowtract.Describe
 import Flowtract.Describe.Ja
@@ -167,6 +168,7 @@ import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Report
 import Flowtract.Cli
+import Flowtract.Adapter.SettingsShown
 import Flowtract.Adapter.Json
 import Flowtract.Adapter.Update
 import Flowtract.Adapter
@@ -264,6 +266,8 @@ import Flowtract.Translate.Document
 import Flowtract.Translate.Step
 import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
+import Flowtract.Translate.Called
+import Flowtract.Translate.GoalNodes
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
@@ -277,6 +281,7 @@ import Flowtract.Applicability
 import Flowtract.SelfDescription
 import Flowtract.Help
 import Flowtract.SelfDescription.Parts
+import Flowtract.SelfDescription.Shown
 import Flowtract.Help.Table
 import Flowtract.Setup
 import Flowtract.Provision.Table
@@ -316,6 +321,9 @@ import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Verify.ReportParts
+import Flowtract.Verify.ExpectedSchema
+import Flowtract.Verify.PackageShown
+import Flowtract.Viewer.ColumnsShown
 import Flowtract.Viewer.CounterexampleShown
 import Flowtract.Table
 import Flowtract.Reading.Examples
