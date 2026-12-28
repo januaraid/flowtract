@@ -75,6 +75,7 @@ reading_noun knColumnForm : "分割の列を引数とする関数の形" := Tree
 reading_noun knColumnForms : "分割の列の絞り込みと認められる関数の形の、根拠の付いた一覧" := Tree.columnForms
 reading_noun knColumnCast : "分割の列の絞り込みと認められる型変換の、根拠の付いた規則" := Tree.columnCast
 reading_noun knDateUnits : "日付についての関数が取る単位の一覧" := Tree.dateUnits
+reading_noun knTimeUnits : "TIMESTAMP_TRUNC が取る単位の一覧" := Tree.timeUnits
 reading_noun knSlot : "分割の列を変える関数の、引数 1 つの形" := Tree.Slot
 reading_phrase knSlotFits (t : String) (x : Tree.Slot) (e : Tree.Expr) : "{e}が、型{t}の列についての、引数の形{x}に当たるかどうか" := x.fits t e
 reading_phrase knFormColumn (x : Tree.ColumnForm) (f : Tree.Fn) (as : List Tree.Expr) : "関数{f}の引数{as}での呼び出しが形{x}に当たるときの、その列の識別番号" note "当たらなければ値なし。" := x.column? f as
@@ -94,11 +95,11 @@ reading_phrase knTableOutput (vs : List (String × Option (List String))) (s : T
 reading_phrase knViewColumns (ds : List Translate.Done) : "ノード{ds}のうちのビューの名前と、その列のうち、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものの名前の一覧" := Translate.viewColumns ds
 reading_phrase knEntryColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (es : List (String × Tree.Scan)) : "{ws}に、WITH の問い合わせ{es}の名前と、その列がテーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものかを加えたもの（ビューについての同じこと：{vs}）" := Tree.Scan.entryColumns vs ws es
 reading_phrase knPrunes (e : Tree.Expr) : "条件{e}が、実行の前に決まっている値と比べて絞る列の番号の一覧"
-  note "AND でつないだ条件のうち、1 つの列だけを参照するもの。OR でつないだ条件は、2 つがどちらも同じ列だけについての、決まった形のときに限る。" := e.prunes
-reading_phrase knTriedColumn (b : Bool) (e : Tree.Expr) : "{e}が、疑似列でない DATE の列（疑似列 _PARTITIONTIME も認めるかどうか：{b}）そのものなら、その番号" := e.triedColumn? b
-reading_phrase knArm (e : Tree.Expr) : "{e}が、1 つの列だけについての IS NULL、IS NOT NULL か、実行の前に決まっている値との等号なら、その列の番号" := e.arm?
-reading_noun knSeenAlone : "観察だけによって絞り込みと認める条件の、関数の名前の一覧" := Tree.seenAlone
-reading_phrase knSeenAloneOf (f : Tree.Fn) (as : List Tree.Expr) : "関数{f}を引数{as}で呼ぶ条件が、観察だけによって絞り込みと認める形なら、その列の番号" := Tree.Expr.seenAlone? f as
+  note "AND でつないだ条件のうち、1 つの列だけを参照するもの。OR でつないだ条件は、どの側もが同じ列だけについての条件のときに限る。" := e.prunes
+reading_phrase knOnly (e : Tree.Expr) : "条件{e}が、どの部分でも絞る列の番号の一覧" note "AND か OR でつないだ条件では、そのどれもが絞る列。" := e.restricts
+reading_phrase knComparedColumn (f : Tree.Fn) (as : List Tree.Expr) : "関数{f}を引数{as}で呼ぶ条件が、1 つの列だけについての絞り込みと認める形なら、その列の番号" := Tree.Expr.compared? f as
+reading_noun knAlone : "観察だけによって絞り込みと認める条件の、関数の名前の一覧" := Tree.columnAlone
+reading_phrase knAloneOf (f : Tree.Fn) (as : List Tree.Expr) : "関数{f}を引数{as}で呼ぶ条件が、列そのものの IS NULL、IS NOT NULL、!=、NOT IN なら、その列の番号" := Tree.Expr.columnAlone? f as
 reading_phrase knGuarded (t : String) (c : Option String) (ids : List Tree.ColId) (s : Tree.Scan) :
     "走査{s}の中で、テーブル{t}を読むところが、どれも列{c}を絞っているかどうか（外側の条件が絞っている列の番号：{ids}）" := Tree.Scan.pruned t c ids s
 reading_phrase knStageGuarded (t : String) (c : Option String) (s : Tree.Stage) :
@@ -258,6 +259,7 @@ reading_names Flowtract.Translate.step_warned : rep => "読み取りの報告", 
 reading_names Flowtract.GoogleSql.Tree.Scan.pruned_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", c => "絞られる列"
 reading_names Flowtract.GoogleSql.Tree.OpenRead.under_idle : h => "条件の後の列", a => "条件", r => "条件の前の読み取り", x => "条件の後の読み取り"
 reading_names Flowtract.GoogleSql.Tree.Scan.openReads_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", r => "読み取り", cs => "条件の外の列", c => "テーブルの列の一つ"
+reading_names Flowtract.GoogleSql.Tree.Expr.restricts_every : i => "列の番号", as => "条件の並び"
 reading_names Flowtract.GoogleSql.Tree.Expr.prunes_or : f => "関数", ty => "型", as => "引数", i => "列の番号"
 
 end Flowtract.Words

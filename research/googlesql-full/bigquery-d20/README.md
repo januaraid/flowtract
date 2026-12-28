@@ -18,7 +18,7 @@
 
 ## 分割の式と、絞り込みの残る形（2026-12-28）
 
-[partition-forms.sql](partition-forms.sql) の K、P、I、O、N、C の部、64 の文を 1 回ずつ、架空の表だけで実行した。答えは、文ごとに同じファイルに書いてある。実行したのは、BigQuery の開発環境を扱う別の作業者で、ここには、その報告を書き写した。
+[partition-forms.sql](partition-forms.sql) の K、P、I、O、N、C の部の 64 の文と、その後に Q の部の 53 の文を 1 回ずつ、架空の表だけで実行した。答えは、文ごとに同じファイルに書いてある。実行したのは、BigQuery の開発環境を扱う別の作業者で、ここには、その報告を書き写した。
 
 | 部 | 確かめたこと | 数 | 答え |
 |---|---|---|---|
@@ -28,17 +28,27 @@
 | O | 文書が決めていない条件 | 14 | O1〜O7、O9〜O12 は受け付けた。O8（`IS NOT DISTINCT FROM`）、O13、O14 は断られた |
 | N | 整数の範囲の分割 | 4 | N1〜N3 は受け付けた。N4（列の計算）は断られた |
 | C | テーブルを作る分割の式 | 6 | C1〜C3 は断られた。C4〜C6 は受け付けた |
+| Q | 隣の形（ほかの単位、ほかの型の列、長い `OR` と `NOT IN`、行を変える文） | 53 | Q5（`TIMESTAMP_TRUNC(ts, HOUR, 時間帯)`）と、対照の Q50（`OR` の片側が別の列の条件）は断られた。ほかの 51 は受け付けた |
 
-予想と違ったのは、P27、P28、O8（断られた）と、O12（TIMESTAMP の列の `DATE_TRUNC(ts, DAY)`）、C6（`PARTITION BY DATE_TRUNC(ts, MONTH)`）（受け付けた）である。C6 で作られた表がどう分割されたかは、見ていない。
+予想と違ったのは、P27、P28、O8、Q5（断られた）と、O12（TIMESTAMP の列の `DATE_TRUNC(ts, DAY)`）、C6（`PARTITION BY DATE_TRUNC(ts, MONTH)`）（受け付けた）である。C6 で作られた表がどう分割されたかは、見ていない。
 
 同じ表で、報告にある 31 の形も 1 回ずつ実行した（報告は形だけを書くので、文は残していない）。
 
 - 受け付けた: `EXTRACT(YEAR FROM ts)` の `=` と `>=`、`EXTRACT(YEAR FROM d) =`、`EXTRACT(YEAR FROM dt) =`、`EXTRACT(DATE FROM ts) >=`、`EXTRACT(DATE FROM ts AT TIME ZONE 'UTC') >=`、`DATE(ts, 'Asia/Tokyo') >=`、`FORMAT_TIMESTAMP` の `'%F'` と `'%Y%m%d'` の `>=`、`TIMESTAMP_TRUNC(ts, MONTH, 'Asia/Tokyo') >=`、`DATE_TRUNC(d, MONTH)` の `=` と 2 つの日付の `IN`、`DATE_TRUNC(d, WEEK(TUESDAY)) =`、`DATE_DIFF(d, 日付, MONTH) = 0`、`TIMESTAMP_DIFF(ts, 時刻, HOUR) < 1000`、`TIMESTAMP_TRUNC(ts, ISOWEEK) =`、`DATE_DIFF(CURRENT_DATE(), d, DAY) <= 30`、`DATE_DIFF(d, CURRENT_DATE(), DAY) >= -30`、`CAST(ts AS DATE) >=`
 - 断られた: `EXTRACT(YEAR FROM ts AT TIME ZONE 'UTC') =`、同じ式の `'Asia/Tokyo'` の `>=`、`DATETIME(ts, 'Asia/Tokyo') >=`、`FORMAT_TIMESTAMP` の `'%Y-%m' =`、`'%d/%m/%Y' =`、`'%Y-%m-%d'` と `'Asia/Tokyo'` の `=`、`FORMAT_DATE` の `'%F' >=`、`'%Y-%m' =`、`'%d/%m/%Y' =`、`FORMAT_DATETIME('%F', dt) >=`、`FORMAT('%t', d) >=`、`CAST(d AS STRING) >=`
 
-**Flowtract での扱い。** 「文書が挙げる関数なら、ほかの引数が定数であれば、どれも要求を満たす」という読み方は、P27 と P28 で否定された。関数、列の型、引数の数と順、単位、書式は、受け付けるのを観察したものだけを認める（`formal/Flowtract/GoogleSql/Tree/Pruned.lean` の `columnForms`）。O1〜O7 と O9 は、文書に無いので、試した形だけを、観察だけを根拠に認める（`Expr.seenAlone?`）。DATE の列と、`IS NULL` と `=` については `_PARTITIONTIME` に限り、`OR` は 2 つの条件、`NOT IN` は 1 つの値に限る。入力テーブルの INT64 の列の条件は、宣言が分割のしかたを書けないので、前提を残す。C6 の形は、文書に無いので、断ったままにする。
+**Flowtract での扱い。** 「文書が挙げる関数なら、ほかの引数が定数であれば、どれも要求を満たす」という読み方は、P27 と P28 で否定された。関数、列の型、引数の数と順、単位、書式は、受け付けるのを観察したものだけを認める（`formal/Flowtract/GoogleSql/Tree/Pruned.lean` の `columnForms`）。O と Q の部で受け付けた条件は、文書に無いので、観察だけを根拠に認める。`IS NULL`、`IS NOT NULL`、`!=`、`NOT IN` は、列そのものについてのものに限る（`Expr.columnAlone?`）。`OR` は、どの側も、同じ列だけについての認める条件であるときに限る（`Expr.restricts`）。どの条件の組も試したわけではない。入力テーブルの INT64 の列の条件は、宣言が分割のしかたを書けないので、前提を残す。C6 の形は、文書に無いので、断ったままにする。
 
-**述べていないこと。** 有限回の観測で、証明ではない。Q の部は、**まだ実行していない**。認めていない隣の形（ほかの単位、ほかの型の列、もっと長い `OR` と `NOT IN`）と、認めた条件を、行を変える文に書いたもの（最後の 3 つ。認めているが、`SELECT` でしか試していない）である。
+**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。
+
+| ソース | 条件 | 答え |
+|---|---|---|
+| テーブルを読む問い合わせ | dbt が加える `(c IS NULL OR c IS NOT NULL)` を DATE、TIMESTAMP、DATETIME の列で。TIMESTAMP の列では、`ts >=`、`DATE(ts) >=`、`TIMESTAMP_TRUNC(ts, DAY) >=`、`IS NULL`、`IS NOT NULL`、`=` か `IS NULL` も | どれも受け付けた |
+| 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
+
+dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。
+
+**述べていないこと。** 有限回の観測で、証明ではない。
 
 ## 根拠の見つからなかった規則の観測（2026-12-28）
 

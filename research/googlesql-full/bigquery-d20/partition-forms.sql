@@ -1,8 +1,8 @@
 -- Which partition expressions BigQuery takes, and which conditions satisfy a demanded partition filter: the questions the documentation leaves open, and
 -- the forms Flowtract takes from the documentation alone.
 --
--- `ds` stands for a dataset; the tables and their rows are invented. The parts K, P, I, O, N and C were run on 2026-12-28, one run each: "answer" is
--- what BigQuery did, "expected" what was written before the run. A finite number of answers is an observation and no proof. Part Q IS NOT RUN YET.
+-- `ds` stands for a dataset; the tables and their rows are invented. They were run on 2026-12-28, one run each: "answer" is
+-- what BigQuery did, "expected" what was written before the run. A finite number of answers is an observation and no proof.
 -- "accepted": the statement ran, whatever rows it returned. "refused": it failed; for a query with the error "Cannot query over table ... without a
 -- filter over column(s) ... that can be used for partition elimination".
 -- What Flowtract makes of the answers is in README.md and in formal/Flowtract/GoogleSql/Tree/Pruned.lean.
@@ -165,116 +165,122 @@ CREATE TABLE ds.d20f_c5 PARTITION BY RANGE_BUCKET(n, GENERATE_ARRAY(0, 100)) AS 
 -- C6 DATE_TRUNC of a TIMESTAMP; expected: refused; answer: accepted (NOT AS EXPECTED)
 CREATE TABLE ds.d20f_c6 PARTITION BY DATE_TRUNC(ts, MONTH) AS SELECT TIMESTAMP '2026-12-10 12:00:00+00' AS ts;
 
--- Part Q: NOT RUN YET. Neighbours of the forms above that Flowtract does not recognise because they were not tried (Q50 is a control). The exceptions are
--- the last three, which it does recognise: their conditions were accepted in a SELECT, and here they stand in a statement that changes rows. If one of these is refused, the condition has to go there.
+-- Part Q: neighbours of the forms above, and some of the conditions in statements that change rows (Q51 to Q53)
 CREATE TABLE ds.d20f_src (d DATE, v INT64);
 INSERT INTO ds.d20f_src (d, v) VALUES (DATE '2026-12-10', 1);
--- Q1 TIMESTAMP_TRUNC by WEEK(WEDNESDAY); expected: accepted
+-- Q1 TIMESTAMP_TRUNC by WEEK(WEDNESDAY); expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, WEEK(WEDNESDAY)) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q2 TIMESTAMP_TRUNC by WEEK(THURSDAY); expected: accepted
+-- Q2 TIMESTAMP_TRUNC by WEEK(THURSDAY); expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, WEEK(THURSDAY)) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q3 TIMESTAMP_TRUNC by WEEK(FRIDAY); expected: accepted
+-- Q3 TIMESTAMP_TRUNC by WEEK(FRIDAY); expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, WEEK(FRIDAY)) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q4 TIMESTAMP_TRUNC by WEEK(SATURDAY); expected: accepted
+-- Q4 TIMESTAMP_TRUNC by WEEK(SATURDAY); expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, WEEK(SATURDAY)) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q5 TIMESTAMP_TRUNC by HOUR with a time zone; expected: accepted
+-- Q5 TIMESTAMP_TRUNC by HOUR with a time zone; expected: accepted; answer: refused (NOT AS EXPECTED)
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, HOUR, 'Asia/Tokyo') >= TIMESTAMP '2026-01-01 00:00:00+00';
--- Q6 TIMESTAMP_TRUNC by YEAR with a time zone; expected: accepted
+-- Q6 TIMESTAMP_TRUNC by YEAR with a time zone; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_TRUNC(ts, YEAR, 'Asia/Tokyo') >= TIMESTAMP '2026-01-01 00:00:00+00';
--- Q7 DATE_TRUNC of a TIMESTAMP by HOUR; expected: accepted
+-- Q7 DATE_TRUNC of a TIMESTAMP by HOUR; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE DATE_TRUNC(ts, HOUR) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q8 DATE_TRUNC of a TIMESTAMP by MONTH; expected: accepted
+-- Q8 DATE_TRUNC of a TIMESTAMP by MONTH; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE DATE_TRUNC(ts, MONTH) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q9 DATE_SUB by WEEK; expected: accepted
+-- Q9 DATE_SUB by WEEK; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_SUB(d, INTERVAL 1 WEEK) >= DATE '2025-01-01';
--- Q10 DATE_SUB by QUARTER; expected: accepted
+-- Q10 DATE_SUB by QUARTER; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_SUB(d, INTERVAL 1 QUARTER) >= DATE '2025-01-01';
--- Q11 DATE_SUB by YEAR; expected: accepted
+-- Q11 DATE_SUB by YEAR; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_SUB(d, INTERVAL 1 YEAR) >= DATE '2025-01-01';
--- Q12 DATE_DIFF by WEEK(MONDAY); expected: accepted
+-- Q12 DATE_DIFF by WEEK(MONDAY); expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_DIFF(d, DATE '2026-12-01', WEEK(MONDAY)) >= 0;
--- Q13 DATE_DIFF by ISOWEEK; expected: accepted
+-- Q13 DATE_DIFF by ISOWEEK; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_DIFF(d, DATE '2026-12-01', ISOWEEK) >= 0;
--- Q14 DATE_DIFF by QUARTER; expected: accepted
+-- Q14 DATE_DIFF by QUARTER; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_DIFF(d, DATE '2026-12-01', QUARTER) >= 0;
--- Q15 DATE_DIFF by YEAR; expected: accepted
+-- Q15 DATE_DIFF by YEAR; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_DIFF(d, DATE '2026-12-01', YEAR) >= 0;
--- Q16 DATETIME_DIFF by SECOND; expected: accepted
+-- Q16 DATETIME_DIFF by SECOND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01 00:00:00', SECOND) >= 0;
--- Q17 DATETIME_DIFF by MINUTE; expected: accepted
+-- Q17 DATETIME_DIFF by MINUTE; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01 00:00:00', MINUTE) >= 0;
--- Q18 DATETIME_DIFF by WEEK; expected: accepted
+-- Q18 DATETIME_DIFF by WEEK; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01 00:00:00', WEEK) >= 0;
--- Q19 DATETIME_DIFF by YEAR; expected: accepted
+-- Q19 DATETIME_DIFF by YEAR; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01 00:00:00', YEAR) >= 0;
--- Q20 TIMESTAMP_ADD by SECOND; expected: accepted
+-- Q20 TIMESTAMP_ADD by SECOND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_ADD(ts, INTERVAL 1 SECOND) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q21 TIMESTAMP_ADD by MINUTE; expected: accepted
+-- Q21 TIMESTAMP_ADD by MINUTE; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_ADD(ts, INTERVAL 1 MINUTE) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q22 TIMESTAMP_SUB by SECOND; expected: accepted
+-- Q22 TIMESTAMP_SUB by SECOND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_SUB(ts, INTERVAL 1 SECOND) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q23 TIMESTAMP_SUB by MINUTE; expected: accepted
+-- Q23 TIMESTAMP_SUB by MINUTE; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_SUB(ts, INTERVAL 1 MINUTE) >= TIMESTAMP '2026-12-01 00:00:00+00';
--- Q24 TIMESTAMP_DIFF by MINUTE; expected: accepted
+-- Q24 TIMESTAMP_DIFF by MINUTE; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_DIFF(ts, TIMESTAMP '2026-12-01 00:00:00+00', MINUTE) >= 0;
--- Q25 TIMESTAMP_DIFF by MILLISECOND; expected: accepted
+-- Q25 TIMESTAMP_DIFF by MILLISECOND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_DIFF(ts, TIMESTAMP '2026-12-01 00:00:00+00', MILLISECOND) >= 0;
--- Q26 TIMESTAMP_DIFF by MICROSECOND; expected: accepted
+-- Q26 TIMESTAMP_DIFF by MICROSECOND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_DIFF(ts, TIMESTAMP '2026-12-01 00:00:00+00', MICROSECOND) >= 0;
--- Q27 DATE_DIFF by MONTH with the column second; expected: accepted
+-- Q27 DATE_DIFF by MONTH with the column second; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_DIFF(DATE '2026-12-31', d, MONTH) <= 1;
--- Q28 TIMESTAMP_DIFF by HOUR with the column second; expected: accepted
+-- Q28 TIMESTAMP_DIFF by HOUR with the column second; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE TIMESTAMP_DIFF(TIMESTAMP '2026-12-31 00:00:00+00', ts, HOUR) <= 1000;
--- Q29 DATETIME_DIFF by DAY with the column second; expected: accepted
+-- Q29 DATETIME_DIFF by DAY with the column second; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE DATETIME_DIFF(DATETIME '2026-12-31 00:00:00', dt, DAY) <= 30;
--- Q30 IS NULL on a TIMESTAMP column; expected: accepted
+-- Q30 IS NULL on a TIMESTAMP column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE ts IS NULL;
--- Q31 the condition dbt adds to its MERGE, on a TIMESTAMP column; expected: accepted
+-- Q31 the condition dbt adds to its MERGE, on a TIMESTAMP column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE (ts IS NULL OR ts IS NOT NULL);
--- Q32 != on a TIMESTAMP column; expected: accepted
+-- Q32 != on a TIMESTAMP column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE ts != TIMESTAMP '2026-12-01 00:00:00+00';
--- Q33 OR of two equalities on a TIMESTAMP column; expected: accepted
+-- Q33 OR of two equalities on a TIMESTAMP column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_ts WHERE ts = TIMESTAMP '2026-12-01 00:00:00+00' OR ts = TIMESTAMP '2026-12-02 00:00:00+00';
--- Q34 IS NULL on a DATETIME column; expected: accepted
+-- Q34 IS NULL on a DATETIME column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE dt IS NULL;
--- Q35 the condition dbt adds to its MERGE, on a DATETIME column; expected: accepted
+-- Q35 the condition dbt adds to its MERGE, on a DATETIME column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE (dt IS NULL OR dt IS NOT NULL);
--- Q36 != on a DATETIME column; expected: accepted
+-- Q36 != on a DATETIME column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE dt != DATETIME '2026-12-01 00:00:00';
--- Q37 OR of two equalities on a DATETIME column; expected: accepted
+-- Q37 OR of two equalities on a DATETIME column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_dt WHERE dt = DATETIME '2026-12-01 00:00:00' OR dt = DATETIME '2026-12-02 00:00:00';
--- Q38 IS NULL on a INT64 column; expected: accepted
+-- Q38 IS NULL on a INT64 column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_n WHERE n IS NULL;
--- Q39 the condition dbt adds to its MERGE, on a INT64 column; expected: accepted
+-- Q39 the condition dbt adds to its MERGE, on a INT64 column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_n WHERE (n IS NULL OR n IS NOT NULL);
--- Q40 != on a INT64 column; expected: accepted
+-- Q40 != on a INT64 column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_n WHERE n != 7;
--- Q41 OR of two equalities on a INT64 column; expected: accepted
+-- Q41 OR of two equalities on a INT64 column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_n WHERE n = 7 OR n = 8;
--- Q42 IS NOT NULL on the pseudo column; expected: accepted
+-- Q42 IS NOT NULL on the pseudo column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_in WHERE _PARTITIONTIME IS NOT NULL;
--- Q43 IS NULL on the other pseudo column; expected: accepted
+-- Q43 IS NULL on the other pseudo column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_in WHERE _PARTITIONDATE IS NULL;
--- Q44 NOT IN with two values; expected: accepted
+-- Q44 NOT IN with two values; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE d NOT IN (DATE '2026-12-11', DATE '2026-12-12');
--- Q45 OR of three equalities; expected: accepted
+-- Q45 OR of three equalities; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE d = DATE '2026-12-10' OR d = DATE '2026-12-11' OR d = DATE '2026-12-12';
--- Q46 OR of two ranges; expected: accepted
+-- Q46 OR of two ranges; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE d < DATE '2026-11-01' OR d >= DATE '2026-12-01';
--- Q47 OR of a range and IS NULL; expected: accepted
+-- Q47 OR of a range and IS NULL; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE d >= DATE '2026-12-01' OR d IS NULL;
--- Q48 OR of two ranges, each joined by AND; expected: accepted
+-- Q48 OR of two ranges, each joined by AND; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE (d >= DATE '2026-11-01' AND d < DATE '2026-11-08') OR (d >= DATE '2026-12-01' AND d < DATE '2026-12-11');
--- Q49 OR of two functions of the column; expected: accepted
+-- Q49 OR of two functions of the column; expected: accepted; answer: accepted
 SELECT v FROM ds.d20f_d WHERE DATE_TRUNC(d, MONTH) = DATE '2026-11-01' OR DATE_TRUNC(d, MONTH) = DATE '2026-12-01';
--- Q50 a control: OR with a condition on another column; expected: refused
+-- Q50 a control: OR with a condition on another column; expected: refused; answer: refused
 SELECT v FROM ds.d20f_d WHERE d = DATE '2026-12-10' OR v = 1;
--- Q51 the condition of dbt in ON of a MERGE that updates and inserts, as dbt writes it; expected: accepted
+-- Q51 the condition of dbt in ON of a MERGE that updates and inserts, as dbt writes it; expected: accepted; answer: accepted
 MERGE INTO ds.d20f_d t USING (SELECT d, v FROM ds.d20f_src) s ON (t.d IS NULL OR t.d IS NOT NULL) AND s.v = t.v WHEN MATCHED THEN UPDATE SET d = s.d WHEN NOT MATCHED THEN INSERT (d, v) VALUES (d, v);
--- Q52 IS NOT NULL as the condition of a DELETE; expected: accepted
+-- Q52 IS NOT NULL as the condition of a DELETE; expected: accepted; answer: accepted
 DELETE FROM ds.d20f_d WHERE d IS NOT NULL AND v = 99;
--- Q53 != as the condition of an UPDATE; expected: accepted
+-- Q53 != as the condition of an UPDATE; expected: accepted; answer: accepted
 UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
+
+-- Part M: the source of a MERGE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. Every condition was joined by AND with s.v = t.v.
+--   source (SELECT ... FROM a table): accepted with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP and a DATETIME column, and on a TIMESTAMP column with ts >= a constant,
+--     DATE(ts) >=, TIMESTAMP_TRUNC(ts, DAY) >=, ts IS NULL, ts IS NOT NULL, ts = a constant OR ts IS NULL.
+--   source (SELECT DATE '...' d, 1 v), a row of constants: refused with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP, a DATETIME and an INT64 column and on _PARTITIONTIME.
+--     Other conditions were not tried with such a source.
+--   accepted: DELETE with (c IS NULL OR c IS NOT NULL) on a TIMESTAMP and a DATETIME column, UPDATE with it on a TIMESTAMP column.
 
 -- Cleanup
 DROP TABLE ds.d20f_d;
