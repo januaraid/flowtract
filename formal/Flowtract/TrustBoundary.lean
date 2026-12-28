@@ -80,8 +80,10 @@ External obligations (not established by Lean):
                            behaviour the contract permits, and a result that rests on a contract is
                            reported with it. The contract itself is confirmed outside. A contract covers
                            the calls of the declared function and no other construct.
-* Capacity of the engine: that the counts and lengths the queries compute fit the types BigQuery gives
-                           them (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
+* Capacity of the engine: that the counts, row numbers and lengths fit INT64 wherever the engine may evaluate them in the run: in every
+                           permitted order, also on rows that a condition or a join drops, and for every permitted answer of an
+                           external call (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a
+                           goal; that the two are about the same sizes is `Verify.fits_iff_listed`).
                            Flowtract adds these premises itself, only for operations the closure uses, and
                            lists them. It adds none about the values of the data.
 * Moment of the run      : that every statement that uses the current date or time, and the one that makes the target, begins from

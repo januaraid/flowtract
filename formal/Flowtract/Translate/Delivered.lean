@@ -1163,11 +1163,11 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
   | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
-/-- 意味: 生成する前提の、大きさの種類。 -/
-def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target
+/-- 意味: 生成する前提の、大きさの種類。証明の対象になる形式モデル（`goal`）が測るもので、前提を挙げる所と、証明の対象とが、同じ計画から求める。 -/
+def sizes (d : Delivered) : List SizeKind := d.goal.stages.sizes d.target
 
 /-- 意味: 閉包が論理ビューだけからなること。対象のビューの問い合わせが、大きさを測る。 -/
-def onlyViews (d : Delivered) : Bool := d.stages.states.isEmpty && (d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
+def onlyViews (d : Delivered) : Bool := d.goal.stages.states.isEmpty && (d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
 
 theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMap (·.2) = Stages.sizes.go vs es
   | [], _ => rfl
@@ -1179,15 +1179,15 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
 /-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
 def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
-    if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
+    if d.onlyViews then [d.target] else ((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1))
 
 /-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
-def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
+def clockNodes (d : Delivered) : List String := ((d.goal.stages.clocked d.target).map (·.1)).eraseDups
 
 /-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
 def premisesBy (d : Delivered) : List (SizeKind × List String) :=
-  let kinds := Stages.nodeKinds [] d.stages
-  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+  let kinds := Stages.nodeKinds [] d.goal.stages
+  (d.goal.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
 
 theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
     ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
@@ -1213,14 +1213,14 @@ theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Cor
   unfold premises premisesBy sizes
   rw [Stages.sizes_eq_by]
   dsimp only
-  simp only [measured_kinds _ d.stages .nil]
+  simp only [measured_kinds _ d.goal.stages .nil]
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
-theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.stages.sizes d.target := by
+theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.goal.stages.sizes d.target := by
   simp [premises, sizes, Function.comp_def]
 
 /-- 題名: 生成したどの前提にも、もとになったノードがある
@@ -1235,17 +1235,17 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
   split
   · simp
   · rename_i h
-    have hk : k ∈ Stages.sizes.go [] d.stages := by
+    have hk : k ∈ Stages.sizes.go [] d.goal.stages := by
       unfold sizes Stages.sizes at hk
       split at hk
       · rename_i hs
-        have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
+        have hv : ((d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
         exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
       · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
-    have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=
+    have : x.1 ∈ ((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) :=
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
     exact List.ne_nil_of_mem this
 

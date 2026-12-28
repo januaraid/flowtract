@@ -53,7 +53,8 @@ measured size fits into INT64; as a premise on world and input it says that ther
 
 意味: 実行環境の容量についての前提。閉包の問い合わせが測る大きさ（行数、行番号、長さ）が、どれも INT64 に収まる実行があること。
 証明の対象になるのは、そのような実行である。エンジンの選び方によらずどの実行についても言えるには、
-どの実行でも収まることが要り（`Closure.established` と `verified_run` の仮定）、外部で確かめるのはそのことである。桁あふれや 0 除算が起こらないことは、ここに含まれない。 -/
+どの実行でも収まることが要り（`Closure.established` と `verified_run` の仮定）、外部で確かめるのはそのことである。報告の文（`Translate.sizeAsk`）も、
+許されたどの順で計算しても、条件や結合が落とす行の上でも、外部の処理のどの答えについても、と述べる（`fits_iff_listed`、`size_named`）。桁あふれや 0 除算が起こらないことは、ここに含まれない。 -/
 def Program.environmentPremise (P : Program) : Premise where
   origin := .environment
   tables := (P.inputs ++ P.states).map (·.table)

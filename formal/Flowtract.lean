@@ -374,6 +374,7 @@ import Flowtract.Verify.Asks
 import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
+import Flowtract.Verify.SizePremises
 import Flowtract.Verify.ReadingJa
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
