@@ -27,6 +27,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
   basis `statedType`, a new value `sqlAndStatedTypes` of `columnsFrom`, and the feature `examined with columns that rest on a function without an external contract` on every node that reads such a table.
+  The same holds for calls inside scripts (operations, statements around a query, updates) and for temporary JavaScript functions: the rest of the script is read with a contract on trial that promises nothing.
+  Calls are compared with the argument types that the statement writes, except for `ANY TYPE`; a call that does not fit is listed as a rejected statement, because no contract can mend it.
   A call with `SAFE.` before a function that needs a contract, or that is written in SQL, is listed as an obstacle of its own also where the node sends the statement that makes the function: no contract solves it.
   A function in SQL whose body Flowtract reads is no longer listed as needing a contract when something else in the node is refused.
 - **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.

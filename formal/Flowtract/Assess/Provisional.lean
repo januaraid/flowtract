@@ -14,7 +14,7 @@ beside what `translate` declares. There are two kinds of declarations:
 * **with a guess**, where no such statement is seen or it writes no type: a scalar or an aggregate function with a result type that is tried out. What
   depends on that type is not known, and the output columns are not passed on.
 
-In both cases the arguments are not checked: any type is accepted. For a table function the number of the arguments and the places of the tables are those of the statement.
+With a guess the arguments are not checked: any type is accepted. In the other case their number and types are those the statement writes, and only what it writes as `ANY TYPE` accepts every type.
 
 Neither is ever a ground for "within the range". The diagnosis of such a query is never that of a
 converted one, the requests have identifiers of their own, and the verdict of a target is the
@@ -32,12 +32,12 @@ def group : String := "flowtract_provisional"
 /-- 意味: 宣言する関数の結果。
 
 * `guess` — 型の仮定。例: `INT64`
-* `value` — 関数を作る文の書いた型
-* `rows` — 表関数を作る文の書いた列と、引数のそれぞれが表かどうか -/
+* `value` — 関数を作る文の書いた、結果の型と、引数のそれぞれの型
+* `rows` — 表関数を作る文の書いた、結果の列と、引数のそれぞれの型か、表の列 -/
 inductive Outcome where
   | guess (type : String)
-  | value (t : GoogleSql.Core.SqlType)
-  | rows (tables : List Bool) (cols : List (String × GoogleSql.Core.SqlType))
+  | value (params : List Translate.WrittenType) (t : GoogleSql.Core.SqlType)
+  | rows (params : List Translate.WrittenType) (cols : List (String × GoogleSql.Core.SqlType))
   deriving DecidableEq
 
 /-- 意味: 結果が、仮定ではなく、関数を作る文の書いたものであること。 -/
@@ -110,9 +110,46 @@ def declare (made : Option (Bool × Bool × Translate.WrittenTypes)) (table : Bo
   | some (aggregate, isTable, w) =>
     if isTable != table then guess false else
     match w.returns with
-    | some (.type t) => if table then none else some ⟨path, aggregate, .value t⟩
-    | some (.table cols) => if table && !cols.isEmpty then some ⟨path, false, .rows (w.params.map fun p => p.2 matches .table _) cols⟩ else guess false
+    | some (.type t) => if table then none else some ⟨path, aggregate, .value (w.params.map (·.2)) t⟩
+    | some (.table cols) => if table && !cols.isEmpty then some ⟨path, false, .rows (w.params.map (·.2)) cols⟩ else guess false
     | _ => guess aggregate
+
+/-! ## Contracts on trial
+
+A script is read statement by statement, and what one statement makes decides what the next one means. So the rest of a script is looked at by the conversion itself, with a contract that states what
+the statement that makes the function writes, and promises nothing. Any contract the author can declare has the same types (`Translate.TypesStated`). -/
+
+/-- 意味: 関数 `fn` を作る文の書いたこと `x`（`agreed`）から、診断のためだけに作る契約。何も約束せず、失敗も許す。型を書いていない引数か結果（`ANY TYPE` を含む）があるか、表でない引数の後に表があれば、契約が決まらないので「なし」。 -/
+def contractOf (fn : String) (x : Bool × Bool × Translate.WrittenTypes) : Option Translate.ContractDecl :=
+  let (aggregate, isTable, w) := x
+  let type : Translate.WrittenType → Option GoogleSql.Core.SqlType := fun | .type t => some t | _ => none
+  let table : Translate.WrittenType → Bool := fun | .table _ => true | _ => false
+  let made (form : GoogleSql.Core.Form) (consts : List GoogleSql.Core.SqlType) (inputs : List String) : Translate.ContractDecl :=
+    { index := 0, callee := { fn }, form, consts, inputs, rows := {}, same := none, digest := "" }
+  match isTable, w.returns with
+  | false, some (.type r) => (w.params.mapM (type ·.2)).map fun ps => made (if aggregate then .aggregate ps r else .scalar ps r) [] []
+  | true, some (.table (c :: cols)) =>
+    if ((w.params.map (table ·.2)).dropWhile id).any id then none else
+    (w.values.mapM (type ·.2)).map fun vs =>
+      made (match w.tables.map (·.map (·.2)) with | [is] => .table is (c :: cols) | iss => .tables iss (c :: cols)) vs (w.tables.flatten.map (·.1))
+  | _, _ => none
+
+/-- 意味: 契約の相手が `fn` と `variant` である JavaScript の一時的な関数を作る文の答え `m` から、同じように作る契約。 -/
+def contractOfCode (fn variant : String) (m : Msg) : Option Translate.ContractDecl := do
+  let f ← Walk.firstOf "googlesql.ResolvedCreateFunctionStmtProto" m
+  let ts ← ((GoogleSql.Tree.oneMsg f "signature").bind GoogleSql.Tree.parameterTypes?).bind (·.mapM GoogleSql.Tree.Ty.sql?)
+  let r ← ((GoogleSql.Tree.oneMsg f "return_type").bind (GoogleSql.Tree.ty.parse · |>.toOption)).bind GoogleSql.Tree.Ty.sql?
+  some { index := 0, callee := { fn, variant }, form := .scalar ts r, consts := [], rows := {}, same := none, digest := "" }
+
+/-- 意味: 試す契約 `cs` に `c` を加えたもの。同じ相手の契約がもうあれば「なし」。`own` は、プロジェクトの契約。加えると、契約の並びを宣言できない理由（`Translate.refusals`）が生じるなら「なし」。 -/
+def withTrial (own cs : List Translate.ContractDecl) (c : Translate.ContractDecl) : Option (List Translate.ContractDecl) :=
+  let faults (l : List Translate.ContractDecl) : Nat := (Translate.refusals (l.filter (!·.made))).length
+  if (own ++ cs).any (·.callee == c.callee) then none else
+  let cs' := cs ++ [{ c with index := own.length + cs.length }]
+  if faults own < faults (own ++ cs') then none else some cs'
+
+/-- 意味: `k` 回目の試みの要求の名前に付ける、初めの部分。ほかの要求の名前と区別する。 -/
+def trialMark (k : Nat) : String := "trial:" ++ toString k ++ ":"
 
 /-- 意味: 説明の文から、宣言の名前に付けた `group` を除いたもの。解析器の説明は、名前を大文字で書くことがある。 -/
 def plainText (s : String) : String :=
@@ -121,7 +158,7 @@ def plainText (s : String) : String :=
 /-- 意味: 宣言を加えた解析を解析器が断ったときの説明。断りが、宣言した関数の名前を挙げるなら、宣言のしかたによる断りかもしれないと添える。 -/
 def rejectedText (s : String) : String :=
   let t := plainText s
-  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, with arguments of any type, and only an aggregate function with OVER; the rejection can come from that declaration and not from the SQL.)"
+  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, and an argument written as ANY TYPE takes every type. Compare the call with that statement: either can be wrong.)"
 
 /-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
 
@@ -139,14 +176,26 @@ private def argument (kind : String) (type : List (String × List Val)) (options
   .msg (.mk "googlesql.FunctionArgumentTypeProto"
     ([("kind", [.enum kind])] ++ type ++ options ++ [("num_occurrences", [.int n])]))
 
-/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、どの型でも、いくつでもよい。集計関数は、`OVER` と、引数の中の `ORDER BY` などを付けて呼んでもよい。
+/-- 意味: 関数を作る文が型 `w` を書いた引数の、解析器への書き方。`ANY TYPE` は、どの型でもよい。表は、書かれた列を持てばよく、ほかの列があってもよい。 -/
+def writtenArgument : Translate.WrittenType → Msg
+  | .type t => Translate.argMsg "ARG_KIND_EXPR_FIXED" "REQUIRED" (some t) []
+  | .any => Translate.argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none []
+  | .table cols => .mk "googlesql.FunctionArgumentTypeProto"
+    [("kind", [.enum "ARG_KIND_RELATION"]), ("num_occurrences", [.int (-1)]),
+      ("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" [("cardinality", [.enum "REQUIRED"]),
+        ("relation_input_schema", [.msg (.mk "googlesql.TVFRelationProto" [("column", Translate.columnMsgs "googlesql.TVFRelationColumnProto" cols), ("is_value_table", [.bool false])])]),
+        ("extra_relation_input_columns_allowed", [.bool true])])])]
+
+/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、作る文が型を書いていれば（`params`）その型と数で、分からなければ、どの型でも、いくつでもよい。集計関数は、`OVER` と、引数の中の `ORDER BY` などを付けて呼んでもよい。
 それが対応範囲にあるかは、変換が決める。BigQuery がその呼び出しを受け付けるかは、分からない。 -/
-def functionProto (name : String) (aggregate : Bool) (type : Msg) : Msg :=
+def functionProto (name : String) (aggregate : Bool) (params : Option (List Translate.WrittenType)) (type : Msg) : Msg :=
   .mk "googlesql.FunctionProto"
     ([("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum (if aggregate then "AGGREGATE" else "SCALAR")]),
      ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
-       [("argument", [argument "ARG_KIND_EXPR_ARBITRARY" []
-          [("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" [("cardinality", [.enum "REPEATED"])])])] (-1)]),
+       [("argument", match params with
+          | some ps => ps.map (.msg ∘ writtenArgument)
+          | none => [argument "ARG_KIND_EXPR_ARBITRARY" []
+            [("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" [("cardinality", [.enum "REPEATED"])])])] (-1)]),
         ("return_type", [argument "ARG_KIND_EXPR_FIXED"
           [("type", [.msg type])] [] 1]),
         ("context_id", [.int 1])])])] ++
@@ -154,23 +203,23 @@ def functionProto (name : String) (aggregate : Bool) (type : Msg) : Msg :=
         ([("supports_over_clause", [.bool true]), ("window_ordering_support", [.enum "ORDER_OPTIONAL"])] ++
           ["supports_window_framing", "supports_order_by", "supports_limit", "supports_null_handling_modifier", "supports_having_modifier"].map (·, [.bool true])))])] else [])
 
-/-- 意味: 表関数の宣言の、解析器への書き方。表の引数は、どの列の表でもよく、ほかの引数は、どの型でもよい。結果の列は `cols`。 -/
-def tableProto (name : String) (tables : List Bool) (cols : List (String × GoogleSql.Core.SqlType)) : Msg :=
+/-- 意味: 表関数の宣言の、解析器への書き方。引数は、作る文の書いた型のもの（`writtenArgument`）。結果の列は `cols`。 -/
+def tableProto (name : String) (params : List Translate.WrittenType) (cols : List (String × GoogleSql.Core.SqlType)) : Msg :=
   let relation (options : List (String × List Val)) : Msg := .mk "googlesql.FunctionArgumentTypeProto"
     [("kind", [.enum "ARG_KIND_RELATION"]), ("num_occurrences", [.int (-1)]),
       ("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" ([("cardinality", [.enum "REQUIRED"])] ++ options))])]
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str name]), ("type", [.enum "BASIS_TVF"]),
      ("signatures", [.msg (Translate.signatureMsg
-       (tables.map fun t => if t then relation [("extra_relation_input_columns_allowed", [.bool true])] else Translate.argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none [])
+       (params.map writtenArgument)
        (relation [("relation_input_schema", [.msg (.mk "googlesql.TVFRelationProto"
          [("column", Translate.columnMsgs "googlesql.TVFRelationColumnProto" cols), ("is_value_table", [.bool false])])])]) 1)])]
 
 /-- 意味: 宣言を置く、カタログの項目と、その書き方。 -/
 def Declared.entry (d : Declared) (name : String) : String × Msg := match d.result with
-  | .guess r => ("custom_function", functionProto name d.aggregate (GoogleSql.Analyzer.simpleType ("TYPE_" ++ r)))
-  | .value t => ("custom_function", functionProto name d.aggregate (Translate.typeMsg t))
-  | .rows tables cols => ("custom_tvf", tableProto name tables cols)
+  | .guess r => ("custom_function", functionProto name d.aggregate none (GoogleSql.Analyzer.simpleType ("TYPE_" ++ r)))
+  | .value ps t => ("custom_function", functionProto name d.aggregate (some ps) (Translate.typeMsg t))
+  | .rows ps cols => ("custom_tvf", tableProto name ps cols)
 
 private def set (m : Msg) (field : String) (vs : List Val) : Msg :=
   .mk m.type (if (m.get? field).isSome then m.fields.map fun f => if f.1 == field then (field, vs) else f
@@ -271,7 +320,7 @@ def calls (ds : List Declared) (sql : String) (m : Msg) : List Call :=
         { path := d.path, settled := all.length == 1 || allStated ds, known := d.result.stated
           result := match d.result with
             | .guess r => r
-            | .value t => t.text
+            | .value _ t => t.text
             | .rows .. => "a table"
           written := (GoogleSql.Tree.placeOf c).bind (GoogleSql.Tree.textAt sql)
           arguments := ((c.get? "argument_list").getD []).filterMap fun
