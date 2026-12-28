@@ -261,7 +261,7 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
 
 theorem startOf_congr (hm : SameMoved tables moved moved') (n : Adapter.RawNode) : startOf n moved tables = startOf n moved' tables := by
   unfold startOf
-  rw [startNames_congr hm, show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
+  rw [startNames_congr hm]
 
 theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :

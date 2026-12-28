@@ -108,7 +108,8 @@ theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx 
   split at h3
   · cases h3
   rw [Option.bind_some, List.any_eq_true.2 ⟨e, he, hm⟩] at h3
-  have h4 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (by simpa using h3)) d hd
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff] at h3
+  have h4 := List.find?_eq_none.1 h3 d hd
   simpa [h1, h2] using h4
 
 /-- 題名: 実行の前から在りうるテーブルに、文が残すどのキーも、最初の文の前から在りうるものとして数えてあるか、ノードのどの文も行を読まないテーブルのもので、どの実行も最後に確かめる

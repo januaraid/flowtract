@@ -68,10 +68,10 @@ theorem Trail.head {env : GoogleSql.Tree.Env} {z : ReadItem} {zs : List ReadItem
 theorem Items.trail {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') :
     ∃ zs, Trail t.env s zs s' ∧ cs = zs.flatMap (·.does.1) ∧ ∀ z, ItemIn t j k s its z ↔ z ∈ zs := by
   induction h with
-  | nil => exact ⟨[], .nil, rfl, fun z => ⟨fun h => by cases h, fun h => by cases h⟩⟩
-  | @cons k s it its r m x cs s' h1 h2 h3 _ ih =>
+  | nil => exact ⟨[], .nil, rfl, fun z => ⟨(nomatch ·), (nomatch ·)⟩⟩
+  | @cons k s it its r m cs1 s1 cs s' h1 h2 h3 _ ih =>
     obtain ⟨zs, a, rfl, b⟩ := ih
-    refine ⟨⟨s, it, t.view it m, x⟩ :: zs, .item (Desk.reads_ok h3) a, rfl, fun z => ⟨fun h => ?_, fun h => ?_⟩⟩
+    refine ⟨⟨s, it, t.view it m, (cs1, s1)⟩ :: zs, Trail.item (z := ⟨s, it, t.view it m, (cs1, s1)⟩) (Desk.reads_ok h3) a, rfl, fun z => ⟨fun h => ?_, fun h => ?_⟩⟩
     · cases h with
       | here a1 a2 a3 =>
         cases h1.symm.trans a1
@@ -90,7 +90,7 @@ theorem Items.trail {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t 
 theorem Jobs.trail {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') :
     ∃ zs, Trail t.env s zs s' ∧ cs = zs.flatMap (·.does.1) ∧ ∀ z, JobIn t j s texts z ↔ z ∈ zs := by
   induction h with
-  | nil => exact ⟨[], .nil, rfl, fun z => ⟨fun h => by cases h, fun h => by cases h⟩⟩
+  | nil => exact ⟨[], .nil, rfl, fun z => ⟨(nomatch ·), (nomatch ·)⟩⟩
   | cons h1 h2 h3 h4 _ ih =>
     obtain ⟨xs, a, rfl, b⟩ := h4.trail
     obtain ⟨ys, a', rfl, b'⟩ := ih
@@ -118,12 +118,12 @@ theorem Trail.keeps {env : GoogleSql.Tree.Env} {s s' : Scope} {zs : List ReadIte
   | job _ ih => exact (KeepsKeys.nil.nextJob).trans ih
 
 /-- 意味: 文 `zs` を読んだ所 `s` で、在るキーがどれも `keysOf` に挙がり、事実に名前の挙がるキーは、どれも、読んだ文のどれかが加えうるものであること。 -/
-structure Follows (env : GoogleSql.Tree.Env) (first : String → TableKey → Prop) (zs : List ReadItem) (s : Scope) : Prop where
+structure Tracks (env : GoogleSql.Tree.Env) (first : String → TableKey → Prop) (zs : List ReadItem) (s : Scope) : Prop where
   found : ∀ t k, Standing env first zs t k → k ∈ keysOf s.known true t [] [] s.keys
   named : ∀ u n cs, (u, GoogleSql.Tree.KeyFact.key n (some cs)) ∈ s.keys → ∃ y ∈ zs, ∃ r, y.Writes env r ∧ r.Names n
 
-theorem Follows.item {env : GoogleSql.Tree.Env} {first : String → TableKey → Prop} {zs : List ReadItem} {z : ReadItem} (h : Follows env first zs z.before) (hz : z.item.read env z.before z.answer = .ok z.does) :
-    Follows env first (z :: zs) z.does.2 := by
+theorem Tracks.item {env : GoogleSql.Tree.Env} {first : String → TableKey → Prop} {zs : List ReadItem} {z : ReadItem} (h : Tracks env first zs z.before) (hz : z.item.read env z.before z.answer = .ok z.does) :
+    Tracks env first (z :: zs) z.does.2 := by
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.item_keysLeft hz
   have hk := GoogleSql.Tree.item_knows hz
   constructor
@@ -162,7 +162,7 @@ theorem Follows.item {env : GoogleSql.Tree.Env} {first : String → TableKey →
       exact old hm
 
 theorem Trail.follows {env : GoogleSql.Tree.Env} {first : String → TableKey → Prop} {s s' : Scope} {zs : List ReadItem} (h : Trail env s zs s') :
-    ∀ {ys}, Follows env first ys s → Follows env first (zs.reverse ++ ys) s' := by
+    ∀ {ys}, Tracks env first ys s → Tracks env first (zs.reverse ++ ys) s' := by
   induction h with
   | nil => exact fun h => h
   | item h1 _ ih =>
@@ -217,7 +217,7 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
     | cons z bs' => cases hb z bs' rfl; exact ⟨v, a, b.head⟩
   obtain ⟨v, a, b⟩ := hto
   have hac : Trail (desk w.path).env w.before as c := by simpa using a.append b
-  have hbase : Follows (desk w.path).env (StartsWith raw) [] w.before := by
+  have hbase : Tracks (desk w.path).env (StartsWith raw) [] w.before := by
     rw [h1]
     refine ⟨fun t k h => ?_, fun _ _ _ h => by cases h⟩
     cases h with
