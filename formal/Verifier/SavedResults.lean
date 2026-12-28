@@ -208,6 +208,8 @@ structure Present where
   systems : List Spec.System
   evidence : Except String (List Spec.Evidence)
   schemas : Except String String
+  /-- The declared contents of earlier runs (`Translate.pastsOf`), which the reading of the artifacts takes into account. -/
+  pasts : List Schema.Table
   contracts : Except String String
 
 def firstLine (e : IO.Error) : String := ((toString e).splitOn "\n").headD ""
@@ -230,17 +232,17 @@ def present (doc : Doc) (semanticsModules : List String) : IO (Except String Pre
   let evidence := match proofs with
     | some e => Except.error e
     | none => Project.readEvidence l.env doc.evidence.toName
-  let schemas := match doc.schemas with
+  let tables := match doc.schemas with
     | none => Except.error "flowtract.toml names no constant with the declared schemas (the key schemas of [catalog])"
-    | some c => (Generator.Schemas.read l.env c.toName).map fun ts =>
-        sha ((Schema.toJson ts).render ++ "\n")
+    | some c => Generator.Schemas.read l.env c.toName
+  let schemas := tables.map fun ts => sha ((Schema.toJson ts).render ++ "\n")
   let contracts ← match doc.contracts with
     | none => pure (.ok (Saved.contractsIdentity none))
     | some c => do
       try pure ((← Generator.Contracts.read l.env l.own c.toName).map fun cs =>
           Saved.contractsIdentity (some (sha ((Translate.contractsJson cs).render ++ "\n"))))
       catch e => pure (.error (firstLine e))
-  return .ok { loaded := l, systems, evidence, schemas, contracts }
+  return .ok { loaded := l, systems, evidence, schemas, pasts := Translate.pastsOf (tables.toOption.getD []), contracts }
 
 /-- The present object for the target of a saved result, which recorded the files `was`. -/
 def current (doc : Doc) (x : Present) (proofs : Except String String) (target : String)
@@ -260,7 +262,7 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
       let options := (Translate.readOptions doc.options).filter (·.1 != Cli.Opt.target.name)
       (.ok (Saved.configurationIdentity (opt .framework) (opt .dialect) (opt .engine)),
        Saved.implementationOf sha
-          { r with operation := Cli.Operation.read.name
+          { r with operation := Cli.Operation.read.name, declared := x.pasts
                    options := options ++ [(Cli.Opt.target.name, target)] })
   let object : Saved.Object :=
     { configuration, files := doc.sources, specification := read.map fun r => (r.2.consts, r.1)

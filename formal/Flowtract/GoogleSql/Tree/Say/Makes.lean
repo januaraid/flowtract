@@ -260,9 +260,9 @@ theorem created {s : Scope} {c : RawTable} {label : String} : Yields (fun r => M
         rw [show heldBy _ (RawTable.name _) = _ from after _]
         exact this
 
-/-- 意味: CREATE TABLE、DROP TABLE、ASSERT の写しであること。前から在るテーブルを作る `CREATE TABLE IF NOT EXISTS` で、必ず何もしないと分かっているものは除く。 -/
+/-- 意味: CREATE TABLE、DROP TABLE、ASSERT の写しであること。前から在るテーブルを作る `CREATE TABLE IF NOT EXISTS` で、必ず何もしないと分かっているものと、前までの実行が残した内容を読むテーブルを最初の実行のために作るもの（`Scope.opens`。`begun_script` が述べる）は除く。 -/
 def Making (s : Scope) : RawStmt → Prop
-  | .create c => s.idle c = false
+  | .create c => s.idle c = false ∧ s.opens c = false
   | .drop .. | .assert .. => True
   | _ => False
 
@@ -302,7 +302,7 @@ theorem commands_make {s s' : Scope} {place : Option String} {vars : List (Col �
   cases r with
   | create c =>
     dsimp only [RawStmt.told, RawStmt.commands] at h
-    rw [show s.idle c = false from hr] at h
+    rw [hr.1, hr.2, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true] at h
     obtain ⟨x, h1, h2⟩ := map_ok.1 h
     obtain ⟨h2, h3⟩ := Prod.ext_iff.1 h2
     cases h2; cases h3

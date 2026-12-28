@@ -112,11 +112,12 @@ theorem functionOf_log {s : Scope} {f : RawFunction} : LeavesAll Scope.log s.log
 theorem commands_log {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : LeavesAll Scope.log s.log (r.commands s place joined) := by
   unfold RawStmt.commands
   split
-  case h_7 =>
+  case h_7 c =>
     intro r h
     split at h
-    · have e := passOver_log _ h
-      exact e
+    · exact passOver_log (s := { s with copied := s.copied ++ c.source?.toList }) _ h
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun _ hx => hx
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_log b h1
   case h_8 => exact functionOf_log

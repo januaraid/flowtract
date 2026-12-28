@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Settled
 import Flowtract.Adapter.Sent
+import Flowtract.Adapter.HookTexts
 
 /-!
 # Flowtract.Adapter.PlainSent — the settings of a table reach the node as the entry of the artifact states them
@@ -52,10 +53,39 @@ theorem besideNodes_written {files sources : List String} {writers : List Writer
     refine ⟨_, List.mem_flatMap.2 ⟨_, List.mem_map_of_mem hn, same _ hk⟩, ?_⟩
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem linked_written {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) (hk : n.kind = .table) : ∃ m ∈ r.linked.extraction.content.nodes, m.WrittenAs n := by
-  obtain ⟨m1, h1, e1⟩ := linkFunctions_written (nodes := impliedNodes r.extraction.content.sources r.extraction.content.nodes) (List.mem_map_of_mem hn) hk
+theorem past_written {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) :
+    ∃ m ∈ pastNodes sources writers declared nodes, m.WrittenAs n := by
+  unfold pastNodes
+  split
+  · exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem (List.mem_map_of_mem hn)), ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+
+theorem drawn_written {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) :
+    ∃ m ∈ drawnNodes sources writers declared nodes0 nodes, m.WrittenAs n := by
+  unfold drawnNodes
+  dsimp only
+  split
+  · split
+    · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+    · obtain ⟨x, hx, e⟩ : ∃ x ∈ judged writers nodes0 (nodes.map fun n => (n, n.drawnReads (Order.of nodes0 sources) nodes0 declared)), x.1 = n := by
+        have h : n ∈ (judged writers nodes0 (nodes.map fun n => (n, n.drawnReads (Order.of nodes0 sources) nodes0 declared))).map (·.1) := by
+          rw [judged_nodes, List.map_map]; exact List.mem_map.2 ⟨n, hn, rfl⟩
+        exact List.mem_map.1 h
+      subst e
+      exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hx)), ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+
+theorem linked_written {r : Reading} (declared : List Schema.Table) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) (hk : n.kind = .table) :
+    ∃ m ∈ (r.linked declared).extraction.content.nodes, m.WrittenAs n := by
+  obtain ⟨a, ha, ea⟩ := past_written (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared)
+    (nodes := impliedNodes r.extraction.content.sources r.extraction.content.nodes) (List.mem_map_of_mem hn)
+  obtain ⟨b, hb, eb⟩ := drawn_written (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared)
+    (nodes0 := impliedNodes r.extraction.content.sources r.extraction.content.nodes) ha
+  have e0 : b.WrittenAs n := (eb.trans ea).trans (b := n.completed _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨m1, h1, e1⟩ := linkFunctions_written hb (e0.kind.trans hk)
+  have e1 := e1.trans e0
   obtain ⟨m2, h2, e2⟩ := besideNodes_written (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) h1 (e1.kind.trans hk)
-  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ((e2.trans e1).trans (b := n.completed _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩
+  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (e2.trans e1)⟩
 
 /-- 題名: Dataform の通常のテーブルを作る文は、その要素に書かれた設定だけから書かれる
 
@@ -78,7 +108,7 @@ theorem Dataform.table_written {i : ReadInput} {wi wf : Bool} {r : Reading} (h :
       rw [atRun_other j t _ hp]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨m, hm, e⟩ := h0
-    obtain ⟨n, hn, e'⟩ := linked_written hm (e.kind.trans hT)
+    obtain ⟨n, hn, e'⟩ := linked_written _ hm (e.kind.trans hT)
     exact ⟨rfl, n, hn, e'.trans e⟩
   · cases h
 

@@ -144,7 +144,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {move
     refine List.flatMap_eq_nil_iff.2 fun n _ => ?_
     unfold GoogleSql.Tree.goes
     cases age n <;> rfl
-  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first n none) cs (s.lastChecks (n.lateOn ws))
+  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first (operationReads n cs) none) cs (s.lastChecks (n.lateOn ws))
       (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) :=
     { is := by
         rw [GoogleSql.Tree.plannedOf, GoogleSql.Tree.onCopies_none]

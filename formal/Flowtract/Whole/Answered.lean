@@ -126,7 +126,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
       split at h12
       · cases h12
       · cases Option.some.inj h12
-        exact ⟨_, List.mem_of_find?_eq_some hv, by simpa using List.find?_some hv, h13⟩
+        exact ⟨_, (List.mem_filter.1 (List.mem_of_find?_eq_some hv)).1, by simpa using List.find?_some hv, h13⟩
     · cases h12
   · rw [hn] at hk; cases List.mem_singleton.1 hk; rw [r6, k1]
   · exact GoogleSql.Tree.read_stored q4
@@ -137,7 +137,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
       have u := Adapter.find_by_name _ hcons.unique
       exact Option.some.inj ((u raw d1).symm.trans ((congrArg (fun x => List.find? (fun m : Adapter.RawNode => m.name == x) _) (d2.trans r2.symm)).trans (u raw' r1)))
     have hs : raw.standsByName = true := by rw [e]; unfold Adapter.RawNode.standsByName; rw [k1]; rfl
-    exact r2 ▸ e ▸ d3 Adapter.plainObjectsPremise (by simp [Adapter.outsidePremises, hfw]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
+    exact r2 ▸ e ▸ d3 Adapter.plainObjectsPremise (by simp [Adapter.outsidePremises, hfw]) (by simp only [Adapter.RawNode.concerned, d2, hp.real.1, hp.real.2, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or, Bool.not_false])
   · obtain ⟨h12, h13⟩ := h9 m hm'
     have e : GoogleSql.Tree.current m = m := by
       by_cases e : GoogleSql.Tree.current m = m

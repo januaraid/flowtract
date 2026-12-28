@@ -295,11 +295,15 @@ def nextLines (x : NextStep) : List String :=
       | q => ["  One way: save this query as metadata.sql, outside the repository, and run",
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
-          "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
+          "  all their rows in ONE flat JSON array, no array inside it, not one object per line). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
           "  The same file later gives the declarations in the Lean project (flowtract import-bq-schema).",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
-    | .nodeColumns ts => ts.map (fun s => "      " ++ oneLine s) ++ (metadataQuery ts).map ("    " ++ ·)
+    | .nodeColumns ts => ts.map (fun s => "      " ++ oneLine s) ++ match metadataQuery ts with
+      | [] => []
+      | q => ["  One way: save this query as columns.sql, outside the repository, run",
+          "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < columns.sql > columns.json",
+          "  and put its rows into the same flat JSON array as those of the external input tables."] ++ q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])

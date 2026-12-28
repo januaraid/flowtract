@@ -67,6 +67,8 @@ structure Dataform.Plain (t : Json) (T sql : String) : Prop where
   compiled : t.get? "jitCode" = none ∧ (t.get? "actionDescriptor").bind (·.getStr? "compilationMode") ≠ some "ACTION_COMPILATION_MODE_JIT"
   enabled : (t.get? "disabled").bind Json.bool? ≠ some true
   lasts : lasting T = true
+  /-- No name of the model only (`Adapter.pastName`, `Adapter.seenName`): these have parentheses, which the name of a table in BigQuery cannot have. -/
+  real : Adapter.isPastName T = false ∧ Adapter.isSeenName T = false
 
 /-- 意味: 要素 `t` の待つものが、どれも、実行する要素でないこと。待つものは、宣言された入力だけになる。 -/
 def Dataform.Alone (j t : Json) : Prop :=

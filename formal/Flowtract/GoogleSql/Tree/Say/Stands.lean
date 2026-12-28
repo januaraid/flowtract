@@ -268,7 +268,7 @@ def LaterSeen (t x : ScopeTable) : Prop := x = t ∨ x = { t with defaults := t.
 
 列と制限は `item_makes`、宣言したキーは `commands_added` と `item_keysLeft` が述べる。
 
-述べていないこと: 必ず何もしないと分かっている `CREATE TABLE IF NOT EXISTS`（`Scope.idle`）。後の文が、見えるものを正しく使うこと。
+述べていないこと: 必ず何もしないと分かっている `CREATE TABLE IF NOT EXISTS`（`Scope.idle`）と、前までの実行が残した内容を読むテーブルを最初の実行のために作るもの（`Scope.opens`。`begun_script` が述べる）。後の文が、見えるものを正しく使うこと。
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -279,7 +279,7 @@ def LaterSeen (t x : ScopeTable) : Prop := x = t ∨ x = { t with defaults := t.
 * `c` — 読んだ文の写し
 * `vars` — 文が読むスクリプトの変数 -/
 theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : List Command × Scope} {c : RawTable} {vars : List (Col × String)} {ddl}
-    (h : it.read env s m = .ok y) (hk : it.kind = .statement ddl) (hraw : it.raw env s m = .ok (.create c, vars)) (hi : s.idle c = false) :
+    (h : it.read env s m = .ok y) (hk : it.kind = .statement ddl) (hraw : it.raw env s m = .ok (.create c, vars)) (hi : s.idle c = false) (ho : s.opens c = false) :
     ∃ s', Behind s c s' ∧ y.2.fading = s'.fading ∧ (∀ t, s'.table? c.name = some t → ∃ x, y.2.table? c.name = some x ∧ LaterSeen t x) := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h1 := p.steps
@@ -293,7 +293,7 @@ theorem item_leaves {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : Li
   obtain ⟨hz1, hz2⟩ := Prod.ext_iff.1 (Except.ok.inj h1)
   dsimp only at hz1 hz2
   dsimp only [RawStmt.coded, RawStmt.told, RawStmt.commands] at h3
-  rw [hi] at h3
+  rw [hi, ho, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true] at h3
   obtain ⟨x, h5, h6⟩ := map_ok.1 h3
   refine ⟨x.2, left_behind x h5, ?_⟩
   obtain ⟨-, h6⟩ := Prod.ext_iff.1 h6

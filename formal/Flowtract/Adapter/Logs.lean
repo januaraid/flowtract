@@ -700,14 +700,17 @@ def readingBefore : List Word → Bool
   | .name _ :: _ => true
   | _ => false
 
-/-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、どこにも `AS` が無いものだと分かること。もう在るテーブルの行を変えない。
-テーブルが無いときに作るものは、多くは空だが、`CLONE`、`COPY`、外部テーブルなら、行を持つ。 -/
+/-- **The one form that changes no row and brings none.** With AS, CLONE or COPY, and as an external table, the statement makes a table with rows where there is none; so do LIKE and AS together.
+
+意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、名前のすぐ後に列の一覧があり、どこにも `AS`、`CLONE`、`COPY` が無いものだと分かること。もう在るテーブルの行を変えず、
+無いときに作るテーブルは空である。外部テーブルを作る文と、列の一覧の無い `LIKE` の文は、数えない。 -/
 def keepsRows (before after : List Word) : Bool := match beforePath before with
-  | e :: n :: i :: t :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && !(after.takeWhile (· != .sign ';')).any (·.is "as")
+  | e :: n :: i :: t :: c :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && (c.is "create" || c.is "temp" || c.is "temporary") && after.head? == some (.sign '(') &&
+      !(after.takeWhile (· != .sign ';')).any fun w => w.is "as" || w.is "clone" || w.is "copy"
   | _ => false
 
 /-- 意味: ここに書いた名前のものは、読まれるだけか、列や変数であるか、行を変えない文のものであると、前の語と後の語から分かること。`before` は、前の語を、近い順に並べたもの、`after` は後の語。`DELETE FROM` の後は、
-そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、`AS` の無い `CREATE TABLE IF NOT EXISTS` の後（`keepsRows`）は、在るテーブルの行を変えない。 -/
+そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS` の後（`keepsRows`）は、在るテーブルの行を変えず、行を加えない。 -/
 def onlyRead (before after : List Word) : Bool := after.head? == some (.sign '.') || keepsRows before after || match beforePath before with
   | .word t :: .word o :: r => t.toLower == "table" && o.toLower == "on" || readingBefore (.word t :: .word o :: r)
   | r => readingBefore r
@@ -760,6 +763,14 @@ def spelled : List GoogleSql.Lex.Piece → List Char
 
 /-- 意味: 要素の文が作る手続きを呼ぶものが、送りうる SQL（`Writer.deferred`）。 -/
 def Writer.called (x : Writer) : Writer := { name := callerOf x.name, texts := x.deferred.map fun s => String.ofList (spelled s.1) }
+
+/-- 意味: 要素 `writers` の作る手続きを、だれかが呼んで行うもの（`Writer.called`）のうち、文のあるもの。 -/
+def callersIn (writers : List Writer) : List Writer := (writers.map (·.called)).filter (!·.texts.isEmpty)
+
+/-- **Whoever may send a statement.** A procedure is called by nobody knows whom, so its calls stand in no order with a node (`turnOf` answers `unknown`), also where the entry that makes it runs later.
+
+意味: 文を送りうるもののすべて。成果物の要素と、要素の作る手続きを、だれかが呼んで行うもの（`callersIn`）。 -/
+def senders (writers : List Writer) : List Writer := writers ++ callersIn writers
 
 theorem anyPlace_some {f : List Word → Word → List Word → Bool} : ∀ {ws before : List Word}, anyPlace f before ws = true → ∃ b, ∃ w ∈ ws, ∃ a, f b w a = true
   | [], _, h => by cases h
@@ -866,10 +877,53 @@ def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (
     gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry turns remade n)
     anytime := ((byEntry.filter fun x => !(x.1 == n.origin || turns.before x.1 n.origin || turns.before n.origin x.1)).map (·.2)) }
 
-/-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
+/-- 意味: 要素の SQL の文字列のどこかに、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
   let t := (Word.name w).parts.getLast?.getD []
   x.runs.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
+
+/-- 意味: 近い順に並べた前の語 `before` のうち、同じ文にあるもの。文の終わりと、文の並びを始める語（`BEGIN`、`THEN` など）で止まる。 -/
+def sameStatement (before : List Word) : List Word := before.takeWhile fun w => w != .sign ';' && !["begin", "then", "else", "do", "loop", "repeat"].any (w.is ·)
+
+/-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうり、その文が、ビュー（マテリアライズドビューを含む）か外部のもの（外部テーブル、外部のデータセット）のものか、消したデータセットを戻すものでありうること。
+前の語に `VIEW`、`EXTERNAL`、`UNDROP` のどれかがあれば、数える。 -/
+def showsIn (w : String) (ws : List Word) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  anyPlace (fun before v after => (mayChange d t before v after || mayChangeAll d before v after) && (sameStatement before).any fun u => u.is "view" || u.is "external" || u.is "undrop") [] ws
+
+/-- **A name that stands for a query, and for no stored rows.** Where an entry makes the name a view or an external table, a later run that reads the name finds what the view shows at that moment, also rows this very
+run has written elsewhere. So it does not help that the entry runs after the reading.
+
+意味: 要素の SQL の文字列のどこかで、名前 `w` のものを、読むたびに求めるもの（ビュー、外部テーブル）にしうること（`showsIn`）。
+
+例: `CREATE OR REPLACE VIEW p.raw.log AS SELECT id FROM p.mart.a` は、`p.raw.log` で真。`INSERT INTO p.raw.log …` は偽。 -/
+def Writer.shows (x : Writer) (w : String) : Bool := x.runs.any fun text => showsIn w (wordsOf text)
+
+/-- 意味: 要素 `x` と、その送る SQL の文字列のそれぞれの、語の並び。 -/
+def Writer.spread (x : Writer) : Writer × List (List Word) := (x, x.runs.map wordsOf)
+
+/-- 意味: 語の並び `ts` のどれかで、名前 `w` のテーブルかビューを、無ければ作りうること。`CREATE TABLE` と `CREATE VIEW`（`IF NOT EXISTS` の付くものも、列の一覧だけのものも）と、`LOAD DATA`。一時テーブルと、
+`ON` の後のもの（行アクセスポリシー、索引）は、数えない。 -/
+def mayMakeIn (w : String) (ts : List (List Word)) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  ts.any fun ws => anyPlace (fun before v after => v.mayEnd t && (v.hides || (datasetAt before v).all (· == d)) && (keepsRows before after || !onlyRead before after) &&
+    let s := sameStatement before
+    (s.any (·.is "load") || (s.any (·.is "create") && s.any fun u => u.is "table" || u.is "view")) && !s.any fun u => u.is "temp" || u.is "temporary" || u.is "on") [] ws
+
+/-- 意味: 要素の SQL の文字列のどこかで、名前 `w` のテーブルかビューを、無ければ作りうること（`mayMakeIn`）。 -/
+def Writer.mayMake (x : Writer) (w : String) : Bool := mayMakeIn w x.spread.2
+
+#guard
+  let x (text : String) : Writer := { name := "x", texts := [text] }
+  let same (text : String) := let y := x text; (y.writes "p.l.t", y.fills "p.l.t", y.shows "p.l.t", y.mayMake "p.l.t")
+  same "create table if not exists p.l.t (a int64) partition by a" = (false, true, false, true) ∧ same "create table if not exists p.l.t clone p.m.a" = (true, false, false, true) ∧
+  same "create table if not exists `p.l.t` like p.m.a as select 1" = (true, false, false, true) ∧ same "create external table if not exists p.l.t (a int64) options (x = 1)" = (true, false, true, true) ∧
+  same "insert into l.t select 1; create view p.m.v as select 1" = (true, false, false, false) ∧ same "begin create or replace materialized view my-1.l.t as select 1; end" = (true, false, true, true) ∧
+  same "create view p.m.v as select * from l.t" = (false, false, false, false) ∧ same "create temp table t (a int64)" = (true, false, false, false)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
 def Writer.drops (x : Writer) : Bool := x.runs.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
@@ -1038,31 +1092,6 @@ def clearName (taken others : List String) (t : String) : Bool :=
 def namesOnce (ws : List Writer) : List String :=
   (ws.foldl (fun (acc : List String × Std.HashSet String) x => if acc.2.contains x.name then acc else (x.name :: acc.1, acc.2.insert x.name)) ([], {})).1.reverse
 
-/-- **Who else writes a table, before a node or perhaps before it.** Left out are the nodes of the closure, whose statements the conversion sees, the nodes that wait for this one, and
-what runs after every node: these write later. An entry that cannot be seen completely counts as one that may write the table, whatever its text says; a node of the closure too, if it
-sends more than its statements.
-
-意味: `closure` にある、読んだノード `nodes` のそれぞれと、その `beside` のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、先に書くかもしれないもの（名前が文に見えるものと、実行するもののすべては見えないもの）。`writers` は、成果物のすべての要素が
-送る SQL。シードはノードではないので、ノードが読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。例は `audited`。 -/
-def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List String) : List (String × BesideWriters) :=
-  let mine := nodes.filter fun n => closure.contains n.name && !n.beside.isEmpty
-  if mine.isEmpty then [] else
-  let seen := Std.HashSet.ofList ((nodes.map (·.name)).filter closure.contains)
-  let calls := writers.map (·.called)
-  let writers := writers.filter (!·.last)
-  let who := (mine.flatMap (·.beside)).eraseDups.map fun w => (w, (writers ++ calls).filter (·.writes w))
-  let unclear := writers.filter fun x => x.hidden || (!seen.contains x.name && x.unclear)
-  let down := edges (nodes.flatMap fun n => n.declaredDeps.map (·, n.name))
-  mine.flatMap fun n =>
-    let later := reached down (nodes.length + 1) [n.name] {}
-    n.beside.map fun w =>
-      let ws := (who.lookup w).getD []
-      let before := namesOnce (ws.filter (·.first))
-      let perhaps (xs : List Writer) := (namesOnce xs).filter fun x => x != n.name && !later.contains x && !before.contains x
-      let known := perhaps (ws.filter fun x => !x.first && !seen.contains x.name)
-      (n.name, ⟨w, if n.shared.contains w then ((n.sharedBy.lookup w).getD []).filter (· != n.name) else [], before, known,
-        (perhaps unclear).filter (!known.contains ·)⟩)
-
 /-- **The nodes, with the tables that their statements write beside their own.**
 
 意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールが読み込む
@@ -1073,7 +1102,7 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
   let taken := nodes.flatMap (fun n => n.name :: n.aliases ++ n.helpers) ++ files
   let beside := (written.flatMap fun x => x.2.map (·.1)).eraseDups
   let others := sources ++ beside
-  let calls := (writers.map (·.called)).filter (!·.texts.isEmpty)
+  let calls := callersIn writers
   let who := beside.map fun w => (w, namesOnce ((writers ++ calls).filter fun x => x.writes w || x.fills w))
   let unseen := ((writers.filter (·.unclear)).map (·.name)).eraseDups
   written.flatMap fun x => RawNode.apart x.1.declaredDeps <|
@@ -1085,22 +1114,6 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
       sharedBy := clear.map fun t => (t.1, (who.lookup t.1).getD [])
       unlike := (clear.map (·.1)).filter fun w => ((writers.filter fun y => y.name == x.1.name).flatMap (·.layouts w)).any fun l => rest.any fun z => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
-
-/-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. The entry `py`
-cannot be seen; `m5` writes the table only in the second of two compile results. -/
-private def auditWriters : List Writer :=
-  let writer (n : String) : Writer := { name := n, texts := ["insert into p.l.runs (a) values (1)"] }
-  [{ writer "start" with first := true }, { writer "end" with last := true }, { name := "p.m.py", texts := [], hidden := true }, { name := "p.m.m5", texts := ["create table if not exists p.l.runs (a int64)"] }] ++
-    ["p.m.m2", "p.m.m3", "p.m.m4", "p.m.m5", "p.m.seed", "p.m.m5"].map writer
-private def audited : List RawNode :=
-  let node (n : String) (deps : List String) (hook : String := "insert into p.l.runs (a) values (1)") : RawNode :=
-    { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := deps, runs := .always [[.main, .sql .after hook]] }
-  besideNodes [] [] auditWriters
-    [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
-
-#guard writersBeside auditWriters audited ["p.m.m2", "p.m.v", "p.m.m3"] =
-  [("p.m.m2", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m3", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩),
-    ("p.m.m3", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m2", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩)]
 
 -- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case.
 #guard
@@ -1195,7 +1208,7 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
     refine apart_looked hn (h n0 h0).2 ?_
     intro w hw
     simp only [RawNode.origin, (h n0 h0).2, Option.getD_none]
-    have hcall : ∀ {y : Writer}, y ∈ writers → (y.called.writes w = true ∨ y.called.layouts w ≠ []) → y.called ∈ (writers.map (·.called)).filter (!·.texts.isEmpty) := by
+    have hcall : ∀ {y : Writer}, y ∈ writers → (y.called.writes w = true ∨ y.called.layouts w ≠ []) → y.called ∈ callersIn writers := by
       intro y hy h
       refine List.mem_filter.2 ⟨List.mem_map.2 ⟨y, hy, rfl⟩, ?_⟩
       cases e : y.called.texts with

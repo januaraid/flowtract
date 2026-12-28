@@ -378,10 +378,13 @@ theorem commands_columned {s : Scope} {place : Option String} {joined : List (Co
     have ht := targetOf_columns h0
     cases h; exact columned_dml ht rfl
   · split at h
-    · have e := passOver_columned (n := n) _ h
+    · have e := passOver_columned (n := n) r h
       exact e
-    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_columned y h1
+    split at h
+    · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [show r = (r.1, r.2) from rfl, h0, e]; exact columned_idle rfl nofun
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      exact createOf_columned y h1
   · exact functionOf_columned r h
   · rename_i object quiet path _
     dsimp only at h

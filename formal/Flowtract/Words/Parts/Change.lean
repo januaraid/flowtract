@@ -30,7 +30,7 @@ reading_phrase chDoes (t : Tree.Target) (d : Tree.Col → Tree.Expr → Prop) (v
   note "列と値の対応、MERGE の句の当たる行、書かれていない条件の意味を、公式の文書から述べたもの。" := Tree.Change.Does t d vs r c
 reading_phrase chPartsValued (gs : List Tree.WinGroup) (l : List Tree.Asn) : "窓関数{gs}の区画の列で、組を表す文字列に置き換えるものに、{l}のどの行も値を持つ" := Tree.PartsValued gs l
 reading_phrase chMaking (s : Tree.Scope) (r : Tree.RawStmt) : "{r}が、CREATE TABLE、DROP TABLE、ASSERT のどれかである（見えるもの：{s}）"
-  note "前から在るテーブルを作る CREATE TABLE IF NOT EXISTS で、必ず何もしないと分かっているものは除く。" := Tree.Change.Making s r
+  note "前から在るテーブルを作る CREATE TABLE IF NOT EXISTS で、必ず何もしないと分かっているものと、前までの実行が残した内容を読むテーブルを最初の実行のために作るものは除く。" := Tree.Change.Making s r
 reading_phrase chMakes (k : String → Option Tree.Change.Held) (l : String) (r : Tree.RawStmt) (cs : List Tree.Command) (x : Option Tree.Change.Held) :
     "{r}が、コマンドの並び{cs}のとおりのことをし、その後に在るテーブルの列と制限が{x}である（文の前のテーブルの列と制限：{k}、ASSERT の確かめる値に付ける名前：{l}）"
   note "テーブルの名前、列、NOT NULL と長さと桁数、どの列にどの値が入るかを、解析器の項目の説明から述べたもの。テーブルを作らない文では、値なし。" := Tree.Change.Makes k l r cs x

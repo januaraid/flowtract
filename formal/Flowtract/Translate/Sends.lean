@@ -80,7 +80,7 @@ inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (move
 inductive Ran (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → List GoogleSql.Tree.Command → Prop
   | script {w cs s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → Ran desk ages tables moved n b w (w.commands (desk w.path) s cs)
   | operation {texts cs s ws} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts → Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      Ran desk ages tables moved n b (operationScript n (startOf n moved tables) ws texts) (operationCommands ages n tables s.fading ((operationScript n (startOf n moved tables) ws texts).all s cs))
+      Ran desk ages tables moved n b (operationScript n (startOf n moved tables) ws texts cs) (operationCommands ages n tables s.fading ((operationScript n (startOf n moved tables) ws texts cs).all s cs))
 
 /-- 題名: ノードが送るとした文の並びは、どれも、そのノードの実行するスクリプトのものである -/
 theorem Sends.ran {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {source : GoogleSql.Tree.Stage} {b : GoogleSql.Core.Branch} {start outs all ms}

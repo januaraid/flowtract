@@ -236,10 +236,13 @@ private theorem commands_plain {s : Scope} {place : Option String} {joined : Lis
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact ⟨rfl, one rfl⟩
   · split at h
-    · have e := passOver_vars _ h
-      exact ⟨e, passOver_setless _ h⟩
-    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact ⟨createOf_vars y h1, createOf_setless y h1⟩
+    · have e := passOver_vars r h
+      exact ⟨e, passOver_setless r h⟩
+    split at h
+    · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
+      exact ⟨by rw [e], h0 ▸ setless_nil⟩
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      exact ⟨createOf_vars y h1, createOf_setless y h1⟩
   · exact ⟨functionOf_vars r h, functionOf_nil r h ▸ setless_nil⟩
   · dsimp only at h
     split at h

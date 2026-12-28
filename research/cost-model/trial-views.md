@@ -18,7 +18,7 @@
 |---|---|---|
 | `viewReach`（読み取りの名前） | `step` | 証明した（`viewReach_length`）。上限は、ビューの問い合わせに書かれた異なる名前の数。文ごとの一覧（`allReadings`）は、同じく重複を除くが、証明していない |
 | `viewBases`（古い行を返しうるビュー） | `step` | 証明した（`viewBases_length`）。上限は、ノードが読む異なる名前の数 |
-| `viewRefersBy`（1 つの文の 2 度以上の参照） | 答えの前提 | 証明した（`viewRefersBy_length`）。上限は、書かれた異なる名前の数の 2 倍 |
+| `viewRefersBy`（1 つの文の 2 度以上の参照） | 答えの前提 | 関数ごと無くなった（20 回目の指示の作業）。何度も読みうる入力は、ビューを開かずに一覧にする（`Delivered.repeated`） |
 | `momentsInBy`・`readInBy` | `step` | 証明していない。上の理由による。本文では、一覧の重複を除いている |
 | `Closure.sources`・`Stages.refreshReads` | 検証器、カーネルの計算 | 証明していない。持つ一覧を返さない。最初の版の `sources_append` は、答えの前半について何も述べない、弱い定理だった |
 | `cachedFaultsBy`・`droppedNodes`・`Stages.nodeKinds` など | `step`、答え、検証器 | 要らない。ビューごとに持つのは、決まった数の真偽か、種類の一覧（重複なし）である |

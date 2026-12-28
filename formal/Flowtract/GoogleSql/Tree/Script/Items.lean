@@ -1083,10 +1083,10 @@ def statementsBehind : String := "DECLARE, SET, INSERT, UPDATE, DELETE, MERGE, T
 
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。残りの文は、読んだ後に、行わないことにできるかを確かめる（`Script.Item.behind`）。 -/
 def Cut.allowed (c : Cut) : V Unit :=
-  let needsChoice (what : String) : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") statementsBehind)
+  let needsChoice (what : String) (also : String := "") : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") (statementsBehind ++ also))
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
-  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER"
+  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER" "; or a CREATE TABLE IF NOT EXISTS outside the branches, where every run reaches it"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.tableFunction ..), some _ => needsChoice "CREATE TABLE FUNCTION"
@@ -1804,7 +1804,7 @@ theorem mapV_length {α β : Type} {f : α → V β} : ∀ {l : List α} {m : Li
 /-- **Everything that is handed over is an argument of the call.** The function of the contract gets the columns the contract names of each table that is read, one table after the other, and
 every argument in a table without FROM, which has one row whatever the tables hold.
 
-題名: 処理に渡す引数のすべてが、テーブルを読まない 1 行の表として、契約の関数に渡る。その前に、契約の読むテーブルが、契約の挙げる列とともに順に並ぶ。引数が、読むテーブルの列の名前で渡ることも、テーブルの行の数によって消えることも無い
+題名: 処理に渡す引数のすべてが、テーブルを読まない 1 行の表として、契約の関数に渡る。引数が無ければ、その表も無い。その前に、契約の読むテーブルが、契約の挙げる列とともに順に並ぶ。引数が、読むテーブルの列の名前で渡ることも、テーブルの行の数によって消えることも無い
 
 述べていないこと: 書いた文を解析器が読み、変換した計画が、この順の表を渡すこと。そこは、解析器の答えを信頼する。変換した計画については、`handed_apart` が述べる。
 
@@ -1815,13 +1815,14 @@ every argument in a table without FROM, which has one row whatever the tables ho
 * `q` — 契約の関数の呼び出し
 * `ws` — 契約の形の、表ごとの列の数
 * `ts` — 読むテーブルの部分
+* `rest` — 引数の部分。引数が無ければ空
 * `ls` — 引数の値を入れる列の名前
 * `row` — 引数の行 -/
-theorem call_hands {s : Served} {what : String} {args : List String} {q : String} (h : s.call what args = .ok q) (ha : args ≠ []) :
-    ∃ fn ws ts ls row, quotedName s.fn = .ok fn ∧ s.widths = some ws ∧ ts.length = s.effect.reads.length ∧
+theorem call_hands {s : Served} {what : String} {args : List String} {q : String} (h : s.call what args = .ok q) :
+    ∃ fn ws ts rest, quotedName s.fn = .ok fn ∧ s.widths = some ws ∧ ts.length = s.effect.reads.length ∧
       mapV (fun (x : List String × String) => s.handed what x.1 [] (some x.2)) ((cutNames ws s.inputs).zip s.effect.reads) = .ok ts ∧
-      ls.length = args.length ∧ s.handed what [] (args.zip ls) none = .ok row ∧ q = fn ++ "(" ++ ", ".intercalate (ts ++ [row]) ++ ")" := by
-  have hne : args.isEmpty = false := by cases args <;> simp_all
+      (args = [] ∧ rest = [] ∨ args ≠ [] ∧ ∃ ls row, rest = [row] ∧ ls.length = args.length ∧ s.handed what [] (args.zip ls) none = .ok row) ∧
+      q = fn ++ "(" ++ ", ".intercalate (ts ++ rest) ++ ")" := by
   have hcut : ∀ (ws : List Nat) (ns : List String), (cutNames ws ns).length = ws.length := by
     intro ws
     induction ws with
@@ -1836,20 +1837,40 @@ theorem call_hands {s : Served} {what : String} {args : List String} {q : String
   obtain ⟨parts, hp, h⟩ := bind_ok.1 h
   obtain ⟨fn, hfn, rfl⟩ := map_ok.1 h
   unfold Served.parts at hp
-  simp only [hne, Bool.false_eq_true, ite_false] at hp
+  dsimp only at hp
+  generalize hx : (if args.isEmpty = true then 0 else 1) = extra at hp
   split at hp
   · cases hp
   rename_i hc
   simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Decidable.not_not] at hc
   obtain ⟨tables, h1, hp⟩ := bind_ok.1 hp
   obtain ⟨rows, h2, rfl⟩ := map_ok.1 hp
-  obtain ⟨l, hl⟩ := List.length_eq_one_iff.1 (show ((cutNames ws s.inputs).drop s.effect.reads.length).length = 1 by rw [List.length_drop, hcut, hc.1]; omega)
+  have ht : tables.length = s.effect.reads.length := by
+    rw [mapV_length h1, List.length_zip, hcut, hc.1]; omega
+  by_cases ha : args = []
+  · subst ha
+    have hd : (cutNames ws s.inputs).drop s.effect.reads.length = [] := List.drop_eq_nil_iff.2 (by rw [hcut, hc.1, ← hx]; simp)
+    rw [hd] at h2
+    cases h2
+    exact ⟨fn, ws, tables, [], hfn, hws, ht, h1, .inl ⟨rfl, rfl⟩, rfl⟩
+  have hne : extra = 1 := by rw [← hx]; cases args <;> simp_all
+  subst hne
+  obtain ⟨l, hl⟩ := List.length_eq_one_iff.1 (show ((cutNames ws s.inputs).drop s.effect.reads.length).length = 1 by rw [List.length_drop, hcut, hc.1]; simp)
   rw [hl] at h2 hc
   obtain ⟨y, rfl⟩ := List.length_eq_one_iff.1 (mapV_length h2)
   obtain ⟨z, hz, h4⟩ := mapV_to h2 l (by simp)
   cases List.mem_singleton.1 hz
-  refine ⟨fn, ws, tables, l, y, hfn, hws, ?_, h1, by simpa using hc.2, h4, rfl⟩
-  rw [mapV_length h1, List.length_zip, hcut]; omega
+  exact ⟨fn, ws, tables, [y], hfn, hws, ht, h1, .inr ⟨ha, l, y, rfl, by simpa using hc.2, h4⟩, rfl⟩
+
+/-- 題名: 契約の関数の呼び出しには、契約の書くとおりの関数の名前が、引用符の間に現れる -/
+theorem call_names {s : Served} {what : String} {args : List String} {q : String} (h : s.call what args = .ok q) : ("`" ++ s.fn ++ "`").toList <:+: q.toList := by
+  obtain ⟨fn, _, ts, rest, hfn, -, -, -, -, rfl⟩ := call_hands h
+  unfold quotedName at hfn
+  split at hfn
+  · cases hfn
+  cases hfn
+  simp only [String.toList_append, List.append_assoc]
+  exact ⟨[], _, by simp; rfl⟩
 
 /-- 意味: 契約 `s` の述べるテーブル `name`（引用符を付けたもの）の新しい行を、関数の呼び出し `q` から書く文と、処理のどのテーブルに書くよりも前に置く文。作り直すと述べていれば、作り直す文 1 つ。行だけを変えると述べていれば、行を入れ替える文 1 つ
 （`ItemKind.refill`）で、テーブルのほかの性質は変わらない。関数がそのテーブル自身を読むときは、入れ替える前に、結果を一時テーブル `temp` に入れておく。 -/
@@ -3023,6 +3044,62 @@ def Declares (served : List Served) (own : List Script.Item) (what statement : S
     (∀ x ∈ results, ∃ q, x.2.call what args = .ok q ∧ ∃ it ∈ own, it.kind = .set x.1 ∧ it.sql = "SELECT (SELECT * FROM " ++ q ++ ")") ∧
     ∃ it ∈ own, it.kind = .noted (effectNote statement (namedWrites false (declaredWrites served statement)) (namedWrites true (declaredWrites served statement))
       (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")") (keptVariables served statement exprs.length variable? all)) [] [statement] ((declaredWrites served statement).map (·.1))
+
+/-- **No declared effect is without its call.**
+
+題名: 書き直した文の並びには、処理について宣言した契約のどれについても、その契約の関数を、契約の書くとおりの名前で呼ぶ文がある
+
+変数:
+* `served` — 契約が述べる効果
+* `own` — 書き直した文の並び
+* `what`、`statement` — 文の種類と、処理
+* `exprs` — 引数の式
+* `variable?`、`all` — 結果を受け取る変数
+* `s` — 契約が述べる効果の 1 つ -/
+theorem Declares.called {served : List Served} {own : List Script.Item} {what statement : String} {exprs : List String} {variable? : Nat → Option String} {all : Option (List String)}
+    (h : Declares served own what statement exprs variable? all) {s : Served} (hs : s ∈ served) (he : s.effect.statement = statement) :
+    ∃ it ∈ own, ("`" ++ s.fn ++ "`").toList <:+: it.sql.toList := by
+  obtain ⟨-, args, hides, results, -, -, hr, hq, hw, hv, -⟩ := h
+  have hf : s ∈ served.filter (·.effect.statement == statement) := List.mem_filter.2 ⟨hs, beq_iff_eq.2 he⟩
+  have within : ∀ {q : String} (a b : String) {what : String} {args : List String}, s.call what args = .ok q → ("`" ++ s.fn ++ "`").toList <:+: (a ++ q ++ b).toList := fun {q} a b {_ _} hc => by
+    refine (call_names hc).trans ⟨a.toList, b.toList, ?_⟩
+    rw [String.toList_append, String.toList_append]
+  have written : ∀ t, s.effect.gives.table? = some t → ∃ it ∈ own, ("`" ++ s.fn ++ "`").toList <:+: it.sql.toList := fun t ht => by
+    obtain ⟨name, q, -, hc, temp, ps, hp, hi⟩ := hw (t, s) (List.mem_filterMap.2 ⟨s, hf, by rw [ht]; rfl⟩)
+    unfold Served.pieces at hp
+    split at hp
+    · cases hp
+      obtain ⟨it, h1, -, h2⟩ := hi _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
+      refine ⟨it, h1, ?_⟩
+      rw [h2]
+      simpa using within ("CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM ") "" hc
+    split at hp
+    · cases hp
+    obtain ⟨cs, -, rfl⟩ := map_ok.1 hp
+    dsimp only at hi
+    split at hi
+    · obtain ⟨it, h1, -, h2⟩ := hi _ (List.mem_append_left _ (List.mem_singleton.2 rfl))
+      refine ⟨it, h1, ?_⟩
+      rw [h2]
+      simpa using within ("CREATE OR REPLACE TEMP TABLE " ++ temp ++ " AS SELECT * FROM ") "" hc
+    · obtain ⟨it, h1, -, h2⟩ := hi _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
+      refine ⟨it, h1, ?_⟩
+      rw [h2]
+      simpa using within ("INSERT INTO " ++ name ++ " (" ++ ", ".intercalate cs ++ ") SELECT * FROM ") "" hc
+  cases hg : s.effect.gives with
+  | nothing =>
+    obtain ⟨q, hc, it, h1, -, h2⟩ := hq s (List.mem_filter.2 ⟨hf, by rw [hg]; rfl⟩)
+    exact ⟨it, h1, by rw [h2]; exact within _ _ hc⟩
+  | result i =>
+    have hm : (variable? i, s) ∈ (declaredResults served statement).map (fun x => (variable? x.1, x.2)) :=
+      List.mem_map.2 ⟨(i, s), List.mem_filterMap.2 ⟨s, hf, by rw [hg]⟩, rfl⟩
+    rw [← hr] at hm
+    obtain ⟨x, hx, hxe⟩ := List.mem_map.1 hm
+    cases (Prod.mk.inj hxe).2
+    obtain ⟨q, hc, it, h1, -, h2⟩ := hv x hx
+    exact ⟨it, h1, by rw [h2]; exact within _ _ hc⟩
+  | table t => exact written t (by rw [hg]; rfl)
+  | newTable t => exact written t (by rw [hg]; rfl)
 
 theorem writtenPieces_all {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece × List Piece},
     writtenPieces what base args hides written ts = .ok ps → ∀ x ∈ ts, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧

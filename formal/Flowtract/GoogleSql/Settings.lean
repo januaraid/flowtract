@@ -90,13 +90,15 @@ def agedText (t : String) (k : TableKey) (p : String) : String :=
 * `unasked` — キーのテーブルを最後に書いたノード `node` が、どの実行でも終わりにキーを確かめる、とは言えない
 * `later` — キーのテーブルが最後に書かれた後で、ノード `node` が参照先を書く
 * `unwritten` — 読むノードより前のどのノードも、キーのテーブルを書かず、読むノードも確かめない
-* `shared` — ノード `node` の前後の文が書くキーのテーブルを、プロジェクトのほかの要素も書く -/
+* `shared` — ノード `node` の前後の文が書くキーのテーブルを、プロジェクトのほかの要素も書く
+* `older` — 読むノードが、キーのテーブルか参照先の、この実行が書く前の内容を読みうる -/
 inductive LooseCause where
   | both (node : String)
   | unasked (node : String)
   | later (node : String)
   | unwritten
   | shared (node : String)
+  | older
   deriving DecidableEq, Repr
 
 /-- The cause that applies, and only the ways out that remove it. Dropping the key removes every one.
@@ -115,6 +117,8 @@ def looseText (t : String) (k : TableKey) (cause : LooseCause) : String :=
     | .unwritten => ("no node before this one writes " ++ t ++ ", and this node does not check the key itself",
         ", or, if a node of the project makes " ++ t ++ ", let this node depend on it; if none does, read " ++ (if parent.isEmpty then t else "both tables") ++ " by name, in a table or an operation that writes " ++ (if parent.isEmpty then "it not" else "neither"))
     | .shared n => ("statements beside " ++ n ++ " write " ++ t ++ ", and another entry of the project writes it too", ", or let one entry alone write " ++ t)
+    | .older => ("the node can find rows that an earlier run left in " ++ (if parent.isEmpty then t else t ++ " or in " ++ parent) ++ ", and what this run has written since need not fit them",
+        ", or declare the dependency on the node that writes the table, where the rows of this run are meant")
   "this node reads or writes the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
     ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read: " ++ why.1 ++
     ". To go on, drop the declared key (BigQuery does not enforce it)" ++ why.2 ++ ". This is a limit of Flowtract for now"

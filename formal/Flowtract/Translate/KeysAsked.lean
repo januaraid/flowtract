@@ -31,7 +31,7 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
         (∃ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w) ∧
         ∀ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w →
           ∃ start outs all ms v, w = .script start outs all ms ∧ Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw b v all ∧
-            AsksKey v t k ∧ Leads i.ages e.tables e.raw v all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
+            AsksKey v t k ∧ Leads (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables e.raw v all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨inv, rep, -, -, hr, hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hf.delivered)
   cases hf.report.symm.trans hr
@@ -55,7 +55,8 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
   have ho := hN.origin
   rw [← e2, ← hbefore, hf.ages.1] at ho
   simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at ha
-  obtain ⟨⟨hk, hv⟩, hp⟩ := ha
+  obtain ⟨⟨hut, hv⟩, hp⟩ := ha
+  have hk := (List.mem_filter.1 hut).1
   have keyed : e.raw.kind.computed = false := Bool.eq_false_iff.2 fun hc => by
     rw [Adapter.read_entries hrec m1 hc] at hk; cases hk
   have some : queryOnly e.raw = false := Bool.eq_false_iff.2 fun hq => by
@@ -75,7 +76,7 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
   | script | operation =>
     obtain ⟨v, hr⟩ := hs.ran
     obtain ⟨-, -, -, h3, -⟩ := ran_first (Adapter.known_entries hrec m1) hr
-    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk hv fun r hr => (hp r hr).2
+    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk (left_alone (hd.free e he some).1 hut) hv fun r hr => (hp r hr).2
     exact ⟨_, _, _, _, v, rfl, hr, (both fun _ => ⟨false, false⟩).1, h3, fun p => (both p).2⟩
 
 end Flowtract.Translate
