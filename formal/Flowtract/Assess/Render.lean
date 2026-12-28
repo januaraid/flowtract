@@ -325,7 +325,7 @@ def contractLines (r : Result) : List String :=
 def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
   let finals := summarised b r
-  let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
+  let blocking := s.features.filter fun c => 0 < c.blocked + c.finals + c.behind
   let used := s.features.filter fun c => 0 < c.using_
   let under := Lookup.setOf (underFinals b r)
   let nodesWith (f : Feature) : List String :=
@@ -350,7 +350,8 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     ["", "What stands in the way of a final table (feature — class — nodes, final tables; the obstacles of every other node stand in the list of the nodes below):"] ++
       blocking.flatMap fun c =>
         let ns := nodesWith c.feature
-        ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
+        ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals ++
+          (if c.behind = 0 then "" else "; seen with assumed columns only: " ++ toString c.behind ++ " more node(s)")] ++
           (if ns.isEmpty then [] else
             ["      in " ++ oneLine (", ".intercalate (ns.take 5)) ++ (if 5 < ns.length then ", …" else "")])) ++
   ["", "Used by the SQL (feature — nodes):"] ++

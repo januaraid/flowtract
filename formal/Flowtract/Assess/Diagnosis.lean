@@ -1079,6 +1079,11 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
         | none => .matter .surroundingSql, some .statements, .conversion, x.2.2, []⟩
     | _ => [ofStop (some .statements) stop]
 
+/-- 意味: 契約の宣言の一覧 `cs` そのものの誤りのうち、変換が文について断った理由の文に書かれているもの。 -/
+def listFaults (cs : List Translate.ContractDecl) : Stop → List Obstacle
+  | .stopped _ m => (((Translate.refusals cs).filter fun r => !ofStatement r && 1 < (m.splitOn r.describe).length).map (ofAskRefusal .statements ∘ .contract)).eraseDups
+  | _ => []
+
 /-- 意味: 文の初めの語から分かる、その文が行を書くテーブルの名前（大文字）。書く文でなければ空。 -/
 def writtenAt : List GoogleSql.Tree.Token → List String
   | .word "INSERT" :: .word "INTO" :: ts | .word "DELETE" :: .word "FROM" :: ts | .word "MERGE" :: .word "INTO" :: ts
@@ -1289,7 +1294,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (besideContract p.contracts ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
+        let faults := if found.isNone then listFaults p.contracts stop else []
+        let reasons := if !faults.isEmpty then faults else (refusedStatement D stop found).map (besideContract p.contracts ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
         .done ((parts.map fun q => { q with
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements p.contracts n, reasons)
@@ -1500,24 +1506,30 @@ def NodeReport.mapObstacles (f : Obstacle → Obstacle) (r : NodeReport) : NodeR
 theorem NodeReport.obstacles_map (f : Obstacle → Obstacle) (r : NodeReport) : (r.mapObstacles f).obstacles = r.obstacles.map f := by
   simp [NodeReport.obstacles, NodeReport.mapObstacles, List.map_flatMap, List.flatMap_map]
 
-/-- 意味: ノード `n` を調べるのに、渡されたメタデータの列を使ったテーブル（自分を除く）。依存先とクエリが読むもののうち、列が SQL から分からなかったもの。SQL から分かったものなら、そのノードを調べるのに使ったもの。 -/
-def assumedOf (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) (r : NodeReport) : List String :=
-  (((n.declaredDeps ++ r.reads).eraseDups.filter (· != n.name)).flatMap fun d => match done[d]? with
-    | some u => if u.fromMetadata then [d] else u.assumes
-    | none => if (p.look d).isSome && (p.nodeMetadata[d]?).isSome then [d] else []).eraseDups.filter (· != n.name)
+/-- 意味: ノード `n` を調べるのに、渡されたメタデータの列を使ったテーブル（自分を除く）と、そうなったもとのノード。依存先とクエリが読むもののうち、列が SQL から分からなかったものは、そのテーブル自身がもとである。
+SQL から分かったものなら、そのノードを調べるのに使ったものを引き継ぐ。まだ調べていないもの（依存の順で後のもの）は、宣言の無い読みによるので、`n` 自身がもとである。 -/
+def assumedOf (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) (r : NodeReport) : List (String × String) :=
+  let all := ((n.declaredDeps ++ r.reads).eraseDups.filter (· != n.name)).flatMap fun d => match done[d]? with
+    | some u => if u.fromMetadata then [(d, d)] else u.assumes.map (·, d)
+    | none => if (p.look d).isSome && (p.nodeMetadata[d]?).isSome then [(d, n.name)] else []
+  (all.map (·.1)).eraseDups.filterMap fun d => if d = n.name then none else (all.find? (·.1 = d))
 
-/-- 意味: 仮の列で調べたことの妨げ。もとは、列の分からなかったノードの妨げである。 -/
-def assumedObstacle (d : String) : Obstacle :=
-  ⟨.matter .assumedColumns, none, .artifact, "the SQL of " ++ d ++ " does not show its columns yet, so this node was examined with the columns that the given metadata state for " ++ d ++
-    ". What was found behind it is counted apart; the node is not within the range before the SQL of " ++ d ++ " can be analysed", [d]⟩
+/-- 意味: テーブル `x.1` の仮の列で調べたことの妨げ。`x.2` のノードの妨げの結果である。 -/
+def assumedObstacle (x : String × String) : Obstacle :=
+  ⟨.matter .assumedColumns, none, .artifact, "the columns of " ++ x.1 ++ " were not known from its SQL when this node was examined, so the columns that the given metadata state for it were taken" ++
+    ". What was found only that way is counted apart; the node is not within the range before the SQL shows the columns", [x.2]⟩
 
-/-- 意味: ノードの診断 `r` に、テーブル `ds` の列を仮定したことを書いたもの。解析か変換から分かった妨げの根拠は、仮定した列に基づくものになる。`ds` が空なら、そのまま。 -/
-def NodeReport.assuming (r : NodeReport) (ds : List String) : NodeReport :=
+/-- 意味: 列が分からなくても、テーブルの名前だけから分かる妨げ。 -/
+def Obstacle.ofName (o : Obstacle) : Bool :=
+  [Matter.dependencies, .previousRead, .unorderedRead, .ownTableMade, .ownTableAbsent, .ownTableUnsure, .metadataView, .unknownTable].any (o.feature == .matter ·)
+
+/-- 意味: ノードの診断 `r` に、テーブル `ds` の列を仮定したことを書いたもの。解析か変換から分かった妨げの根拠は、名前だけから分かるもの（`Obstacle.ofName`）を除いて、仮定した列に基づくものになる。`ds` が空なら、そのまま。 -/
+def NodeReport.assuming (r : NodeReport) (ds : List (String × String)) : NodeReport :=
   if ds.isEmpty then r else
-  let r := r.mapObstacles fun o => if o.basis == .analysis || o.basis == .conversion then { o with basis := .assumedColumns } else o
-  { r with own := r.own ++ ds.map assumedObstacle, assumes := ds }
+  let r := r.mapObstacles fun o => if (o.basis == .analysis || o.basis == .conversion) && !o.ofName then { o with basis := .assumedColumns } else o
+  { r with own := r.own ++ ds.map assumedObstacle, assumes := ds.map (·.1) }
 
-theorem NodeReport.assuming_name (r : NodeReport) (ds : List String) : (r.assuming ds).name = r.name := by
+theorem NodeReport.assuming_name (r : NodeReport) (ds : List (String × String)) : (r.assuming ds).name = r.name := by
   unfold NodeReport.assuming
   split <;> rfl
 
@@ -1527,13 +1539,13 @@ theorem NodeReport.assuming_name (r : NodeReport) (ds : List String) : (r.assumi
 
 変数:
 * `r` — 診断
-* `ds` — 列を仮定したテーブル
-* `d` — その 1 つ -/
-theorem assumed_told (r : NodeReport) {ds : List String} {d : String} (h : d ∈ ds) : assumedObstacle d ∈ (r.assuming ds).obstacles := by
+* `ds` — 列を仮定したテーブルと、そうなったもとのノード
+* `x` — その 1 つ -/
+theorem assumed_told (r : NodeReport) {ds : List (String × String)} {x : String × String} (h : x ∈ ds) : assumedObstacle x ∈ (r.assuming ds).obstacles := by
   unfold NodeReport.assuming
   cases ds with
   | nil => cases h
-  | cons x xs => exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h))
+  | cons y ys => exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h))
 
 /-- 意味: SQL から分かった列と、渡されたメタデータの列が、名前（大文字と小文字は区別しない）か型か順序で違うこと。 -/
 def NodeReport.differs (r : NodeReport) : Bool :=

@@ -52,6 +52,8 @@ inductive NextStep where
   | repair (nodes : List String)
   /-- These operations make a declared input table with other columns than are declared. -/
   | correctDeclaration (nodes : List String)
+  /-- The list of the declared contracts has a fault, shown at the first node that meets it. -/
+  | correctContracts (nodes : List String)
   /-- Compile results of incremental models are missing. -/
   | compileResults (nodes : List String)
   /-- The columns of these external input tables are not known. -/
@@ -75,6 +77,7 @@ inductive NextStep where
 def NextStep.word : NextStep → String
   | .repair _ => "repairProject"
   | .correctDeclaration _ => "correctDeclaration"
+  | .correctContracts _ => "correctContracts"
   | .compileResults _ => "addCompileResults"
   | .metadata _ => "getMetadata"
   | .nodeColumns _ => "getMetadataOfProjectTables"
@@ -88,7 +91,7 @@ def NextStep.word : NextStep → String
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .correctDeclaration ns | .compileResults ns | .metadata ns | .nodeColumns ns | .declareMade ns | .declareSource ns | .declareOrder ns | .firstRun ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
+  | .repair ns | .correctDeclaration ns | .correctContracts ns | .compileResults ns | .metadata ns | .nodeColumns ns | .declareMade ns | .declareSource ns | .declareOrder ns | .firstRun ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -96,6 +99,7 @@ def reportPlace : String :=
 
 def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
+  | .correctContracts _ => "The external contracts declared in the Lean project cannot be used as they are. The details of these nodes say what to correct. No query is analysed before, so little else is known yet: correct the contracts first and run the diagnosis again."
   | .correctDeclaration _ => "These operations make a table whose declared columns differ from those the statements give it. The details of the node show both. Correct the declaration in the Lean project (or the metadata), or show the user the SQL if the declaration is what is meant. Until then translate and verify refuse every table that depends on the operation."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
@@ -132,8 +136,9 @@ def Result.makes (r : Result) (s : String) : Bool := r.nodes.any fun n => n.part
 /-- 意味: スキーマの分からない外部の入力テーブルのうち、プロジェクトの操作が作るのではないもの。メタデータを求めるのは、これだけである。 -/
 def toFetch {sha : ByteArray → String} (b : Base sha) (r : Result) : List String := (withoutSchema b r).filter fun s => !r.makes s
 
-/-- 意味: 列が SQL からもメタデータからも分からず、ほかのノードが読むか依存するプロジェクトのテーブル。これのメタデータがあれば、その下流を調べられる。 -/
+/-- 意味: 列が SQL からもメタデータからも分からず、ほかのノードが読むか依存するプロジェクトのテーブル。これのメタデータがあれば、その下流を調べられる。契約の一覧に誤りがあれば、直すまでどのクエリも解析できないので、空。 -/
 def columnsWanted {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  if r.nodes.any (·.obstacles.any (·.feature == .matter .contractList)) then [] else
   let read := Lookup.setOf (r.nodes.flatMap fun n => (n.deps ++ n.reads).filter (· != n.name))
   (r.nodes.filter fun n => n.sort.buildsRelation && n.table.isNone && (b.sentFor n.name).isNone && read.contains n.name).map (·.name)
 
@@ -143,6 +148,7 @@ def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List Ne
   let unsupported := nodesWhere r (·.cls == .unsupported)
   [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency, .wrongDeclaration, .ownTableAbsent] o),
     .correctDeclaration (nodesWhere r (matter [.wrongDeclaration])),
+    .correctContracts (nodesWhere r fun o => matter [.contractList] o && o.roots.isEmpty),
     .compileResults (nodesWhere r (matter [.missingCompileResult])),
     .metadata (toFetch b r),
     .nodeColumns (columnsWanted b r),

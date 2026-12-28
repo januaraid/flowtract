@@ -43,8 +43,8 @@ reading_names Flowtract.Assess.result_grounded : "sha" => "SHA-256の計算", "b
 
 /-! ## Assumed columns -/
 
-reading_phrase daAssumedObstacle (d : String) : "{d}の列を仮定して調べたことの妨げ" := assumedObstacle d
-reading_phrase daAssuming (r : NodeReport) (ds : List String) : "{r}に、テーブル{ds}の列を仮定したことを書いたもの" := r.assuming ds
-reading_names Flowtract.Assess.assumed_told : "r" => "ノードの診断", "ds" => "仮列のテーブル一覧", "d" => "テーブル"
+reading_phrase daAssumedObstacle (x : String × String) : "表と、もとのノードの組{x}について、その表の列を仮定して調べたことの妨げ" := assumedObstacle x
+reading_phrase daAssuming (r : NodeReport) (ds : List (String × String)) : "{r}に、テーブル{ds}の列を仮定したことを書いたもの" := r.assuming ds
+reading_names Flowtract.Assess.assumed_told : "r" => "ノードの診断", "ds" => "仮列のテーブル一覧", "x" => "仮列のテーブル"
 
 end Flowtract.Words
