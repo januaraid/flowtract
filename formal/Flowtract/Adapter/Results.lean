@@ -65,7 +65,7 @@ theorem version_warning_whole (c : Compiled) (i f : Option Compiled) (m : Json)
     (hm : c.manifest = some m) (h : confirmedVersions.contains (version m) = false) :
     ∃ w ∈ (read c i f).warnings, w.code = "version_not_confirmed" ∧ w.node = "" ∧ w.subject = "dbt " ++ version m := by
   simp only [read, hm, Option.getD_some, warnings, h]
-  exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))), rfl, rfl, rfl⟩
+  exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))))), rfl, rfl, rfl⟩
 
 /-- 題名: dbt がモデルのテーブルを作るときと全件更新のときに、本体の文と同じジョブで先に送るのは、期間の変数の宣言、_dbt_max_partition の宣言、成果物に書かれたとおりの sql_header だけで、この順である
 

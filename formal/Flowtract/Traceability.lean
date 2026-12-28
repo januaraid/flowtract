@@ -1,3 +1,4 @@
+import Flowtract.Translate.Hooks
 import Flowtract.Help
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
@@ -63,6 +64,7 @@ import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
 import Flowtract.Translate.Called
@@ -1170,9 +1172,9 @@ def requirements : List Entry := [
           limits := "題名の「決まることは、前提にしない」という一般のことには、命題が無い。どの設定についても、公式文書から決まるかどうかを書いた定義が無いからである。命題は、ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧が公式文書のとおりであることと、分割の列で絞っているとする条件の形を BigQuery が受け付けることは、信頼する。入力テーブルの宣言から分割の列が分かるときは、その列についての前提は挙がらない。宣言どおりに分割されていることは、スキーマの前提が述べる。その形の一部は、文書に例が無く、有限回の観察だけによる。文書が挙げるのは、読むパーティションを減らせる関数で、要求を満たすとは書いていない。そのとおりの関数でも、時間帯を加えると BigQuery が拒むものがあったので、関数、列の型、引数の数と順、単位は、受け付けるのを 1 度は観察したものだけを認める。列の形と比較の組み合わせ、比べる値、OR の両側、条件を書く場所（WHERE と、MERGE の ON など）は、組ごとには試していない。入力テーブルの宣言から分割の列が分からなければ、日付か時刻の列についての業務の条件も、絞り込みに見える。そのときは、絞っている列の名前を挙げて、それが分割の列であることの確認を求める。入力テーブルを絞っていると分からない形では、確認を求める。" },
         statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.step_merge_named, ``Flowtract.GoogleSql.Tree.Dml.filters_clauses, ``Flowtract.Translate.step_merge_filtered, ``Flowtract.Translate.open_through_view, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
-      { title := "絞り込みを要求すると分かっているテーブルを、分割の列で絞らずに読む文は、読むところがどこにあっても断る",
+      { title := "絞り込みを要求すると分かっているテーブルを、分割の列で絞らずに読む文は、読むところがどこにあっても、ビューを通すものも、断る",
         description := {
-          summary := "`ASSERT` や `IF` の条件の中の `EXISTS`、件数を数えるだけの問い合わせ、`CROSS JOIN` の相手、`WITH` の 1 つの名前の中で絞ったものと並ぶ読み取りなど、式の中でも、行を数えるだけでも、認める絞り込みが上に無ければ断る。定数のために計算しない所（`FALSE AND …`、`TRUE OR …`、`IF(TRUE, …)` が選ばない側、`WHERE FALSE` と `LIMIT 0` の下）は、断らない。絞り込みはあるが、`WITH` や `GROUP BY` の外など、確かめていない所にあれば、その文を名指して、確認を求める。ビューは、絞り込みを読み手に任せられるので、断らない。"
+          summary := "`ASSERT` や `IF` の条件の中の `EXISTS`、件数を数えるだけの問い合わせ、`CROSS JOIN` の相手、`WITH` の 1 つの名前の中で絞ったものと並ぶ読み取りなど、式の中でも、行を数えるだけでも、認める絞り込みが上に無ければ断る。定数のために計算しない所（`FALSE AND …`、`TRUE OR …`、`IF(TRUE, …)` が選ばない側、`WHERE FALSE` と `LIMIT 0` の下）は、断らない。絞り込みはあるが、`WITH` や `GROUP BY` の外など、確かめていない所にあれば、その文を名指して、確認を求める。分割の列から計算したもの（行の番号、異なる日付の数など）についての条件と、外部結合で行が無いことがある側の列についての条件は、絞り込みではない。ビューは、絞り込みを読み手に任せられるので、それ自身は断らない。ビューを読む文は、ビューの問い合わせをそこに書いたのと同じに調べ、足りなければ、文とビューを名指して断る。Flowtract が確かめのために加え、BigQuery に送らない計算は、調べない。"
           scene := some {
             who := "絞り込みを要求するテーブルを使う処理を、導入の前に検証するデータ開発者"
             situation := "処理の途中に、テーブルに行があるかだけを確かめる `ASSERT EXISTS(SELECT 1 FROM t)` を置いた"
@@ -1180,9 +1182,17 @@ def requirements : List Entry := [
           confirm := [
             { what := "前提に残った文が、分割の列で絞っていて、BigQuery が受け付けること"
               how := "`translate` の警告が名指す文を、開発用の環境で 1 度実行する" }]
-          limits := "ビューを通して読む文は、断らずに、文とビューを名指して確認を求める。断る形は、有限回の観察と、確かめていない形を断る判断による。"
-          notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
+          limits := "マテリアライズドビューを通して読む文は断るが、マテリアライズドビュー自身の問い合わせは、断らずに確認を求める。更新に絞り込みが要るかどうかを、確かめていないからである。断る形は、有限回の観察と、確かめていない形を断る判断による。"
+          notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered、Translate.breaksDemand）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
         statements := [] },
+      { title := "宣言されたキーを確かめるために Flowtract が加えた文だけを、絞り込みの検査から除き、著者の文は、列にどんな名前を付けても除かない",
+        description := {
+          summary := "加えた文は、BigQuery に送られないので、絞り込みが要らない。加えた文かどうかは、列の名前ではなく、それを確かめるノードがその文のために作られたかで見分ける。"
+          scene := some {
+            who := "絞り込みを要求するテーブルを使う処理を検証するデータ開発者"
+            situation := "`SELECT x AS `$key` FROM …` のように、Flowtract が内部で使うのと同じ名前を、たまたま列に付けた"
+            wants := "名前のために、必要な前提が報告から抜け落ちない" } },
+        statements := [``Flowtract.GoogleSql.Tree.steps_keyed, ``Flowtract.GoogleSql.Tree.commands_unkeyed] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
         description := {
           summary := "引き継ぐものは、NOT NULL、長さ、桁数、既定の値、既定の丸め方、パーティションの条件を求める設定、期限である。パイプラインのどれかのノードが作るテーブルがそのどれかを持てば、理由を述べて断る。ただし、パーティションの条件を求める設定は、引き継いだテーブルがスクリプトの後に残るなら、そのテーブルがそれを求めることを前提に挙げる。どれも持たなければ、前提も挙げない。分割とクラスタ化は引き継いでよいが、使われている列を後の ALTER が変えるとき、分割を求める設定を付けるのに元が分割されていないときは、引き継ぎを何度重ねていても、もともと書いたところまでたどって断る。"
@@ -1223,10 +1233,10 @@ def requirements : List Entry := [
             who := "機械学習のモデルを操作の SQL で作り直し、別のテーブルで予測に使うデータ開発者"
             situation := "予測のテーブルの依存先に、モデルを作る操作を書き忘れている"
             wants := "初回の実行で失敗するか、古いモデルで予測するテーブルが、要件を満たすと報告されることを防ぐ" }
-          technical := "直接に使うものは、文の答えが挙げる関数、表関数、モデルと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。渡された変換では、そのような作り手はどれも、先に終わって、作成、全件更新、増分更新のどの種類の実行でも作る（Provides、step_makers）。作ると数えるのは、その名前の CREATE だけで、分岐、繰り返し、BEGIN、手続きの中のもの、RETURN か EXCEPTION のある文の後のものと、後で変えるか消しうるものは数えない（Settled）。ノード自身が作りうるものは、文ごとに述べる（step_made_first）。どの種類の実行の、どの文も、解析器の答えに現れる呼び出し、モデル、ビュー（Item.uses。答えの挙げるものを漏らさないことは needed_all）について、前の文が、条件なしに作る（SurelyMakes）。変換しない要素の文では、呼び出しの書き方を見分けず、プロジェクトの作る関数か手続きの名前が書かれたどの所も、使う所とする（Writer.mayCall）。名前の読めない作り手も、作りうるものに数える（NamedIn）。ノード自身でなく、依存閉包にも入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
+          technical := "直接に使うものは、文の答えが挙げる関数、表関数、モデルと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。渡された変換では、そのような作り手はどれも、先に終わって、作成、全件更新、増分更新のどの種類の実行でも作る（Provides、step_makers）。dbt の on-run-start のフックでは、実行の種類ごとに、その種類のコンパイル結果にあるコードで確かめる（step_hooks）。渡されていないコンパイル結果があれば、フックのすべてを 1 つの警告が挙げる（step_hooks_named）。作成の状態の結果から読むほかのことは、受け付けたどの結果でも同じである（same_facts）。作ると数えるのは、その名前の CREATE だけで、分岐、繰り返し、BEGIN、手続きの中のもの、RETURN か EXCEPTION のある文の後のものと、後で変えるか消しうるものは数えない（Settled）。ノード自身が作りうるものは、文ごとに述べる（step_made_first）。どの種類の実行の、どの文も、解析器の答えに現れる呼び出し、モデル、ビュー（Item.uses。答えの挙げるものを漏らさないことは needed_all）について、前の文が、条件なしに作る（SurelyMakes）。変換しない要素の文では、呼び出しの書き方を見分けず、プロジェクトの作る関数か手続きの名前が書かれたどの所も、使う所とする（Writer.mayCall）。名前の読めない作り手も、作りうるものに数える（NamedIn）。ノード自身でなく、依存閉包にも入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
           limits := "手続きを呼ぶ要素、実行時に文を作る要素、プログラムのように、することのすべては SQL の文字列に無いものが、使うものを作ることは、断らない。要素の名前を、ノードの使うものとテーブルとともに、外部で確認する前提に挙げる（step_told）。その文には、ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間と同じ名前のデータセットの、2 つの部分だけの名前を書かない（Made.told）。解析器の答えから取る使うものは、断る側（step_makers、step_made_first）だけが扱う。知らせる側は、文字列に書かれた名前を、呼び出しの書き方によらずに取る（usesShown）。プロジェクトの外の変更は、依存閉包の外から干渉が無いという前提が述べる。未完了のもの: ある種類の実行だけが作り、別の種類の実行が使うもの（作成のときだけ作る関数を、増分更新が使うなど）は、前の実行が残したものを使うので断る。前の実行が残したものの名前と、作った文を、外部で確認する前提に挙げられるようにすれば、断らずに済む。モデルを作る操作を依存先に宣言しても、CREATE MODEL の文をまだ変換できないので、その操作を依存閉包に持つ対象は断る。契約の答えるモデルを、その操作の作るものとして読めるようにすれば、断らずに済む。"
           trust := "解析器の答えが挙げないものは、BigQuery も解決しないこと。名前の前の語（Made.word）、名前の読み方と比べ方（pathAt、Made.named）、前の語から使われるだけだと分かるとする規則（onlyUsed）、BigQuery が自分の関数として解決する名前の一覧（builtInRoutines）。SQL の語への分け方が BigQuery と同じであること。無効にされたアクションを通る依存も、両端の順を決めること。" },
-        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.step_made_first, ``Flowtract.GoogleSql.Tree.needed_all, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
+        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.step_hooks, ``Flowtract.Translate.step_hooks_named, ``Flowtract.Adapter.Dbt.same_facts, ``Flowtract.Translate.step_made_first, ``Flowtract.GoogleSql.Tree.needed_all, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
       { title := "依存閉包のノードが使うモデルと同じ名前のテーブルかビューを、プロジェクトの要素が作るか、依存閉包のノードが作るテーブルかビューと同じ名前のモデルを、プロジェクトの要素が作るなら、変換が断る",
         description := {
           summary := "BigQuery は、1 つのデータセットに、同じ名前のテーブルとモデルを置かない。後から作る文が失敗するか、使う側が別の種類のものに出会う。どちらの要素が依存閉包の外にあっても断る。"
