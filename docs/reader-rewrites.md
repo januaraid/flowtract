@@ -53,9 +53,9 @@
 
 | 変えるもの | 定義 | 在るもの | 残り |
 |---|---|---|---|
-| 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr` | **変えた答えがもとの SQL を言うことは、どこにも述べられていない** |
+| 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr`、変える所の一覧 `Restated` と、ほかを変えないこと `stated_rewritten` | 一覧の書き直しがもとの SQL と同じ意味であることは、公式の文書を根拠とする信頼 |
 | 値の意味を持たない列の型 | `blinded`（Script/Blind.lean） | `blinded_same` | 漏れた列は、変換が断る |
-| CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps` | **取り出したものがその文の問い合わせであることの定理は無い** |
+| CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps`、取り出したものの関係 `AsksFor` と `stated_says` | |
 | 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠 | 名前の一覧にする |
 
 ## 4. スクリプトの文を読むときに書くもの
@@ -87,3 +87,25 @@
 2. `GROUPING SETS`・`ROLLUP`・`CUBE`。本体が `keyedAggregate` を使うので、1 の後がよい。
 3. `stated` と `createdQuery`（3 章）。
 4. 4 章の太字。
+
+## 6. 番号で書かれる値
+
+解析器の答えでは、日付の単位、ROUND の丸め方、NORMALIZE の形、BIT_AND の mode が、名前でなく番号で届く。4 つとも、公式のソース（コミット
+`2222014a4f44d99f2e2029f7fc315329ba451efd` の `datetime.proto`・`rounding_mode.proto`・`normalize_mode.proto`・`bitwise_agg_mode.proto`）と比べ、読み取りの使う 27 個の番号のどれにも違いは無かった。
+
+- `Tree.officialNumbers` は、番号と公式の名前の一覧。`Tree.numberFault?` は、それを記述子集合と比べる。今の記述子集合にはこの 4 つのファイルが無いので、まだ `step` から呼べない。
+- `Proto.Descriptors.checked` は、`descriptor.proto` の手書きの番号を確かめる。記述子集合を、それから作った表で復号し、公式の名前だけで読んだ宣言が、番号で読んだ宣言と同じことを求める。今の記述子集合で成り立つ。
+
+記述子集合は `analyzer/BUILD.bazel` の独立したターゲットで、WebAssembly のモジュールを作り直さずに広げられる。`descriptor_set` の `deps` を次の 5 つにし、`//:descriptor_set` だけを作る
+（`DO_NOT_TRACK=1` を付ける）。その後に `analyzer/bundle.sha256` と `Pinned.lean` の記述子集合の SHA-256 を直す。
+
+```
+"@googlesql//googlesql/local_service:local_service_proto",
+"@googlesql//googlesql/public/functions:datetime_proto",
+"@googlesql//googlesql/public/functions:normalize_mode_proto",
+"@googlesql//googlesql/public/functions:rounding_mode_proto",
+"@googlesql//googlesql/public/functions:bitwise_agg_mode_proto",
+```
+
+予想は 42 ファイル、480,315 バイト、SHA-256 `2f8ef1386132f005c3085a05b799f6869f0f37cfdc2dae8955d2d51ba5f8c48f`。今の集合の後ろに、protoc で作った 4 ファイルをつないだものから計算した
+**予想であり、Bazel では作っていない**。この予想の集合では、`numberFault?` は違いを答えない。
