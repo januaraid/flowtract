@@ -1124,7 +1124,7 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 直接に使うものは、契約が答えた関数、手続き、モデルと、SQL の字面が挙げるものと、読むビューである（`Done.usesNow`）。使う関数の本体や、ビューが、また使うものも、深さを問わずに数える（`Adapter.Uses`）。作りうることは、
 探し方によらずに述べてある（`Adapter.Maker.Makes`）。作り手には、成果物のどの要素も、どのノードも在る（`Adapter.makers_cover`）。
 
-述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。これは、使うものとともに、外部で確認する前提に挙げる（`Adapter.hidden_named`）。
+述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。これは、使うものとともに、外部で確認する前提に挙げる（`step_told`）。
 プロジェクトの外の変更。先に作られるものが、契約のとおりであること。
 
 変数:

@@ -1,4 +1,5 @@
 import Flowtract.Words.Parts.Followed
+import Flowtract.Translate.Told
 import Flowtract.GoogleSql.Tree.Placed
 
 /-!
@@ -14,6 +15,8 @@ namespace Flowtract.Words
 
 reading_noun soMade : "使うもの"
   note "ノードの使う関数、手続き、モデル、ビュー。使った時に評価されるもの。" := Adapter.Made
+reading_noun soTurn : "動く順"
+  note "どのモデルよりも先、ノードより先、ノードより後、決まっていない、のどれか。" := Adapter.Turn
 reading_noun soMaker : "作り手"
   note "成果物の要素か、ノード。送る SQL と、作るものを使うと使うことになるものを持つ。" := Adapter.Maker
 reading_phrase soMadeName (o : Adapter.Made) : "{o}の名前" := o.name
@@ -42,6 +45,13 @@ reading_phrase soUnclear (x : Adapter.Writer) : "{x}のすることの中に、�
 reading_phrase soAllBefore (ns : List Adapter.RawNode) (k : Nat) (s : List String) : "{s}と、それらがノード{ns}の依存を{k}段までたどって待つものの名前" := Adapter.allBefore ns k s
 reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adapter.Made) (es : List String) : "要素{es}が、{n}の使う{os}かテーブル{ts}を変えうるという警告" := Adapter.hiddenWarning n ts os es
 reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
+reading_phrase soSent (x : Adapter.Writer) : "{x}の送る文の語の並び" note "SQL の文字列のそれぞれと、その中の、定数だけから作る EXECUTE IMMEDIATE の文。" := x.sent
+reading_phrase soReadBefore (ns : List Adapter.RawNode) (n : Adapter.RawNode) : "{n}が、{ns}の宣言された依存だけをたどって待つものの名前" note "順序だけの依存（アサーションを通るもの）は、たどらない。どれも、一緒に検証する。" := Adapter.readBefore ns n
+reading_phrase soMadeWarning (n : Adapter.RawNode) (o : Adapter.Made) (x : String) (t : Adapter.Turn) : "{n}の使う{o}を、要素{x}（動く順は{t}）が作るか、変えるか、消しうるという警告" := Adapter.madeWarning n o x t
+reading_phrase soChanges (s : Tree.RawStmt) : "{s}が作るか、変えるか、消す関数、手続き、モデルと、その名前の前に書く語" note "テーブルとビューだけに関わる文では、無い。" := s.changes
+reading_phrase soNamedIn (o : Adapter.Made) (ws : List Adapter.Word) : "{ws}のどこかに、{o}を指しうる名前が、その種類の語に続いて書かれ、使われるだけだとは分からないこと" := Adapter.NamedIn o ws
+reading_phrase soOnlyUsed (ws : List Adapter.Word) : "近い順に並べた前の語{ws}から、続く名前のものが使われるだけだと分かるかどうか" := Adapter.onlyUsed ws
+reading_phrase soPastIf (ws : List Adapter.Word) : "{ws}から、初めの IF、NOT、EXISTS を除いたもの" := Adapter.pastIf ws
 reading_phrase soLate {ms : List Adapter.Maker} (m : Adapter.Index ms) (ns : List Adapter.RawNode) (n : Adapter.RawNode) (os : List Adapter.Made) :
     "{os}を使う{n}が使うことになりうるもののうち、作り手のどれかが先に終わると、{ns}の依存から決まらないものと、その作り手（表{m}で探す）" note "無ければ値なし。" := Adapter.lateMaker? m ns n os
 reading_phrase soDoneUses (ns : List Adapter.RawNode) (ds : List Translate.Done) (d : Translate.Done) : "プロジェクトのノード{ns}と、読み終えたノード{ds}のもとで、{d}が直接に使うもの"
@@ -52,7 +62,11 @@ reading_phrase soMakerFault (xs : List Adapter.Writer) (ns : List Adapter.RawNod
 
 reading_names Flowtract.Adapter.makers_before : "ms" => "作り手", "m" => "作り手の表", "nodes" => "プロジェクトのノード", "n" => "使うノード", "own" => "直接使うもの", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Adapter.makers_cover : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "known" => "契約の答えたもの", "w" => "要素", "x" => "作り手の一つ", "n" => "ノード", "f" => "関数の名前"
-reading_names Flowtract.Adapter.hidden_named : "writers" => "成果物の要素", "sources" => "外部の入力テーブル", "nodes" => "プロジェクトのノード", "n" => "使うノード", "x" => "要素", "os" => "使うもの", "es" => "挙げる要素の名前"
+reading_names Flowtract.Adapter.makers_told : "writers" => "成果物の要素", "sources" => "外部の入力テーブル", "nodes" => "プロジェクトのノード", "n" => "使うノード", "x" => "作り手の一つ", "o" => "使うもの", "t" => "動く順",
+  "ts" => "テーブル", "os" => "使うもの一覧", "es" => "挙げる要素"
+reading_names Flowtract.Translate.step_told : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "rep" => "読み取りの報告", "c" => "変換のノード",
+  "n" => "使うノード", "x" => "作り手の一つ", "o" => "使うもの", "t" => "動く順", "ts" => "テーブル", "os" => "使うもの一覧", "es" => "挙げる要素"
+reading_names Flowtract.GoogleSql.Tree.RawStmt.changes_named : "s" => "読んだ文", "kw" => "名前の前の語", "o" => "変わるもの", "a" => "前の語の並び", "b" => "後の語の並び", "r" => "名前の残り", "w" => "その語", "n" => "書かれた名前"
 reading_names Flowtract.Translate.makers_ordered : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "done" => "読み終えたノード", "d" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Translate.step_makers : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
   "e" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"

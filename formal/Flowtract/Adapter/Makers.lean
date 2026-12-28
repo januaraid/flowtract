@@ -13,7 +13,7 @@ depth (`Uses`).
 
 **What makes an object is never recognised, only what does not.** Every place that can name the object after one of the words MODEL, FUNCTION and PROCEDURE counts, unless the words before it show that the
 object is only used there (`NamedIn`). A kind of statement that nobody thought of is counted and not missed. An entry that can do what its text does not show (`Writer.unclear`) is
-named for every node that does not wait for it, with what the node uses (`hiddenMakers`).
+named for every node that does not depend on it, with everything the node uses (`makers_told`).
 -/
 
 namespace Flowtract.Adapter
@@ -74,10 +74,15 @@ def Made.dataset (o : Made) : List Char := match (GoogleSql.routineParts o.name)
 /-- 意味: 語の並びに、`Made` のものか、データセットを変える文がありうること。 -/
 def concerns (ws : List Word) : Bool := ws.any fun w => w.is "model" || w.is "function" || w.is "procedure" || w.is "schema"
 
-/-- 意味: 要素の SQL の語の並びのうち、`concerns` を満たすもの。定数だけから作る `EXECUTE IMMEDIATE` の文の語も、別の並びとして入る。 -/
-def Writer.wordLists (x : Writer) : List (List Word) := x.texts.flatMap fun t =>
+/-- 意味: 要素の送る文の、語の並び。SQL の文字列のそれぞれと、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）。 -/
+def Writer.sent (x : Writer) : List (List Word) := x.texts.flatMap fun t =>
   let ws := wordsOf t
-  (ws :: if ws.any (·.is "immediate") then (keyStatements 2 t).flatMap fun s => s.2.drop 1 else []).filter concerns
+  ws :: if ws.any (·.is "immediate") then (keyStatements 2 t).flatMap fun s => s.2.drop 1 else []
+
+theorem Writer.sent_text {x : Writer} {t : String} (h : t ∈ x.texts) : wordsOf t ∈ x.sent := List.mem_flatMap.2 ⟨t, h, List.mem_cons_self⟩
+
+/-- 意味: 要素の送る文の、語の並びのうち、`concerns` を満たすもの。 -/
+def Writer.wordLists (x : Writer) : List (List Word) := x.sent.filter concerns
 
 /-- 意味: 語の並び `ws` のどこかで、`o` を作るか、変えるか、消しうること。データセットごと変える文（`mayChangeAll`）も数える。 -/
 def makesIn (o : Made) (ws : List Word) : Bool :=
@@ -171,10 +176,10 @@ a place) and `Made.named` (whether a written name can be the object). -/
 def NamedIn (o : Made) (ws : List Word) : Prop :=
   ∃ a w b n r, ws = a ++ w :: b ∧ o.word w = true ∧ onlyUsed a.reverse = false ∧ pathAt (pastIf b) = some (n, r) ∧ o.named n = true
 
-/-- 意味: 作り手 `x` が `o` を作りうること。送る SQL のどれかが `o` を名指すか、`o` のデータセットを中のものごと変えうるか、ツールの作る文が関数 `o` を定義するか、`x` がビュー `o` のノードであること。 -/
+/-- 意味: 作り手 `x` が `o` を作りうること。送る文（`Writer.sent`）のどれかが `o` を名指すか、`o` のデータセットを中のものごと変えうるか、ツールの作る文が関数 `o` を定義するか、`x` がビュー `o` のノードであること。 -/
 inductive Maker.Makes (x : Maker) : Made → Prop
-  | text {o : Made} {t : String} : t ∈ x.entry.texts → NamedIn o (wordsOf t) → x.Makes o
-  | schema {o : Made} {t : String} {a b : List Word} {w : Word} : t ∈ x.entry.texts → (∀ v, o ≠ .view v) → wordsOf t = a ++ w :: b → mayChangeAll o.dataset a.reverse w b = true → x.Makes o
+  | text {o : Made} {ws : List Word} : ws ∈ x.entry.sent → NamedIn o ws → x.Makes o
+  | schema {o : Made} {a b : List Word} {w : Word} : (a ++ w :: b) ∈ x.entry.sent → (∀ v, o ≠ .view v) → mayChangeAll o.dataset a.reverse w b = true → x.Makes o
   | tool {o : Made} {f : String} : f ∈ x.entry.defines → (∀ m, o ≠ .model m) → (∀ v, o ≠ .view v) → o.named f = true → x.Makes o
   | view {v : String} : x.view = some v → x.Makes (.view v)
 
@@ -195,14 +200,14 @@ inductive Waits (nodes : List RawNode) : String → String → Prop
 def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
   x.entry.first = true ∨ x.entry.name = n.origin ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, Waits nodes d x.entry.name
 
-theorem Maker.makes_list {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made} (hv : ∀ v, o ≠ .view v) {t : String} (ht : t ∈ x.entry.texts) {a b : List Word} {w : Word} (h : wordsOf t = a ++ w :: b)
+theorem Maker.makes_list {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made} (hv : ∀ v, o ≠ .view v) {a b : List Word} {w : Word} (ht : (a ++ w :: b) ∈ x.entry.sent)
     (hc : (w.is "model" || w.is "function" || w.is "procedure" || w.is "schema") = true) (hm : (makesAt o a.reverse w b || mayChangeAll o.dataset a.reverse w b) = true) : x.makes o = true := by
   have key : x.lists.any (makesIn o) = true := by
     rw [hl]
-    refine List.any_eq_true.2 ⟨wordsOf t, List.mem_flatMap.2 ⟨t, ht, List.mem_filter.2 ⟨List.mem_cons_self, ?_⟩⟩, ?_⟩
-    · rw [h, concerns, List.any_eq_true]
+    refine List.any_eq_true.2 ⟨_, List.mem_filter.2 ⟨ht, ?_⟩, ?_⟩
+    · rw [concerns, List.any_eq_true]
       exact ⟨w, by simp, hc⟩
-    · rw [makesIn, h]
+    · rw [makesIn]
       exact anyPlace_at (by simpa using hm)
   cases o with
   | view v => exact absurd rfl (hv v)
@@ -218,13 +223,13 @@ theorem Maker.makes_of {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made}
     | routine | answered =>
       simp only [Maker.makes, Writer.definesIt, Bool.or_eq_true]
       exact .inl (List.any_eq_true.2 ⟨_, hf, hn⟩)
-  | schema ht hv h hm =>
-    refine Maker.makes_list hl hv ht h ?_ (by rw [hm, Bool.or_true])
+  | schema ht hv hm =>
+    refine Maker.makes_list hl hv ht ?_ (by rw [hm, Bool.or_true])
     simp only [mayChangeAll, Bool.and_eq_true] at hm
     simp [hm.1.1]
   | text ht hn =>
-    obtain ⟨a, w, b, n, r, h, hw, hu, hp, hn⟩ := hn
-    refine Maker.makes_list hl (fun v hv => by subst hv; cases hw) ht h ?_ (by simp [makesAt, hw, hu, hp, hn])
+    obtain ⟨a, w, b, n, r, rfl, hw, hu, hp, hn⟩ := hn
+    refine Maker.makes_list hl (fun v hv => by subst hv; cases hw) ht ?_ (by simp [makesAt, hw, hu, hp, hn])
     cases o <;> simp only [Made.word, Bool.or_eq_true, Bool.false_eq_true] at hw ⊢
     · exact .inl (.inl (.inl hw))
     all_goals exact .inl (hw.elim (fun h => .inl (.inr h)) .inr)
@@ -293,6 +298,44 @@ def allUses {ms : List Maker} (m : Index ms) : Nat → List Made → List Made
 /-- 意味: 使うもの `os` が、作り手の使うものを、すべて含むこと。作り手の無いものは除く。 -/
 def closedUses {ms : List Maker} (m : Index ms) (os : List Made) : Bool :=
   os.all fun o => (m.of o).all fun x => x.uses.all fun p => (m.of p).isEmpty || os.contains p
+
+/-- 意味: `own` を直接に使うものが、使うことになりうるもののすべて。作り手の無いものも含む。`allUses` が閉じなければ、どの作り手の使うものも、すべて加える。 -/
+def usedOf {ms : List Maker} (m : Index ms) (own : List Made) : List Made :=
+  let os := allUses m (ms.length + 1) own
+  let os := if closedUses m os && own.all os.contains then os else own ++ ms.flatMap (·.uses)
+  (os ++ os.flatMap fun o => (m.of o).flatMap (·.uses)).eraseDups
+
+theorem Index.mem_of {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {o : Made} {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) : x ∈ m.of o := by
+  rw [m.of_eq]; exact List.mem_filter.2 ⟨hx, Maker.makes_of (hl _ hx) hm⟩
+
+theorem mem_usedOf {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {own : List Made} {o : Made} (ho : Uses ms own o) : o ∈ usedOf m own := by
+  unfold usedOf
+  dsimp only
+  generalize ho' : (if (closedUses m (allUses m (ms.length + 1) own) && own.all (allUses m (ms.length + 1) own).contains) = true then allUses m (ms.length + 1) own else own ++ ms.flatMap (·.uses)) = os
+  rw [List.mem_eraseDups]
+  have start : ∀ p ∈ own, p ∈ os := fun p hp => by
+    subst ho'
+    split
+    · rename_i h
+      simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 p hp
+    · exact List.mem_append_left _ hp
+  have all : ∀ {p}, Uses ms own p → ∀ y ∈ ms, y.Makes p → p ∈ os := fun hp => by
+    induction hp with
+    | own h => exact fun _ _ _ => start _ h
+    | @through q p x _ hx hm hp ih =>
+      intro y hy hy'
+      have hq := ih x hx hm
+      subst ho'
+      split
+      · rename_i h
+        rw [ite_eq_left h] at hq
+        have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 _ hq) _ (m.mem_of hl hx hm)) _ hp
+        have hne : (m.of p).isEmpty = false := by rw [List.isEmpty_eq_false_iff]; exact List.ne_nil_of_mem (m.mem_of hl hy hy')
+        simpa [hne] using this
+      · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨x, hx, hp⟩)
+  cases ho with
+  | own h => exact List.mem_append_left _ (start _ h)
+  | through hu hx hm hp => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨_, all hu _ hx hm, List.mem_flatMap.2 ⟨_, m.mem_of hl hx hm, hp⟩⟩)
 
 /-- 意味: ノード `n` の使うもの `own` から始めて、使うことになりうるもの `os` のうち、作り手のどれかが、`n` より先に終わると決まっていないものと、その作り手。`none` は、無いこと。`os` が閉じていなければ、それ自体を挙げる。 -/
 def lateMaker? {ms : List Maker} (m : Index ms) (nodes : List RawNode) (n : RawNode) (own : List Made) : Option (Made × Option Maker) :=
@@ -374,31 +417,40 @@ theorem makers_cover (writers : List Writer) (nodes : List RawNode) (known : Str
 
 /-! ## What the reports name -/
 
-/-- 意味: ある要素が動く時の、ノードから見た順。`first` は、どのモデルよりも先（dbt の `on-run-start`）、`after` は、ノードよりも後（ノードを待つか、`on-run-end`）、`unknown` は、決まっていないこと。 -/
+/-- 意味: ある要素が動く時の、ノードから見た順。`first` は、どのモデルよりも先（dbt の `on-run-start`）、`ordered` は、ノードより先だが、
+アサーションなど、順序だけの依存を通ってだけ決まること、`after` は、ノードよりも後（ノードを待つか、`on-run-end`）、`unknown` は、決まっていないこと。 -/
 inductive Turn where
   | first
+  | ordered
   | after
   | unknown
   deriving DecidableEq, Repr
 
-/-- 意味: 要素 `x` の、ノード `n` から見た順。`n` より先に終わると決まっていないものについて述べる。 -/
+/-- **What a node reads through its declared dependencies is part of what is verified.** An entry reached only through an assertion is put before the node, but nothing of it is converted.
+
+意味: `n` が、宣言された依存だけをたどって待つもの。どれも、検証の対象の依存閉包に入り、変換される。順序だけの依存（アサーションを通るもの）は、たどらない。 -/
+def readBefore (nodes : List RawNode) (n : RawNode) : List String := allBefore (nodes.map fun m => { m with ordering := [] }) nodes.length n.declaredDeps
+
+/-- 意味: 要素 `x` の、ノード `n` から見た順。`n` の依存閉包に入らないもの（`readBefore`）について述べる。 -/
 def turnOf (nodes : List RawNode) (n : RawNode) (x : Writer) : Turn :=
-  if x.first then .first else
+  if x.first then .first else if (allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)).contains x.name then .ordered else
   if x.last || nodes.any (fun m => m.origin == x.name && (allBefore nodes nodes.length (m.declaredDeps ++ m.ordering)).any fun y => y == n.name || y == n.origin) then .after else .unknown
 
-/-- 意味: 使うものを、`n` が待たない要素が作ることについて、外で確認する事実。 -/
+/-- 意味: 使うものを、`n` の依存閉包に入らない要素が作ることについて、外で確認する事実。 -/
 def makerPremise (t : Turn) : String :=
-  "This node uses the object, itself or through a view it reads or a function it calls, and the named entry of the project, for which the node does not wait, makes, changes or drops an object of this name (compared without regard to letter case). " ++
+  "This node uses the object, itself or through a view it reads or a function it calls, and the named entry of the project, which is not among the nodes that this node depends on, makes, changes or drops an object of this name (compared without regard to letter case). " ++
     match t with
     | .first => "The entry runs before every node. To be confirmed outside Flowtract: what it leaves is the object that was verified (the definition in the dependency closure, or what the external contract states)."
+    | .ordered => "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. To be confirmed outside Flowtract: what it leaves is the object that was verified (the definition in the dependency closure, or what the external contract states)."
     | .after => "The entry runs after this node: in a first run the object is not there yet, and in a later run the node uses the one that the run before left. A target whose closure uses the object in this way is refused; make the object before the node and declare the dependency."
     | .unknown => "No declared dependency says which of the two runs first: in a first run the object may not be there, and in a later run it may be the one of an earlier run. A target whose closure uses the object in this way is refused; declare the entry as a dependency of the node."
 
 /-- 意味: ノードの読むか作るテーブルを、プロジェクトの別の要素も書くことについて、外で確認する事実。`input` は、外部の入力テーブルであること。 -/
 def writtenPremise (input : Bool) (t : Turn) : String :=
-  "The node reads or makes this table, and the named entry of the project, for which the node does not wait, names it in a way that can write, replace or drop it. " ++
+  "The node reads or makes this table, and the named entry of the project, which is not among the nodes that this node depends on, names it in a way that can write, replace or drop it. " ++
     (match t with
     | .first => "The entry runs before every node. "
+    | .ordered => "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. "
     | .after => "The entry runs after this node: the node meets what the run before left, and in a first run what was there without the entry, if anything. "
     | .unknown => "No declared dependency says which of the two runs first: the node can meet the rows that an earlier run left, the rows this run writes, or a state between two statements of the entry. ") ++
     (if input then "Flowtract assumes of the rows only what the specification states of the input table. To be confirmed outside Flowtract: these premises hold whenever the node reads the table, whichever of these states it meets, also in the first run"
@@ -407,7 +459,7 @@ def writtenPremise (input : Bool) (t : Turn) : String :=
 
 /-- 意味: することのすべては文字列に無い要素が、使うものを変えうることについて、外で確認する事実。 -/
 def hiddenPremise : String :=
-  "The named entries of the project, for which the node does not wait, do things that their text does not show (a statement built at run time, the call of a procedure, a program, or no text in the artifact). To be confirmed outside Flowtract: none of them makes, changes, replaces or drops one of the listed objects or tables, whenever this node runs, also in the first run; or declare the dependency and write the statements out."
+  "The named entries of the project, which are not among the nodes that this node depends on, do things that their text does not show (a statement built at run time, the call of a procedure, a program, or no text in the artifact). To be confirmed outside Flowtract: none of them makes, changes, replaces or drops one of the listed objects or tables, whenever this node runs, also in the first run; or declare the dependency and write the statements out."
 
 /-- 意味: 大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作ることについて、外で確認する事実。 -/
 def casePremise : String :=
@@ -439,14 +491,45 @@ def hiddenWarning (n : RawNode) (ts : List String) (os : List Made) (entries : L
 /-- 意味: `entries` があるときの `hiddenWarning`。 -/
 def hiddenNote (n : RawNode) (ts : List String) (os : List Made) (entries : List String) : List Warning := if entries.isEmpty then [] else [hiddenWarning n ts os entries]
 
-/-- 意味: ノード `n` より先に終わると決まっていないか、どのモデルよりも先に動く要素のうち、することのすべては文字列に無いもの。`before` は、`n` が待つもの。 -/
-def hiddenMakers (unclear : List Writer) (before : List String) (n : RawNode) : List String :=
-  (unclear.filter fun x => x.name != n.origin && !before.contains x.name).map (·.name)
+/-- 意味: ノード `n` の使う `o` を、依存閉包に入らない要素 `name` が、順 `t` で作るか、変えるか、消しうることの警告。 -/
+def madeWarning (n : RawNode) (o : Made) (name : String) (t : Turn) : Warning :=
+  { code := "object_made_elsewhere", subject := n.name ++ ": " ++ o.shown ++ ", made by " ++ name, confirm := makerPremise t, node := n.name }
 
-/-- 意味: ノードの使うものと、読むか作るテーブルを、待たない要素のどれが作るか書くかについての、警告。`sources` は、外部の入力テーブルの名前。 -/
+/-- 意味: 要素 `ws` のうち、ノード `n` 自身のものでも、`n` の待つもの `before` でもないもの。名前ごとに 1 つ。 -/
+def strangers (before : List String) (n : RawNode) (ws : List Writer) : List Writer :=
+  (ws.filter fun x => x.name != n.origin && !before.contains x.name).foldl (fun acc x => if acc.any (·.name == x.name) then acc else acc ++ [x]) []
+
+theorem mem_strangers {before : List String} {n : RawNode} {ws : List Writer} {x : Writer} (hx : x ∈ ws) (ho : x.name ≠ n.origin) (hb : before.contains x.name = false) :
+    ∃ y ∈ strangers before n ws, y.name = x.name := by
+  have key : ∀ (l acc : List Writer), ((∃ y ∈ acc, y.name = x.name) ∨ ∃ y ∈ l, y.name = x.name) →
+      ∃ y ∈ l.foldl (fun acc x => if acc.any (·.name == x.name) then acc else acc ++ [x]) acc, y.name = x.name := by
+    intro l
+    induction l with
+    | nil => intro acc h; simpa using h
+    | cons z l ih =>
+      intro acc h
+      refine ih _ ?_
+      rcases h with ⟨y, hy, e⟩ | ⟨y, hy, e⟩
+      · refine .inl ⟨y, ?_, e⟩
+        dsimp only
+        split
+        · exact hy
+        · exact List.mem_append_left _ hy
+      rcases List.mem_cons.1 hy with rfl | hy
+      · left
+        dsimp only
+        split
+        · rename_i h
+          obtain ⟨v, hv, h⟩ := List.any_eq_true.1 h
+          exact ⟨v, hv, (beq_iff_eq.1 h).trans e⟩
+        · exact ⟨y, by simp, e⟩
+      · exact .inr ⟨y, hy, e⟩
+  exact key _ [] (.inr ⟨x, List.mem_filter.2 ⟨hx, by simp [ho, List.contains_eq_mem] at hb ⊢; exact hb⟩, rfl⟩)
+
+/-- 意味: ノードの使うものと、読むか作るテーブルを、依存閉包に入らない要素のどれが作るか書くかについての、警告。`sources` は、外部の入力テーブルの名前。 -/
 def makerWarnings (writers : List Writer) (sources : List String) (nodes : List RawNode) : List Warning :=
   let views := viewNames nodes
-  let users := (nodes.filter fun n => supportedNodeKind n.kind).map fun n => (n, n.usesOf views fun _ => [])
+  let users := nodes.map fun n => (n, n.usesOf views fun _ => [])
   let ms := makers writers nodes
   let made := indexOf ms (Std.HashSet.ofList (users.flatMap (·.2) ++ ms.flatMap (·.uses))).toList
   let unclear := writers.filter (·.unclear)
@@ -459,37 +542,52 @@ def makerWarnings (writers : List Writer) (sources : List String) (nodes : List 
     (t, ((index.1.getD last [] ++ (if last.contains '-' then index.1.getD (last.takeWhile (· != '-')) [] else []) ++ index.2).filter fun x => !own.contains x.1.name && writesIn t x.2).map (·.1)))
   let folded := (nodes.map (·.name)).foldl (fun (m : Std.HashMap String (List String)) x => m.insert x.toLower (x :: m.getD x.toLower [])) {}
   users.flatMap fun (n, os) =>
-    let before := allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)
-    let others (ws : List Writer) := (ws.filter fun x => x.name != n.origin && !before.contains x.name).foldl (fun acc x => if acc.any (·.name == x.name) then acc else acc ++ [x]) []
-    let used := allUses made (ms.length + 1) os
+    let before := readBefore nodes n
+    let used := usedOf made os
     let ts := ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups
-    hiddenNote n ts used (hiddenMakers unclear before n) ++
-    ((used.flatMap fun o => (others ((made.of o).map (·.entry))).map fun x =>
-        ({ code := "object_made_elsewhere", subject := n.name ++ ": " ++ o.shown ++ ", made by " ++ x.name, confirm := makerPremise (turnOf nodes n x), node := n.name } : Warning)) ++
+    hiddenNote n ts used ((strangers before n unclear).map (·.name)) ++
+    ((used.flatMap fun o => (strangers before n ((made.of o).map (·.entry))).map fun x => madeWarning n o x.name (turnOf nodes n x)) ++
       (((n.name :: n.declaredDeps).eraseDups.flatMap fun t => ((folded.getD t.toLower []).filter (· != t)).eraseDups.map fun x =>
         ({ code := "table_name_differs_in_case", subject := t ++ ", used by " ++ n.name ++ ", and " ++ x, confirm := casePremise, node := n.name } : Warning)) ++
-      ts.flatMap fun t => (others (written.getD t [])).map fun x =>
+      ts.flatMap fun t => (strangers before n (written.getD t [])).map fun x =>
         { code := "table_written_elsewhere", subject := t ++ ", used by " ++ n.name ++ ", written by " ++ x.name, confirm := writtenPremise (inputs.contains t) (turnOf nodes n x), node := n.name }))
 
-/-- **An entry whose doings are not all seen is named, with what it may touch.**
+/-- **Whatever entry of the project can make, change or drop what a node uses is named, unless it is verified with the node.** It makes no difference whether it is an operation, a hook before or after all
+models, the hook of a model or a function of dbt, whether it creates or drops, whether the node uses the object itself or through a view or a function, and when the entry runs. An entry whose doings are not
+all seen in its text is named as well, together with everything the node uses.
 
-題名: することのすべては文字列に無い要素を、あるノードが待たなければ、そのノードについての警告が、その要素の名前と、ノードの使うもの、読むか作るテーブルを挙げる
+題名: プロジェクトの作り手のうち、ノードが依存先として読まないものは、ノードの使うことになりうるものを作りうるなら、警告がそのものと作り手を挙げ、することのすべては文字列に無いなら、警告が作り手と、使うことになりうるもののすべてを挙げる
+
+「使うことになりうるもの」（`Uses`）は、使う関数の本体や、読むビューが、また使うものを含む。「作りうる」（`Maker.Makes`）は、文の種類によらない。
+
+述べていないこと: 警告は、SQL の字面が挙げる名前について述べる。変換だけが知る呼び出しは、`Translate.makers_ordered` が扱う。
 
 変数:
 * `writers` — 成果物のすべての要素が送る SQL
 * `sources` — 外部の入力テーブルの名前
 * `nodes` — プロジェクトのノード
 * `n` — 使うノード
-* `x` — 成果物の要素。例: `CALL ops.train()` を送る操作 -/
-theorem hidden_named (writers : List Writer) (sources : List String) {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) (hk : supportedNodeKind n.kind = true) {x : Writer} (hx : x ∈ writers)
-    (hu : x.unclear = true) (ho : x.name ≠ n.origin) (hb : (allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)).contains x.name = false) :
-    ∃ os es, hiddenWarning n ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups os es ∈ makerWarnings writers sources nodes ∧ x.name ∈ es := by
-  have hm : x.name ∈ hiddenMakers (writers.filter (·.unclear)) (allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)) n :=
-    List.mem_map_of_mem (List.mem_filter.2 ⟨List.mem_filter.2 ⟨hx, hu⟩, by simpa [ho] using hb⟩)
-  have hw : ∀ ts os, hiddenWarning n ts os _ ∈ hiddenNote n ts os _ := fun ts os => by
-    rw [hiddenNote, ite_eq_right (by simpa using List.ne_nil_of_mem hm)]
-    exact List.mem_singleton.2 rfl
-  unfold makerWarnings
-  exact ⟨_, _, List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, hk⟩, rfl⟩, List.mem_append_left _ (hw _ _)⟩, hm⟩
+* `x` — 作り手。例: `DROP FUNCTION p.ds.fn1` を送る `on-run-end` のフック
+* `o` — 使うことになりうるもの。例: 関数 `p.ds.fn1` -/
+theorem makers_told (writers : List Writer) (sources : List String) {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) {x : Maker} (hx : x ∈ makers writers nodes)
+    (ho : x.entry.name ≠ n.origin) (hb : (readBefore nodes n).contains x.entry.name = false) :
+    (∀ o, Uses (makers writers nodes) (n.usesOf (viewNames nodes) fun _ => []) o → x.Makes o → ∃ t, madeWarning n o x.entry.name t ∈ makerWarnings writers sources nodes) ∧
+    (x.entry ∈ writers → x.entry.unclear = true → ∃ ts os es, hiddenWarning n ts os es ∈ makerWarnings writers sources nodes ∧ x.entry.name ∈ es ∧
+      ts = ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups ∧ ∀ o, Uses (makers writers nodes) (n.usesOf (viewNames nodes) fun _ => []) o → o ∈ os) := by
+  have hu := List.mem_map_of_mem (f := fun n : RawNode => (n, n.usesOf (viewNames nodes) fun _ => [])) hn
+  constructor
+  · intro o hs hm
+    unfold makerWarnings
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := readBefore nodes n) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
+      (indexOf (makers writers nodes) (Std.HashSet.ofList ((nodes.map fun n : RawNode => (n, n.usesOf (viewNames nodes) fun _ => [])).flatMap (·.2) ++ (makers writers nodes).flatMap (·.uses))).toList) makers_lists hx hm)) ho hb
+    exact ⟨turnOf nodes n y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]⟩⟩))⟩⟩
+  · intro hw hc
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := readBefore nodes n) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
+    have he : x.entry.name ∈ (strangers (readBefore nodes n) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
+    have note : ∀ {es : List String}, x.entry.name ∈ es → ∀ ts os, hiddenWarning n ts os es ∈ hiddenNote n ts os es := fun {es} he ts os => by
+      rw [hiddenNote, ite_eq_right (by rw [List.isEmpty_iff]; exact List.ne_nil_of_mem he)]
+      exact List.mem_singleton.2 rfl
+    unfold makerWarnings
+    exact ⟨_, _, _, List.mem_flatMap.2 ⟨_, hu, List.mem_append_left _ (note he _ _)⟩, he, rfl, fun o hs => mem_usedOf _ makers_lists hs⟩
 
 end Flowtract.Adapter
