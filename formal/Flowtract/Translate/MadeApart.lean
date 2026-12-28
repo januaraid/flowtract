@@ -129,6 +129,31 @@ theorem made_apart {cs : List ContractDecl} {made : List Searched} (hp : ∀ x �
     exact hn.getElem_inj.1 (q.trans q'.symm)
   rw [h1, h1', this]
 
+open Flowtract.Schema in
+/-- 意味: 受け渡しの文書から読んだ契約に、Flowtract が作った印は無い。 -/
+theorem contractsOfJson_declared {j : Adapter.Json} {cs : List ContractDecl} (h : contractsOfJson j = .ok cs) : ∀ c ∈ cs, c.made = false := by
+  have one : ∀ (x : Adapter.Json × Nat) (c : ContractDecl), (do pure { ← ContractDecl.ofJson x.2 x.1 with made := false } : Except String ContractDecl) = .ok c → c.made = false := by
+    intro x c e
+    cases hx : ContractDecl.ofJson x.2 x.1 with
+    | error => rw [hx] at e; cases e
+    | ok d => rw [hx] at e; cases e; rfl
+  unfold contractsOfJson at h
+  cases h1 : membersOf "contracts" ["schema", "contracts"] j with
+  | error => rw [h1] at h; cases h
+  | ok fs =>
+    cases h2 : strOf "contracts" "schema" fs with
+    | error => simp only [h1, h2, bind, Except.bind] at h; cases h
+    | ok s =>
+      cases h3 : arrOf "contracts" "contracts" fs with
+      | error => simp only [h1, h2, h3, bind, Except.bind] at h; split at h <;> cases h
+      | ok l =>
+        simp only [h1, h2, h3, bind, Except.bind] at h
+        split at h
+        · cases h
+        · exact fun c hc => by
+            obtain ⟨x, -, hx⟩ := mapM_ok_mem _ _ _ h c hc
+            exact one x c hx
+
 /-- 題名: 1 つの `VECTOR_SEARCH` の呼び出しに、違う形から作った 2 つの契約が合うことはない
 
 **No made contract takes another one's call away.** A call is converted only if exactly one contract fits it, so that otherwise a table upstream with other columns could have a statement refused.
