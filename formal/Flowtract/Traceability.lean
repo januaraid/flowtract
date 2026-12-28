@@ -104,6 +104,7 @@ import Flowtract.Translate.PartCopied
 import Flowtract.Verify.Stopped
 import Flowtract.Translate.CopiesRead
 import Flowtract.Translate.CopiesSame
+import Flowtract.Translate.CopyCuts
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
@@ -4500,10 +4501,10 @@ def requirements : List Entry := [
           confirm := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
-          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。渡された変換のどれでも、複製の代わりに書いた文が、その MERGE を持つ決まった形に読めていることは step_copies_read が述べ、その形の文が、中間テーブルの行の分割だけを、丸ごと置き換え、ほかの分割の行を前のまま残すことは copies_run が述べる。その分割が、対象のテーブルを作った文の、分割の句のものと同じ（同じ列を同じ単位に切り捨てる）ことも、step_copies_read が述べる。その文が、スクリプト全体についての定理（step_branches_run、step_live_run）の語る文の並びの一部であることは、OfJobs.copies が述べる。別の形に読めるか、分割が違えば、変換は断る。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。copies_run は、中間テーブルが実行の状態に在り、文がエラー無く終わる実行について述べる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
+          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。渡された変換のどれでも、複製の代わりに書いた文が、その MERGE を持つ決まった形に読めていることは step_copies_read が述べ、その形の文が、中間テーブルの行の分割だけを、丸ごと置き換え、ほかの分割の行を前のまま残すことは copies_run が述べる。その分割が、対象のテーブルを作った文の、分割の句のものと同じ（同じ列を同じ単位に切り捨てる）ことも、step_copies_read が述べる。その文が、スクリプト全体についての定理（step_branches_run、step_live_run）の語る文の並びの一部であることは、OfJobs.copies が述べる。DATE、DATETIME、TIMESTAMP の列を時、日、月、年で分けるどの宣言についても、書いた式の関数は、確認の読める形で、宣言の定めるものである（cut_written。解析器が、書いた名前の関数を答えることは、信頼する）。別の形に読めるか、分割が違えば、変換は断る。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、copy_partitions を使うモデルは対応範囲外として断り（copiesAlike が先に確かめる）、ほかの更新では、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。copies_run は、中間テーブルが実行の状態に在り、文がエラー無く終わる実行について述べる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.OfJobs.copies, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"
