@@ -266,6 +266,7 @@ import Flowtract.Translate.Document
 import Flowtract.Translate.Step
 import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
+import Flowtract.Verify.SameTime
 import Flowtract.Translate.Called
 import Flowtract.Translate.GoalNodes
 import Flowtract.Translate.Faithful

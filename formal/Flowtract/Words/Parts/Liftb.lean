@@ -1,4 +1,5 @@
 import Flowtract.Words.Parts.Connected
+import Flowtract.Verify.SameTime
 import Flowtract.Translate.Called
 import Flowtract.Adapter.SettingsShown
 import Flowtract.SelfDescription.Shown
@@ -24,12 +25,15 @@ reading_phrase lbPlaced (i : Translate.StepInput) (n f : String) : "理由の名
 reading_phrase lbSettingsIn (t : List Adapter.Field) (p : String) (o : Adapter.Json) : "{o}に書かれた設定を、表{t}で読んだ一覧（名前の前に付ける文字：{p}）"
   note "何も設定していない値の項目と、ほかの項目をまとめるだけの項目は、入らない。" := Adapter.settingsIn t p o
 reading_phrase lbQueryParts (b : Bool) : "問い合わせの部分の呼び方の一覧（{b}が真なら読む部分、偽ならどの書き方でも断る部分）" := SelfDescription.queryParts b
+reading_phrase lbElsewhere (f : GoogleSql.Core.Fn) : "関数{f}の値が、引数のほかにも依りうるかどうか" := Verify.restsElsewhere f
 reading_phrase lbSupported : "対応している関数として見せる言葉の一覧" := SelfDescription.supportedFunctions
 reading_phrase lbReaderNames : "読み取りだけが書き加える関数の名前の一覧" := Tree.readerNames
 reading_phrase lbFunctionWord (n : String) : "関数{n}の、SQL での呼び方" := GoogleSql.functionWord n
 reading_phrase lbPlainWords : "ノードの種類と、その呼び方の組の一覧" := GoogleSql.plainWords
 reading_phrase lbCallees (q : Core.Rel) : "計画{q}が呼ぶ外部の処理の一覧" := q.callees
 
+reading_names Flowtract.Verify.run_unique_sameTime : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_names Flowtract.Verify.run_unique_sameFunctions : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.Translate.step_outside : "sha" => "SHA-256の計算", "w" => "断った結果", "t" => "理由の文", "ds" => "理由の一覧", "d" => "理由"
 reading_names Flowtract.Translate.step_contracted : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "p" => "場合", "x" => "形式モデルのノード",
   "q" => "問い合わせの計画", "f" => "外部の処理", "c" => "契約の宣言"
