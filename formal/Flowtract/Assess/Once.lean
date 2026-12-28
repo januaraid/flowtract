@@ -505,16 +505,17 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
     exact seen_declared _ _ _
 
 /-- 意味: 使った変換が、`translate` が最後に変換する木（`Translate.reading`、`Translate.losing`）のものなら、それを残す。期限で消えうる行を書き加える文では、
-同じ行について書き加えて 1 回変換したもの（`Written`）を残す。 -/
+同じ行について書き加えて 1 回変換したもの（`Written`）を残す。文が、実行の前の状態を持つノードを読むなら、残さない。 -/
 def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Turned cs) :=
   if a.plan.tables.any moved.contains then none
-  else if Translate.rewrites n tables a.stmt then
-    match a.once with
-    | some o => match o.written with
-      | some w => if w.fades = Translate.expiring tables ∧ w.own = n.expires ∧ n.kind ≠ .materializedView then some w.turned else none
+  else Option.filter (fun o => o.stmt.scan.only fun m => Translate.now moved m == m) <|
+    if Translate.rewrites n tables a.stmt then
+      match a.once with
+      | some o => match o.written with
+        | some w => if w.fades = Translate.expiring tables ∧ w.own = n.expires ∧ n.kind ≠ .materializedView then some w.turned else none
+        | none => none
       | none => none
-    | none => none
-  else a.once.map (·.toTurned)
+    else a.once.map (·.toTurned)
 
 theorem Answered.kept_stmt (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) :
     ∀ o ∈ a.kept n tables moved, Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt ∧
@@ -524,8 +525,12 @@ theorem Answered.kept_stmt (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
   split at ho
   · cases ho
   · rename_i h
-    unfold Translate.reading
-    rw [ite_eq_right h]
+    obtain ⟨ho, hr⟩ := Option.filter_eq_some_iff.1 ho
+    suffices key : Translate.losing n tables a.stmt = o.stmt ∧ (n.kind = .materializedView → o.stmt.answered = o.stmt) by
+      refine ⟨?_, key.2⟩
+      unfold Translate.reading
+      rw [key.1, hr, ite_eq_right (by simpa using h)]
+    clear hr
     split at ho
     · split at ho
       · rename_i u hu

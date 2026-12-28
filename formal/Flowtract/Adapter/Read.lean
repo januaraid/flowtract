@@ -176,7 +176,8 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
+  let nodes := r.linkedNodes
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 
@@ -422,7 +423,11 @@ def expirationAsks : List Ask :=
       more := "Every new partitioned table takes that default. Such settings are not in the compiled artifacts."
       moreJa := "新しいパーティション分割テーブルは、どれもその既定を引き継ぐ。こうした設定は、コンパイル済み成果物には無い。" },
     { en := "Where a declared partition expiration is used to tell which rows can be gone: the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began."
-      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" } ]
+      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" },
+    { en := "No row leaves the target of a statement with a declared expiration while that statement runs: Flowtract lets such rows go between the statements, not from the target while a statement changes it."
+      ja := "期限が宣言された表の行を変える文の実行の間に、その期限でその表の行が消えることは無い。Flowtract は、行が文と文の間で消えるものとし、文が変えている間は、その表からは消えないものとする。"
+      more := "No page of the documentation says it. If it is not so, a MERGE could insert a row where it would have updated the one that is gone, and no proof covers that run."
+      moreJa := "これを述べる公式の文書は無い。成り立たなければ、MERGE が、消えた行を更新するはずのところで新しい行を挿入しうる。その実行は、どの証明の範囲にも無い。" } ]
 
 /-- 意味: 閉包の表が古さによって消えないという前提の文。宣言された分割の期限に頼る事項（3）を含む。 -/
 def expirationPremise : String := Ask.full expirationAsks

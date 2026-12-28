@@ -476,6 +476,9 @@ structure All where
   schemas : String := "[]"
   /-- `runsJ`. -/
   runs : String := "[]"
+  /-- The tables whose columns the readings call by name: those declared, and the final tables with the stated output columns. -/
+  inputs : List Flowtract.Schema.Table := []
+  outputs : List Flowtract.Schema.Table := []
 
 /-- The goal of normal execution of one requirement system (`Flowtract.Spec.normalExecutionGoal`), applied
 to all assumptions the system states, common and individual, as `Verify.runStated` gives them, to
@@ -592,6 +595,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     fun e => (privateToUserName e.name).toString
   let premises ← premisesJ env cat.vocabulary names
   return { readings := out, vocabulary := v, facts, notReached, unusedPhrases, premises, schemas := schemasJ cat.vocabulary, runs := jarr runs.toList
+           inputs := cat.vocabulary.schemas, outputs := cat.vocabulary.targets.map (·.2)
            counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); no requirement leads to {notReached}; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)

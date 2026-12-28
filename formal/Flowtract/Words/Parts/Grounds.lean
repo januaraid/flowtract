@@ -30,6 +30,7 @@ reading_noun stDbtCore : "dbt-core" := Studied.Product.dbtCore
 reading_noun stDbtAdapters : "dbt-adapters" := Studied.Product.dbtAdapters
 reading_noun stDbtBigquery : "dbt-bigquery" := Studied.Product.dbtBigquery
 reading_noun stGoogleSql : "GoogleSQL" := Studied.Product.googleSql
+reading_noun stLean : "Lean（Lake と leantar を含む）" := Studied.Product.lean
 reading_phrase stName (p : Studied.Product) : "{p}の名前" := p.name
 reading_phrase stVersion (p : Studied.Product) : "{p}の、調べた版" := p.version
 reading_phrase stText (p : Studied.Product) : "{p}の名前と、調べた版" := p.text
