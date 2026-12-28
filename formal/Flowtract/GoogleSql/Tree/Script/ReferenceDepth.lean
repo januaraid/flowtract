@@ -148,11 +148,18 @@ theorem step_depth {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
     · exact hm
     · exact SameDepth.during hm (fun t ht _ => SameDepth.answered fun
         | .error _ => SameDepth.one ht
-        | .ok _ => SameDepth.answered fun
+        | .ok false => by
+          rintro o (rfl | rfl | h)
+          · exact ht
+          · exact ht
+          · exact SameDepth.answered (fun r => SameDepth.assigned ht r) o h
+        | .ok true => SameDepth.answered fun
+          | .error _ => SameDepth.one ht
           | .ok _ => SameDepth.answered fun
-            | .ok _ => SameDepth.one ht
-            | .error _ => SameDepth.spoilt ht
-          | .error _ => SameDepth.spoilt ht) o h
+            | .ok _ => SameDepth.answered fun
+              | .ok _ => SameDepth.one ht
+              | .error _ => SameDepth.spoilt ht
+            | .error _ => SameDepth.spoilt ht) o h
   | .start, m, d, hm => by
     show SameDepth d (W.Started m)
     unfold World.Started
