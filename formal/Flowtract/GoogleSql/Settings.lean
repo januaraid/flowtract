@@ -79,6 +79,13 @@ def earlierText (t : String) : String :=
   "The table " ++ t ++ " can have rows from before the run, and a statement or a contract of the project declares a key on it. Flowtract checks the key after the statements of this run that add rows to it or change them, over all rows of the table, a foreign key also before the first statement, a primary key before it where another entry of the project writes the table too, and does not take it that the earlier rows satisfy it: what a proof needs of them is an assumption that the specification states. \
       Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key."
 
+/-- A stopgap for what is not proved: rows of the table a key refers to that go by age, without a statement, after the last check before a reading (docs/completion-plan.md 5.17).
+
+意味: テーブル `t` の外部キー `k` の指すテーブル `p` の行が、期限で消えうるときの、外部で確認する前提の文。 -/
+def agedText (t : String) (k : TableKey) (p : String) : String :=
+  "The table " ++ t ++ " can have " ++ k.shown ++ ", and rows of " ++ p ++ " go when they reach an expiration that the project declares. Flowtract checks the key before the first statement and after every statement that can break it, but not again where a row of " ++ p ++ " goes by age between such a check and a later reading. \
+      BigQuery may then still take the row to be there, because it relies on the key. That every such result is among those of the formal model is not proved. Confirm outside that no row of " ++ p ++ " to which a row of " ++ t ++ " refers reaches its expiration while the pipeline runs."
+
 /-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
 key was declared again. The documentation says only that a foreign key refers to a primary key.
 

@@ -2148,7 +2148,7 @@ def lateKey? (done : List Done) : Option (String × String × String) :=
 /-- 意味: 前の実行から残るテーブルに、最初の文の前から在りうる外部キーの指すテーブルの列が、ノードの文から見えないために、変換を断る理由（ノード、見出し、文）。最初の文の前の確認（`GoogleSql.Tree.Scope.firstChecks`）を作れない。無ければ「なし」。 -/
 def hiddenKey? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.raw.knownFirst.findSome? fun x => if !d.there.contains x.1 then none else x.2.refers.bind fun r =>
-    if d.sees r.1 then none else some (d.raw.name, "FOREIGN KEY", (GoogleSql.Tree.unseenRefText (x.1, r.1)).1 ++ "; write " ++ (GoogleSql.Tree.unseenRefText (x.1, r.1)).2)
+    if d.sees r.1 then none else some (d.raw.name, "FOREIGN KEY", "a foreign key of " ++ x.1 ++ " to " ++ r.1 ++ ", declared by some statement of the project. " ++ x.1 ++ " keeps its rows from run to run, so the key is checked before the first statement of this node; but " ++ r.1 ++ " is no declared dependency of the node, and the statements cannot see it. Declare the dependency on " ++ r.1 ++ " in this node (Dataform: ref or dependencies; dbt: ref or a depends_on comment). This is a limit of Flowtract for now, also where one operation declares all keys of the project")
 
 /-- 意味: パイプラインが作るテーブル `to` を作るどのノードも、列が `cols` の主キーを行が守ることを確かめること。 -/
 def primaryAsked (done : List Done) (to : String) (cols : List String) : Bool :=
@@ -2189,6 +2189,18 @@ def keyFault? (done : List Done) : Option (String × String × String) :=
     (if d.raw.foreign.length > 64 then some "more than 64 foreign keys" else d.raw.foreign.findSome? (contractKey? done d)).map fun why =>
       (d.raw.name, "constraint in an enforced contract", why)).or ((movedKey? done).or ((strandedKey? done).or ((strayKey? done).or ((lateKey? done).or ((hiddenKey? done).or (referredKey? done)))))))
 
+/-- 意味: テーブル `p` の行が、期限で消えうること。期限は、ノードの設定、文、入力の宣言のどれかが決める。 -/
+def agesIn (done : List Done) (p : String) : Bool :=
+  done.any fun d => (d.raw.name == p && d.raw.expires.loses) || d.fading.contains p || d.tables.any fun t => t.table == p && t.expires.loses
+
+/-- What is not proved is told where it applies, not refused: rows of the parent that go by age after a check (`GoogleSql.agedText`).
+
+意味: 在りうる外部キーのうち、指すテーブルの行が期限で消ええて、どれかのノードが両方のテーブルを読むか書くもの。ノードと、前提の文の組。 -/
+def agedPremises (done : List Done) : List (String × String) :=
+  let keys := done.flatMap (·.raw.known) ++ (done.flatMap fun d => d.leaves.map (·.name)).eraseDups.flatMap fun t => (keysLeft done t).map (t, ·)
+  keys.eraseDups.filterMap fun (t, k) => k.refers.bind fun r => if !agesIn done r.1 then none else
+    (done.find? fun d => let near := d.meets done ++ d.leaves.map (·.name); near.contains t && near.contains r.1).map fun d => (d.raw.name, GoogleSql.agedText t k r.1)
+
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). **What the SQL of the pipeline writes is always checked there, and refused where it cannot be** (`GoogleSql.Tree.Scope.unseenRefs`,
 `strayKey?`, `lateKey?`, `referredKey?`). What is told here is about outside inputs, about the state before the run, and about which keys there are.
@@ -2199,7 +2211,8 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * 実行の前の行を持ち越すテーブルにキーが在りうるとき、その行がだれの書いたものか（`GoogleSql.earlierText`）
 * 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
 * 依存閉包の外の要素が宣言するキーのうち、パイプラインの SQL が作らないテーブルのものと、確かめるもの（`strayKeys`）と、読み切れない文（`unreadKeys`）
-* LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い -/
+* LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
+* 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
   (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
@@ -2211,7 +2224,7 @@ def keyPremises (done : List Done) : List (String × String) :=
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keysSure done x.2).map fun x =>
-      (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) ((d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
+      (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) ((d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups)) ++ agedPremises done
 
 /-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
 
