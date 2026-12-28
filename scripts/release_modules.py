@@ -186,7 +186,7 @@ def depth(data):
         elif tag == 246:  # an array
             size = 3 + words[at + 1]
             refers = words[at + 3:at + size]
-        elif tag == 248:  # bytes
+        elif tag == 248 and head >> 48 & 0xFF == 1:  # an array of bytes (one of larger elements is not known here)
             size = 3 + (words[at + 2] + 7 >> 3)
         elif tag == 249:  # a string
             size = 4 + (words[at + 2] + 7 >> 3)
@@ -213,16 +213,22 @@ def depth(data):
 
 def unpacked(modules, build, out, into, leantar, fail):
     """Unpacks every module as Lake does (Module.unpackLtar) and compares it with the build it was packed from."""
-    asked = []
+    # one call with all files: for a single file leantar works in its main thread, and RUST_MIN_STACK has no effect there
+    asked, dep_hash = [], "0123456789abcdef"
     for module in sorted(modules):
         path = Path(module.replace(".", "/"))
-        asked.append({"file": str(out / "ir" / path.with_name(path.name + ".ltar")), "hash": "0123456789abcdef",
+        asked.append({"file": str(out / "ir" / path.with_name(path.name + ".ltar")), "hash": dep_hash,
                       "base": [str(into / "lib" / "lean" / path.parent), str(into / "ir" / path.parent)]})
     done = subprocess.run([str(leantar), "-x", "-j", "-"], input=json.dumps(asked).encode("utf-8"), capture_output=True,
                           env={**os.environ, "RUST_MIN_STACK": str(STACK)})
     if done.returncode != 0:
         fail(f"leantar could not unpack the modules with a stack of {STACK} bytes (a module near DEEP, or damaged): {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
     for module in sorted(modules):
+        file = "lib/lean/" + module.replace(".", "/") + ".trace"
+        # the hash is not in the packed file: Lake hands it over; what is empty (log, inputs, synthetic) leantar leaves out
+        record = {k: v for k, v in json.loads((out / file).read_text(encoding="utf-8")).items() if v} | {"depHash": dep_hash}
+        if not (into / file).is_file() or json.loads((into / file).read_text(encoding="utf-8")) != record:
+            fail(f"{file} does not come out of its packed file as the build record that was packed")
         for below, ending in (("lib/lean", ".olean"), ("lib/lean", ".ilean"), ("ir", ".c")):
             file = below + "/" + module.replace(".", "/") + ending
             if not (into / file).is_file() or (into / file).read_bytes() != (build / file).read_bytes():
