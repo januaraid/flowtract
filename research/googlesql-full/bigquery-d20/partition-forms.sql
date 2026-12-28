@@ -330,6 +330,32 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 --     INSERT INTO log (k) SELECT COUNT(*) FROM t
 --   accepted in that round:
 --     ASSERT EXISTS(SELECT 1 FROM t WHERE d > '2000-01-01')
+--   A third round of the same day, by an independent review, one run each. b is a variable, DECLARE b BOOL DEFAULT TRUE; open stands for EXISTS(SELECT 1 FROM t).
+--   refused:
+--     DELETE FROM t WHERE 1 = 1
+--     DELETE FROM t WHERE 1 = 1 AND k = 2
+--     UPDATE t ... WHERE TRUE OR k = 1
+--     ASSERT EXISTS(SELECT 1 FROM t WHERE 1 = 1)
+--     DELETE FROM t WHERE b
+--     DELETE FROM t WHERE b AND k = 2
+--     ASSERT EXISTS(SELECT 1 FROM t WHERE b)
+--     ASSERT IF(open, TRUE, FALSE)
+--     ASSERT CASE WHEN open THEN TRUE ELSE FALSE END
+--     ASSERT IFNULL(open, TRUE)
+--     ASSERT COALESCE(open, TRUE)
+--     SELECT COUNT(*) FROM (SELECT k FROM t)
+--     SELECT COUNT(*) FROM UNNEST([1]) AS u CROSS JOIN t
+--     ASSERT (SELECT MAX(d) FROM t) IS NOT NULL
+--     WITH w AS (a read of t with a filter on d, and one without) ...
+--     MERGE ... ON b WHEN MATCHED THEN ...
+--   accepted:
+--     ASSERT NOT EXISTS(SELECT 1 FROM t WHERE FALSE)
+--     ASSERT NOT (FALSE AND open)
+--     ASSERT TRUE OR open
+--     ASSERT IF(TRUE, TRUE, open)
+--     MERGE ... ON t.k = s.k WHEN MATCHED AND FALSE THEN UPDATE
+--     MERGE ... ON t.k = s.k WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE
+--   DELETE FROM t WHERE b was accepted with the value FALSE and refused with TRUE: the answer depends on the value.
 
 -- Cleanup
 DROP TABLE ds.d20f_d;

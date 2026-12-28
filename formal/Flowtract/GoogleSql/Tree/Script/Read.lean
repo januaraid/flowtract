@@ -3909,27 +3909,6 @@ def RawStmt.defaults (before : Scope) : RawStmt → V (List (String × Ty × Lim
         | _ => .ok []) actions.zipIdx).map List.flatten
   | _ => .ok []
 
-/-- 意味: 条件が、定数 FALSE であること。`ON FALSE` の MERGE では、どの行も対応しない。 -/
-def Expr.isNever : Expr → Bool
-  | .lit _ (.bool false) .. => true
-  | _ => false
-
-/-- BigQuery refused a MERGE whose condition on the target was `k > 1`, for another column than the partitioning one (2026-12-27, once), and conditions by `DATETIME_TRUNC` and
-`RANGE_BUCKET` with `IN UNNEST`. Any other condition that has to do with the partitioning column is not judged here.
-
-意味: 条件が、分割の列 `cs` についての絞り込みを持たないと分かること。`AND` でつないだどの条件も、`cs` に関わらない（`Expr.idle`）か、`DATETIME_TRUNC(列, …)` か `RANGE_BUCKET(列, …)` を
-`IN UNNEST` で比べるもの。 -/
-def Expr.unfiltering (cs : List ColId) : Expr → Bool
-  | .call f ty as => if f.name = "GoogleSQL:$and" then every as else (Expr.call f ty as).idle cs || refused f.name as
-  | e => e.idle cs
-where
-  every : List Expr → Bool
-    | [] => true
-    | a :: as => a.unfiltering cs && every as
-  refused (n : String) : List Expr → Bool
-    | .call g _ _ :: rest => n == "GoogleSQL:$in_array" && ["GoogleSQL:datetime_trunc", "GoogleSQL:range_bucket"].contains g.name && (Expr.readsAll rest).all (!cs.contains ·)
-    | _ => false
-
 /-- Only the forms that were tried in the condition of `WHEN NOT MATCHED BY SOURCE` (2026-12-28, once each): `IS NULL`, `IS NOT NULL`, and the two joined by OR.
 
 意味: 条件が、列 `cs` のどれかが NULL かどうかだけを調べること。`IS NULL` か `IS NOT NULL` か、それらを `OR` でつないだもの。 -/
@@ -4389,8 +4368,10 @@ ON counts only where the rows of the source come from tables, whatever the claus
 On the same day a MERGE that has both an INSERT clause and WHEN NOT MATCHED BY SOURCE was refused wherever its filters stood, unless ON was FALSE; and in the condition of WHEN NOT MATCHED BY SOURCE the
 conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again unless ON was FALSE.
 
-意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
-MERGE では、`ON` が絞っていて、ソースの行がどれもテーブルの行から作られる（`Scan.tableColumns`）か、ソースがテーブルを読み、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、
+A condition that is FALSE needs no filter, also `WHEN MATCHED AND FALSE` and `WHEN NOT MATCHED BY SOURCE AND FALSE` beside an ON without one (2026-12-28, once each).
+
+意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。どの条件も、FALSE（`Expr.isNever`）なら、絞らなくてよい。UPDATE と DELETE では、条件が絞る。
+MERGE では、次のどちらかのとき。INSERT の句が無く、どの句も自分の条件が絞る。または、`ON` が絞っていて、ソースの行がどれもテーブルの行から作られる（`Scan.tableColumns`）か、ソースがテーブルを読み、`ON FALSE` であり、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞る。`ON FALSE` でなければ、
 その句の条件に数えるのは、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持たないもの（`Expr.nullTests`）だけで、`WHEN NOT MATCHED [BY TARGET]` の句があるのは、`WHEN NOT MATCHED BY SOURCE` の句が無く、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
 `ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
@@ -4399,16 +4380,17 @@ def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key :
   let by_ := on_ true
   match d with
   | .insert _ | .truncate => true
-  | .update e _ | .delete e => by_ e
+  | .update e _ | .delete e => e.isNever || by_ e
   | .merge s on cs =>
     let never := on.isNever
     let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
     let tables := s.mentions.any fun n => !Core.isVariable n && vs.lookup (current n) != some none
-    (if never then tables else by_ on && (s.tableColumns vs []).isSome) && cs.all fun c => match c.side with
-      | .both => !never
+    let own (c : Clause) := c.cond.isNever || on_ (never || c.side matches .both) c.cond
+    (cs.all fun c => !(c.side matches .source) && own c) || (if never then tables else by_ on && (s.tableColumns vs []).isSome) && cs.all fun c => match c.side with
+      | .both => true
       | .source => never || !(cs.any fun c => c.side matches .target) && (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
-      | .target => on_ never c.cond
+      | .target => own c
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
 def Dml.mentions : Dml → List String
@@ -4445,38 +4427,46 @@ theorem Command.sure_ungated (vs : List (String × Option (List String))) (n : S
 /-- 意味: 絞り込みを要求するテーブルを読むか変える文の、直し方。 -/
 def filterAdvice : String :=
   "a comparison of the partitioning column with a constant: in WHERE of a query, an UPDATE or a DELETE; in a MERGE in ON, or in every WHEN MATCHED if it inserts nothing, and in every WHEN NOT MATCHED BY SOURCE (not only IS NULL or IS NOT NULL). " ++
+    "A condition that is true for every row, one made of variables of the script and one on another column are no filter. A read inside a subquery, an EXISTS or an entry of WITH needs a filter of its own. " ++
     "A MERGE with WHEN NOT MATCHED BY SOURCE that also inserts was refused with any filter unless ON is FALSE: write ON FALSE, and the comparison in every WHEN NOT MATCHED BY SOURCE"
 
 /-- 意味: 変えるテーブルの、名前が `key` の列（大文字と小文字は区別しない）。 -/
 def Target.keyed (t : Target) (key : Option String) : List ColId := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
 
-/-- A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
-A MERGE with both `WHEN NOT MATCHED [BY TARGET]` and `WHEN NOT MATCHED BY SOURCE` was refused wherever its filters stood, and accepted with `ON FALSE` and a condition on the partitioning column in the condition of
-`WHEN NOT MATCHED BY SOURCE` or the condition FALSE there, with and without `WHEN MATCHED` (2026-12-28, once each). So of these statements only the forms with `ON FALSE` are let through; the others are refused, also those that were not tried.
+/-- 意味: 絞り込みを要求するテーブル `t` の分割の列の識別番号。分割の列が分からなければ（`key` が「なし」か、`t` に無い）、どの列もそうかもしれないとする。 -/
+def Target.splits (t : Target) (key : Option String) : List ColId := if (t.keyed key).isEmpty then t.cols.map (·.id) else t.keyed key
 
-意味: 行を変える文 `d` が、列 `key` での絞り込みを要求するテーブル `t` の行を選ぶ条件に、その絞り込みが無いとみなすこと。
-* UPDATE と DELETE — 条件が絞り込みを持たない（`Expr.unfiltering`）。分割の列が分からなければ（`key` が「なし」か、テーブルに無い）、条件がどの列も読まないときだけ
-* MERGE で、`WHEN MATCHED` があり、`ON` が絞り込みを持たず、`WHEN MATCHED` のどれかの句の条件も持たないか、`WHEN NOT MATCHED [BY TARGET]` の句がある
-* MERGE で、`WHEN NOT MATCHED BY SOURCE` のどれかの句の条件が、絞り込みを持たないか、`ON FALSE` でないのに、列が NULL かどうかだけを調べる（`Expr.nullOnly`）
-* `WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句があり、`ON FALSE` でないか、`WHEN NOT MATCHED BY SOURCE` のどれかの句の条件が、FALSE でなく、分割の列も読まない
-分割の列が分からなければ、MERGE の前の 2 つでは断らず、最後のものでは断る。 -/
-def Dml.unfiltered (t : Target) (key : Option String) : Dml → Bool
-  | .update e _ | .delete e => e.unfiltering (t.keyed key) && (!(t.keyed key).isEmpty || e.reads.isEmpty)
-  | .merge _ on cs =>
-    let ks := t.keyed key
+/-- 意味: `t` の行を選ぶ条件 `e` が、FALSE（`Expr.isNever`）でもなく、分割の列を、絞り込みと認める形で絞ってもいない（`Expr.filtering`）こと。 -/
+def Target.lacks (t : Target) (key : Option String) (e : Expr) : Bool := !e.isNever && !e.filtering (t.splits key)
+
+/-- Refused is what Flowtract does not recognise as filtered, and not only what BigQuery was seen to refuse: a condition that is true for every row, one made of variables and one on another column were
+refused at every trial, and a filter in another form was not tried or was refused (2026-12-26 to 2026-12-28). What is let through without being recognised by `Dml.filters` has a filter that is recognised, at a place
+of which it is not known whether it is enough; its premise names the statement (`Translate.unsettledText`).
+A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
+A MERGE with both `WHEN NOT MATCHED [BY TARGET]` and `WHEN NOT MATCHED BY SOURCE` was refused wherever its filters stood, and accepted with `ON FALSE` and a filter on the partitioning column in the condition of
+`WHEN NOT MATCHED BY SOURCE` or the condition FALSE there, with and without `WHEN MATCHED` (2026-12-28, once each). A MERGE that inserts from a row of constants was refused with every filter in ON (2026-12-28).
+
+意味: 行を変える文 `d` が、列 `key` での絞り込みを要求するテーブル `t` の行を選ぶ条件に、要る絞り込みが無いとみなすこと。条件に絞り込みが無いとは、`Target.lacks` のことである。
+* UPDATE と DELETE — 条件に絞り込みが無い
+* `WHEN NOT MATCHED [BY TARGET]` のある MERGE — `ON FALSE` でなく、`ON` に絞り込みが無いか、ソースがどのテーブルも読まないか、`WHEN NOT MATCHED BY SOURCE` の句もある
+* `WHEN MATCHED` のある MERGE — `ON` にも、`WHEN MATCHED` のどれかの句の条件にも絞り込みが無く、`WHEN NOT MATCHED BY SOURCE` の句も無い
+* `WHEN NOT MATCHED BY SOURCE` のある MERGE — そのどれかの句の条件に、絞り込みが無いか、`ON FALSE` でないのに、列が NULL かどうかだけを調べる（`Expr.nullOnly`） -/
+def Dml.unfiltered (t : Target) (key : Option String) (d : Dml) : Bool :=
+  match d with
+  | .update e _ | .delete e => t.lacks key e
+  | .merge s on cs =>
     let has (side : Side) := cs.any (·.side = side)
-    (!ks.isEmpty && ((on.unfiltering ks && has .both && ((cs.any fun c => c.side = .both && c.cond.unfiltering ks) || has .source)) ||
-        cs.any fun c => c.side = .target && (c.cond.unfiltering ks || !on.isNever && c.cond.nullOnly ks))) ||
-      has .source && has .target && !(on.isNever && cs.all fun c => c.side ≠ .target || c.cond.isNever || c.cond.reads.any ks.contains)
+    (!on.isNever && has .source && (t.lacks key on || s.mentions.all Core.isVariable || has .target)) || (t.lacks key on && !has .target && cs.any fun c => c.side = .both && t.lacks key c.cond) ||
+      cs.any fun c => c.side = .target && (t.lacks key c.cond || !on.isNever && c.cond.nullOnly (t.splits key))
   | .insert _ | .truncate => false
 
-/-- 意味: 行を変える文が、式とソースの行の中で、名前 `n` のテーブルを、列 `key` で絞らずに読むと分かるところ（`Scan.openReads`）。 -/
+/-- 意味: 行を変える文が、式とソースの行の中で、名前 `n` のテーブルを、列 `key` で絞らずに読むところ（`Scan.openReads`）。 -/
 def Dml.openReads (n : String) (key : Option String) : Dml → List OpenRead
   | .truncate => []
-  | .insert ss => ss.flatMap fun s => s.1.usedOpen n key ++ Expr.allOpen n key [] s.2
+  | .insert ss => ss.flatMap fun s => s.1.openReads n key [] ++ Expr.allOpen n key [] s.2
   | .update e sets => Expr.allOpen n key [] (e :: sets.filterMap id)
   | .delete e => e.openReads n key []
-  | .merge s e cs => s.usedOpen n key ++ Expr.allOpen n key [] (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
+  | .merge s e cs => s.openReads n key [] ++ Expr.allOpen n key [] (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
 
 /-- **Statements BigQuery refuses because of the demand for a partition filter, as far as this is known.** Between this and `Command.sure` lies what is not known. COPY and CLONE of a table that demands a filter were accepted (2026-12-26).
 
@@ -4484,7 +4474,7 @@ def Dml.openReads (n : String) (key : Option String) : Dml → List OpenRead
 `COPY` と `CLONE` の元の読み取りは、除く。 -/
 def Command.unfiltered (n : String) (key : Option String) : Command → Bool
   | .dml t d => t.name == n && d.unfiltered t key || !(d.openReads n key).isEmpty
-  | .create _ _ _ q | .set _ q | .assert q | .query _ q => !q.scan.isCopy && !(q.scan.usedOpen n key).isEmpty
+  | .create _ _ _ q | .set _ q | .assert q | .query _ q => !q.scan.isCopy && !(q.scan.openReads n key []).isEmpty
   | .gated _ c => c.unfiltered n key
   | .empty .. | .drop .. => false
 
@@ -4492,14 +4482,47 @@ theorem Command.unfiltered_ungated (n : String) (key : Option String) : ∀ c : 
   | .gated _ c => by rw [ungated, unfiltered]; exact c.unfiltered_ungated n key
   | .dml .. | .create .. | .set .. | .assert .. | .query .. | .empty .. | .drop .. => rfl
 
+/-- 意味: 文の種類と、文が書くテーブル。文を一部の道でだけ実行することも示す。文を名指す文章に使う。例: `MERGE INTO p.mart.stock` -/
+def Command.kindText : Command → String
+  | .dml t (.insert _) => "INSERT INTO " ++ t.name
+  | .dml t (.update ..) => "UPDATE " ++ t.name
+  | .dml t (.delete _) => "DELETE FROM " ++ t.name
+  | .dml t (.merge ..) => "MERGE INTO " ++ t.name
+  | .dml t .truncate => "TRUNCATE TABLE " ++ t.name
+  | .create n .. | .empty n .. => "CREATE TABLE " ++ n
+  | .drop n _ => "DROP TABLE " ++ n
+  | .set .. => "SET or DECLARE, or the condition of IF"
+  | .assert _ => "ASSERT"
+  | .query .. => "a query"
+  | .gated _ c => c.kindText ++ " under a condition"
+
 theorem Target.keyed_mem {t : Target} {key : Option String} {k : ColId} (h : k ∈ t.keyed key) : ∃ v ∈ t.cols, v.id = k ∧ some v.name.toLower = key.map (·.toLower) := by
   obtain ⟨v, hv, rfl⟩ := List.mem_map.1 h
   exact ⟨v, (List.mem_filter.1 hv).1, rfl, eq_of_beq (List.mem_filter.1 hv).2⟩
 
-/-- 題名: 絞り込みを要求するテーブルを変える、断らない MERGE では、`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句があるのは、`ON FALSE` で、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE であるか、分割の列を読むときだけである。
-分割の列が分かれば、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も絞り込みを持ちえ、`WHEN MATCHED` があるなら、`ON` か、INSERT の無いときの `WHEN MATCHED` のどの句の条件も、絞り込みを持ちうる
+/-- 意味: `t` の行を選ぶ条件 `e` が、FALSE（`Expr.isNever`）か、`t` の分割の列を、絞り込みと認める形で絞っていること。分割の列が分からなければ、どの列を絞っていてもよい。 -/
+def Target.Filtered (t : Target) (key : Option String) (e : Expr) : Prop :=
+  e.isNever = true ∨ ∃ v ∈ t.cols, v.id ∈ e.prunes ∧ (some v.name.toLower = key.map (·.toLower) ∨ t.keyed key = [])
 
-述べていないこと: BigQuery が、断らない形を受け付けること。絞り込みを持ちうるとは、持たないと分かる形（`Expr.unfiltering`）でないことである。
+theorem Target.filtered_of {t : Target} {key : Option String} {e : Expr} (h : t.lacks key e = false) : t.Filtered key e := by
+  unfold lacks at h
+  cases hn : e.isNever with
+  | true => exact .inl hn
+  | false =>
+    rw [hn] at h
+    simp only [Bool.not_false, Bool.true_and, Bool.not_eq_false', Expr.filtering, List.any_eq_true, List.contains_iff_mem] at h
+    obtain ⟨k, hk, hm⟩ := h
+    unfold splits at hm
+    split at hm
+    · obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hm
+      exact .inr ⟨v, hv, hk, .inr (List.isEmpty_iff.1 ‹_›)⟩
+    · obtain ⟨v, hv, rfl, e⟩ := Target.keyed_mem hm
+      exact .inr ⟨v, hv, hk, .inl e⟩
+
+/-- 題名: 絞り込みを要求するテーブルを変える、断らない MERGE では、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句があれば、`ON FALSE` か、`ON` が絞り、ソースがテーブルを読み、`WHEN NOT MATCHED BY SOURCE` の句が無い。
+`WHEN MATCHED` があれば、`ON` が FALSE か絞っているか、INSERT の句が無くて、`WHEN MATCHED` のどの句の条件も FALSE か絞っているか、`WHEN NOT MATCHED BY SOURCE` の句もある
+
+述べていないこと: BigQuery が、断らない形を受け付けること。
 
 変数:
 * `t` — 変えるテーブル。例: 日付の列 `d` で分割した `p.raw.stock`
@@ -4508,45 +4531,51 @@ theorem Target.keyed_mem {t : Target} {key : Option String} {k : ColId} (h : k �
 * `on` — `ON` の条件
 * `cs` — 句の並び -/
 theorem Dml.unfiltered_clauses {t : Target} {key : Option String} {s : Scan} {on : Expr} {cs : List Clause} (h : Dml.unfiltered t key (.merge s on cs) = false) :
-    ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) →
-      on.isNever = true ∧ ∀ c ∈ cs, c.side = .target → c.cond.isNever = true ∨ ∃ v ∈ t.cols, v.id ∈ c.cond.reads ∧ some v.name.toLower = key.map (·.toLower)) ∧
-    (t.keyed key ≠ [] →
-      (∀ c ∈ cs, c.side = .target → c.cond.unfiltering (t.keyed key) = false ∧ (on.isNever = true ∨ c.cond.nullOnly (t.keyed key) = false)) ∧
-      ((∃ c ∈ cs, c.side = .both) → on.unfiltering (t.keyed key) = false ∨
-        (∀ c ∈ cs, c.side ≠ .source) ∧ ∀ c ∈ cs, c.side = .both → c.cond.unfiltering (t.keyed key) = false)) := by
+    (∀ c ∈ cs, c.side = .target → t.Filtered key c.cond ∧ (on.isNever = true ∨ c.cond.nullOnly (t.splits key) = false)) ∧
+    ((∃ c ∈ cs, c.side = .source) → on.isNever = true ∨ t.Filtered key on ∧ (∃ n ∈ s.mentions, Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target) ∧
+    ((∃ c ∈ cs, c.side = .both) → t.Filtered key on ∨ (∀ c ∈ cs, c.side ≠ .source) ∧ ((∃ c ∈ cs, c.side = .target) ∨ ∀ c ∈ cs, c.side = .both → t.Filtered key c.cond)) := by
   unfold Dml.unfiltered at h
   dsimp only at h
+  obtain ⟨h, h3⟩ := Bool.or_eq_false_iff.1 h
   obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 h
-  refine ⟨fun ⟨a, ha, hs⟩ ⟨b, hb, ht⟩ => ?_, fun hk => ?_⟩
-  · have e1 : cs.any (·.side = .source) = true := List.any_eq_true.2 ⟨a, ha, by simp [hs]⟩
-    have e2 : cs.any (·.side = .target) = true := List.any_eq_true.2 ⟨b, hb, by simp [ht]⟩
-    simp only [e1, e2, Bool.and_self, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, List.all_eq_true] at h2
-    obtain ⟨h3, h5⟩ := h2
-    refine ⟨h3, fun c hc he => ?_⟩
-    have h6 := h5 c hc
-    simp only [he, ne_eq, not_true_eq_false, decide_false, Bool.false_or, Bool.or_eq_true] at h6
-    refine h6.imp id fun h6 => ?_
-    obtain ⟨k, hk, hm⟩ := List.any_eq_true.1 h6
-    obtain ⟨v, hv, rfl, hn⟩ := Target.keyed_mem (List.contains_iff_mem.1 hm)
-    exact ⟨v, hv, hk, hn⟩
-  · have hk : (!(t.keyed key).isEmpty) = true := by simpa using hk
-    rw [hk, Bool.true_and] at h1
-    obtain ⟨h3, h4⟩ := Bool.or_eq_false_iff.1 h1
-    refine ⟨fun c hc he => ?_, fun ⟨a, ha, hs⟩ => ?_⟩
-    · have := List.any_eq_false.1 h4 c hc
-      simp only [he, decide_true, Bool.true_and, Bool.not_eq_true] at this
-      obtain ⟨h5, h6⟩ := Bool.or_eq_false_iff.1 this
-      refine ⟨h5, ?_⟩
-      cases hn : on.isNever with
-      | true => exact .inl rfl
-      | false => rw [hn] at h6; exact .inr (by simpa using h6)
-    · have e : cs.any (·.side = .both) = true := List.any_eq_true.2 ⟨a, ha, by simp [hs]⟩
-      cases ho : on.unfiltering (t.keyed key) with
-      | false => exact .inl rfl
-      | true =>
-        rw [ho, e] at h3
-        obtain ⟨h5, h6⟩ := Bool.or_eq_false_iff.1 (by simpa only [Bool.and_self, Bool.true_and] using h3)
-        exact .inr ⟨fun c hc he => by simpa [he] using List.any_eq_false.1 h6 c hc, fun c hc he => by simpa [he] using List.any_eq_false.1 h5 c hc⟩
+  have has {x : Side} (hx : ∃ c ∈ cs, c.side = x) : cs.any (·.side = x) = true := by
+    obtain ⟨c, hc, he⟩ := hx; exact List.any_eq_true.2 ⟨c, hc, by simp [he]⟩
+  have hasnt {x : Side} (hx : cs.any (·.side = x) = false) : ∀ c ∈ cs, c.side ≠ x := fun c hc he => by
+    rw [has ⟨c, hc, he⟩] at hx; cases hx
+  have source (hs : ∃ c ∈ cs, c.side = .source) : on.isNever = true ∨ t.Filtered key on ∧ (∃ n ∈ s.mentions, Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target := by
+    rw [has hs] at h1
+    cases hn : on.isNever with
+    | true => exact .inl rfl
+    | false =>
+      rw [hn] at h1
+      simp only [Bool.not_false, Bool.true_and] at h1
+      obtain ⟨h1, h5⟩ := Bool.or_eq_false_iff.1 h1
+      obtain ⟨h1, h4⟩ := Bool.or_eq_false_iff.1 h1
+      exact .inr ⟨t.filtered_of h1, by simpa using List.all_eq_false.1 h4, hasnt h5⟩
+  refine ⟨fun c hc he => ?_, source, fun hb => ?_⟩
+  · have := List.any_eq_false.1 h3 c hc
+    simp only [he, decide_true, Bool.true_and, Bool.not_eq_true] at this
+    obtain ⟨h5, h6⟩ := Bool.or_eq_false_iff.1 this
+    refine ⟨t.filtered_of h5, ?_⟩
+    cases hn : on.isNever with
+    | true => exact .inl rfl
+    | false => rw [hn] at h6; exact .inr (by simpa using h6)
+  · cases ho : t.lacks key on with
+    | false => exact .inl (t.filtered_of ho)
+    | true =>
+      refine .inr ⟨?_, ?_⟩
+      · cases hs : cs.any (·.side = .source) with
+        | false => exact hasnt hs
+        | true =>
+          rw [ho, hs] at h1
+          have hn : on.isNever = true := by simpa using h1
+          rw [Target.lacks, hn] at ho; cases ho
+      · cases ht : cs.any (·.side = .target) with
+        | true => obtain ⟨c, hc, he⟩ := List.any_eq_true.1 ht; exact .inl ⟨c, hc, by simpa using he⟩
+        | false =>
+          rw [ho, ht] at h2
+          simp only [Bool.not_false, Bool.true_and] at h2
+          exact .inr fun c hc he => t.filtered_of (by simpa [he] using List.any_eq_false.1 h2 c hc)
 
 /-- 意味: テーブル `t` を作る文に書かれた、分割の列の名前。書かれていないか、スクリプトの外のテーブルから引き継いだなら「なし」。 -/
 def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
@@ -4557,11 +4586,11 @@ def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
 意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。次の文の一部である計算は、次の文が同じ式を持つので、見ない。`s` は、文の前に見えるもの。 -/
 def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
   (s.tables.find? fun t => t.filtered == some true && cs.any fun c => !c.isBeside && c.unfiltered t.name t.splitColumn).map fun t =>
-    .value "script" "a partition filter" ("a statement that reads or changes " ++ t.name ++ ", which demands a partition filter (require_partition_filter), in a form that BigQuery was seen to refuse or that was not tried") filterAdvice
+    .value "script" "a partition filter" ((match cs.find? fun c => !c.isBeside && c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
 
 /-- **Clause by clause: which MERGE counts as filtered.**
 
-題名: 絞り込みの要求を満たすと認める MERGE では、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、分割の列を絞っている。`WHEN NOT MATCHED [BY TARGET]` の句もあれば、`ON FALSE` で、`WHEN MATCHED` の句は無い。`ON FALSE` でなければ、`ON` も分割の列を絞っている
+題名: 絞り込みの要求を満たすと認める MERGE では、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句もあれば、`ON FALSE` である。`ON FALSE` でなければ、`ON` も分割の列を絞っているか、INSERT の句が無くて、どの句の条件も FALSE か絞っている
 
 述べていないこと: BigQuery が、認めた形を受け付けること。有限回の観測による（`filterForms`）。
 
@@ -4574,29 +4603,38 @@ def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
 * `cs` — 句の並び -/
 theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Target} {key : Option String} {s : Scan} {on : Expr} {cs : List Clause}
     (h : Dml.filters vs t key (.merge s on cs) = true) :
-    (∀ c ∈ cs, c.side = .target → ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower)) ∧
-    ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) → on.isNever = true ∧ ∀ c ∈ cs, c.side ≠ .both) ∧
-    (on.isNever = false → ∃ k ∈ t.cols, k.id ∈ on.prunes ∧ some k.name.toLower = key.map (·.toLower)) := by
-  simp only [filters, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨h1, h2⟩ := h
-  refine ⟨fun c hc ht => ?_, fun ⟨a, ha, hs⟩ ⟨b, hb, ht⟩ => ?_, fun hn => ?_⟩
-  · have := h2 c hc
-    simp only [ht, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at this
-    obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := this
+    (∀ c ∈ cs, c.side = .target → c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower)) ∧
+    ((∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) → on.isNever = true) ∧
+    (on.isNever = false → (∃ k ∈ t.cols, k.id ∈ on.prunes ∧ some k.name.toLower = key.map (·.toLower)) ∨
+      ∀ c ∈ cs, c.side ≠ .source ∧ (c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower))) := by
+  have own : ∀ {b : Bool} {e : Expr}, (e.isNever || t.cols.any fun c => e.prunes.contains c.id && (b || !e.nullTests.contains c.id) && some c.name.toLower == key.map (·.toLower)) = true →
+      e.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ e.prunes ∧ some k.name.toLower = key.map (·.toLower) := fun h => (Bool.or_eq_true_iff.1 h).imp id fun h => by
+    simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+    obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := h
     exact ⟨k, hk, h3, h4⟩
-  · have hn : on.isNever = true := by
-      have := h2 a ha
+  simp only [filters] at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · have each : ∀ c ∈ cs, c.side ≠ .source ∧ (c.cond.isNever = true ∨ ∃ k ∈ t.cols, k.id ∈ c.cond.prunes ∧ some k.name.toLower = key.map (·.toLower)) := fun c hc => by
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h c hc)
+      exact ⟨(fun e => by rw [e] at h1; cases h1), own h2⟩
+    exact ⟨fun c hc _ => (each c hc).2, fun ⟨a, ha, hs⟩ _ => absurd hs (each a ha).1, fun _ => .inr each⟩
+  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+    have h2 := List.all_eq_true.1 h2
+    refine ⟨fun c hc ht => ?_, fun ⟨a, ha, hs⟩ ⟨b, hb, ht⟩ => ?_, fun hn => ?_⟩
+    · have := h2 c hc
+      simp only [ht] at this
+      exact own this
+    · have := h2 a ha
       simp only [hs, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
       rcases this with h | ⟨h, -⟩
       · exact h
       · have := List.any_eq_false.1 h b hb
         rw [ht] at this; exact absurd rfl this
-    refine ⟨hn, fun c hc hb => ?_⟩
-    have := h2 c hc
-    rw [hb, hn] at this; cases this
-  · simp only [hn, Bool.false_eq_true, ite_false, Bool.and_eq_true, List.any_eq_true, List.contains_iff_mem, beq_iff_eq] at h1
-    obtain ⟨⟨k, hk, ⟨h3, -⟩, h4⟩, -⟩ := h1
-    exact ⟨k, hk, h3, h4⟩
+    · simp only [hn, Bool.false_eq_true, ite_false] at h1
+      have h1 := (Bool.and_eq_true_iff.1 h1).1
+      simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h1
+      obtain ⟨k, hk, ⟨h3, -⟩, h4⟩ := h1
+      exact .inl ⟨k, hk, h3, h4⟩
 
 -- Forms that BigQuery accepted: neither rule stands against them. What the rules refuse is in `Dml.filters_clauses` and `Dml.unfiltered_clauses`.
 #guard
@@ -4610,12 +4648,13 @@ theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Ta
   let same : Clause := ⟨.both, trueExpr, some [.col d false, .col k false]⟩
   let merge (on : Expr) (cs : List Clause) : Command := .dml ⟨"p.raw.stock", [d, k], []⟩ (.merge (.table ⟨[d', k'], false, []⟩ "p.raw.news" "" [0, 1]) on cs)
   let never : Expr := .lit Build.boolT (.bool false) false 0
-  let both := call "$and" [since, call "$equal" [.col k' false, .col k false]]
+  let plain := call "$equal" [.col k' false, .col k false]; let both := call "$and" [since, plain]
   [merge never [insert, gone since], merge never [insert, gone (call "$or" [null, call "$not" [null]])], merge both [same, gone since], merge both [same, insert]].all (fun c =>
     c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d")) &&
   [merge never [same], merge never [same, insert], merge never [same, insert, gone since], merge never [insert, gone never], .dml ⟨"p.raw.stock", [d, k], []⟩ (.delete never),
+    merge plain [⟨.both, never, same.act⟩], merge plain [gone never], merge plain [⟨.both, since, same.act⟩],
     .assert ⟨[], .project ⟨[k'], false, []⟩ [(k', .subquery Build.boolT "EXISTS" [] none (.filter ⟨[d], false, []⟩ (.table ⟨[d], false, []⟩ "p.raw.stock" "" [0]) since))]
-      (.singleRow ⟨[], false, []⟩), false⟩].all (!·.unfiltered "p.raw.stock" (some "d"))
+      (.singleRow ⟨[], false, []⟩), false⟩].all (fun c => c.sure [] "p.raw.stock" (some "d") && !c.unfiltered "p.raw.stock" (some "d"))
 
 /-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
