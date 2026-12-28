@@ -152,7 +152,7 @@ theorem past_relation {sources : List String} {writers : List Writer} {declared 
 
 theorem drawn_relation {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} (hs : ∀ n ∈ nodes, n.unsupported = [] → n.RelationNames) {n : RawNode}
     (hn : n ∈ drawnNodes sources writers declared nodes0 nodes) (h : n.unsupported = []) : n.RelationNames := by
-  rcases drawnNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h0 | ⟨t, -, -, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩⟩
+  rcases drawnNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h0 | ⟨t, -, -, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, -, rfl⟩⟩
   · exact (hs n0 h0 (withDrawn_nil h)).of_eq rfl rfl rfl
   · exact hs n h0 h
   · exact .inr (.inl rfl)

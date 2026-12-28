@@ -46,23 +46,24 @@ def emptyQuery (t : Schema.Table) : String :=
   "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
     "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++ " FROM (SELECT 1 AS `one`) WHERE FALSE"
 
-/-- **The query that stands for a table that may be missing when it is read**: it fails or gives no row, and which of the two is not decided. The table is missing before the first run; whether the reader comes
-before the node that makes it is not declared. The choice is that of the row a LIMIT keeps, so that the failure is no matter of the order in which an engine evaluates a condition.
+/-- **The query that stands for a table that may be missing when it is read**: it fails or gives the rows that this run makes, and which of the two is not decided. The table is missing before the first run; whether
+the reader comes before the node that makes it is not declared. If it comes first it fails, and otherwise it finds what this run made: a first run that ends has no third contents. The choice is that of the row a LIMIT
+keeps, so that the failure is no matter of the order in which an engine evaluates a condition.
 
-意味: テーブルがまだ無い実行で、読む文がテーブルを作るノードより先に動くかもしれず、動けば失敗することを表す問い合わせ。宣言された列を持ち、失敗するか、行が無い。どちらかは決まっていない。 -/
-def maybeMissingQuery (t : Schema.Table) : String :=
-  "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
-    "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++
-    " FROM (SELECT k FROM UNNEST([0, 1]) AS k LIMIT 1) AS p WHERE IF(p.k = 0, CAST(ERROR('the table is not there yet when it is read in the first run') AS BOOL), FALSE)"
+意味: テーブル `t` がまだ無い実行で、読む文がテーブルを作るノードより先に動くかもしれず、動けば失敗することを表す問い合わせ。`d` は列を述べる宣言。失敗するか、この実行が `t` に作った行の全体である。どちらかは決まっていない。 -/
+def maybeMissingQuery (d : Schema.Table) (t : String) : String :=
+  "SELECT " ++ ", ".intercalate (d.columns.map ("v." ++ backquoted ·.name)) ++
+    " FROM (SELECT q.k FROM (SELECT k FROM UNNEST([0, 1]) AS k LIMIT 1) AS q WHERE IF(q.k = 0, CAST(ERROR('the table is not there yet when it is read in the first run') AS BOOL), TRUE)) AS p CROSS JOIN " ++ backquoted t ++ " AS v"
 
 /-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では、行の無い問い合わせの結果を加えるだけで、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
-ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。読むノードと作るノードの順序が決まっていない（`unsure`）なら、失敗するか、行が無い（`maybeMissingQuery`）。全件更新は無い。 -/
+ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。読むノードと作るノードの順序が決まっていない（`unsure`）なら、失敗するか、この実行が作った行である（`maybeMissingQuery`）。
+そのときだけ、もとのテーブルに依存する。この依存は、並びの順を決めるだけで、実際の実行で待つものではない（`awaited`）。全件更新は無い。 -/
 def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) (between : List String := []) (unsure : Bool := false) : RawNode where
   name := t.table
   kind := .incremental
   aliases := []
-  declaredDeps := []
-  compiledSql := some (if begun then emptyQuery t else if unsure then maybeMissingQuery t else missingQuery t)
+  declaredDeps := if unsure then [pastTable t.table] else []
+  compiledSql := some (if begun then emptyQuery t else if unsure then maybeMissingQuery t (pastTable t.table) else missingQuery t)
   begun
   unsure
   mayWrite

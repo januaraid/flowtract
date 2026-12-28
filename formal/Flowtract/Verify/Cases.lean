@@ -195,6 +195,63 @@ theorem Program.satGoal_of_shown : ∀ {k : WitnessRows}, P.satShown all as k �
   | .unstated, ⟨p, hp, h⟩ | .empty, ⟨p, hp, h⟩ | .filled, ⟨p, hp, h⟩ => ⟨p, hp, Verify.satGoal_of_shown h⟩
   | .onlyEmpty, h => h.1
 
+/-! ## No assumption takes a case away -/
+
+theorem _root_.Flowtract.AssumptionDef.holds_fewer [RunMoment] {a : AssumptionDef} {db db' : Database} (h : ∀ n, db' n = none ∨ db' n = db n) (ha : a.holds db) : a.holds db' := fun hs => by
+  have same : ∀ n ∈ a.tables, db' n = db n := fun n hn => (h n).resolve_left fun e => by have := hs n hn; rw [e] at this; cases this
+  have e : restrictTo db' a.tables = restrictTo db a.tables := funext fun n => by unfold restrictTo; split <;> simp [*]
+  rw [e]
+  exact ha fun n hn => same n hn ▸ hs n hn
+
+/-- **Assumptions that can be met together leave every case in the goals.** The satisfiability that a verification asks for is about the case in which all tables with contents from before the run are there. If the
+assumptions are met there, they are met as well where some of these tables are missing, so that no assumption, whatever it says, makes a first run vacuous: an assumption that names a missing table asks nothing there, and
+one that does not name it cannot see that it is missing.
+
+題名: 実行の前の状態を持つテーブルがどれも在る入力で前提がどれも成り立つなら、そのテーブルのどれかが無いどの場合にも、宣言に合い、前提がどれも成り立つ入力が在る。前提をどう書いても、最初の実行の場合が、目標から外れることは無い
+
+述べていないこと: 契約と、Flowtract が加える実行環境の前提と、複数の文が読む入力の名前の対応が、その場合にも満たせること。どれも、作者の前提には依らない。
+
+変数:
+* `hn` — 入力テーブルに、実行の前の状態を持つテーブルと同じ名前のものが無いこと
+* `p` — どのテーブルも在る場合
+* `E`、`db` — 実行の時点と、その場合の入力
+* `p'` — ほかの場合。例: `p.mart.t (before)` が無い、最初の実行 -/
+theorem Program.no_case_excluded (hn : ∀ t ∈ P.inputs, ∀ s ∈ P.states, t.table ≠ s.table) {p : Case} (hp : P.Full p) {E : RunWorld} {db : Database}
+    (h : @Admissible (P.moment E) (P.at p) as db) (p' : Case) :
+    ∃ db', @Admissible (P.moment E) (P.at p') as db' ∧ P.Matches p' db' ∧ ∀ n, n ∉ (P.at p').absent → db' n = db n := by
+  classical
+  let db' : Database := fun n => if n ∈ (P.at p').absent then none else db n
+  have kept : ∀ n, n ∉ (P.at p').absent → db' n = db n := fun n hn => by simp only [db', hn, ite_false]
+  have gone : ∀ {t : Schema.Table}, t.table ∈ (P.at p').absent → (p' t.table).present = false := by
+    intro t ht
+    obtain ⟨s, hs, e⟩ := List.mem_map.1 ht
+    have := (List.mem_filter.1 hs).2
+    rw [e] at this
+    simpa using this
+  have shape : ∀ t ∈ P.inputs ++ P.states, schemaHolds t db := fun t ht => h.1 t (by
+    rcases List.mem_append.1 ht with ht | ht
+    · exact List.mem_append_left _ ht
+    · exact List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp t ht⟩))
+  refine ⟨db', ⟨fun t ht => ?_, fun a ha => @AssumptionDef.holds_fewer (P.moment E) _ _ _ (fun n => ?_) (h.2 a ha)⟩, fun t ht => ?_, kept⟩
+  · have hmem : t ∈ P.inputs ++ P.states ∧ t.table ∉ (P.at p').absent := by
+      rcases List.mem_append.1 ht with ht | ht
+      · exact ⟨List.mem_append_left _ ht, fun hx => by obtain ⟨s, hs, e⟩ := List.mem_map.1 hx; exact hn t ht s (List.mem_filter.1 hs).1 e.symm⟩
+      · obtain ⟨h1, h2⟩ := List.mem_filter.1 ht
+        exact ⟨List.mem_append_right _ h1, fun hx => by rw [gone hx] at h2; cases h2⟩
+    unfold schemaHolds
+    rw [kept _ hmem.2]
+    exact shape t hmem.1
+  · by_cases hx : n ∈ (P.at p').absent
+    · exact .inl (by simp only [db', hx, ite_true])
+    · exact .inr (kept n hx)
+  · by_cases hx : t.table ∈ (P.at p').absent
+    · simp only [db', hx, ite_true, gone hx]; rfl
+    · obtain ⟨rows, e, -⟩ := shape t (List.mem_append_right _ ht)
+      rw [kept _ hx, e]
+      cases hc : (p' t.table).present with
+      | true => rfl
+      | false => exact absurd (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hc]⟩)) hx
+
 /-! ## The form of a program -/
 
 /-- 意味: 契約の定数 `all` のもとでの、宣言された入力テーブルと契約。実行の前の状態は含まない。 -/

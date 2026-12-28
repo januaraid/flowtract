@@ -147,7 +147,7 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played js d.nodes j
     · exact absurd rfl ((step_operations h n hn _ h2).1 m hm)
     · exact absurd h2.symm ((step_operations h m hm _ h1).1 n hn)
     · exact (step_operations h n hn _ h2).2.2.1 m hm h1
-  refine ⟨hnames ▸ hnd, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_⟩
+  refine ⟨hnames ▸ hnd, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_, fun a ha hd => ?_⟩
   · refine List.pairwise_iff_getElem.2 fun x y hx hy hxy hab => ?_
     have hlen : js.length = d.nodes.length := by simpa using congrArg List.length hnames
     have e : ∀ (z : Nat) (hz : z < js.length), (js[z]).name = (d.nodes.map (·.name))[z]'(by simpa [← hlen] using hz) := fun z hz => by
@@ -174,6 +174,9 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played js d.nodes j
     · rcases pn.writes v hv t hv' with h1 | h1
       · exact absurd h1 own
       · exact absurd ht (h1 a ha hne u hu).2
+  · obtain ⟨n, hn, hp⟩ := hplay a ha
+    have := up (.dep (mem_waits.2 ⟨a, ha, rfl, hd⟩)) (hp.name ▸ List.mem_map_of_mem hn)
+    omega
 
 end
 

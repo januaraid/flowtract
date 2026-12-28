@@ -2461,9 +2461,25 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
-/-- 意味: 前までの実行が残した内容を読むノードがあるとき、その内容ごとの前提。順序の決まっていない読み取りには、読むノードごとの前提（`seenNote`）。 -/
-def earlierPremises (done : List Done) : List (String × String) :=
-  (done.filter (Adapter.isSeenName ·.raw.name)).map (fun d => (d.raw.name, seenNote d.raw.name (Adapter.pastTable d.raw.name) d.raw.mayWrite)) ++
+/-- 意味: 順序の決まっていない読み取りの見る内容 `n` が、たどってつながる、先の読み取りの見る内容（`Adapter.foundBefore`）。`fuel` は、くり返しの上限。 -/
+def seenChain (done : List Done) : (fuel : Nat) → String → List String
+  | 0, _ => []
+  | fuel + 1, n => match (done.find? (·.raw.name == n)).bind (·.raw.declaredDeps.find? Adapter.isSeenName) with
+    | some b => b :: seenChain done fuel b
+    | none => []
+
+/-- 意味: 順序の決まっていないほかの読み取りの見る内容のうち、`n` の選ぶ内容と結び付けていないもの。同じテーブルを読む、互いに順序の決まっていないノードのものと、別のテーブルのもの。 -/
+def untied (done : List Done) (n : String) : List String :=
+  let names := (done.map (·.raw.name)).filter Adapter.isSeenName
+  let mine := seenChain done names.length n
+  names.filter fun m => m != n && !mine.contains m && !(seenChain done names.length m).contains n
+
+/-- 意味: 前までの実行が残した内容を読むノードがあるとき、その内容ごとの前提。順序の決まっていない読み取りには、読むノードごとの前提（`seenNote`）。`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと。 -/
+def earlierPremises (drops : Bool) (done : List Done) : List (String × String) :=
+  (done.filter (Adapter.isSeenName ·.raw.name)).map (fun d =>
+    let t := Adapter.pastTable d.raw.name
+    let split := if drops then (done.find? (·.raw.name == t)).map fun e => let c := e.raw.clauses.trimAscii.toString; if c.isEmpty then "none" else c else none
+    (d.raw.name, seenNote d.raw.name t d.raw.mayWrite split (untied done d.raw.name))) ++
   (done.filter fun d => Adapter.isPastName d.raw.name && !d.raw.unsure).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name) d.raw.begun d.raw.mayWrite (d.raw.between.filter fun b => !done.any (·.raw.name == b)))
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
@@ -2493,7 +2509,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (earlierPremises p.done ++ viewPremises p.done ++ openPremises f.static.files p.done))))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (earlierPremises f.static.drops p.done ++ viewPremises p.done ++ openPremises f.static.files p.done))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -3237,16 +3253,27 @@ def begunFault? (done : List Done) : Option (String × String × String) :=
         (e.raw.name, "CREATE TABLE", "with another partitioning or clustering than the CREATE TABLE IF NOT EXISTS that makes the table before the first run, or with one that is not known: BigQuery refuses to replace it. " ++
           "Write the same PARTITION BY and CLUSTER BY there"))
 
+/-- **The first run of an ordered reader.** Where a reader that surely comes before the maker reads the earlier contents as well, a first run fails there, and the node for these contents says so (`Adapter.missingQuery`). This
+is right only as long as that reader belongs to what is verified: without it a first run can end.
+
+意味: 順序の決まっていない読み取り `d` の前までの内容が、テーブルの無い実行では必ず失敗するとしてあるのに、それを先に読むノードが、閉包に無いこと。 -/
+def loneMissing (done : List Done) (d : Done) : Bool :=
+  let b := Adapter.pastName (Adapter.pastTable d.raw.name)
+  (done.any fun p => p.raw.name == b && !p.raw.unsure && !p.raw.begun) && !done.any fun e => !Adapter.isSeenName e.raw.name && e.raw.name != b && e.touches b
+
 /-- **Two contents and no third.** The project was read as if the maker and the reader sent one query each (`Adapter.drawnFault?`); here it is compared with what is sent, after the functions they call and the keys that
 others declare were added.
 
-意味: 順序の決まっていない読み取りの、読むノードかテーブルを作るノードが、1 つのクエリの結果を書くだけではないために断る理由。 -/
+意味: 順序の決まっていない読み取りの、読むノードかテーブルを作るノードが、1 つのクエリの結果を書くだけではないために断る理由。読むノードのほかに、同じ内容を先に読むノードが閉包の外にある（`loneMissing`）ときも断る。 -/
 def seenFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if !Adapter.isSeenName d.raw.name then none else
     let t := Adapter.pastTable d.raw.name
-    (done.find? fun e => (e.raw.name == t || e.raw.declaredDeps.contains d.raw.name) && !queryOnly e.raw).map fun e =>
+    ((done.find? fun e => (e.raw.name == t || e.raw.declaredDeps.contains d.raw.name) && !queryOnly e.raw).map fun e =>
       (e.raw.name, "a read without an order", "no declared order says whether " ++ t ++ " is made before or after it is read (" ++ d.raw.name ++ "), and this node sends more than one query, " ++
         "a function that it calls or a key that another element declares among it. This is not supported here. Declare the dependency on " ++ t)
+    ).or ((done.find? fun e => !Adapter.isSeenName e.raw.name && e.raw.declaredDeps.contains d.raw.name && loneMissing done d).map fun e =>
+      (e.raw.name, "a read without an order", "another node outside the closure of the target reads what earlier runs left in " ++ t ++ " before the table is made, so that a first run fails there, and a run of this closure alone need not. " ++
+        "This is not supported here. Declare the dependency on " ++ t))
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/

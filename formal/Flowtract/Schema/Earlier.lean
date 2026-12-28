@@ -39,8 +39,8 @@ def pastTable (n : String) : String :=
 
 /-- **The edge of a stand-in that no tool keeps.** In the list of the model the table stands before the contents a node may find in it; in a run nobody waits for it.
 
-意味: ノード `n` の依存先 `deps` のうち、`n` が始まる前に終わることを、宣言された順序が決めるもの。`n` が `seenName` の名前なら、もとのテーブルを除く。 -/
-def awaited (n : String) (deps : List String) : List String := if isSeenName n then deps.filter (· != pastTable n) else deps
+意味: ノード `n` の依存先 `deps` のうち、`n` が始まる前に終わることを、宣言された順序が決めるもの。`n` が `seenName` か `pastName` の名前なら、もとのテーブルを除く。 -/
+def awaited (n : String) (deps : List String) : List String := if isSeenName n || isPastName n then deps.filter (· != pastTable n) else deps
 
 theorem awaited_sub {n : String} {deps : List String} {x : String} (h : x ∈ awaited n deps) : x ∈ deps := by
   unfold awaited at h

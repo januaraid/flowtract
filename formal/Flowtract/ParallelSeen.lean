@@ -5,7 +5,8 @@ import Flowtract.ParallelDrawn
 
 `drawn_serial` lets every reference without a declared order draw one of the contents its table has had. The formal model of a pipeline has no such references: it has tables. Here a drawn contents becomes a
 table (`Item.draw`): one statement makes it before its reader, and it holds the contents from before the run or those the table has at that moment, one of the two as a whole. This is the same where the table is
-written by one statement, which stands before the reading (`Laid`), and where the drawn table is read by one statement.
+written by one statement, which stands before the reading (`Laid`), and where the drawn table is read by one statement. Where another node read the table before by the declared order, what that node found takes the place
+of the contents from before the run: once the new contents were read, nobody after that reads the old ones.
 -/
 
 namespace Flowtract.Parallel
@@ -39,55 +40,19 @@ def Item.text? : Item V → Option (Text V)
   | .text u => some u
   | .draw .. => none
 
-/-- 意味: 文 `u` が、順序の無い参照 `n` を持つこと。 -/
-def Text.Loose (u : Text V) (n : String) : Prop := n ∈ u.refs ∧ u.loose n = true
-
 /-- **The condition on the list of the model.** `Z` says which names are drawn contents, and `plain` gives the table behind such a name.
 
-意味: 選んだ内容のテーブルを、それを読む文より前に、もとのテーブルを書く文より後に置いた並び。`made` は、もう作ったもの。プロジェクトの文は、それを書かず、順序の無い参照でだけ読む。`before` に書く文は無い。 -/
+意味: 選んだ内容のテーブルを、それを読む文より前に、もとのテーブルを書く文より後に置いた並び。`made` は、もう作ったもの。プロジェクトの文は、それを書かず、順序の無い参照でだけ読む。`before` は、選んだ内容のテーブルなら、もう作ったもので、もとのテーブルが同じである。 -/
 def Laid (Z : String → Bool) (plain : String → String) : List String → List (Item V) → Prop
   | _, [] => True
   | made, .text u :: is => (∀ n ∈ u.refs, u.loose n = Z n ∧ u.table n = (if Z n then plain n else n) ∧ (Z n = true → n ∈ made)) ∧ (∀ t ∈ u.writes, Z t = false) ∧ Laid Z plain made is
-  | made, .draw s b t :: is => Z s = true ∧ Z b = false ∧ Z t = false ∧ t = plain s ∧ (∀ u ∈ is.filterMap Item.text?, t ∉ u.writes) ∧ Laid Z plain (s :: made) is
+  | made, .draw s b t :: is => Z s = true ∧ (Z b = true → b ∈ made ∧ plain b = t) ∧ Z t = false ∧ t = plain s ∧ (∀ u ∈ is.filterMap Item.text?, t ∉ u.writes) ∧ Laid Z plain (s :: made) is
 
-/-! ## One choice for the whole run -/
+/-! ## What a table has had -/
 
-/-- 意味: `Runs` のうち、順序の無い参照 `n` の内容が、どの文でも `D n` であるもの。 -/
-inductive RunsBy (D : Contents V) : List (Text V) → Past V → Past V → Prop
-  | nil {h} : RunsBy D [] h h
-  | cons {u us h r o h'} : u.Draws h r → (∀ n, u.Loose n → r n = D n) → u.run r o → RunsBy D us (h.write u o) h' → RunsBy D (u :: us) h h'
+variable {D : Contents V}
 
-theorem RunsBy.congr {D E : Contents V} {us : List (Text V)} {a b : Past V} (h : RunsBy D us a b) (he : ∀ u ∈ us, ∀ n, u.Loose n → E n = D n) : RunsBy E us a b := by
-  induction h with
-  | nil => exact .nil
-  | cons h1 h2 h3 _ ih =>
-    exact .cons h1 (fun n hn => (h2 n hn).trans (he _ List.mem_cons_self n hn).symm) h3 (ih fun u hu => he u (List.mem_cons_of_mem _ hu))
-
-theorem Runs.chosen {us : List (Text V)} {a b : Past V} (h : Runs us a b) (hp : us.Pairwise fun u v => ∀ n, u.Loose n → ¬v.Loose n) : ∃ D, RunsBy D us a b := by
-  classical
-  induction h with
-  | @nil h => exact ⟨h.now, .nil⟩
-  | @cons u us _ r _ _ h1 h2 _ ih =>
-    rw [List.pairwise_cons] at hp
-    obtain ⟨D, hD⟩ := ih hp.2
-    refine ⟨fun n => if u.Loose n then r n else D n, .cons h1 (fun n hn => by simp [hn]) h2 (hD.congr fun v hv n hn => ?_)⟩
-    have : ¬u.Loose n := fun h => hp.1 v hv n h hn
-    simp [this]
-
-theorem RunsBy.runs {D : Contents V} {us : List (Text V)} {a b : Past V} (h : RunsBy D us a b) : Runs us a b := by
-  induction h with
-  | nil => exact .nil
-  | cons h1 _ h3 _ ih => exact .cons h1 h3 ih
-
-theorem RunsBy.drew {D : Contents V} {us : List (Text V)} {a b : Past V} (h : RunsBy D us a b) {u : Text V} (hu : u ∈ us) {n : String} (hn : u.Loose n) : b.had (u.table n) (D n) := by
-  induction h with
-  | nil => cases hu
-  | cons h1 h2 _ h4 ih =>
-    rcases List.mem_cons.1 hu with rfl | hu
-    · exact h4.runs.had (.inl (h2 n hn ▸ (h1 n hn.1).2 hn.2))
-    · exact ih hu
-
-theorem Runs.unwritten {us : List (Text V)} {a b : Past V} (h : Runs us a b) {t : String} (ht : ∀ u ∈ us, t ∉ u.writes) : b.now t = a.now t ∧ ∀ v, b.had t v → a.had t v := by
+theorem Runs.unwritten {us : List (Text V)} {a b : Past V} (h : Runs D us a b) {t : String} (ht : ∀ u ∈ us, t ∉ u.writes) : b.now t = a.now t ∧ ∀ v, b.had t v → a.had t v := by
   induction h with
   | nil => exact ⟨rfl, fun _ h => h⟩
   | cons _ _ _ ih =>
@@ -101,7 +66,7 @@ theorem Runs.unwritten {us : List (Text V)} {a b : Past V} (h : Runs us a b) {t 
 * `a`、`b` — 実行の前と後
 * `t` — テーブル
 * `v` — 持ったことのある内容 -/
-theorem Runs.two {us : List (Text V)} {a b : Past V} (h : Runs us a b) {t : String} (ht : us.Pairwise fun u v => t ∈ u.writes → t ∉ v.writes) (h0 : ∀ v, a.had t v → v = a.now t) {v : V}
+theorem Runs.two {us : List (Text V)} {a b : Past V} (h : Runs D us a b) {t : String} (ht : us.Pairwise fun u v => t ∈ u.writes → t ∉ v.writes) (h0 : ∀ v, a.had t v → v = a.now t) {v : V}
     (hv : b.had t v) : v = a.now t ∨ v = b.now t := by
   induction h with
   | nil => exact .inl (h0 v hv)
@@ -127,8 +92,8 @@ structure Mirrors (Z : String → Bool) (D N S : Contents V) (made : List String
   drawn : ∀ n ∈ made, S n = D n
 
 theorem Laid.serial {Z : String → Bool} {plain : String → String} {D : Contents V} {p : Past V} : ∀ {is : List (Item V)} {made : List String} {h : Past V} {S : Contents V},
-    Laid Z plain made is → RunsBy D (is.filterMap Item.text?) h p → Mirrors Z D h.now S made → (∀ n ∈ made, Z n = true) →
-    (∀ s b t, Item.draw s b t ∈ is → (∀ u ∈ is.filterMap Item.text?, b ∉ u.writes) ∧ (D s = h.now b ∨ D s = p.now t)) →
+    Laid Z plain made is → Runs D (is.filterMap Item.text?) h p → Mirrors Z D h.now S made → (∀ n ∈ made, Z n = true) →
+    (∀ s b t, Item.draw s b t ∈ is → D s = p.now t ∨ if Z b then D s = D b else D s = h.now b ∧ ∀ u ∈ is.filterMap Item.text?, b ∉ u.writes) →
     ∃ E made', Serial (is.map Item.stmt) S E ∧ Mirrors Z D p.now E made' ∧ (∀ n ∈ made, n ∈ made') ∧ ∀ s b t, Item.draw s b t ∈ is → s ∈ made' := by
   intro is
   induction is with
@@ -139,12 +104,12 @@ theorem Laid.serial {Z : String → Bool} {plain : String → String} {D : Conte
     | text u =>
       obtain ⟨h1, h2, h3⟩ := hl
       cases hr with
-      | @cons _ _ _ r o _ k1 k2 k3 k4 =>
+      | @cons _ _ _ r o _ k1 k3 k4 =>
         have hS : ∀ n ∈ u.refs, r n = S n := by
           intro n hn
           obtain ⟨e1, e2, e3⟩ := h1 n hn
           cases hZ : Z n with
-          | true => rw [k2 n ⟨hn, e1.trans hZ⟩, ha.drawn n (e3 hZ)]
+          | true => rw [((k1 n hn).2 (e1.trans hZ)).1, ha.drawn n (e3 hZ)]
           | false =>
             rw [(k1 n hn).1 (e1.trans hZ), e2, hZ, ha.same n hZ]; rfl
         have ha' : Mirrors Z D (h.write u o).now (u.named.write S o) made := by
@@ -155,15 +120,18 @@ theorem Laid.serial {Z : String → Bool} {plain : String → String} {D : Conte
           · rw [show u.named.write S o n = S n from write_other (u := u.named) fun hw => by have := hz n hn; rw [h2 n (show n ∈ u.writes from hw)] at this; cases this]
             exact ha.drawn n hn
         obtain ⟨E, made', i1, i2, i3, i4⟩ := ih h3 k4 ha' hz fun s b t hm => by
-          obtain ⟨j1, j2⟩ := hd s b t (List.mem_cons_of_mem _ hm)
-          refine ⟨fun w hw => j1 w (by simp only [List.filterMap_cons, Item.text?]; exact List.mem_cons_of_mem _ hw), ?_⟩
-          rw [Past.write_now (j1 u (by simp only [List.filterMap_cons, Item.text?]; exact List.mem_cons_self))]; exact j2
+          refine (hd s b t (List.mem_cons_of_mem _ hm)).imp id fun k => ?_
+          split
+          · rename_i hb; rwa [ite_eq_left hb] at k
+          · rename_i hb
+            rw [ite_eq_right hb] at k
+            exact ⟨by rw [Past.write_now (k.2 u List.mem_cons_self)]; exact k.1, fun w hw => k.2 w (List.mem_cons_of_mem _ hw)⟩
         exact ⟨E, made', .cons (u.run_refs hS k3) i1, i2, i3, fun s b t hm => i4 s b t ((List.mem_cons.1 hm).resolve_left (by simp))⟩
     | draw s b t =>
       obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hl
-      obtain ⟨j1, j2⟩ := hd s b t List.mem_cons_self
-      have hr : RunsBy D (is.filterMap Item.text?) h p := hr
-      have e : p.now t = h.now t := (hr.runs.unwritten h5).1
+      have j2 := hd s b t List.mem_cons_self
+      have hr : Runs D (is.filterMap Item.text?) h p := hr
+      have e : p.now t = h.now t := (hr.unwritten h5).1
       have hw : ∀ x, x ≠ s → (drawStmt s b t).write S (fun _ => D s) x = S x := fun x hx => write_other (u := drawStmt s b t) (by simpa [drawStmt] using hx)
       have hws : (drawStmt s b t).write S (fun _ => D s) s = D s := by simp [Stmt.write, drawStmt]
       have ha' : Mirrors Z D h.now ((drawStmt s b t).write S fun _ => D s) (s :: made) := by
@@ -175,7 +143,12 @@ theorem Laid.serial {Z : String → Bool} {plain : String → String} {D : Conte
       obtain ⟨E, made', i1, i2, i3, i4⟩ := ih h6 hr ha' (fun n hn => (List.mem_cons.1 hn).elim (fun e => e ▸ h1) (hz n)) fun s' b' t' hm => hd s' b' t' (List.mem_cons_of_mem _ hm)
       refine ⟨E, made', .cons (o := fun _ => D s) ?_ i1, i2, fun n hn => i3 n (List.mem_cons_of_mem _ hn), fun s' b' t' hm => ?_⟩
       · show D s = S b ∨ D s = S t
-        rw [ha.same b h2, ha.same t h3, ← e]; exact j2
+        rw [ha.same t h3, ← e]
+        rcases j2 with j2 | j2
+        · exact .inr j2
+        · cases hb : Z b with
+          | true => rw [ite_eq_left hb] at j2; exact .inl (j2.trans (ha.drawn b (h2 hb).1).symm)
+          | false => rw [ite_eq_right (by simp [hb])] at j2; exact .inl (j2.1.trans (ha.same b hb).symm)
       · rcases List.mem_cons.1 hm with e | hm
         · cases e; exact i3 _ List.mem_cons_self
         · exact i4 _ _ _ hm
@@ -228,60 +201,79 @@ theorem Laid.plain {Z : String → Bool} {plain : String → String} : ∀ {is :
 
 /-- **What the nodes of a pipeline have to be like**, so that a drawn contents can be a table.
 
-意味: モデルの文の並び `is` が、内容 `s` から始まるとき、次のとおりであること。選んだ内容のテーブルは、読む文より前、もとのテーブルを書く文より後に作られる（`Laid`）。1 つのテーブルを読む文は 1 つ、もとのテーブルを書く文も
-1 つまで。`before` には、もとのテーブルの始まりの内容があり、書く文は無い。 -/
-structure Seen (Z : String → Bool) (plain : String → String) (s : Contents V) (is : List (Item V)) : Prop where
+意味: モデルの文の並び `is` が、内容 `s` から始まるとき、次のとおりであること。選んだ内容のテーブルは、読む文より前、もとのテーブルを書く文より後に作られる（`Laid`）。もとのテーブルを書く文は 1 つまで。`before` には、もとのテーブルの
+始まりの内容があり、書く文は無いか、同じテーブルの、先の（`Q`）読み取りの選んだ内容である。`Q n m` は、`n` を読むノードが、宣言された順序で `m` を読むノードより先であること。 -/
+structure Seen (Z : String → Bool) (plain : String → String) (Q : String → String → Prop) (js : List (Script V)) (s : Contents V) (is : List (Item V)) : Prop where
   laid : Laid Z plain [] is
-  readers : (is.filterMap Item.text?).Pairwise fun u v => ∀ n, u.Loose n → ¬v.Loose n
-  writers : ∀ n b t, Item.draw n b t ∈ is → (is.filterMap Item.text?).Pairwise fun u v => t ∈ u.writes → t ∉ v.writes
-  before : ∀ n b t, Item.draw n b t ∈ is → s b = s t ∧ ∀ u ∈ is.filterMap Item.text?, b ∉ u.writes
+  writers : ∀ n b t, Item.draw n b t ∈ is → Single js t
+  before : ∀ n b t, Item.draw n b t ∈ is → if Z b then Q b n else s b = s t ∧ ∀ u ∈ is.filterMap Item.text?, b ∉ u.writes
+  trans : ∀ {a b c}, Q a b → Q b c → Q a c
+  ordered : ∀ {n m}, Q n m → plain n = plain m ∧ ∀ a ∈ js, ∀ b ∈ js, ∀ u ∈ a.texts, ∀ v ∈ b.texts, u.Loose n → v.Loose m → Flowtract.Adapter.Earlier (waits (js.map Script.job)) a.name b.name
 
 /-- The first statements of the list, with the choice they make and one for the tables nobody has read yet. -/
-theorem Seen.part {Z : String → Bool} {plain : String → String} {s : Contents V} {is I K : List (Item V)} (hs : Seen Z plain s is) (hi : is = I ++ K) {q : Past V}
-    (hr : Runs (I.filterMap Item.text?) (.start s) q) {us : List (Text V)} (hus : ∀ u ∈ us, u ∈ K.filterMap Item.text?) {r : Contents V} (hd : ∀ u ∈ us, u.Draws q r)
-    (hap : ∀ u ∈ I.filterMap Item.text?, ∀ v ∈ us, ∀ n, u.Loose n → ¬v.Loose n) :
-    ∃ D E made, Serial (I.map Item.stmt) s E ∧ Mirrors Z D q.now E made ∧ (∀ a b t, Item.draw a b t ∈ I → a ∈ made) ∧ ∀ u ∈ us, ∀ n, u.Loose n → r n = D n := by
+theorem Seen.part {Z : String → Bool} {plain : String → String} {Q : String → String → Prop} {js : List (Script V)} {s : Contents V} {is I K : List (Item V)} (hs : Seen Z plain Q js s is) (hi : is = I ++ K)
+    (hj : is.filterMap Item.text? = textsOf js) {q : Past V} (hr : Runs D (I.filterMap Item.text?) (.start s) q) {S : Text V → Prop} (hS : ∀ u, S u → u ∈ is.filterMap Item.text?)
+    (hI : ∀ u ∈ I.filterMap Item.text?, S u) (hd : ∀ u, S u → ∀ n, u.Loose n → q.had (u.table n) (D n)) (hf : Fits js s D S) :
+    ∃ D' E made, Serial (I.map Item.stmt) s E ∧ Mirrors Z D' q.now E made ∧ (∀ a b t, Item.draw a b t ∈ I → a ∈ made) ∧ ∀ u, S u → ∀ n, u.Loose n → D n = D' n := by
   classical
   have ht : is.filterMap Item.text? = I.filterMap Item.text? ++ K.filterMap Item.text? := by rw [hi, List.filterMap_append]
   have hl := hs.laid
   rw [hi] at hl
   obtain ⟨l1, -⟩ := hl.split
   obtain ⟨p1, p2⟩ := hs.laid.plain
-  have hrd := hs.readers
-  rw [ht, List.pairwise_append] at hrd
-  obtain ⟨D, hD⟩ := hr.chosen hrd.1
-  let R (n : String) : Prop := ∃ u ∈ I.filterMap Item.text?, u.Loose n
-  let F (n : String) : Prop := ∃ u ∈ us, u.Loose n
-  let D' : Contents V := fun n => if R n then D n else if F n then r n else s (plain n)
-  have hD' : RunsBy D' (I.filterMap Item.text?) (.start s) q := hD.congr fun u hu n hn => by
-    have : R n := ⟨u, hu, hn⟩
-    simp [D', this]
+  let R (n : String) : Prop := ∃ u, S u ∧ u.Loose n
+  -- what nobody read is the earlier contents only where a later reading needs that
+  let D' : Contents V := fun n => if R n then D n else if ∃ m, R m ∧ Q n m ∧ D m = s (plain m) then s (plain n) else q.now (plain n)
+  have hD : ∀ n, R n → D' n = D n := fun n hn => by simp [D', hn]
+  have hr' : Runs D' (I.filterMap Item.text?) (.start s) q := hr.congr fun u hu n hn => hD n ⟨u, hI u hu, hn⟩
+  -- a later reading found the earlier contents, so the reading before it found them, too
+  have old : ∀ {n m}, Single js (plain m) → R n → R m → Q n m → D m = s (plain m) → D n = s (plain n) := by
+    rintro n m single ⟨u, hu, hn⟩ ⟨v, hv, hm⟩ hq e
+    obtain ⟨e1, h1⟩ := hs.ordered hq
+    obtain ⟨x, hx, hux⟩ := List.mem_flatMap.1 (show u ∈ textsOf js from hj ▸ hS u hu)
+    obtain ⟨y, hy, hvy⟩ := List.mem_flatMap.1 (show v ∈ textsOf js from hj ▸ hS v hv)
+    have tn := p2 u (hS u hu) n hn
+    have tm := p2 v (hS v hv) m hm
+    rcases hf x hx y hy (h1 x hx y hy u hux v hvy hn hm) u hux v hvy hu hv n m hn hm (by rw [tn, tm, e1]) (by rw [tn, e1]; exact single) with h | h
+    · rwa [tn] at h
+    · rw [← h, e, e1]
   have two : ∀ a b t, Item.draw a b t ∈ I → ∀ v, q.had t v → v = s t ∨ v = q.now t := fun a b t hm v hv => by
-    have hw := hs.writers a b t (hi ▸ List.mem_append_left _ hm)
-    rw [ht, List.pairwise_append] at hw
+    have hw : Single js t := hs.writers a b t (hi ▸ List.mem_append_left _ hm)
+    rw [Single, ← hj, ht, List.pairwise_append] at hw
     exact hr.two hw.1 (fun _ h => h) hv
-  obtain ⟨E, made, e1, e2, -, e4⟩ := l1.serial (S := s) hD' ⟨fun _ _ => rfl, fun _ h => by cases h⟩ (fun _ h => by cases h) fun a b t hm => by
+  obtain ⟨E, made, e1, e2, -, e4⟩ := l1.serial (S := s) hr' ⟨fun _ _ => rfl, fun _ h => by cases h⟩ (fun _ h => by cases h) fun a b t hm => by
     have hm' : Item.draw a b t ∈ is := hi ▸ List.mem_append_left _ hm
-    obtain ⟨b1, b2⟩ := hs.before a b t hm'
-    refine ⟨fun u hu => b2 u (ht ▸ List.mem_append_left _ hu), ?_⟩
-    show D' a = s b ∨ D' a = q.now t
-    rw [b1]
-    by_cases h1 : R a
-    · obtain ⟨u, hu, hn⟩ := h1
-      have := hD'.drew hu hn
-      rw [p2 u (ht ▸ List.mem_append_left _ hu) a hn, ← (p1 a b t hm').1] at this
-      exact two a b t hm _ this
-    · by_cases h2 : F a
-      · have e : D' a = r a := by simp [D', h1, h2]
-        obtain ⟨u, hu, hn⟩ := h2
-        have := (hd u hu a hn.1).2 hn.2
-        rw [p2 u (ht ▸ List.mem_append_right _ (hus u hu)) a hn, ← (p1 a b t hm').1] at this
-        rw [e]; exact two a b t hm _ this
-      · left; simp [D', h1, h2, (p1 a b t hm').1]
-  refine ⟨D', E, made, e1, e2, e4, fun u hu n hn => ?_⟩
-  have h1 : ¬R n := fun ⟨w, hw, hn'⟩ => hap w hw u hu n hn' hn
-  have h2 : F n := ⟨u, hu, hn⟩
-  simp [D', h1, h2]
+    have hb := hs.before a b t hm'
+    have e := (p1 a b t hm').1
+    have now : D' a = q.now t ∨ D' a = s t ∧ ∀ {c}, Q c a → ∃ m, R m ∧ Q c m ∧ D m = s (plain m) := by
+      by_cases h1 : R a
+      · have h0 := h1
+        obtain ⟨u, hu, hn⟩ := h1
+        rw [hD a h0]
+        have := hd u hu a hn
+        rw [p2 u (hS u hu) a hn, ← e] at this
+        exact (two a b t hm _ this).symm.imp id fun h => ⟨h, fun hc => ⟨a, h0, hc, e ▸ h⟩⟩
+      · by_cases h2 : ∃ m, R m ∧ Q a m ∧ D m = s (plain m)
+        · refine .inr ⟨by simp only [D', ite_eq_right h1, ite_eq_left h2, e], fun hc => ?_⟩
+          obtain ⟨m, k1, k2, k3⟩ := h2
+          exact ⟨m, k1, hs.trans hc k2, k3⟩
+        · left; simp only [D', ite_eq_right h1, ite_eq_right h2, e]
+    refine now.imp id fun ⟨h, late⟩ => ?_
+    split
+    · rename_i hz
+      rw [ite_eq_left hz] at hb
+      have eb := (hs.ordered hb).1
+      obtain ⟨m, k1, k2, k3⟩ := late hb
+      rw [h, e, ← eb]
+      by_cases h1 : R b
+      · rw [hD b h1]
+        exact (old (by rw [← (hs.ordered k2).1, eb, ← e]; exact hs.writers a b t hm') h1 k1 k2 k3).symm
+      · simp only [D', ite_eq_right h1]
+        rw [ite_eq_left ⟨m, k1, k2, k3⟩]
+    · rename_i hz
+      rw [ite_eq_right hz] at hb
+      exact ⟨h.trans hb.1.symm, fun u hu => hb.2 u (ht ▸ List.mem_append_left _ hu)⟩
+  exact ⟨D', E, made, e1, e2, e4, fun u hu n hn => (hD n ⟨u, hu, hn⟩).symm⟩
 
 /-- **A parallel run ends as one run after another ends, in which each drawn contents is a table.**
 
@@ -292,21 +284,17 @@ theorem Seen.part {Z : String → Bool} {plain : String → String} {s : Content
 * `is` — モデルの文の並び
 * `Z` — 選んだ内容のテーブルの名前かどうか
 * `plain` — 選んだ内容のテーブルの、もとのテーブルの名前
+* `Q` — 選んだ内容の 2 つについて、一方を読むノードが、宣言された順序で他方を読むノードより先であること
 * `s` — 実行の前の内容
 * `c` — 並行な実行の終わりの状態 -/
-theorem seen_serial {js : List (Script V)} (hp : Placed js) {Z : String → Bool} {plain : String → String} {s : Contents V} {is : List (Item V)} (hs : Seen Z plain s is)
+theorem seen_serial {js : List (Script V)} (hp : Placed js) {Z : String → Bool} {plain : String → String} {Q : String → String → Prop} {s : Contents V} {is : List (Item V)} (hs : Seen Z plain Q js s is)
     (hi : is.filterMap Item.text? = textsOf js) {c : State V} (hr : Reaches (js.map Script.job) s c) (hc : c.complete (js.map Script.job)) :
     ∃ E, Serial (is.map Item.stmt) s E ∧ ∀ x, Z x = false → E x = c.now x := by
-  obtain ⟨p, h1, h2⟩ := drawn_serial hp hr hc
-  obtain ⟨D, E, made, e1, e2, -, -⟩ := hs.part (I := is) (K := []) (by simp) (q := p) (by rw [hi]; exact h1) (us := []) (fun _ h => by cases h) (r := s) (fun _ h => by cases h) (fun _ _ _ h => by cases h)
+  obtain ⟨D, p, h1, h2, h3⟩ := drawn_serial hp hr hc
+  rw [← hi] at h1
+  obtain ⟨_, E, made, e1, e2, -, -⟩ := hs.part (I := is) (K := []) (by simp) hi h1 (S := fun u => u ∈ is.filterMap Item.text?) (fun _ h => h) (fun _ h => h) (fun u hu n hn => h1.drew hu hn)
+    fun a ha b hb hab v hv w hw _ _ => h3 a ha b hb hab v hv w hw trivial trivial
   exact ⟨E, e1, fun x hx => (e2.same x hx).trans (congrFun h2 x)⟩
-
-theorem Fails.at {us : List (Text V)} {a : Past V} (h : Fails us a) : ∃ xs u ys q r, us = xs ++ u :: ys ∧ Runs xs a q ∧ u.Draws q r ∧ u.fails r := by
-  induction h with
-  | @here u us h r h1 h2 => exact ⟨[], u, us, h, r, rfl, .nil, h1, h2⟩
-  | @later u us h r o h1 h2 _ ih =>
-    obtain ⟨xs, v, ys, q, r', e, k1, k2, k3⟩ := ih
-    exact ⟨u :: xs, v, ys, q, r', by rw [e]; rfl, .cons h1 h2 k1, k2, k3⟩
 
 theorem Serial.fails {us vs : List (Stmt V)} {s E : Contents V} (h : Serial us s E) (hv : SerialFails vs E) : SerialFails (us ++ vs) s := by
   induction h with
@@ -322,21 +310,22 @@ theorem Serial.fails {us vs : List (Stmt V)} {s E : Contents V} (h : Serial us s
 * `is` — モデルの文の並び
 * `Z` — 選んだ内容のテーブルの名前かどうか
 * `plain` — 選んだ内容のテーブルの、もとのテーブルの名前
+* `Q` — 選んだ内容の 2 つについて、一方を読むノードが、宣言された順序で他方を読むノードより先であること
 * `s` — 実行の前の内容
 * `c` — 失敗しうる状態 -/
-theorem seen_fails {js : List (Script V)} (hp : Placed js) {Z : String → Bool} {plain : String → String} {s : Contents V} {is : List (Item V)} (hs : Seen Z plain s is)
+theorem seen_fails {js : List (Script V)} (hp : Placed js) {Z : String → Bool} {plain : String → String} {Q : String → String → Prop} {s : Contents V} {is : List (Item V)} (hs : Seen Z plain Q js s is)
     (hi : is.filterMap Item.text? = textsOf js) {c : State V} (hr : Reaches (js.map Script.job) s c) (hf : c.breaks (js.map Script.job)) : SerialFails (is.map Item.stmt) s := by
-  obtain ⟨xs, u, ys, q, r, e, k1, k2, k3⟩ := (drawn_fails hp hr hf).at
+  obtain ⟨D, xs, u, q, r, ⟨⟨ys, e⟩, k1, k2, k3⟩, k4⟩ := drawn_fails hp hr hf
   rw [← hi] at e
   obtain ⟨I, K, rfl, hI, hK⟩ := List.filterMap_eq_append_iff.1 e
   obtain ⟨K1, i, K2, rfl, hn, hu, -⟩ := List.filterMap_eq_cons_iff.1 hK
   obtain rfl : i = .text u := by cases i <;> simp_all [Item.text?]
   have hI' : (I ++ K1).filterMap Item.text? = xs := by rw [List.filterMap_append, hI, List.filterMap_eq_nil_iff.2 hn, List.append_nil]
-  have hrd := hs.readers
-  rw [e, List.pairwise_append] at hrd
-  obtain ⟨D, E, made, e1, e2, e3, e4⟩ := hs.part (I := I ++ K1) (K := .text u :: K2) (by simp) (q := q) (by rw [hI']; exact k1) (us := [u])
-    (fun v hv => by cases List.mem_singleton.1 hv; exact List.mem_cons_self) (r := r) (fun v hv => by cases List.mem_singleton.1 hv; exact k2)
-    (fun w hw v hv => by cases List.mem_singleton.1 hv; exact hrd.2.2 w (hI' ▸ hw) u List.mem_cons_self)
+  obtain ⟨D', E, made, e1, e2, e3, e4⟩ := hs.part (I := I ++ K1) (K := .text u :: K2) (by simp) hi (q := q) (by rw [hI']; exact k1) (S := fun v => v ∈ xs ∨ v = u)
+    (fun v hv => by rw [e]; rcases hv with hv | rfl <;> simp [*]) (fun v hv => .inl (hI' ▸ hv)) (fun v hv n hn => by
+      rcases hv with hv | rfl
+      · exact k1.drew hv hn
+      · exact ((k2 n hn.1).2 hn.2).2) k4
   have hl := hs.laid
   rw [show I ++ (K1 ++ .text u :: K2) = (I ++ K1) ++ .text u :: K2 by simp] at hl ⊢
   obtain ⟨-, made', ⟨m1, -, -⟩, m2⟩ := hl.split
@@ -345,7 +334,7 @@ theorem seen_fails {js : List (Script V)} (hp : Placed js) {Z : String → Bool}
   obtain ⟨j1, j2, j3⟩ := m1 n hn
   cases hZ : Z n with
   | true =>
-    rw [e4 u List.mem_cons_self n ⟨hn, j1.trans hZ⟩]
+    rw [((k2 n hn).2 (j1.trans hZ)).1, e4 u (.inr rfl) n ⟨hn, j1.trans hZ⟩]
     rcases m2 n (j3 hZ) with h | ⟨b, t, h⟩
     · cases h
     · exact (e2.drawn n (e3 _ _ _ h)).symm

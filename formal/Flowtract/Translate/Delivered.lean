@@ -628,11 +628,18 @@ def earlierNote (t : String) (begun : Bool := false) (may mid : List String := [
     (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, and no declared order makes them wait for the reads, so that one of them may write the table first: " ++ ", ".intercalate may ++ ". ") ++
     if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before every read here then makes it without rows" else "Before the first run there is no such table"
 
-/-- 意味: 順序の決まっていない読み取りが見る内容 `n`（`Adapter.seenName`）について、外で確認する前提の文。`t` はテーブル、`may` は、`t` に書くかもしれないほかの要素。 -/
-def seenNote (n t : String) (may : List String := []) : String :=
+/-- 意味: 順序の決まっていない読み取りが見る内容 `n`（`Adapter.seenName`）について、外で確認する前提の文。`t` はテーブル、`may` は、`t` に書くかもしれないほかの要素。`split` は、ツールが、
+分割かクラスタ化の違うテーブルを作る前に消すなら、`t` のノードの設定が宣言する、分割とクラスタ化の句。`untied` は、順序の決まっていないほかの読み取りの見る内容のうち、この選択と結び付けていないもの。 -/
+def seenNote (n t : String) (may : List String := []) (split : Option String := none) (untied : List String := []) : String :=
   "On " ++ n ++ ": no declared order says whether this node reads " ++ t ++ " before or after this run makes it. So this stands for one whole contents of the table, either what earlier runs left there or what this run makes. Both are covered, and nothing says which of the two a run finds. " ++
     "Confirm that the table has the declared columns before each run and that during the run nothing writes it but the node that makes it. " ++
     (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, so that one of them may write the table during the run: " ++ ", ".intercalate may ++ ". ") ++
+    (match split with
+      | none => ""
+      | some c => "The tool drops the table before it makes it again if the one that is there is no table or has another partitioning or clustering than the settings of its node declare, and a reading in that gap fails. " ++
+          "Confirm that what is there under this name before the run, if anything, is a table with exactly this partitioning and clustering: " ++ c ++ ". ") ++
+    (if untied.isEmpty then "" else "What it finds is not tied to what these readings find, although one run ties them: " ++ ", ".intercalate untied ++
+      ". So the model also permits combinations that no run has. A proof covers them as well, and a counterexample that needs such a combination does not show that a run violates the requirement. ") ++
     "Before the first run there is no such table, and the reading fails if it comes first"
 
 /-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。`filter` は、文がパーティションの条件の要求を外していないこと。 -/
@@ -757,6 +764,9 @@ def CoreNode.single (n : CoreNode) : Bool := match n.source with
 
 /-- 意味: モデルの中だけのノードか。前までの実行が残した内容を表すもの（`Adapter.pastNode`）と、順序の決まっていない読み取りが見る内容を表すもの（`Adapter.seenNode`）。 -/
 def CoreNode.standIn (n : CoreNode) : Bool := Adapter.isPastName n.name || Adapter.isSeenName n.name
+
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノードが、テーブルのいまの内容でなければ見る内容の名前（`Adapter.foundBefore`）。先の読み取りの見る内容か、前までの実行が残した内容。 -/
+def CoreNode.found (n : CoreNode) : String := (n.dependencies.find? Adapter.isSeenName).getD (Adapter.pastName (Adapter.pastTable n.name))
 
 /-- 意味: ノードの問い合わせが、`Core.Rel.drawn` の形で、1 つのテーブルの行の全体か、もう 1 つのテーブルの行の全体を、結果とすること。その 2 つのテーブル。 -/
 def CoreNode.drawing? (n : CoreNode) : Option (String × String) := match n.stage with
@@ -1068,22 +1078,30 @@ set_option synthInstance.maxSize 512 in
 set_option synthInstance.maxHeartbeats 80000 in
 instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
 
-/-- 意味: 順序の決まっていない読み取りが見る内容を表すノード `n` が、閉包の中で、そのとおりのものであること。前までの内容か、いまの内容の、どちらかの行の全体を結果とし、テーブルは 1 つのクエリで作るノードのもので、
-`n` を読むか依存先に挙げるのは、名前にあるノードだけで、それも 1 つのクエリでテーブルを作る。 -/
+/-- 意味: `n` の見る内容が、先の読み取りの見る内容（`CoreNode.found`）につながるなら、それを読むノードは、宣言された依存をたどって、`n` を読むノードより必ず先に終わること。 -/
+def Follows (d : Delivered) (n : CoreNode) : Prop :=
+  let t := Adapter.pastTable n.name
+  Adapter.isSeenName n.found = true → Adapter.pastTable n.found = t ∧ ∃ q ∈ d.nodes, ∃ r ∈ d.nodes, n.found = Adapter.seenName t q.name ∧ n.name = Adapter.seenName t r.name ∧ q.standIn = false ∧ r.standIn = false ∧
+    q.name ≠ r.name ∧ r.name ∈ waiters q.name (d.nodes.map fun m => (m.name, m.dependencies))
+
+instance (d : Delivered) (n : CoreNode) : Decidable (d.Follows n) := by unfold Follows; infer_instance
+
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノード `n` が、閉包の中で、そのとおりのものであること。前の内容（`CoreNode.found`）か、いまの内容の、どちらかの行の全体を結果とし、テーブルは 1 つのクエリで作るノードのもので、
+`n` を読むか依存先に挙げるのは、名前にあるノードと、後の読み取りの見る内容を表すノードだけで、前者も 1 つのクエリでテーブルを作る。 -/
 def Stands (d : Delivered) (n : CoreNode) : Prop :=
   let t := Adapter.pastTable n.name
-  n.drawing? = some (GoogleSql.Core.after (Adapter.pastName t), t) ∧ (Adapter.isSeenName t = false ∧ Adapter.isPastName t = false ∧ Adapter.isSeenName (Adapter.pastName t) = false) ∧
-    (∃ m ∈ d.nodes, m.name = Adapter.pastName t) ∧ (∃ m ∈ d.nodes, m.name = t ∧ m.single = true) ∧ (t ∈ n.dependencies ∧ ∀ x ∈ n.dependencies, x = t ∨ x = Adapter.pastName t) ∧
-    ∀ m ∈ d.nodes, n.name ∈ m.dependencies → n.name = Adapter.seenName t m.name ∧ m.single = true ∧ m.standIn = false
+  (n.drawing? = some (if Adapter.isSeenName n.found then n.found else GoogleSql.Core.after n.found, t) ∧ d.Follows n) ∧ (Adapter.isSeenName t = false ∧ Adapter.isPastName t = false ∧ Adapter.isSeenName (Adapter.pastName t) = false) ∧
+    (∃ m ∈ d.nodes, m.name = n.found) ∧ (∃ m ∈ d.nodes, m.name = t ∧ m.single = true) ∧ ((t ∈ n.dependencies ∧ n.found ∈ n.dependencies) ∧ ∀ x ∈ n.dependencies, x = t ∨ x = n.found) ∧
+    ∀ m ∈ d.nodes, Adapter.isSeenName m.name = false → n.name ∈ m.dependencies → n.name = Adapter.seenName t m.name ∧ m.single = true ∧ m.standIn = false
 
 instance (d : Delivered) (n : CoreNode) : Decidable (d.Stands n) := by unfold Stands; infer_instance
 
 /-- **What the closure needs where a table is read without a declared order.**
 
-意味: 順序の決まっていない読み取りが見る内容を表すどのノードも、`Delivered.Stands` を満たすこと。前までの内容を表すノードは何も待たず、`Adapter.seenName` の形の名前は、そのようなノードの名前だけであること。 -/
+意味: 順序の決まっていない読み取りが見る内容を表すどのノードも、`Delivered.Stands` を満たすこと。前までの内容を表すノードは、もとのテーブルのほかに何も依存先に挙げず、`Adapter.seenName` の形の名前は、そのようなノードの名前だけであること。 -/
 def Drawn (d : Delivered) : Prop :=
   (∀ n ∈ d.nodes, Adapter.isSeenName n.name = true → d.Stands n) ∧
-    (∀ n ∈ d.nodes, Adapter.isPastName n.name = true → n.dependencies = []) ∧
+    (∀ n ∈ d.nodes, Adapter.isPastName n.name = true → ∀ x ∈ n.dependencies, x = Adapter.pastTable n.name) ∧
     ∀ n ∈ d.nodes, (∀ w ∈ (n.source.others n.name).map (·.1), Adapter.isSeenName w = false) ∧ ∀ t ∈ n.reads, Adapter.isSeenName t = true → t ∈ d.nodes.map (·.name)
 
 instance (d : Delivered) : Decidable d.Drawn := by unfold Drawn; infer_instance

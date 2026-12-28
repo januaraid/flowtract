@@ -8,9 +8,11 @@ decided. The reading is modelled by a node of its own, `<table> (seen by <reader
 
 * **One contents for one statement.** A statement sees every table as it is at one moment, so all references of the reader to the table read this one node, and a comparison between two of them is one of a
   contents with itself. Another reader has a node of its own, because it runs at another moment.
+* **Nobody goes back.** Where a reader comes after another reader of the same table by the declared order, it finds what that one found, or what this run makes (`foundBefore`). So no goal is about a run in which the
+  earlier reader finds the new contents and the later one the old ones.
 * **Two contents and no third.** The maker sends one statement, whose rows appear at once, and nothing else in the project writes the table. If the maker fails, the table stays as it was: this is the first contents.
-* **The first run.** The table can be missing when the reader comes first, and then the reader fails. This is part of the node for the earlier contents (`maybeMissingQuery`), so that normal execution cannot be
-  established as long as no order is declared.
+* **The first run.** The table can be missing when a reader comes first, and then the reader fails. This is part of the node for the earlier contents (`maybeMissingQuery`), so that normal execution cannot be
+  established as long as no order is declared. That node fails or has the rows this run makes, one choice for all readers: a first run that ends has no other contents.
 * **In the list the maker stands before its reader.** The new node depends on the table and on its earlier contents. This is no order that a tool keeps, and nothing is concluded from it
   (`awaited`); that the model still has every end of a parallel run is `Translate.step_unordered`.
 
@@ -65,20 +67,20 @@ def RawNode.drawnReads (o : Order) (nodes : List RawNode) (declared : List Schem
 /-- 意味: 列の名前のどれとも違う、番号の列の名前。どれよりも長い。 -/
 def tagName (t : Schema.Table) : String := String.ofList (List.replicate ((t.columns.map (·.name.length)).foldl max 0 + 1) 'k')
 
-/-- 意味: 前までの実行が残した内容 `past` と、テーブル `t` のいまの内容の、どちらか 1 つの全体を結果とする問い合わせ。`d` は、列を述べる宣言。変換した形は `Core.Rel.drawn` である（`Translate.Delivered.Drawn` が確かめる）。 -/
-def seenQuery (d : Schema.Table) (t : String) : String :=
+/-- 意味: 前の内容 `b` と、テーブル `t` のいまの内容の、どちらか 1 つの全体を結果とする問い合わせ。`d` は、列を述べる宣言。変換した形は `Core.Rel.drawn` である（`Translate.Delivered.Drawn` が確かめる）。 -/
+def seenQuery (d : Schema.Table) (b t : String) : String :=
   let cols := d.columns.map (backquoted ·.name)
   let k := tagName d
   let arm (i from_ : String) := "SELECT " ++ i ++ " AS " ++ k ++ ", " ++ ", ".intercalate cols ++ " FROM " ++ backquoted from_
-  "SELECT " ++ ", ".intercalate (cols.map ("v." ++ ·)) ++ " FROM (SELECT k FROM UNNEST([0, 1]) AS k LIMIT 1) AS p JOIN (" ++ arm "0" d.table ++ " UNION ALL " ++ arm "1" t ++ ") AS v ON v." ++ k ++ " = p.k"
+  "SELECT " ++ ", ".intercalate (cols.map ("v." ++ ·)) ++ " FROM (SELECT k FROM UNNEST([0, 1]) AS k LIMIT 1) AS p JOIN (" ++ arm "0" b ++ " UNION ALL " ++ arm "1" t ++ ") AS v ON v." ++ k ++ " = p.k"
 
-/-- 意味: ノード `r` が、順序の決まっていないテーブル `t` に見る内容を表すノード。`d` は作者の宣言。`may` は、実行するもののすべては成果物から分からず、`t` に書かないとは言えない要素。 -/
-def seenNode (d : Schema.Table) (t r : String) (may : List String) : RawNode where
+/-- 意味: ノード `r` が、順序の決まっていないテーブル `t` に見る内容を表すノード。`d` は作者の宣言。`b` は、`t` のいまの内容でなければ見る内容の名前（`foundBefore`）。`may` は、実行するもののすべては成果物から分からず、`t` に書かないとは言えない要素。 -/
+def seenNode (d : Schema.Table) (b t r : String) (may : List String) : RawNode where
   name := seenName t r
   kind := .table
   aliases := []
-  declaredDeps := [d.table, t]
-  compiledSql := some (seenQuery d t)
+  declaredDeps := [b, t]
+  compiledSql := some (seenQuery d b t)
   mayWrite := may
   relation := backquoted (seenName t r)
 
@@ -97,6 +99,18 @@ def judged (writers : List Writer) (nodes0 : List RawNode) (xs : List (RawNode �
       (if xs.any fun y => y.1.name == r.2.table && y.1.begun then
         some ("another node reads what earlier runs left there and makes the table where it is missing. Declare the dependency on " ++ r.1) else none)))
 
+/-- **What a reader finds if it does not find what this run makes.** Another reader of the table that comes before it by the declared dependencies has found something already, and nobody goes back behind that. Of
+several such readers the last one counts. Where two of them have no order between themselves, one is taken; the other one stays untied (`Translate.untied`).
+
+意味: 順序の決まっていない読み取り `r`（読むノード、テーブル、宣言）が、`r` のノードの依存閉包にある、同じテーブルのほかの読み取りのうち、最も後のものの見る内容の名前。無ければ、前までの実行が残した内容の名前。
+`ok` は、受け付けた読み取り。 -/
+def foundBefore (nodes0 : List RawNode) (ok : List (RawNode × String × Schema.Table)) (r : RawNode × String × Schema.Table) : String :=
+  let mine := behind nodes0 r.1.name
+  let us := (ok.filter fun x => x.2.1 == r.2.1 && mine.contains x.1.name && x.1.name != r.1.name).map (·.1.name)
+  match us.find? fun u => us.all fun v => v == u || !(behind nodes0 v).contains u with
+  | some u => seenName r.2.1 u
+  | none => r.2.2.table
+
 /-- 意味: 順序の決まっていない読み取りに、見る内容を表すノードと、必要なら、前までの実行が残した内容を表すノードを加えたもの。`nodes0` は、プロジェクトのノード、`nodes` は、`pastNodes` の結果。 -/
 def drawnNodes (sources : List String) (writers : List Writer) (declared : List Schema.Table) (nodes0 nodes : List RawNode) : List RawNode :=
   if declared.any (isPastName ·.table) then
@@ -107,12 +121,12 @@ def drawnNodes (sources : List String) (writers : List Writer) (declared : List 
     let may := ((writers.filter (·.unclear)).map (·.name)).eraseDups
     let used := ((ok.map (·.2.2)).eraseDups).filter fun d => !nodes.any (·.name == d.table)
     xs.map (fun x => x.1.withDrawn x.2) ++ used.map (fun d => pastNode d false may [] true) ++
-      ok.map fun r => seenNode r.2.2 r.2.1 r.1.name may
+      ok.map fun r => seenNode r.2.2 (foundBefore nodes0 ok r) r.2.1 r.1.name may
   else nodes
 
-/-- 意味: 作者の宣言 `d` から作ってあるノード。前までの実行が残した内容を表すもの（`pastNode`）か、順序の決まっていない読み取りが見る内容を表すもの（`seenNode`）。 -/
+/-- 意味: 作者の宣言 `d` から作ってあるノード。前までの実行が残した内容を表すもの（`pastNode`）か、順序の決まっていない読み取りが見る内容を表すもの（`seenNode`）。後者のテーブルは、宣言が前までの内容の列を述べるテーブルである。 -/
 def MadeFrom (d : Schema.Table) (n : RawNode) : Prop :=
-  isPastName d.table = true ∧ ((∃ begun may mid unsure, n = pastNode d begun may mid unsure) ∨ ∃ t r may, n = seenNode d t r may)
+  isPastName d.table = true ∧ ((∃ begun may mid unsure, n = pastNode d begun may mid unsure) ∨ ∃ b t r may, d.table = pastName t ∧ n = seenNode d b t r may)
 
 theorem withDrawn_nil {rs : List (String × Schema.Table × Option String)} {n : RawNode} (h : (n.withDrawn rs).unsupported = []) : n.unsupported = [] := by
   simp only [RawNode.unsupported, List.append_eq_nil_iff] at h ⊢
@@ -151,7 +165,7 @@ theorem drawnNodes_from {sources : List String} {writers : List Writer} {declare
   split at hn
   case isTrue => exact .inr (.inl hn)
   have ok : ∀ r ∈ (judged writers nodes0 (nodes.map fun n => (n, n.drawnReads (Order.of nodes0 sources) nodes0 declared))).flatMap fun x => (x.2.filter (·.2.2.isNone)).map fun r => (x.1, r.1, r.2.1),
-      r.2.2 ∈ declared ∧ isPastName r.2.2.table = true := by
+      r.2.2 ∈ declared ∧ isPastName r.2.2.table = true ∧ r.2.2.table = pastName r.2.1 := by
     intro r hr
     obtain ⟨⟨m, rs⟩, hx, hr⟩ := List.mem_flatMap.1 hr
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hr
@@ -159,7 +173,7 @@ theorem drawnNodes_from {sources : List String} {writers : List Writer} {declare
     obtain ⟨m', -, e⟩ := List.mem_map.1 h1
     cases e
     obtain ⟨h3, h4, -⟩ := drawnReads_declared (h2 q (List.mem_filter.1 hq).1).1
-    exact ⟨h3, h4 ▸ pastName_isPast _⟩
+    exact ⟨h3, h4 ▸ pastName_isPast _, h4⟩
   rcases List.mem_append.1 hn with hn | hn
   · rcases List.mem_append.1 hn with hn | hn
     · obtain ⟨⟨m, rs⟩, hx, rfl⟩ := List.mem_map.1 hn
@@ -169,9 +183,9 @@ theorem drawnNodes_from {sources : List String} {writers : List Writer} {declare
       exact .inl ⟨m, hm, rs, rfl⟩
     · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hn
       obtain ⟨r, hr, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 (List.mem_filter.1 hd).1)
-      exact .inr (.inr ⟨_, (ok r hr).1, (ok r hr).2, .inl ⟨_, _, _, _, rfl⟩⟩)
+      exact .inr (.inr ⟨_, (ok r hr).1, (ok r hr).2.1, .inl ⟨_, _, _, _, rfl⟩⟩)
   · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hn
-    exact .inr (.inr ⟨_, (ok r hr).1, (ok r hr).2, .inr ⟨_, _, _, rfl⟩⟩)
+    exact .inr (.inr ⟨_, (ok r hr).1, (ok r hr).2.1, .inr ⟨_, _, _, _, (ok r hr).2.2, rfl⟩⟩)
 
 /-- **What a drawn reading rests on.**
 

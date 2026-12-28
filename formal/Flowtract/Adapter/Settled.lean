@@ -130,7 +130,7 @@ theorem past_plain {sources : List String} {writers : List Writer} {declared : L
 theorem drawn_plain {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} (hs : ∀ n ∈ nodes, n.beside = [] ∧ n.sentFor = none) :
     ∀ n ∈ drawnNodes sources writers declared nodes0 nodes, n.beside = [] ∧ n.sentFor = none := by
   intro n hn
-  rcases drawnNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h | ⟨t, -, -, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩⟩
+  rcases drawnNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h | ⟨t, -, -, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, -, rfl⟩⟩
   · exact hs n0 h0
   · exact hs n h
   · exact ⟨rfl, rfl⟩

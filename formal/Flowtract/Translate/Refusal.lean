@@ -1069,7 +1069,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       dsimp only at h
       split at h
       · cases h
-      · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
+      · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
   · unfold begunFault?
     refine of_findSome fun d hm y h => ?_
     dsimp only at h

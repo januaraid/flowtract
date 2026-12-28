@@ -103,12 +103,13 @@ def inTurn (js : List (Job V)) : List (Stmt V) := js.flatMap (·.stmts)
 
 /-- **The condition on a pipeline.** The list of the nodes is one order that the declared one permits, and whenever one node writes what another one reads or writes, the declared order says which is first.
 
-意味: ノードの並びが宣言された順序を守り、名前が互いに異なり、一方の書くテーブルを他方が読むか書くどの 2 つのノードにも、宣言された順序があること。 -/
+意味: ノードの並びが宣言された順序を守り、名前が互いに異なり、一方の書くテーブルを他方が読むか書くどの 2 つのノードにも、宣言された順序があること。自分自身を依存先に挙げるノードは無いこと。 -/
 structure Settled (js : List (Job V)) : Prop where
   names : (js.map (·.name)).Nodup
   listed : js.Pairwise fun a b => ¬Earlier (waits js) b.name a.name
   ordered : ∀ a ∈ js, ∀ b ∈ js, a.name ≠ b.name → ∀ u ∈ a.stmts, ∀ v ∈ b.stmts, ∀ t ∈ u.writes, t ∈ v.reads ∨ t ∈ v.writes →
     Earlier (waits js) a.name b.name ∨ Earlier (waits js) b.name a.name
+  own : ∀ j ∈ js, j.name ∉ j.deps
 
 theorem write_other {u : Stmt V} {s o : Contents V} {t : String} (h : t ∉ u.writes) : u.write s o t = s t := by simp [Stmt.write, h]
 

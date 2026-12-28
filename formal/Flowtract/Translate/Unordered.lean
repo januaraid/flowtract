@@ -17,10 +17,10 @@ namespace Flowtract.Translate
 open Flowtract.Adapter (Earlier isSeenName isPastName pastName pastTable seenName)
 open Flowtract.Parallel
 
-/-- 意味: ノード `n` の文が、テーブル `t` を読むこと。自分の名前で挙げるか、挙げたビューの定義を開いて読む。順序の決まっていない読み取りが見る内容（`Adapter.seenName`）は、開かない。 -/
+/-- 意味: ノード `n` の文が、テーブル `t` を読むこと。自分の名前で挙げるか、挙げたビューの定義を開いて読む。順序の決まっていない読み取りが見る内容（`Adapter.seenName`）と、前までの実行が残した内容は、開かない。 -/
 inductive Delivered.Looks (d : Delivered) (n : CoreNode) : String → Prop
   | reads {t} : t ∈ n.reads → d.Looks n t
-  | through {v : CoreNode} {t} : v ∈ d.nodes → isSeenName v.name = false → d.Looks n v.name → t ∈ v.reads → d.Looks n t
+  | through {v : CoreNode} {t} : v ∈ d.nodes → v.standIn = false → d.Looks n v.name → t ∈ v.reads → d.Looks n t
 
 /-- 意味: スクリプト `j` のほかのノードの文が、どれも触れず、変換のノードの名前でも、見る内容の名前でもないテーブル。例: 一時テーブル。 -/
 def Delivered.Aside {V : Type} (d : Delivered) (js : List (Parallel.Script V)) (j : Parallel.Script V) (t : String) : Prop :=
@@ -37,11 +37,11 @@ structure Delivered.Acts {V : Type} (d : Delivered) (js : List (Parallel.Script 
   tight : ∀ u ∈ j.texts, ∀ x ∈ u.refs, isSeenName x = false → u.loose x = false ∧ u.table x = x ∧ ((d.Looks n x ∨ x = n.name ∨ x ∈ (n.source.others n.name).map (·.1)) ∨ d.Aside js j x)
 
 /-- 意味: 変換のノードの並びを、同じ順に並ぶスクリプト（`js`）と、モデルが 1 つずつ実行する文の並び（`is`）が表すこと。前までの実行が残した内容を表すノードには、文が無い。順序の決まっていない読み取りが見る内容を表すノードには、
-2 つの内容の一方を選ぶ文が 1 つある。`all` は、並行に動くもの全部。 -/
+2 つの内容の一方を選ぶ文が 1 つある。一方は、テーブルのいまの内容、もう一方は、`CoreNode.found` の内容である。`all` は、並行に動くもの全部。 -/
 inductive Delivered.Lines {V : Type} (d : Delivered) (all : List (Parallel.Script V)) : List CoreNode → List (Parallel.Script V) → List (Item V) → Prop
   | nil : d.Lines all [] [] []
   | past {n ns js is} : isPastName n.name = true → isSeenName n.name = false → d.Lines all ns js is → d.Lines all (n :: ns) js is
-  | seen {n ns js is} : isSeenName n.name = true → d.Lines all ns js is → d.Lines all (n :: ns) js (.draw n.name (pastName (pastTable n.name)) (pastTable n.name) :: is)
+  | seen {n ns js is} : isSeenName n.name = true → d.Lines all ns js is → d.Lines all (n :: ns) js (.draw n.name n.found (pastTable n.name) :: is)
   | node {n ns j js is} : n.standIn = false → d.Acts all n j → d.Lines all ns js is → d.Lines all (n :: ns) (j :: js) (j.texts.map .text ++ is)
 
 theorem seenName_reader {t a b : String} (h : seenName t a = seenName t b) : a = b := by
@@ -87,8 +87,28 @@ theorem Delivered.Lines.acts {ns : List CoreNode} {js : List (Parallel.Script V)
       · exact ⟨_, List.mem_cons_self, h2⟩
       · exact (ih.2.2 n hn hs).imp fun j h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
 
+/-- 意味: 見る内容 `a` を読むノードが、同じテーブルの見る内容 `b` を読むノードより、`es` の順序で必ず先であること。 -/
+def SeenBefore (es : List (String × String)) (a b : String) : Prop := ∃ t q r, a = seenName t q ∧ b = seenName t r ∧ pastTable a = t ∧ pastTable b = t ∧ Earlier es q r
+
+theorem SeenBefore.trans {es : List (String × String)} {a b c : String} (h : SeenBefore es a b) (h' : SeenBefore es b c) : SeenBefore es a c := by
+  obtain ⟨t, q, r, e1, e2, e3, e4, h1⟩ := h
+  obtain ⟨t', q', r', e5, e6, e7, e8, h2⟩ := h'
+  obtain rfl : t = t' := e4.symm.trans e7
+  obtain rfl := seenName_reader (e2.symm.trans e5)
+  exact ⟨t, q, r', e1, e6, e3, e8, h1.trans h2⟩
+
+theorem CoreNode.found_past {n : CoreNode} (h : isSeenName n.found = false) : n.found = pastName (pastTable n.name) := by
+  unfold CoreNode.found at h ⊢
+  cases e : n.dependencies.find? isSeenName with
+  | none => rfl
+  | some b =>
+    have := List.find?_some e
+    rw [e] at h
+    simp only [Option.getD_some] at h
+    rw [h] at this; cases this
+
 theorem Delivered.Lines.draws {ns : List CoreNode} {js : List (Parallel.Script V)} {is : List (Item V)} (h : d.Lines all ns js is) {a b t : String} (hm : Item.draw a b t ∈ is) :
-    ∃ n ∈ ns, isSeenName n.name = true ∧ a = n.name ∧ t = pastTable n.name ∧ b = pastName t := by
+    ∃ n ∈ ns, isSeenName n.name = true ∧ a = n.name ∧ t = pastTable n.name ∧ b = n.found := by
   induction h with
   | nil => cases hm
   | past _ _ _ ih => exact (ih hm).imp fun n h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
@@ -121,7 +141,7 @@ include h
 
 /-- What the delivered closure and its scripts have, so that `Parallel.seen_serial` and `Parallel.seen_fails` apply. -/
 theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item V)} (hl : d.Lines js d.nodes js is) {s : Contents V}
-    (hs : ∀ n ∈ d.nodes, isSeenName n.name = true → s (pastName (pastTable n.name)) = s (pastTable n.name)) : Placed js ∧ Seen isSeenName pastTable s is := by
+    (hs : ∀ n ∈ d.nodes, isSeenName n.name = true → s (pastName (pastTable n.name)) = s (pastTable n.name)) : Placed js ∧ Seen isSeenName pastTable (SeenBefore (waits (js.map Parallel.Script.job))) js s is := by
   obtain ⟨_, _, _, _, hread⟩ := step_reads_declared h
   obtain ⟨-, before⟩ := step_needed h
   have hnd : (d.nodes.map (·.name)).Nodup := (step_apart h).1
@@ -181,15 +201,20 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
       cases hz : isSeenName n.name with
       | true =>
         have h2' := h2
-        rw [Adapter.awaited, hz, ite_eq_left rfl] at h2
+        rw [Adapter.awaited, hz, Bool.true_or, ite_eq_left rfl] at h2
         obtain ⟨h3, h4⟩ := List.mem_filter.1 h2
         rcases (stands n hn hz).2.2.2.2.1.2 a' h3 with e | e
         · simp [e] at h4
-        · exact no (.inl (e ▸ Adapter.pastName_isPast _))
+        · cases hf : isSeenName n.found with
+          | true => exact no (.inr (e ▸ hf))
+          | false => exact no (.inl (by rw [e, CoreNode.found_past hf]; exact Adapter.pastName_isPast _))
       | false =>
         have h3 := Adapter.awaited_sub h2
         cases hp : isPastName n.name with
-        | true => rw [lone n hn hp] at h3; cases h3
+        | true =>
+          rw [Adapter.awaited, hp, Bool.or_true, ite_eq_left rfl] at h2
+          obtain ⟨h3, h4⟩ := List.mem_filter.1 h2
+          simp [lone n hn hp a' h3] at h4
         | false =>
           cases ha : isSeenName a' with
           | true => exact no (.inr ha)
@@ -219,15 +244,8 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
     | reads ht => exact fun _ => .inl ht
     | @through v t hv hz _ ht ih =>
       intro _
-      have hp : isPastName v.name = false := by
-        cases hp : isPastName v.name with
-        | false => rfl
-        | true =>
-          obtain ⟨raw, -, -, e, h1, -⟩ := hread v hv
-          have := (h1 t ht).1
-          rw [← e, lone v hv hp] at this
-          cases this
-      have hrv : v.standIn = false := by simp [CoreNode.standIn, hz, hp]
+      have hrv := hz
+      have hz := (real hz).2
       rcases ih hz with ih | ⟨w, hw, hrw, h1, h2⟩
       · exact .inr ⟨_, hv, hrv, dep hn hr ih hz, ht⟩
       · exact .inr ⟨_, hv, hrv, (dep hw hrw h2 hz).trans h1, ht⟩
@@ -245,8 +263,8 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
     · exact once hn hm hw (.inl rfl)
     · exact absurd (List.mem_map_of_mem hm) hw.2.1
   have same : ∀ {n m : CoreNode}, n ∈ d.nodes → m ∈ d.nodes → n.name = m.name → n = m := fun hn hm e => GoogleSql.Tree.unique_of_nodup hnd hn hm e
-  have reader : ∀ {n j u x}, n ∈ d.nodes → d.Acts js n j → u ∈ j.texts → u.Loose x → ∃ m ∈ d.nodes, m.name = x ∧ isSeenName x = true ∧ x ∈ n.dependencies ∧ x = seenName (pastTable x) n.name ∧ n.single = true := by
-    intro n j u x hn hp hu hx
+  have reader : ∀ {n j u x}, n ∈ d.nodes → isSeenName n.name = false → d.Acts js n j → u ∈ j.texts → u.Loose x → ∃ m ∈ d.nodes, m.name = x ∧ isSeenName x = true ∧ x ∈ n.dependencies ∧ x = seenName (pastTable x) n.name ∧ n.single = true := by
+    intro n j u x hn hr hp hu hx
     cases hz : isSeenName x with
     | false => have := (hp.tight u hu x hx.1 hz).1; rw [hx.2] at this; cases this
     | true =>
@@ -255,14 +273,14 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
       obtain ⟨raw, -, -, e', h2, -⟩ := hread n hn
       have h3 : x ∈ n.dependencies := e' ▸ (h2 x h1).1
       subst e
-      obtain ⟨h4, h5, -⟩ := (stands m hm hz).2.2.2.2.2 n hn h3
+      obtain ⟨h4, h5, -⟩ := (stands m hm hz).2.2.2.2.2 n hn hr h3
       exact ⟨m, hm, rfl, rfl, h3, h4, h5⟩
   have hjobs : ∀ {a}, a ∈ js → a.job ∈ js.map Parallel.Script.job := fun ha => List.mem_map_of_mem ha
   have hnames : (js.map (·.name)).Nodup := hnd.sublist hsub
   have hup : js.Pairwise fun a b => (d.nodes.map (·.name)).idxOf a.name < (d.nodes.map (·.name)).idxOf b.name := by
     rw [List.pairwise_map] at hup; exact hup
   have placed : Placed js := by
-    refine ⟨hnames, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_, ?_⟩
+    refine ⟨hnames, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_, ?_, ?_, fun a ha hd => ?_⟩
     · refine List.Pairwise.imp_of_mem (fun {a b} ha hb hab hc => ?_) hup
       obtain ⟨n, hn, -, hp⟩ := hplay b hb
       have := up hc (hp.name ▸ List.mem_map_of_mem hn)
@@ -295,10 +313,10 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
         · exact absurd h1 own
         · exact absurd ht (h1.1 a.job (hjobs ha) hne u.stmt (List.mem_map_of_mem hu)).2
     · refine List.Pairwise.imp_of_mem (fun {a b} ha hb hab u hu x hx hl' v hv ht => ?_) hup
-      obtain ⟨m, hm, -, pm⟩ := hplay a ha
+      obtain ⟨m, hm, hrm, pm⟩ := hplay a ha
       obtain ⟨n, hn, -, pn⟩ := hplay b hb
-      obtain ⟨k, hk, rfl, hz, h3, -⟩ := reader hm pm hu ⟨hx, hl'⟩
-      obtain ⟨-, -, -, ⟨t, ht', e, -⟩, ⟨h4, -⟩, -⟩ := stands k hk hz
+      obtain ⟨k, hk, rfl, hz, h3, -⟩ := reader hm (real hrm).2 pm hu ⟨hx, hl'⟩
+      obtain ⟨-, -, -, ⟨t, ht', e, -⟩, ⟨⟨h4, -⟩, -⟩, -⟩ := stands k hk hz
       rw [(pm.loose u hu _ hx hz).2.2, ← e] at ht
       have h5 := maker hn pn hv ht' ht
       have h6 := before k hk _ h4 (e ▸ List.mem_map_of_mem ht')
@@ -306,7 +324,26 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
       rw [pm.name, pn.name, h5] at hab
       rw [← e] at h6
       omega
-  refine ⟨placed, ?_, ?_, ?_, ?_⟩
+    · -- a drawn contents is read by one text
+      refine List.pairwise_flatMap.2 ⟨fun j hj => ?_, List.Pairwise.imp_of_mem (fun {a b} ha hb hab u hu v hv x h1 h2 => ?_) hup⟩
+      · obtain ⟨n, hn, hr, hp⟩ := hplay j hj
+        cases hs' : n.single with
+        | true => obtain ⟨u, e⟩ := hp.one hs'; rw [e]; exact List.pairwise_singleton _ _
+        | false =>
+          refine List.Pairwise.imp_of_mem (fun {u v} hu _ _ x h1 _ => ?_) (List.pairwise_of_forall (R := fun _ _ => True) fun _ _ => trivial)
+          obtain ⟨-, -, -, -, -, -, h3⟩ := reader hn (real hr).2 hp hu h1
+          rw [hs'] at h3; cases h3
+      · obtain ⟨m, hm, hrm, pm⟩ := hplay a ha
+        obtain ⟨n, hn, hrn, pn⟩ := hplay b hb
+        obtain ⟨-, -, -, -, -, h3, -⟩ := reader hm (real hrm).2 pm hu h1
+        obtain ⟨-, -, -, -, -, h4, -⟩ := reader hn (real hrn).2 pn hv h2
+        have := seenName_reader (h3.symm.trans h4)
+        rw [pm.name, pn.name, this] at hab
+        omega
+    · obtain ⟨n, hn, -, hp⟩ := hplay a ha
+      have := up (.dep (mem_waits.2 ⟨a.job, hjobs ha, rfl, hd⟩)) (hp.name ▸ List.mem_map_of_mem hn)
+      exact Nat.lt_irrefl _ this
+  refine ⟨placed, ?_, ?_, ?_, SeenBefore.trans, ?_⟩
   · -- the list of the model
     suffices key : ∀ {ns ks ls}, d.Lines js ns ks ls → ∀ (P : List CoreNode) (made : List String), d.nodes = P ++ ns → (∀ n ∈ P, isSeenName n.name = true → n.name ∈ made) → Laid isSeenName pastTable made ls from
       key hl [] [] rfl fun _ h => by cases h
@@ -333,8 +370,8 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
     | @seen n ns ks ls h1 h2 ih =>
       intro P made e hP
       have hn : n ∈ d.nodes := e ▸ List.mem_append_right _ List.mem_cons_self
-      obtain ⟨-, ⟨z1, -, z3⟩, -, ⟨m, hm, e1, -⟩, ⟨h4, -⟩, -⟩ := stands n hn h1
-      refine ⟨h1, z3, z1, rfl, fun u hu ht => ?_, ih (P ++ [n]) _ (by simp [e]) fun m hm hz => ?_⟩
+      obtain ⟨⟨-, hfol⟩, ⟨z1, -, -⟩, ⟨k, hk, ek⟩, ⟨m, hm, e1, -⟩, ⟨⟨h4, h4'⟩, -⟩, -⟩ := stands n hn h1
+      refine ⟨h1, fun hb => ⟨ek ▸ hP k (after e k hk (ek ▸ before n hn _ h4' (ek ▸ List.mem_map_of_mem hk))) (ek ▸ hb), (hfol hb).1⟩, z1, rfl, fun u hu ht => ?_, ih (P ++ [n]) _ (by simp [e]) fun m hm hz => ?_⟩
       · rw [h2.texts] at hu
         obtain ⟨j, hj, hu⟩ := List.mem_flatMap.1 hu
         obtain ⟨k, hk, -, hp⟩ := h2.acts.2.1 j hj
@@ -360,34 +397,17 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
         | true =>
           obtain ⟨-, a, b⟩ := h2.loose u hu x hx hz
           refine ⟨a, by simpa using b, fun _ => ?_⟩
-          obtain ⟨m, hm, rfl, -, h3, -⟩ := reader hn h2 hu ⟨hx, a⟩
+          obtain ⟨m, hm, rfl, -, h3, -⟩ := reader hn (real h1).2 h2 hu ⟨hx, a⟩
           exact hP m (after e m hm (before n hn _ h3 (List.mem_map_of_mem hm))) hz
       · rcases h2.writes u hu t ht with (rfl | hw) | hw
         · exact (real h1).2
         · exact (names n hn).1 t hw
         · exact hw.2.2
-  all_goals rw [hl.texts]
-  · -- a drawn contents is read by one text
-    refine List.pairwise_flatMap.2 ⟨fun j hj => ?_, List.Pairwise.imp_of_mem (fun {a b} ha hb hab u hu v hv x h1 h2 => ?_) hup⟩
-    · obtain ⟨n, hn, -, hp⟩ := hplay j hj
-      cases hs' : n.single with
-      | true => obtain ⟨u, e⟩ := hp.one hs'; rw [e]; exact List.pairwise_singleton _ _
-      | false =>
-        refine List.Pairwise.imp_of_mem (fun {u v} hu _ _ x h1 _ => ?_) (List.pairwise_of_forall (R := fun _ _ => True) fun _ _ => trivial)
-        obtain ⟨-, -, -, -, -, -, h3⟩ := reader hn hp hu h1
-        rw [hs'] at h3; cases h3
-    · obtain ⟨m, hm, -, pm⟩ := hplay a ha
-      obtain ⟨n, hn, -, pn⟩ := hplay b hb
-      obtain ⟨-, -, -, -, -, h3, -⟩ := reader hm pm hu h1
-      obtain ⟨-, -, -, -, -, h4, -⟩ := reader hn pn hv h2
-      have := seenName_reader (h3.symm.trans h4)
-      rw [pm.name, pn.name, this] at hab
-      omega
   · -- the table behind it is written by one text
     intro x b t hx
     obtain ⟨k, hk, hz, rfl, rfl, rfl⟩ := hl.draws hx
     obtain ⟨-, -, -, ⟨m, hm, e, h1⟩, -⟩ := stands k hk hz
-    rw [← e]
+    rw [← e, Single]
     refine List.pairwise_flatMap.2 ⟨fun j hj => ?_, List.Pairwise.imp_of_mem (fun {a b} ha hb hab u hu v hv h1 h2 => ?_) hup⟩
     · obtain ⟨n, hn, -, hp⟩ := hplay j hj
       by_cases he : n.name = m.name
@@ -400,14 +420,35 @@ theorem lines_placed {V : Type} {js : List (Parallel.Script V)} {is : List (Item
       omega
   · intro x b t hx
     obtain ⟨k, hk, hz, rfl, rfl, rfl⟩ := hl.draws hx
-    obtain ⟨-, -, ⟨m, hm, e⟩, -⟩ := stands k hk hz
-    refine ⟨hs k hk hz, fun u hu ht => ?_⟩
-    obtain ⟨j, hj, hu⟩ := List.mem_flatMap.1 hu
-    obtain ⟨n, hn, hr, hp⟩ := hplay j hj
-    have h1 := maker hn hp hu hm (e ▸ ht)
-    have h2 := (real hr).1
-    rw [h1, e, Adapter.pastName_isPast] at h2
-    cases h2
+    obtain ⟨⟨-, hfol⟩, -, ⟨m, hm, e⟩, -⟩ := stands k hk hz
+    split
+    · rename_i hb
+      obtain ⟨h1, q, hq, r, hr, e1, e2, hrq, hrr, hne, hw⟩ := hfol hb
+      refine ⟨_, _, _, e1, e2, h1, rfl, ?_⟩
+      rcases waited (waiters_waits _ hw) with h2 | h2 | h2
+      · exact absurd h2 hne
+      · rw [(real hrq).1, (real hrq).2] at h2; simp at h2
+      · exact h2
+    · rename_i hb
+      have hf := CoreNode.found_past (Bool.eq_false_iff.2 hb)
+      refine ⟨by rw [hf]; exact hs k hk hz, fun u hu ht => ?_⟩
+      rw [hl.texts] at hu
+      obtain ⟨j, hj, hu⟩ := List.mem_flatMap.1 hu
+      obtain ⟨n, hn, hr, hp⟩ := hplay j hj
+      have h1 := maker hn hp hu hm (e ▸ ht)
+      have h2 := (real hr).1
+      rw [h1, e, hf, Adapter.pastName_isPast] at h2
+      cases h2
+  · rintro n m ⟨t, q, r, rfl, rfl, h1, h2, h3⟩
+    refine ⟨h1.trans h2.symm, fun a ha b hb u hu v hv hn hm => ?_⟩
+    obtain ⟨x, hx, hrx, px⟩ := hplay a ha
+    obtain ⟨y, hy, hry, py⟩ := hplay b hb
+    obtain ⟨-, -, -, -, -, e1, -⟩ := reader hx (real hrx).2 px hu hn
+    obtain ⟨-, -, -, -, -, e2, -⟩ := reader hy (real hry).2 py hv hm
+    rw [h1] at e1
+    rw [h2] at e2
+    rw [px.name, py.name, ← seenName_reader e1, ← seenName_reader e2]
+    exact h3
 
 /-- **Nothing is lost where a table is read without a declared order.** What the reader finds is decided by the moment at which its statement begins, not by Flowtract.
 
@@ -437,9 +478,9 @@ theorem step_unordered {V : Type} {js : List (Parallel.Script V)} {is : List (It
 
 /-- **The added node makes the choice that `step_unordered` speaks of.**
 
-題名: 順序の決まっていない読み取りが見る内容を表すノードの問い合わせは、前までの実行が残した行の全体か、テーブルを作るノードの結果の全体の、どちらか 1 つを結果とし、どちらも起こり、失敗しない
+題名: 順序の決まっていない読み取りが見る内容を表すノードの問い合わせは、先の内容の行の全体か、テーブルを作るノードの結果の全体の、どちらか 1 つを結果とし、どちらも起こり、失敗しない
 
-行の並びの順は決まっていない。読むノードの文にある、そのテーブルへの参照は、どれも、この 1 つの結果を読む。
+先の内容は、同じテーブルを順序なしで読むほかのノードが、宣言された順序で先にあれば、その見る内容（`CoreNode.found`）、無ければ、前までの実行が残した行である。行の並びの順は決まっていない。読むノードの文にある、そのテーブルへの参照は、どれも、この 1 つの結果を読む。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -448,13 +489,13 @@ theorem step_unordered {V : Type} {js : List (Parallel.Script V)} {is : List (It
 * `d` — 渡された変換
 * `n` — 見る内容を表すノード。例: `p.mart.a (seen by p.mart.r)`
 * `w`、`db`、`m` — 時刻など、テーブルの内容、ノードの名前
-* `A`、`B` — 前までの実行が残した行と、テーブルを作るノードの結果
+* `A`、`B` — 先の内容の行と、テーブルを作るノードの結果
 * `x` — 問い合わせの結果 -/
 theorem step_seen {n : CoreNode} (hn : n ∈ d.nodes) (hz : isSeenName n.name = true) :
     ∃ q cols, n.stage = .table q cols ∧ ∀ (w : GoogleSql.Core.World) (db : GoogleSql.Core.Database) (m : String) (A B : GoogleSql.Core.Table),
-      db (GoogleSql.Core.after (pastName (pastTable n.name))) = some A → db (pastTable n.name) = some B → (∀ r ∈ A, r.length = cols.length) → (∀ r ∈ B, r.length = cols.length) →
+      db (if isSeenName n.found then n.found else GoogleSql.Core.after n.found) = some A → db (pastTable n.name) = some B → (∀ r ∈ A, r.length = cols.length) → (∀ r ∈ B, r.length = cols.length) →
         ∀ x, q.Sem w db m x ↔ ∃ t, x = .success t ∧ (t.Perm A ∨ t.Perm B) := by
-  have h1 := ((step_checked h).drawn.1 n hn hz).1
+  have h1 := ((step_checked h).drawn.1 n hn hz).1.1
   unfold CoreNode.drawing? at h1
   split at h1
   · rename_i q cols e

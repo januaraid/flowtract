@@ -302,32 +302,83 @@ theorem takeOne_rows {second : Bool} : (Rel.either.den w db (((takeOne second).k
   simp only [List.map_nil, hr, Den.settle, ↓reduceIte]
   cases second <;> rfl
 
-/-- 意味: まだ無いかもしれないテーブルを表す問い合わせ（`Adapter.maybeMissingQuery`）の条件を、あるべき所に置いた形。選んだ番号が 0 なら失敗し、1 なら偽。`m` はエラーの文。 -/
+/-- 意味: まだ無いかもしれないテーブルを表す問い合わせ（`Adapter.maybeMissingQuery`）の条件。選んだ番号が 0 なら失敗し、1 なら真。`m` はエラーの文。 -/
 def Expr.perhaps (m : String) : Expr :=
-  .conn false [.ite (.call .eq [.col 0, .lit .int64 (some (.int 0))]) (.call (.builtin (.typed (.mk (.raiseAs .bool) [.string]))) [.lit .string (some (.str m))]) (.lit .bool (some (.bool false)))]
+  .ite (.call .eq [.col 0, .lit .int64 (some (.int 0))]) (.call (.builtin (.typed (.mk (.raiseAs .bool) [.string]))) [.lit .string (some (.str m))]) (.lit .bool (some (.bool true)))
 
-/-- **A table that may be missing gives no row**, whichever number is drawn. For a proof about the runs that end (`Closure.OkSteps`).
+/-- 意味: 列が `n` 個のテーブル `t` の行の全体か、エラーの文 `m` での失敗。どちらかは、決まっていない。どの条件も、あるべき所に置いてある。 -/
+abbrev Rel.perhapsPlan (m t : String) (n : Nat) : Rel :=
+  .project (columnsFrom 1 n) (.join .inner 1 n (.conn false []) (.filter (.conn false [.perhaps m]) .either) (.scan t))
 
-題名: まだ無いかもしれないテーブルを表す問い合わせの結果に、行は無い
+section
+variable {t m : String} {T : Table} {n : Nat} {o : Row}
+
+/-- **What an inner join gives that ends**: the matching pairs, and both sides ended as well. -/
+theorem Rel.join_ok {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .inner wl wr on l r).den w db ch s o.full).ok = true) :
+    (l.den w db (ch.kid 0) (s.left .inner) o.full).ok = true ∧ (r.den w db (ch.kid 1) (s.right .inner) o.full).ok = true ∧
+      ((Rel.join .inner wl wr on l r).den w db ch s o.full).rows = (l.den w db (ch.kid 0) (s.left .inner) o.full).rows.flatMap fun a =>
+        (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.right .inner) o.full).rows).map (a ++ ·) := by
+  simp only [Rel.den] at h ⊢
+  revert h
+  generalize l.den w db (ch.kid 0) (s.left .inner) o.full = x
+  generalize r.den w db (ch.kid 1) (s.right .inner) o.full = y
+  intro h
+  unfold Den.join at h ⊢
+  dsimp only at h ⊢
+  rw [h]
+  simp only [Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, by simp [Den.settle, Den.leftRows, JoinKind.outerLeft, JoinKind.outerRight]⟩
+
+/-- **What a filter gives that ends**: the condition has a value on every row, and the rows on which it is TRUE stay. -/
+theorem Rel.filter_ok {p : Expr} {q : Rel} (h : ((Rel.filter p q).den w db ch s o.full).ok = true) :
+    (∀ r ∈ (q.den w db (ch.kid 0) (s.under p.drops) o.full).rows, (p.eval w.env o.full r.full).ok = true) ∧
+      ((Rel.filter p q).den w db ch s o.full).rows = (q.den w db (ch.kid 0) (s.under p.drops) o.full).rows.filter fun r => (p.eval w.env o.full r.full).val.isTrue := by
+  simp only [Rel.den] at h ⊢
+  revert h
+  generalize q.den w db (ch.kid 0) (s.under p.drops) o.full = x
+  intro h
+  unfold Den.filter at h ⊢
+  dsimp only at h ⊢
+  cases hr : Den.ready [p.eval w.env o.full] x with
+  | false => rw [hr] at h; cases h
+  | true =>
+    refine ⟨fun r hx => ?_, rfl⟩
+    simp only [Den.ready, Bool.and_eq_true, List.all_eq_true] at hr
+    simpa [rowOk] using hr.2 r hx
+
+/-- **A first run that ends finds what this run makes.** For a proof about the runs that end (`Closure.OkSteps`).
+
+題名: まだ無いかもしれないテーブルを表す問い合わせが成功したなら、その結果は、この実行がテーブルに作った行の全体である
 
 変数:
-* `w`、`db`、`ch`、`s`、`out` — 時刻など、テーブルの内容、エンジンの選択、場所、外側の行
+* `w`、`db`、`ch`、`s`、`o` — 時刻など、テーブルの内容、エンジンの選択、場所、外側の行
 * `m` — エラーの文
-* `es` — 列の式 -/
-theorem perhaps_rows {m : String} {es : List Expr} : ((Rel.project es (.filter (Expr.perhaps m) .either)).den w db ch s out).rows = [] := by
-  obtain ⟨i, hi, h, -⟩ := either_den (w := w) (db := db) (ch := (ch.kid 0).kid 0) (s := (s.at 0).under (Expr.perhaps m).drops) (out := out)
-  have key : ((Rel.filter (Expr.perhaps m) .either).den w db (ch.kid 0) (s.at 0) out).rows = [] := by
-    unfold Rel.den Den.filter Den.settle
-    dsimp only
-    split
-    · rw [h]
-      rcases hi with rfl | rfl <;> rfl
+* `t`、`T` — テーブルの名前と、この実行が作った行
+* `n` — 列の数 -/
+theorem perhaps_rows (h : db t = some T) (hT : ∀ r ∈ T, r.length = n) (ok : ((Rel.perhapsPlan m t n).den w db ch s o.full).ok = true) :
+    ((Rel.perhapsPlan m t n).den w db ch s o.full).rows.Perm T := by
+  obtain ⟨h1, h2, -⟩ := Rel.project_ok ok
+  obtain ⟨T', hp, he⟩ := Rel.scan_den (w := w) (ch := (ch.kid 0).kid 1) (s := (s.at 0).right .inner) (out := o.full) h
+  obtain ⟨i, hi, e1, -⟩ := either_den (w := w) (db := db) (ch := ((ch.kid 0).kid 0).kid 0) (s := ((s.at 0).left .inner).under (Expr.conn false [.perhaps m]).drops) (out := o.full)
+  obtain ⟨h3, -, h4⟩ := Rel.join_ok h1
+  obtain ⟨h5, h6⟩ := Rel.filter_ok h3
+  rw [e1] at h5 h6
+  have one : numberRow i = numberRow 1 := by
+    rcases hi with rfl | rfl
+    · have := h5 _ List.mem_cons_self
+      cases this
     · rfl
-  unfold Rel.den Den.project Den.settle
-  dsimp only
-  split
-  · rw [key]; rfl
-  · rfl
+  rw [one] at h6
+  have left : ([numberRow 1].filter fun r => ((Expr.conn false [.perhaps m]).eval w.env o.full r.full).val.isTrue) = [numberRow 1] := rfl
+  have all : ∀ x : Row, ((Expr.conn false []).eval w.env o.full x.full).val.isTrue = true := fun _ => rfl
+  rw [h2, h4, h6, left, he]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, Den.matched, all, List.filter_eq_self.2 (fun _ _ => rfl), List.map_map]
+  refine (List.Perm.of_eq ((List.map_congr_left fun r hr => ?_).trans (List.map_id T'))).trans hp
+  have := (columnsFrom_row (env := w.env) (out := o.full) (r := r) (x := numberRow 1) (k := 1) rfl).1
+  rw [hT r (hp.subset hr)] at this
+  exact this
+
+end
 
 /-- **Exactly the two contents are permitted, each as a whole.**
 
