@@ -48,6 +48,7 @@ reading_phrase daAssuming (r : NodeReport) (ds : List (String × String)) : "{r}
 reading_names Flowtract.Assess.assumed_told : "r" => "ノードの診断", "ds" => "仮列のテーブル一覧", "x" => "仮列のテーブル"
 reading_phrase daExamined (r : NodeReport) : "{r}のノードのクエリを解析器に渡したかどうか" := r.examined
 reading_phrase daFromMetadata (r : NodeReport) : "{r}のテーブルの列が、SQL だけからは分からず、メタデータによるかどうか" := r.fromMetadata
+reading_phrase daRests (r : NodeReport) : "{r}のテーブルの列が、読んだテーブルを通してか、直接に、メタデータによるかどうか" := r.rests
 reading_names Flowtract.Assess.assumed_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "v" => "仮列のテーブルの診断", "q" => "クエリの診断", "o" => "妨げ"
 
 end Flowtract.Words

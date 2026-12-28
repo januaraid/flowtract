@@ -80,7 +80,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
         ("uses", strs (p.used.map Feature.name)), ("usesUnderContract", strs (p.underContract.map Feature.name)), ("converted", .bool p.converted)])),
-    ("columnsFrom", match r.table with | none => .null | some _ => .str (if r.fromMetadata then "metadata" else "sql")),
+    ("columnsFrom", match r.table with | none => .null | some _ => .str (if r.rests || r.fromMetadata then "metadata" else "sql")),
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),

@@ -211,8 +211,8 @@ theorem joinSent_tells {sentFor : String → Option String} {rs : List NodeRepor
   · rename_i he; rw [ite_eq_left he] at hv; exact h u hu v hv
   rename_i he
   rw [ite_eq_right he] at hv
-  have same : ∀ (r : NodeReport) ss, (r.withSent ss).name = r.name ∧ (r.withSent ss).fromMetadata = r.fromMetadata := fun r ss => by
-    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl⟩
+  have same : ∀ (r : NodeReport) ss, (r.withSent ss).name = r.name ∧ (r.withSent ss).fromMetadata = r.fromMetadata ∧ (r.withSent ss).rests = r.rests := fun r ss => by
+    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl, rfl⟩
   obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hv
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
   have hb := (List.mem_filter.1 hb).1
@@ -221,7 +221,7 @@ theorem joinSent_tells {sentFor : String → Option String} {rs : List NodeRepor
     split
     · exact t
     · intro x y z
-      rw [(same b _).2] at y
+      rw [(same b _).2.1, (same b _).2.2] at y
       rw [(same b _).1] at z ⊢
       exact t x y z
   refine hb' _ _ ?_
@@ -984,7 +984,7 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
       · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
 
-/-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列がメタデータによるものなら、仮の列で調べたという妨げが挙がっている
+/-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、仮の列で調べたという妨げが挙がっている
 
 **No assumed column is passed over in the delivered result.** The node may read its own table, or the table of a node with a defect. A node with a defect itself is not examined.
 
@@ -995,7 +995,7 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
 * `u` — その中の、調べたノードの診断
 * `v` — その中の、列がメタデータによるテーブルの診断 -/
 theorem assumed_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result) (hr : x.2 = .done r)
-    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.fromMetadata = true)
+    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.fromMetadata = true ∨ v.rests = true)
     (ht : v.name ∈ u.deps ∨ ∃ q ∈ u.parts, v.name ∈ q.reads) :
     ∃ o ∈ u.obstacles, o.feature = .matter .assumedColumns ∧ o.detail = (assumedObstacle (v.name, v.name)).detail := by
   obtain ⟨-, asked, pool, st, rfl⟩ := done_covers b x h r hr

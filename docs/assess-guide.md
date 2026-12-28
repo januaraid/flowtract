@@ -74,7 +74,7 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
 
 **プロジェクトが作るテーブルの列も渡せる。** 上流のテーブルの SQL が解析できないと、列が分からず、その先のテーブルは字面だけしか調べられない。診断は、そのようなテーブルの名前と、列を取り出す問い合わせも出す（`WHAT TO DO NEXT`、JSON では `metadataQuery`）。テーブルが在れば、結果を同じファイルに入れて、もう 1 度動かす。
 
-- 列が SQL だけからは分からないノードには、JSON で `columnsFrom` に `metadata` と付く。自分のテーブルを読んで列を決めるノードも、成果物に欠陥のあるノードも、これに入る。
+- 列が SQL だけからは分からないノードには、JSON で `columnsFrom` に `metadata` と付く。自分のテーブルを読んで列を決めるノードも、成果物に欠陥のあるノードも、そのようなテーブルを読むノードも、これに入る。
 - 仮の列で調べたノード（そのようなテーブルを読むか、依存先に宣言しているもの。自分のテーブルを読むものも含む）には `examined with assumed columns of a table of the project` と付き、そこで見つかった妨げの根拠は `assumedColumns` になる。集計では `nodesBlockedBehindAssumedColumns` に分けて数える。
 - これによって「範囲内」になるテーブルは無い。
 - 列が SQL から分かるノードでは、SQL の列を使う。渡した列と名前、型、順序が違えば、そのノードに書く（JSON では `metadataDiffers`）。
