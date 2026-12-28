@@ -465,10 +465,19 @@ def declaredKeys (names : List String) (writers : List Writer) (nodes : List Raw
 意味: ノード `m` が、どの実行でも、自分のテーブルを作り直すこと。 -/
 def RawNode.remakes (m : RawNode) : Bool := m.kind == .table && m.external.isNone && m.sentFor.isNone
 
-/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）とノードが作るもの（`RawNode.refilled`）を加えたもの。
-`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`nodes` は、プロジェクトのノード。 -/
+/-- 意味: ノード `n` とその前後の文が書くテーブルに、`keys` のどれかの外部キーがあるとき、それが指すテーブルのうち、`nodes` のどれも作らないもの。ビューと、プログラムが作るテーブルには、確認を置かないので、無い。 -/
+def RawNode.refersOutside (n : RawNode) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) : List String :=
+  if n.kind.computed || n.external.isSome || n.kind == .operation then [] else
+    (keys.filterMap fun k => if k.1 == n.name || n.beside.contains k.1 then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
+      threeParts p && !nodes.any fun m => m.name.toLower == p.toLower
+
+/-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
+
+意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）とノードが作るもの（`RawNode.refilled`）を加えたもの。
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`nodes` は、プロジェクトのノード。 -/
 def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
   { n with
+    declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
     known := keys, keyedBy := byEntry, keysUnread := unread
     refilled := (keys.filterMap fun k => k.2.refers.map (·.1)).eraseDups.filter fun p => n.declaredDeps.contains p && nodes.any (·.name == p)
     renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
@@ -921,9 +930,9 @@ example :
       (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
-/-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
+/-- 意味: `besideNodes` と `RawNode.withKeys` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
-  (sources ++ nodes.flatMap fun n => n.beside.filter n.declaredDeps.contains).eraseDups
+  (sources ++ nodes.flatMap fun n => n.beside.filter n.declaredDeps.contains ++ (n.refersOutside n.known nodes).filter n.declaredDeps.contains).eraseDups
 
 /-- 題名: 前後の文がほかのテーブルを書かないプロジェクトでは、どのノードも変わらない -/
 theorem besideNodes_none {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.writesBeside = []) : besideNodes files sources writers nodes = nodes := by

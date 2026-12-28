@@ -2741,11 +2741,6 @@ def constraintNotes (name : String) (actions : List RawAction) : List String :=
       | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
       | _ => none
 
-/-- 意味: CREATE TABLE の文が主キーを宣言し、`ks`（文の後にキーについて分かっていること）からは、その主キーが在るかどうかが分からないとき、行が主キーを守ることを外で確かめる前提の文。分かれば、
-モデルの中で確かめる（`Scope.keyChecks`）ので、無い。 -/
-def declaredNotes (ks : List (String × KeyFact)) (c : RawTable) : List String :=
-  if c.1.2.2.2.1.isSome && (primaryOf? (pathName c.1.1.2.1) ks).isNone then ["On " ++ pathName c.1.1.2.1 ++ ": " ++ keysText] else []
-
 /-- The documentation: setting a value to NULL clears the value of that option.
 
 意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限を付けること、それを NULL で無くすこと、変更の履歴には、それぞれの文がある。
@@ -3163,7 +3158,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
   | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
-      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
+      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
@@ -3904,11 +3899,23 @@ def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
 `keysFollow` checks the whole of what was made of the statement once more, and `keys_stand` is what follows of every run.
 
 意味: 文の後に見えるテーブルに在るかもしれないキーについて、行がそれを守ることを確かめる ASSERT。文の前から同じ形で在り、文が破りえないもの（`Command.sparesKey`）は、確かめない。
-指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
+指すテーブルが見えなければ、確認は作れない。そのような文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
 書くなら、その代わりの文の最後のものの後に、まとめて確かめる（`Scope.pending`）。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
   s'.tables.flatMap fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
     if s'.pending t k || (s.carriesKey s' t k && cs.all (·.sparesKey t k)) then none else s'.keyCheck t k
+
+/-- **A key that cannot be asked is refused, not listed.** That the rows of a table the pipeline writes satisfy a key is an obligation of the pipeline, and no premise can stand for it.
+
+意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）は除く。 -/
+def Scope.unseenRefs (s : Scope) : List (String × String) :=
+  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+    if s.pending t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
+
+/-- 意味: `Scope.unseenRefs` の `x` のために断る文の、見つけたものと、代わりの書き方。 -/
+def unseenRefText (x : String × String) : String × String :=
+  ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", which is no declared dependency of the node, so that the rows it writes cannot be checked against the key",
+    x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; or no such key")
 
 /-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
 def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
@@ -4183,10 +4190,10 @@ def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command →
 /-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
 
 意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
-`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。指すテーブルが見えないキーと、契約の述べる処理の途中にあるキーは、除く。 -/
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。契約の述べる処理の途中にあるキーは、除く。確認を作れないキー（`Scope.unseenRefs`）があれば、成り立たない。 -/
 def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
   s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
-    | none => true
+    | none => false
     | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
       ((s.carriesKey s' t k && (cs.map (·.bare)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.bare))) &&
       match cs.findSome? (·.flag?) with
@@ -4224,6 +4231,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
     refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
+  if x.2.unseenRefs.isEmpty = false then
+    notCovered "FOREIGN KEY" (unseenRefText (x.2.unseenRefs.headD ("", ""))).1 (unseenRefText (x.2.unseenRefs.headD ("", ""))).2
   if s.keysFollow x.2 cs = false then refuse (.inconsistent "script" "a declared key that is not asked after a statement that can break it")
   .ok (cs, x.2)
 
@@ -4516,6 +4525,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
   obtain ⟨c5, h⟩ := refuse_passed h
   obtain ⟨c6, h⟩ := refuse_passed h
   obtain ⟨c7, h⟩ := refuse_passed h
+  obtain ⟨-, h⟩ := refuse_passed h
   obtain ⟨c8, h⟩ := refuse_passed h
   exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
     Bool.not_eq_false _ ▸ c6, fun hg => by

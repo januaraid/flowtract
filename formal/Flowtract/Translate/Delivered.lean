@@ -100,8 +100,8 @@ def columnsAsks : List Ask :=
       ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
       ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" },
-    { en := "If the table has a primary key or a foreign key that the SQL and the settings of the project do not show, its rows satisfy it whenever the table is read: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to."
-      ja := "プロジェクトの SQL と設定に現れない主キーか外部キーが表に在るなら、表が読まれるときには、いつも、その行はキーを守る。主キーの値には重複も NULL も無く、外部キーの値は、指すテーブルに在る。"
+    { en := "If the table has a primary key or a foreign key that the SQL and the settings of the project do not show, its rows satisfy it whenever the table is read: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to. No such foreign key refers to a table that the pipeline makes."
+      ja := "プロジェクトの SQL と設定に現れない主キーか外部キーが表に在るなら、表が読まれるときには、いつも、その行はキーを守る。主キーの値には重複も NULL も無く、外部キーの値は、指すテーブルに在る。そのような外部キーは、パイプラインの作る表を指さない。"
       more := "BigQuery does not check a key, but may rely on it and then return other rows. Keys that the SQL of the project declares on the table where Flowtract can read them are listed apart."
       moreJa := "BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。プロジェクトの SQL がこの表に宣言していて、Flowtract が読めるキーは、別に挙げる。" } ]
 
@@ -230,9 +230,9 @@ def existingAsks : List Ask :=
       more := "A table keeps the one it was made with, also when its dataset has no default collation any more."
       moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" },
     { en := GoogleSql.unseenKeysFact
-      ja := "表に、プロジェクトの SQL と設定からは見えない主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
+      ja := "表に、プロジェクトの SQL と設定から見えるもののほかに、主キーも外部キーも無い。"
       more := GoogleSql.unseenKeysMore
-      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
+      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。見つからないキーは確かめない。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。そのようなキーが在るなら、消すか、プロジェクトの文に、定数の文字列で宣言する。" } ]
 
 /-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
 def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "

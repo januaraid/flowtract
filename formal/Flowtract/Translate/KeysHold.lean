@@ -109,8 +109,32 @@ theorem JobIn.keys {t : Desk} {j : Nat} {s : Scope} {texts z} (hz : JobIn t j s 
       obtain ⟨a, b, rfl, k⟩ := ih a5
       exact ⟨_ ++ a, b, (List.append_assoc ..).symm, h4.keys.nextJob.trans k⟩
 
-/-- 意味: スクリプトのどの文の前でも後でも、また、最後の文の後でも、最初の文の前に在ったキーを行が守っていたなら、そこで在ると分かっているどのキーも行が守ること（`KeepsKeys`）。最後の文の後には、契約の述べる処理の途中にあるキー（`Scope.pending`）は無い。 -/
-def KeysBetween (t : Desk) (before : Scope) (texts : List String) : Prop := ∃ cs s, Jobs t 0 before texts cs s ∧ s.given = [] ∧ KeepsKeys before cs s ∧
+/-- What a script leaves has no key that cannot be asked. -/
+theorem left_seen {n : Adapter.RawNode} {s : Scope} (hg : s.given = []) (h : keyUnseen? n s = none) : ∀ u ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys, (s.keyCheck u k).isSome = true := by
+  intro u hu k hk
+  have h1 := List.head?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1
+  refine GoogleSql.Tree.check_seen.2 fun r hr => Classical.byContradiction fun hn => ?_
+  refine List.not_mem_nil (a := (u.name, r.1)) (h1 ▸ List.mem_flatMap.2 ⟨u, hu, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, ?_⟩⟩)
+  have hp : s.pending u k = false := by simp [Scope.pending, hg]
+  simp only [hp, hr, Option.bind_some, hn, Bool.false_eq_true, ↓reduceIte]
+
+/-- 題名: ほかの要素が宣言するキーも、スクリプトの残すテーブルに列がそろっていれば、最後の文の後に確かめられる
+
+変数:
+* `n` — ノード
+* `s` — 最後の文の後に見えるもの
+* `x` — ほかの要素が宣言するキーと、そのテーブル
+* `t` — そのテーブル -/
+theorem late_seen {n : Adapter.RawNode} {s : Scope} (h : keyUnseen? n s = none) {x : String × GoogleSql.TableKey} (hx : x ∈ n.lateOn (s.tables.map (·.name))) {t : GoogleSql.Tree.ScopeTable} (ht : s.table? x.1 = some t)
+    (hc : t.hasColumns x.2.columns = true) : (s.keyCheck t x.2).isSome = true := by
+  have h1 := List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2 x hx
+  rw [ht, Option.filter_some, ite_eq_left hc, Option.bind_some] at h1
+  refine GoogleSql.Tree.check_seen.2 fun r hr => Classical.byContradiction fun hn => ?_
+  rw [hr, Option.bind_some, ite_eq_right hn] at h1
+  cases h1
+
+/-- 意味: スクリプトのどの文の前でも後でも、また、最後の文の後でも、最初の文の前に在ったキーを行が守っていたなら、そこで在ると分かっているどのキーも行が守ること（`KeepsKeys`）。最後の文の後には、契約の述べる処理の途中にあるキー（`Scope.pending`）は無く、指すテーブルの見えない外部キーも無い。 -/
+def KeysBetween (t : Desk) (before : Scope) (texts : List String) : Prop := ∃ cs s, Jobs t 0 before texts cs s ∧ s.given = [] ∧ KeepsKeys before cs s ∧ (∀ u ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys, (s.keyCheck u k).isSome = true) ∧
   ∀ z, JobIn t 0 before texts z → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ KeepsKeys before a z.before ∧ KeepsKeys before (a ++ z.does.1) z.does.2
 
 /-- 題名: 渡された変換のどのスクリプトでも、文と文の間のどこでも、在ると分かっているどのキーも、行が守っている。最初の文の前に在ったキーは、そのとき守られていたとする
@@ -133,7 +157,8 @@ theorem step_keys {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
   obtain ⟨cs, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
-  refine ⟨cs, s, hj, (checkScopes_ok hc hm).2.2.2.2, hj.keys, fun z hz => ?_⟩
+  have hu := checkScopes_ok hc hm
+  refine ⟨cs, s, hj, hu.2.2.2.2.1, hj.keys, left_seen hu.2.2.2.2.1 hu.2.2.2.2.2, fun z hz => ?_⟩
   obtain ⟨a, b, e, k⟩ := hz.keys hj
   exact ⟨a, b, e, k, k.trans fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_keys hz.does hx hM hv hk hr⟩
 
