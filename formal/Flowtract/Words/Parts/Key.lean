@@ -83,6 +83,8 @@ reading_phrase kyEndsBefore (ns : List Adapter.RawNode) (ws : List Adapter.Write
     "{n}の始まりにもう無いと扱うどの外部キーも、参照先を{ns}のどれかがどの実行でも作り直し、それからそのノードまでの間に、ほかのどの要素も宣言し直さないことが、要素{ws}と、待ち合わせの順序{order}から分かる" := n.EndsBefore ns ws order
 reading_phrase kyGone (n : Adapter.RawNode) : "{n}の始まりに、もう無いと扱う外部キー" := n.gone
 reading_phrase kyOrder (r : Adapter.Reading) : "{r}の述べる、先に終わる要素とそれを待つ要素の組" := r.order
+reading_phrase kyCalled (w : Adapter.Writer) : "{w}の作る手続きを、だれかが呼んで行う文" := w.called
+reading_phrase kyOtherTexts (ws : List Adapter.Writer) (a : String) : "{ws}のうち{a}でない要素の送る文と、どれかの要素の作る手続きを、だれかが呼んで行う文" := Adapter.OtherTexts ws a
 reading_phrase kyWatched (ws : List Adapter.Writer) (n : Adapter.RawNode) : "{n}が書く、キーのあるテーブルを、プロジェクトのほかの要素か、どれかの要素の作る手続きも書くかどうかが、すべての要素の送る SQL {ws}のとおりに書かれている" := n.Watched ws
 reading_phrase kyLeading (ws ns : List String) (age : String → Schema.Expiry) (es : List Tree.Fading) (k : Tree.Known) (asks : List Tree.Command) :
     "確認{asks}を、行が欠けていてもよい形にして並べたもの（スクリプトの書くテーブルは{ns}、その期限は{age}、読むだけのテーブルの消えうる行は{es}、ほかの要素も書くテーブルは{ws}、前に分かっていることは{k}）" := Translate.leading ws ns age es k asks
