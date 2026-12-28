@@ -1529,7 +1529,7 @@ def requirements : List Entry := [
             "関数を作る文が受け付けられたなら、読み取りの設定に、そのノード、名前、本体、引数の名前、読み込むファイル、型についての契約がある（coded_accepted）。目印は、本体、引数の名前の並び、読み込むファイルの組ごとに異なる（codeKey_inj）。",
             "変換が渡す設定の契約は、プロジェクトが宣言したもので、相手の名前がノードと関数の名前から決まり、目印（variant）が、読み込むファイルの場所、引数の名前、本体の文面を順に続けたもので、引数と結果の型が関数のものと同じである（code_declared）。",
             "渡された変換のどのスクリプトの、どの CREATE TEMP FUNCTION でも、JavaScript の関数には、その文に書かれた本体、引数の名前と型についての契約が、宣言された契約の中にある（step_coded）。"]]
-          limits := "DETERMINISTIC の指定からは、何も約束せず、目印にも入れない。約束は契約だけが行う。SQL でない言語の、ジョブの後にも残る関数の契約は、依存閉包の文が作るなら、作る文に結び付き（step_defined）、そうでなければ名前だけに結び付く。関数の定義に、library と description のほかの OPTIONS、型の無い引数があれば断る。ほかの言語の一時的な関数も断る。関数の呼び出しを契約の相手の呼び出しに置き換えることの正しさは、SQL の関数の本体に置き換えるときと同じ照合による。"
+          limits := "DETERMINISTIC の指定からは、何も約束せず、目印にも入れない。約束は契約だけが行う。NOT DETERMINISTIC と書いた関数について、同じ引数に同じ結果を約束する契約は使わない。SQL でない言語の、ジョブの後にも残る関数の契約は、依存閉包の文が作るなら、作る文に結び付き（step_defined）、そうでなければ名前だけに結び付く。関数の定義に、library と description のほかの OPTIONS、型の無い引数があれば断る。ほかの言語の一時的な関数も断る。関数の呼び出しを契約の相手の呼び出しに置き換えることの正しさは、SQL の関数の本体に置き換えるときと同じ照合による。"
           trust := "BigQuery が実行するコードが、解析器の答えにある本体の文面であること。その処理が契約を満たすこと。" },
         statements := [``Flowtract.GoogleSql.Tree.coded_accepted, ``Flowtract.GoogleSql.Tree.codeKey_inj, ``Flowtract.Translate.code_declared, ``Flowtract.Translate.step_coded] },
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",

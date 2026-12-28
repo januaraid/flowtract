@@ -815,7 +815,7 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
   obtain ⟨d, h5, h6, h7⟩ := answers_call h1 h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h11, h9, h10, h7⟩
 
-/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の関数について、その本体、引数の名前と順序、読み込むファイルの場所を書いた目印と、その型で宣言された契約だけである
+/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の関数について、その本体、引数の名前と順序、読み込むファイルの場所を書いた目印と、その型で宣言された契約だけである。文が、同じ引数でも結果が変わると述べていれば、同じ結果を約束する契約は代わりにならない
 
 変数:
 * `tables` — 宣言された表
@@ -825,14 +825,21 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
 * `code` — 関数の契約の目印。本体の前に、読み込むファイルの場所と引数の名前を置いたもの（`Tree.codeKey?`）
 * `ps` — 引数の型
 * `r` — 結果の型
+* `v` — 文が、同じ引数でも結果が変わる（NOT DETERMINISTIC）と述べていること
 * `x` — 答えの中での関数の名前と番号 -/
-theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {x : String × Int}
-    (h : (treeDecls tables cs).env.codes node name code ps r = some x) :
-    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
-  obtain ⟨e, he, -, -, h1, is, o, h2, h3⟩ := Tree.codeCall_some h
-  obtain ⟨d, hd, e1⟩ := externs_declared he
+theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {v : Bool} {x : String × Int}
+    (h : (treeDecls tables cs).env.codes node name code ps r v = some x) :
+    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ (v = true → d.same = none) ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, he, -, h0, h1, hv, is, o, h2, h3⟩ := Tree.codeCall_some h
+  obtain ⟨d, hd, e1, e2⟩ : ∃ d ∈ cs, e.contract = d.contract ∧ e.repeats = d.same.isSome := by
+    rcases List.mem_append.1 he with h | h
+    · obtain ⟨r, hr, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
+      exact ⟨d, ((registered hr).2 d hd).1, rfl, rfl⟩
+    · obtain ⟨d, -, rfl⟩ := List.mem_map.1 h
+      cases h0
   rw [e1] at h1 h2
-  exact ⟨d, hd, h1, is, o, h2, h3⟩
+  exact ⟨d, hd, h1, fun hs => by have := hv hs; rw [e2] at this; simpa using this, is, o, h2, h3⟩
 
 /-! ## The messages -/
 
