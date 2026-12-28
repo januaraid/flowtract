@@ -1539,9 +1539,9 @@ theorem premise_warned (c : Ctx) (D : Delta) (r : Req) (s : String) (hs : s = "i
 
 /-- 題名: 差分の概要の「関係する要件」の件数には、入力テーブルの宣言か外部の処理の契約が変わった要件が、すべて入っている
 
-意味: 件数は、確かめ直す要件のうち、前提が変わったものの数に等しく、同じ要件を 2 度は数えない。数えるのは、入力テーブルの宣言か外部の処理の契約が変わったもの、
-書かれた前提の違うもの、参照する宣言のうち前提の中身が違うもののどれかに当てはまる要件であり、当てはまらない要件は数えない。ここで仮定するのは、確かめ直す要件の一覧に、同じ要件の行が
-2 つ無いことである。一覧を作る定義については、`Catalog.reviewList_once` が証明している。その一覧をカタログのデータに書き出すことは、証明していない。
+意味: 件数は、確かめ直す要件のうち、前提が変わったものの数に等しい。確かめ直す要件の一覧に、同じ要件の行が 2 つ無ければ、同じ要件を 2 度は数えない。数えるのは、入力テーブルの宣言か外部の処理の契約が変わったもの、
+書かれた前提の違うもの、参照する宣言のうち前提の中身が違うもののどれかに当てはまる要件であり、当てはまらない要件は数えない。一覧に同じ要件の行が
+2 つ無いことは、一覧を作る定義について、`Catalog.reviewList_once` が証明している。その一覧をカタログのデータに書き出すことは、証明していない。
 
 変数:
 * `c` — ページを作る内容
@@ -1552,16 +1552,16 @@ theorem premise_warned (c : Ctx) (D : Delta) (r : Req) (s : String) (hs : s = "i
 * `key` — 記録から、要件を表す文字列を取り出す関数
 * `related` — 確かめ直す要件のうち、前提が変わったもの -/
 theorem premises_counted (c : Ctx) (D : Delta) (x : Json) (s : String) (hs : s = "inputSchemas" ∨ s = "externalContracts")
-    (hx : x ∈ J.l D.df "review") (h : s ∈ substanceOf D (joined (J.get x "key"))) (hd : ((J.l D.df "review").map fun y => joined (J.get y "key")).Nodup) :
+    (hx : x ∈ J.l D.df "review") (h : s ∈ substanceOf D (joined (J.get x "key"))) :
     let key (y : Json) := joined (J.get y "key")
     let related := (J.l D.df "review").filter fun y => premiseOf D (key y)
-    x ∈ related ∧ Says (diffPage c D) s!"関係する要件: {related.length} 件" ∧ (related.map key).Nodup ∧
+    x ∈ related ∧ Says (diffPage c D) s!"関係する要件: {related.length} 件" ∧ (((J.l D.df "review").map key).Nodup → (related.map key).Nodup) ∧
       ∀ y ∈ J.l D.df "review", y ∈ related ↔ "inputSchemas" ∈ substanceOf D (key y) ∨ "externalContracts" ∈ substanceOf D (key y) ∨
         (∃ ch, D.change[key y]? = some ch ∧ "premises" ∈ kindsOf ch) ∨ ∃ im, D.impact[key y]? = some im ∧ ∃ z ∈ J.l im "causes", J.has z "premise" = true := by
   intro key related
   have hp : ∀ k, (substanceOf D k).contains s = true → premiseOf D k = true := by
     intro k hk; unfold premiseOf; rcases hs with rfl | rfl <;> simp only [hk, Bool.true_or, Bool.or_true]
-  refine ⟨List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩, ?_, hd.sublist (List.filter_sublist.map key), fun y hy => ?_⟩
+  refine ⟨List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩, ?_, fun hd => hd.sublist (List.filter_sublist.map key), fun y hy => ?_⟩
   · have hn : (((J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key"))).length != 0) = true := by
       have := List.length_pos_of_mem (List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩ : x ∈ (J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key")))
       simp; exact List.ne_nil_of_length_pos this |> fun h => by simpa using h
