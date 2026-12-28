@@ -46,6 +46,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - The premises about contracts say more: variables handed to processing that no contract gives a value, transactions, and, with `same`, who runs the processing, system variables, temporary tables,
   the arguments of an aggregate function for a group without rows, and the order a window function sees.
 - New warning `table_written_by_contract`: an entry outside the closure calls processing whose contract says that it writes a table which a node of the closure uses or writes. Refused (4) where the node reads the table after writing it.
+- **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
+  BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.
