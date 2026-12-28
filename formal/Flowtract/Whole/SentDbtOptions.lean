@@ -51,42 +51,62 @@ theorem fields_config (e : Json) (k : String) : fieldsOf e k = (((Adapter.Dbt.co
   | none => rfl
   | some v => cases v <;> rfl
 
-/-- 意味: `sql_escape` が書く 1 文字。`escaped` の中のもの。 -/
-def escapedChar (c : Char) : Option String :=
-  if c = '"' then some "\\\"" else if c = '\\' then some "\\\\" else if c = '\n' then some "\\n" else if ' ' ≤ c ∧ c ≤ '~' then some (String.singleton c) else none
+theorem hex_digits {a b c d : Nat} (ha : a < 16) (hb : b < 16) (hc : c < 16) (hd : d < 16) :
+    [a, b, c, d].map (fun k => "0123456789abcdef".toList.getD k '?') = [a, b, c, d].map Nat.digitChar := by
+  have h : ∀ k : Fin 16, "0123456789abcdef".toList.getD k.val '?' = Nat.digitChar k.val := by decide
+  simp only [List.map_cons, List.map_nil, h ⟨a, ha⟩, h ⟨b, hb⟩, h ⟨c, hc⟩, h ⟨d, hd⟩]
 
-theorem escaped_char {c : Char} {x : String} (h : escapedChar c = some x) : (Adapter.Dbt.jsonEscaped (String.singleton c)).toList = x.toList := by
-  unfold escapedChar at h
-  by_cases h1 : c = '"'
-  · subst h1; simp at h; subst h; simp [Adapter.Dbt.jsonEscaped]
+theorem hex4_digits {n : Nat} (h : n < 65536) : (hex4 n).toList = [n / 4096 % 16, n / 256 % 16, n / 16 % 16, n % 16].map Nat.digitChar := by
+  unfold hex4
+  rw [String.toList_ofList, hex_digits (by omega) (by omega) (by omega) (by omega), Nat.mod_eq_of_lt (show n / 4096 < 16 by omega)]
+
+theorem unit : "\\u".toList = ['\\', 'u'] := by decide
+
+theorem escaped_char (c : Char) : (Adapter.Dbt.jsonEscaped (String.singleton c)).toList = (escapedChar c).toList := by
+  have hv : c.toNat < 0x110000 := by have := c.valid; unfold UInt32.isValidChar Nat.isValidChar at this; change c.val.toNat < _; omega
+  unfold escapedChar
+  simp only [Adapter.Dbt.jsonEscaped, String.toList_ofList, String.toList_singleton, List.flatMap_cons, List.flatMap_nil, List.append_nil, beq_iff_eq]
   by_cases h2 : c = '\\'
-  · subst h2; simp at h; subst h; simp [Adapter.Dbt.jsonEscaped]
+  · subst h2; decide
+  by_cases h1 : c = '"'
+  · subst h1; decide
   by_cases h3 : c = '\n'
-  · subst h3; simp at h; subst h; simp [Adapter.Dbt.jsonEscaped]
-  rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3] at h
-  split at h
-  · rename_i h4
-    cases h
-    have hn : 32 ≤ c.toNat ∧ c.toNat ≤ 126 := h4
-    have hr : c ≠ '\r' := by rintro rfl; exact absurd hn (by decide)
-    have ht : c ≠ '\t' := by rintro rfl; exact absurd hn (by decide)
-    simp [Adapter.Dbt.jsonEscaped, h1, h2, h3, hr, ht, show c.toNat ≠ 8 by omega, show c.toNat ≠ 12 by omega, hn.1, show c.toNat < 127 by omega]
-  · cases h
+  · subst h3; decide
+  by_cases h4 : c = '\r'
+  · subst h4; decide
+  by_cases h5 : c = '\t'
+  · subst h5; decide
+  by_cases h6 : c.toNat = 8
+  · simp only [h1, h2, h3, h4, h5, h6, ite_true, ite_false]; rfl
+  by_cases h7 : c.toNat = 12
+  · simp only [h1, h2, h3, h4, h5, h7, ite_true, ite_false]; rfl
+  have hr : (' ' ≤ c ∧ c ≤ '~') ↔ (32 ≤ c.toNat ∧ c.toNat < 127) := by
+    have a : ' ' ≤ c ↔ 32 ≤ c.toNat := Iff.rfl
+    have b : c ≤ '~' ↔ c.toNat ≤ 126 := Iff.rfl
+    rw [a, b]; omega
+  simp only [h1, h2, h3, h4, h5, h6, h7, ite_false, hr, Bool.and_eq_true, decide_eq_true_eq]
+  by_cases h8 : 32 ≤ c.toNat ∧ c.toNat < 127
+  · simp only [h8, and_self, ite_true, String.toList_singleton]
+  by_cases h : c.toNat < 65536
+  · simp only [h8, h, ite_true, ite_false, String.toList_append, hex4_digits h, unit, List.cons_append, List.nil_append]
+  · simp only [h8, show ¬ c.toNat < 0x10000 from h, ite_false, String.toList_append]
+    rw [hex4_digits (show 0xd800 + (c.toNat - 0x10000) / 1024 % 1024 < 65536 by omega), hex4_digits (show 0xdc00 + (c.toNat - 0x10000) % 1024 < 65536 by omega),
+      Nat.mod_eq_of_lt (show (c.toNat - 0x10000) / 1024 < 1024 by omega)]
+    simp only [unit, List.cons_append, List.nil_append, List.append_assoc]
 
-theorem escaped_json {s t : String} (h : escaped s = some t) : Adapter.Dbt.jsonEscaped s = t := by
-  have all : ∀ (l : List Char) (r : List String), l.mapM escapedChar = some r → (String.join r).toList = l.flatMap fun c => (Adapter.Dbt.jsonEscaped (String.singleton c)).toList := by
+/-- 題名: Flowtract の書く説明の文字列は、どの言語の文字についても、dbt の `sql_escape` の書くものと 1 文字も違わない
+
+変数:
+* `s` — 説明。例: `受注の一覧` -/
+theorem escaped_json (s : String) : Adapter.Dbt.jsonEscaped s = escaped s := by
+  have all : ∀ l : List Char, (String.join (l.map escapedChar)).toList = l.flatMap fun c => (Adapter.Dbt.jsonEscaped (String.singleton c)).toList := by
     intro l
     induction l with
-    | nil => intro r h; cases h; rfl
-    | cons c l ih =>
-      intro r h
-      simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-      obtain ⟨x, hx, xs, hxs, rfl⟩ := h
-      rw [List.flatMap_cons, ← ih xs hxs, String.join_cons, String.toList_append, escaped_char hx]
-  have h : (s.toList.mapM escapedChar).map String.join = some t := h
-  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 h
+    | nil => rfl
+    | cons c l ih => rw [List.map_cons, String.join_cons, String.toList_append, List.flatMap_cons, ih, escaped_char]
   apply String.toList_inj.1
-  rw [all _ _ hr]
+  unfold escaped
+  rw [all]
   simp only [Adapter.Dbt.jsonEscaped, String.toList_ofList, String.toList_singleton, List.flatMap_cons, List.flatMap_nil, List.append_nil]
 
 theorem pairs_text {l : List (String × Json)} {t : String} (h : pythonPairs l = some t) :
@@ -274,7 +294,6 @@ theorem options_read {e : Json} {o : List (String × String)} (hs : Stores e) (h
   have hm : (Adapter.Dbt.kindOf e == .materializedView) = false := by rcases hs with h | h <;> rw [h] <;> rfl
   unfold optionsOf at h
   obtain ⟨hours, h1, h⟩ := bind_ok h
-  obtain ⟨desc, h2, h⟩ := bind_ok h
   obtain ⟨labels, h3, h⟩ := bind_ok h
   obtain ⟨tags, h4, h⟩ := bind_ok h
   simp only [Bool.false_eq_true, ite_false] at h
@@ -352,18 +371,14 @@ theorem options_read {e : Json} {o : List (String × String)} (hs : Stores e) (h
     cases truthy (setting e "labels_from_meta") with
     | false => simp [Function.comp_def]
     | true => simpa [Function.comp_def] using merged_perm hk.1 hk.2
-  have hdesc : SameOptions ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"") |>.toList.map ("description", ·)) (desc.map ("description", ·)).toList := by
+  have hdesc : SameOptions ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"") |>.toList.map ("description", ·)) ((describedOf e).map ("description", ·)).toList := by
     unfold Adapter.Dbt.writtenDescription
     rw [hm, ← persists_switched]
-    unfold describedOf at h2
+    unfold describedOf
     simp only [Bool.false_eq_true, ite_false]
-    split at h2
-    · rename_i hn; cases h2; rw [hn]; exact .none
-    · rename_i d hn
-      rw [hn]
-      cases hq : escaped d with
-      | none => simp [hq, need, Except.map] at h2
-      | some t => simp only [hq, need, Except.map, Except.ok.injEq] at h2; subst h2; rw [Option.map_some, escaped_json hq]; exact .one (.same _)
+    cases (if persists e "relation" then e.getStr? "description" else none) with
+    | none => exact .none
+    | some d => simp only [Option.map_some, escaped_json]; exact .one (.same _)
   have hfil : SameOptions (((if (setting e "partition_by").isSome then setting e "require_partition_filter" else none).map plainText).toList.map ("require_partition_filter", ·)) (filter.map ("require_partition_filter", ·)).toList := by
     unfold filterOf at h6
     split at h6

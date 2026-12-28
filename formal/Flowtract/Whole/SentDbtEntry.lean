@@ -47,10 +47,20 @@ def jinja : Json → Option String
   | .bool b => some (if b then "True" else "False")
   | _ => none
 
-/-- 意味: `sql_escape` が書く文字列（dbt/adapters/bigquery/utility.py:42-45）。ASCII の外の文字と制御文字を含むものは「なし」。 -/
-def escaped (s : String) : Option String :=
-  (s.toList.mapM fun c =>
-    if c = '"' then some "\\\"" else if c = '\\' then some "\\\\" else if c = '\n' then some "\\n" else if ' ' ≤ c ∧ c ≤ '~' then some (String.singleton c) else none).map String.join
+/-- 意味: 数 `n` を、`{0:04x}` の書式で、16 進の 4 桁に書いたもの。65536 より小さい数に使う。 -/
+def hex4 (n : Nat) : String := String.ofList ([n / 4096, n / 256 % 16, n / 16 % 16, n % 16].map fun k => "0123456789abcdef".toList.getD k '?')
+
+/-- 意味: `json.dumps` が書く 1 文字（CPython 3.13、`Lib/json/encoder.py` の `ESCAPE_DCT` と `py_encode_basestring_ascii`）。空白から `~` までの文字のほかは、`\u` と 16 進の 4 桁で書き、U+FFFF より後ろの文字は、2 つに分けて書く。 -/
+def escapedChar (c : Char) : String :=
+  if c = '\\' then "\\\\" else if c = '"' then "\\\"" else if c.toNat = 8 then "\\b" else if c.toNat = 12 then "\\f" else if c = '\n' then "\\n" else if c = '\r' then "\\r" else if c = '\t' then "\\t"
+  else if ' ' ≤ c ∧ c ≤ '~' then String.singleton c
+  else if c.toNat < 0x10000 then "\\u" ++ hex4 c.toNat
+  else "\\u" ++ hex4 (0xd800 + (c.toNat - 0x10000) / 1024 % 1024) ++ "\\u" ++ hex4 (0xdc00 + (c.toNat - 0x10000) % 1024)
+
+/-- 意味: `sql_escape` が書く文字列（dbt/adapters/bigquery/utility.py:42-45）。`json.dumps` の、両端の引用符を除いたもの。 -/
+def escaped (s : String) : String := String.join (s.toList.map escapedChar)
+
+#guard escaped "a\"b\\\n注\x7f😀" == "a\\\"b\\\\\\n\\u6ce8\\u007f\\ud83d\\ude00"
 
 /-- 意味: Python が、名前と値の組の一覧を書いたもの。引用符、`\`、ASCII の外の文字を含むものは「なし」。 -/
 def pythonPairs (l : List (String × Json)) : Option String := do
@@ -79,10 +89,8 @@ def valueOf (e : Json) (k : String) : Read (Option String) :=
   | some v => (need ("config." ++ k) (jinja v)).map some
 
 /-- 意味: `persist_docs.relation` が真のときに、`OPTIONS` に書く説明（IMPL:1285-1287）。 -/
-def describedOf (e : Json) : Read (Option String) :=
-  match if persists e "relation" then e.getStr? "description" else none with
-  | none => .ok none
-  | some d => (need "a description with a letter outside ASCII" (escaped d)).map fun t => some ("\"\"\"" ++ t ++ "\"\"\"")
+def describedOf (e : Json) : Option String :=
+  (if persists e "relation" then e.getStr? "description" else none).map fun d => "\"\"\"" ++ escaped d ++ "\"\"\""
 
 /-- 意味: 設定 `k` のオブジェクトの、名前と値。 -/
 def fieldsOf (e : Json) (k : String) : List (String × Json) := ((setting e k).map Json.fields).getD []
@@ -105,7 +113,7 @@ def filterOf (e : Json) : Read (Option String) := if (setting e "partition_by").
 意味: テーブルかビューを作る文の `OPTIONS` の、名前と値の組。`temporary` は、途中のテーブルであること。 -/
 def optionsOf (e : Json) (isView temporary : Bool) : Read (List (String × String)) := do
   let hours ← valueOf e "hours_to_expiration"
-  let description ← describedOf e
+  let description := describedOf e
   let labels ← listedAs "labels" (labelled e)
   let tags ← listedAs "tags" (fieldsOf e "resource_tags")
   let common := (if temporary then [] else (hours.map fun h => ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ h ++ " hour)")).toList) ++

@@ -19,11 +19,11 @@ open Adapter (Json)
 theorem renders_some (ctx : Adapter.Dbt.Context) (e : Json) : Renders ctx e fun raw => (Adapter.hookText (Adapter.Dbt.hookNames ctx e) raw).getD raw := by
   intro raw x h; simp only [h, Option.getD_some]
 
-/-- 意味: 作った例の、モデルの記録。クラスタ化、ラベル、`sql_header`、両端に空白のあるフック、改行の無い注釈で終わるフックがある。 -/
+/-- 意味: 作った例の、モデルの記録。クラスタ化、ラベル、日本語の説明、`sql_header`、両端に空白のあるフック、改行の無い注釈で終わるフックがある。 -/
 def entry (materialized : String) : Json :=
   .obj [("resource_type", .str "model"), ("unique_id", .str "model.shop.orders"), ("name", .str "orders"), ("alias", .str "orders"), ("database", .str "p"), ("schema", .str "d"), ("language", .str "sql"),
-    ("relation_name", .str "`p`.`d`.`orders`"), ("compiled_code", .str "select 1 as id -- one"), ("depends_on", .obj [("nodes", .arr []), ("macros", .arr [])]), ("columns", .obj []),
-    ("config", .obj [("materialized", .str materialized), ("unique_key", .str "id"), ("incremental_strategy", .str "merge"), ("cluster_by", .arr [.str "id"]), ("labels", .obj [("team", .str "sales")]),
+    ("relation_name", .str "`p`.`d`.`orders`"), ("compiled_code", .str "select 1 as id -- one"), ("description", .str "受注の一覧"), ("depends_on", .obj [("nodes", .arr []), ("macros", .arr [])]), ("columns", .obj []),
+    ("config", .obj [("materialized", .str materialized), ("unique_key", .str "id"), ("incremental_strategy", .str "merge"), ("cluster_by", .arr [.str "id"]), ("labels", .obj [("team", .str "sales")]), ("persist_docs", .obj [("relation", .bool true)]),
       ("pre-hook", .arr [.obj [("sql", .str " select 2\n"), ("transaction", .bool true), ("index", .null)]]), ("post-hook", .arr [.obj [("sql", .str "select 3 -- end"), ("transaction", .bool true), ("index", .null)]]),
       ("sql_header", .str "create temp function f() as (1);")])]
 
