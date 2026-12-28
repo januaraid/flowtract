@@ -777,9 +777,9 @@ formal model. What it rests on and does not establish:
   in the model only.
   The expression `WITH(a AS …, …, result)` has the meaning of the expression written for it: the result with the variables put in their places, or a
   subquery that computes them in order (`GoogleSql.Tree.withBody`). Proved: the first form permits every result of computing the variables in order
-  (`GoogleSql.Tree.withExpr_direct`), and so does the second where the types have values, every variable has a column number of its own that no column
-  around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
-  columns so is trusted and not checked. A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
+  (`GoogleSql.Tree.withExpr_direct`), and so does the second wherever the conversion accepts it (`GoogleSql.Tree.withExpr_read`). How the analyzer numbers the
+  columns is not trusted here: the conversion refuses a `WITH`, written as a subquery, in which a variable has no number of its own or its expression or a later one reads another column with
+  that number (`GoogleSql.Tree.withCheck`). A variable that fails is a permitted failure of the whole, also where the result does not read it or reads it only in a
   branch that is not taken, and every variable has one value for all its uses (`GoogleSql.Tree.withExpr_arguments`).
 * **Functions with a parameter of ANY TYPE, or with a query in the body.** The body of the first has no types before a call; for the second the replacement of a call is not proved. Flowtract gives the text of the body to the analyzer with every statement that can call it, and
   asks for the analyzer's own rewriter (`REWRITE_INLINE_SQL_FUNCTIONS`; `Translate.asked`). In the answer a call is the expression `WITH(parameter AS argument, …, body)`, with the types of that
@@ -807,10 +807,9 @@ formal model. What it rests on and does not establish:
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  `written_permits` and `Translate.step_branches` ask that the script and what its statements do agree in every state, also in one that no run reaches, and that every statement has an
-  outcome there. Nothing meets that where a condition or a statement needs the value of a variable or a table the script makes, because it has no outcome in a state without them (`GoogleSql.Tree.Reference.does_total`;
-  `GoogleSql.Tree.Reference.does_no_variable` for a condition that is a variable): of such a script the two theorems say nothing, and that its list permits
-  what its branches permit is trusted until the premise is replaced. What a script means as it is written is `GoogleSql.Tree.Reference.Code.Run`; that the whole reading of a script agrees with it is not proved.
+  Nothing is asked for in states no run reaches, so this covers scripts with variables and with tables they make. For scripts of DECLARE and SET of one variable, statements on tables, IF, RAISE, blocks and handlers that
+  never end normally, and for read statements that meet `GoogleSql.Tree.Reference.Matched`, everything the script can do as it is written the list permits, or it permits a failure (`GoogleSql.Tree.Reference.straight_sim`,
+  `GoogleSql.Tree.Reference.sim_permits`), with one time for every statement and no statement before the one ahead of it; that a delivered translation meets `Matched` is not proved. What a script means as it is written is `GoogleSql.Tree.Reference.Code.Run`; that the whole reading of a script agrees with it is not proved.
   Trusted of `Code.Run`: that its rules say what the pages of BigQuery say, and that where these are silent it permits everything BigQuery does (the head of `Tree.Script.Reference` lists both). It gives a choice without
   any outcome the outcome `unknown`, but only between statements: inside one expression or query such a choice is dropped beside one that has an outcome, as everywhere in `Tree.Sem`.
   Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts

@@ -257,7 +257,7 @@ theorem operated_holds {D : GoogleSql.Tree.Decls} {moved : List String} {tables 
 theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) :
     ∃ cs, Jobs (desk w.path) 0 w.before w.texts cs s ∧ (desk w.path).follows w.before w.texts = true :=
   let ⟨cs, _, h1, _, _, _, _, _, _, _, h2⟩ := Script.read_ends h
-  ⟨cs, h1, h2⟩
+  ⟨cs, h1, h2.1⟩
 
 /-- For a node that is made in one way only. -/
 theorem allNoted_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {d : Done} {texts : List String} {cs s} (hi : n.incremental = none)
@@ -827,6 +827,8 @@ theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D :
       · dsimp only at h
         split at h
         · cases h
+        split at h
+        · cases h
         · cases h
           refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht⟩
           generalize x.node.kind = k
@@ -991,7 +993,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         dsimp only at hfin
                         split at hfin
                         case isFalse => cases hfin
-                        obtain ⟨_, _, rfl, -⟩ := separated_facts hfin
+                        obtain ⟨_, _, rfl, -⟩ := separated_facts (spanned_ok hfin).1
                         obtain ⟨hm, -, -⟩ := prepared_ok hprep
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried f.around.names ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold

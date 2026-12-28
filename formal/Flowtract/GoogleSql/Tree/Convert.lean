@@ -650,6 +650,16 @@ def rowTypes (cur : Slots) : V (List SqlType) :=
     | some c => sqlType c.type
     | none => .ok .bool
 
+/-- 意味: 副問い合わせとして書く `WITH` の検査。変数と結果の型が値の意味を持ち、変数の番号が、ほかの列の番号と紛れないこと（`ownNumbers`）。 -/
+def withCheck (t : Ty) (vars : List (Col × Expr)) (result : Expr) : V Unit :=
+  match if result.type = t then Expr.direct vars result else none with
+  | some _ => .ok ()
+  | none => do
+    let _ ← sqlType t
+    let _ ← vars.mapM fun w => sqlType w.1.type
+    if !ownNumbers vars result then bad "ResolvedWithExpr" "a variable has the number of another column that is read"
+    .ok ()
+
 mutual
 
 /-- The conversions between types that have a meaning, for a diagnosis. -/
@@ -697,7 +707,9 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
-  | .withExpr _ _ _ b => b.conv D W o cur
+  | .withExpr t vs a b => do
+    withCheck t vs a
+    b.conv D W o cur
   | .subquery _ kind ps (some a) s => do
     if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
     let (e, hs) ← a.conv D W o cur

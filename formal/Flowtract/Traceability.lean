@@ -34,6 +34,7 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.GoogleSql.Tree.Examples
+import Flowtract.GoogleSql.Tree.WithRead
 import Flowtract.GoogleSql.Core.Grounds
 import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Schema.Json
@@ -1788,7 +1789,7 @@ def requirements : List Entry := [
         description := {
           summary := "`ANY TYPE` の引数を持つ SQL の関数は、呼び出しの引数の型が決まるまで、本体の型が決まらない。本体に、配列だけを読む問い合わせのある関数は、仕様の規則による置き換えが証明されていない。どちらも、書かれた本体を公式の解析器に渡し、解析器が呼び出しの代わりに置いた式を、ほかの式と同じ規則で読む。その式は、引数を 1 度ずつ計算して、本体から見える変数にするものである。"
           technical := [.list [
-            "解析器の答えの中で、呼び出しは `WITH(引数 AS 値, …, 本体)` になる。引数の計算が失敗しうるなら、本体がその引数を読まなくても、選ばれない分岐だけで読んでも、失敗は許される結果に入る。どの引数も、すべての使い所で同じ 1 つの値を持つ（withExpr_arguments）。",
+            "解析器の答えの中で、呼び出しは `WITH(引数 AS 値, …, 本体)` になる。引数の計算が失敗しうるなら、本体がその引数を読まなくても、選ばれない分岐だけで読んでも、失敗は許される結果に入る。どの引数も、すべての使い所で同じ 1 つの値を持つ（withExpr_arguments）。変数の番号が、式の読むほかの列の番号と重なる答えは断るので、解析器の番号の付け方は仮定しない。",
             "展開した答えに現れるテーブルは、どれも、解析した文に書かれたものである。本体がテーブルを読む関数の呼び出しは断る（readItem_tables）。",
             "答えに、展開されずに残った呼び出しか、渡していない関数の本体か、本体の中で読む変数があれば断る（expansionReasons）。渡す本体は、同じスクリプトの CREATE FUNCTION の文にあるものである（step_called）。定数と名前の書き方は、本体についても、文と同じに確かめる。",
             "引数の型がすべて書かれていて、本体に問い合わせの無い関数には、この読み方を使わない。その呼び出しは、これまでどおり、仕様の規則で本体に置き換え、書き直す前の文と照合する。"]]

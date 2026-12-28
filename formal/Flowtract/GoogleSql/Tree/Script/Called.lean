@@ -159,8 +159,8 @@ theorem Filler.Right.handed (h : ρ.Right M x o r y o' r') {ps qs : List (Col ×
     have hc := List.mem_of_find?_eq_some h7
     obtain ⟨a', h10, h11⟩ := h3 c' hc
     rw [h8] at h10; cases h10
-    have h12 := (Expr.inward_to (M := M) (x := y) (bound := []) (o := o') (r := r') (p := p') (q := q) (fun _ h => by cases h) (fun _ h => by cases h) a
-      fun d hd => h6 d (by simpa using h11 d hd)).1
+    have h12 := (Expr.inward_read (M := M) (x := y) (bound := []) (o := o') (r := r') (p := p') (q := q) a
+      fun d hd => by simpa [readFrom] using h6 d (by simpa using h11 d hd)).1
     have h13 := h _ _ _ h8
     refine ⟨h13.type.trans h12.type, h13.part.trans h12.part, fun h14 => ?_, ?_⟩
     · cases h14 with

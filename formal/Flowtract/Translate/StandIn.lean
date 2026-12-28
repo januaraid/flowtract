@@ -27,6 +27,9 @@ says what a run does is exactly the contract and the texts `externalTexts`, all 
 
 A node without declared dependencies has an empty input table.
 
+That the resolved statement really hands over these rows is checked by the conversion (`handsOver`, HandedOver.lean) and proved of every delivered translation
+(`step_hands`, ProgramTables.lean). An input column whose type is not the type of its column in the dependency is refused (3): its values would be converted on the way.
+
 ## What is refused
 
 No contract with this callee (4); a contract of another form, with constants, or with columns that are no columns of the dependencies

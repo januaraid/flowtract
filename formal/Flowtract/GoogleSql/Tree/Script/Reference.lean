@@ -42,7 +42,7 @@ the pages do not contradict.
 * The order of the rows of FOR, unless the query fixes it ([PL]: "isn't defined, unless").
 * A conversion of which [CR] does not say whether it is a coercion, STRUCT and ARRAY among them: the converted value or an error (`Coercion.open`).
 * An array with a NULL element in a variable: it is kept or an error. A NULL array: it stays NULL or becomes empty (`Stored`).
-* How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value and a time of its own.
+* How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value and a time of its own, the times in the order of the names.
 * SET of several variables from a NULL STRUCT: NULL for each, or an error (`World.Fields`).
 * What variables hold after an assignment that failed (`Touched`); only a handler could see it.
 * The name of a FOR variable is visible already: an error, or the new one hides the old one.
@@ -59,7 +59,8 @@ the pages do not contradict.
 * A type that is not that of the parameter, for OUT and INOUT: the CALL fails before the body, or when it ends; where the type is coerced, it may succeed (`World.Calls`, `Outs`).
 * What external processing gives a variable: its length and precision are enforced or not, and a NULL array stays NULL or becomes empty (`Held`). Whether it may run in a transaction: it runs or fails.
 * EXECUTE IMMEDIATE of NULL: an error, or nothing is run. INTO with one variable twice: an error, or the last value stays. EXECUTE IMMEDIATE in the last permitted frame: it may fail.
-* The time of a statement, except that a transaction has one time of its beginning.
+* The time of a statement, but not before the time of a statement that ran before it: the clock does not go back. This is the premise about the clock that the goals have (`Core.MomentsFit.ordered`), and the
+  only one here; that a run takes place between 2000 and 2100 (`Core.MomentsFit.inService`) is not said here. A transaction has one time of its beginning.
 * What external processing did before it failed, within what its contract names.
 
 **Runs that do not end.** `Code.Run n` follows a script for `n` rounds, calls and computed texts deep; what is still running then has the outcome `going`. `Code.Ends` is a run
@@ -162,7 +163,7 @@ structure Procedure where
   params : List Param
   body : Code
 
-/-- 意味: トランザクションの始まりのもの。`vars` は、そのときの変数で、呼び出した側のものも含む。`time` は、始まった時刻の番号。 -/
+/-- 意味: トランザクションの始まりのもの。`vars` は、そのときの変数で、呼び出した側のものも含む。`time` は、始まった時刻の番号（`Memory.now`）。 -/
 structure Saved where
   tables : State
   vars : List Var
@@ -171,7 +172,8 @@ structure Saved where
   time : Nat
 
 /-- 意味: 実行の途中の状態。`tables` は、スクリプトが書いたテーブル。`vars` は、見える変数で、新しいものが先。`callers` は、呼び出した側の、ここからは見えない変数で、近いものが先。`funs` と
-`procs` は、作った関数と手続き。`zone` は、既定の時間帯で、設定していなければ「なし」。`saved` は、開いているトランザクション。`depth` は、呼び出しの深さ。 -/
+`procs` は、作った関数と手続き。`zone` は、既定の時間帯で、設定していなければ「なし」。`saved` は、開いているトランザクション。`depth` は、呼び出しの深さ。`now` は、最も後に始まった文の、時刻の番号。
+番号の大きい時刻は、小さい時刻より早くない。 -/
 structure Memory where
   tables : State := []
   vars : List Var := []
@@ -181,6 +183,10 @@ structure Memory where
   zone : Value := none
   saved : Option Saved := none
   depth : Nat := 0
+  now : Nat := 0
+
+/-- 意味: 次の文が、時刻 `s` に始まる状態。 -/
+def Memory.at (m : Memory) (s : Nat) : Memory := { m with now := s }
 
 /-- 意味: 見える変数のうち、名前が `n` のもの。 -/
 def Memory.var? (m : Memory) (n : String) : Option Var := m.vars.find? (·.name = n)
@@ -262,7 +268,7 @@ inductive Read where
 
 * `there` — テーブルが前からあるか（分からなければ「なし」）
 * `before` — スクリプトがテーブルを `State` のように書いた時点での、前からあるテーブルとビューの内容。前からあるビューは、スクリプトが書いたテーブルを読むことがあるので、書いたものによって変わりうる
-* `meaning` — 関数の意味。トランザクションの始まりの時刻、文の始まりの時刻、既定の時間帯で決まる
+* `meaning` — 関数の意味。トランザクションの始まりの時刻、文の始まりの時刻、既定の時間帯で決まる。時刻は番号で表し、番号の大きい時刻は、小さい時刻より早くない
 * `isZone` — 時間帯の名前であること
 * `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか
 * `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗 -/
@@ -276,8 +282,10 @@ structure World where
 
 variable (W : World)
 
-/-- 意味: 状態 `m` で始まる文の、関数の意味でありうるもの。トランザクションの中では、始まりの時刻は 1 つに決まっている。 -/
-def World.At (m : Memory) (M : Meaning) : Prop := ∃ t s, (∀ x, m.saved = some x → t = x.time) ∧ M = W.meaning t s m.zone
+/-- Outside a transaction every statement is one of its own, and all functions of the current time give its start ([TIMESTAMP], [DATE], [DATETIME], [TIME]).
+
+意味: 時刻 `m.now` に始まる文の、関数の意味。トランザクションの中では、始まりの時刻は 1 つに決まっている。外では、文の始まりの時刻である。 -/
+def World.At (m : Memory) (M : Meaning) : Prop := M = W.meaning (m.saved.elim m.now (·.time)) m.now m.zone
 
 /-- 意味: 状態 `m` で、式 `e` に許される結果。 -/
 def World.Eval (M : Meaning) (m : Memory) (e : Expr) (r : Except Err Value) : Prop :=
@@ -314,8 +322,15 @@ def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) 
 
 /-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
 
-意味: 状態 `m` で始まる文の、時刻ごとの関数の意味のどれか 1 つについて、`Q` であること。 -/
-def World.During (m : Memory) (Q : Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ M, W.At m M ∧ Q M o
+**No statement starts before the one before it.** This is the premise of the goals about the clock (`Core.MomentsFit.ordered`), for the statements of one script, and no more than it: two statements may start at the same time.
+
+意味: 状態 `m` の次の文が、これまでに始まったどの文よりも早くない、ある時刻に始まるとして、その時刻の状態と、関数の意味について、`Q` であること。 -/
+def World.During (m : Memory) (Q : Memory → Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ s M, m.now ≤ s ∧ W.At (m.at s) M ∧ Q (m.at s) M o
+
+/-- 意味: `ss` が、時刻 `n` から始まって後戻りしない時刻の並びで、最後が `k` であること。空なら、`k` は `n`。 -/
+def Rises : Nat → List Nat → Nat → Prop
+  | n, [], k => k = n
+  | n, s :: ss, k => n ≤ s ∧ Rises s ss k
 
 /-! ### Values that are put into variables -/
 
@@ -500,16 +515,16 @@ def metBy : Option (Except Err Value) → Option (Option Bool)
 def World.Test (M : Meaning) (m : Memory) (e : Expr) (b : Option (Option Bool)) : Prop := ∃ r, told (W.Eval M m e) r ∧ b = metBy r
 
 /-- 意味: 条件 `e` が真なら `Y`、偽なら `N`、エラーなら失敗。 -/
-def World.Choice (m : Memory) (e : Expr) (Y N : Outcome → Prop) : Outcome → Prop := W.During m fun M => answered (W.Test M m e) fun b o => match b with
-  | some true => Y o
-  | some false => N o
+def World.Choice (m : Memory) (e : Expr) (Y N : Memory → Outcome → Prop) : Outcome → Prop := W.During m fun m M => answered (W.Test M m e) fun b o => match b with
+  | some true => Y m o
+  | some false => N m o
   | none => o = .failed m
 
-/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。 -/
-def World.Declared (m : Memory) (ns : List String) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
-  All (fun (_ : String) r => match value with
+/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。`ss` は、変数ごとの時刻。 -/
+def World.Declared (m : Memory) (ns : List String) (ss : List Nat) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
+  All (fun (a : String × Nat) r => match value with
     | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
-    | some e => ∃ M, W.At m M ∧ W.Given M m (type.getD e.type) l e r) ns
+    | some e => ∃ M, W.At (m.at a.2) M ∧ W.Given M (m.at a.2) (type.getD e.type) l e r) (ns.zip ss)
 
 /-- 意味: DECLARE の後の状態。 -/
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
@@ -546,10 +561,10 @@ def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
       o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
-/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、どれでもよい。 -/
+/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。 -/
 def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
-  | none => ∃ t, o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩ }
+  | none => ∃ t, m.now ≤ t ∧ o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩, now := t }
 
 /-- 意味: 型を確かめ終わった値 `vs` を、変数 `ns` に 1 つずつ入れるときの、許される値の並びかエラー。制限は、当てはめても、当てはめなくてもよい。 -/
 def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value) := match m.found ns with
@@ -562,7 +577,7 @@ def Spoilt (m : Memory) (ts ns : List String) (o : Outcome) : Prop :=
 
 /-- 意味: 外の処理の終わり方。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。開いているトランザクションの中では、失敗してもよい。 -/
 def World.Outside (m : Memory) (name : String) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := (m.saved.isSome = true ∧ o = .failed m) ∨
-  W.During m (fun M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
+  W.During m (fun m M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
     | .error _ => o = .failed m
     | .ok vs => answered (told (W.outside name vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
       | .ok x => answered (Held m ns x.2) (fun r o => match r with
@@ -621,7 +636,7 @@ def Closes (m t t' : Memory) : Prop := t' = t ∨ (Unclosed m t ∧ RolledBack t
 * 失敗すれば、値を返さずに失敗する
 * 中で始まったトランザクションが開いていれば、CALL が失敗してもよい -/
 def World.Returns (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop := ∃ k z,
-  (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
+  (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
     (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Unclosed m t ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, R (.returned t) ∧ o = .returned (m.back k z t)) ∨
     (∃ t t', R (.failed t) ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open)
 
@@ -636,7 +651,7 @@ def World.Calls (below : Code → Memory → Outcome → Prop) (m : Memory) (nam
   (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (m.depth < depthLimit ∧ match m.procs.lookup name with
     | none => o = .unknown
     | some p => if p.params.length = args.length ∧ ((givesBack p.params args).map (·.2)).Nodup then
-        (Unmatched m (p.params.zip args) ∧ o = .failed m) ∨ W.During m (fun M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
+        (Unmatched m (p.params.zip args) ∧ o = .failed m) ∨ W.During m (fun m M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
           | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params args) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) o
       else o = .failed m)
@@ -667,13 +682,13 @@ def World.Into (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : Answ
 /-- 意味: `EXECUTE IMMEDIATE` の終わり方。文字列は、USING の値と一時テーブルだけを見て、変数を見ない。NULL では、失敗するか、何も行わない。文として読めない文字列は、失敗する。INTO があるのに問い合わせで
 なければ、失敗する。 -/
 def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (Option String × Expr)) (o : Outcome) : Prop :=
-  (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (¬ ns.Nodup ∧ o = .failed m) ∨ W.During m (fun M => answered (W.Text M m e us) fun r o => match r with
+  (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (¬ ns.Nodup ∧ o = .failed m) ∨ W.During m (fun m M => answered (W.Text M m e us) fun r o => match r with
     | .error _ => o = .failed m
     | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
     | .ok (some s, vs) => match W.read (m.enter vs) s with
       | .refused => o = .failed m
       | .unknown => o = .unknown
-      | .query q => W.During (m.enter vs) (fun N => if ns.length = 0 then answered (told (W.Query N (m.enter vs) q)) fun r o => o = match r with
+      | .query q => W.During m (fun m N => if ns.length = 0 then answered (told (W.Query N (m.enter vs) q)) fun r o => o = match r with
             | .ok _ => .on m
             | .error _ => .failed m
           else if ns.length = q.output.length then answered (W.Into N m (m.enter vs) q ns) (Assigned m ns)
@@ -713,30 +728,30 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .skip, m => fun o => o = .on m
   | .seq p q, m => andThen (Code.Step below p m) fun t => Code.Step below q t
   | .tables cs, m => fun o => (m.saved.isSome = true ∧ cs.any (fun c => c.barred != some false) = true ∧ o = .failed m) ∨
-      (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
+      (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
   | .function n mode temp d, m => fun o =>
       if temp = false ∧ m.saved.isSome = true then o = .failed m
       else Made (!temp || mode != .new || !d.body.mentions.isEmpty) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
   | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
-      answered (W.Declared m ns t l v) (fun r o => match r with
-        | .ok vs => o = .on (m.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
-        | .error _ => o = .failed m) o
+      ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss t l v) (fun r o => match r with
+        | .ok vs => o = .on ((m.at k).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
+        | .error _ => o = .failed (m.at k)) o
   | .set n e, m => fun o => match m.var? n with
       | none => o = .failed m
-      | some x => W.During m (fun M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o
-  | .fields ns e, m => fun o => if ns.Nodup then W.During m (fun M => answered (W.Fields M m ns e) (Assigned m ns)) o else o = .failed m
-  | .ifs c yes no, m => W.Choice m c (Code.Step below yes m) (Code.Step below no m)
-  | .hold n e p, m => W.During m fun M => answered (told (W.Eval M m e)) fun r o => match r with
+      | some x => W.During m (fun m M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o
+  | .fields ns e, m => fun o => if ns.Nodup then W.During m (fun m M => answered (W.Fields M m ns e) (Assigned m ns)) o else o = .failed m
+  | .ifs c yes no, m => W.Choice m c (Code.Step below yes) (Code.Step below no)
+  | .hold n e p, m => W.During m fun m M => answered (told (W.Eval M m e)) fun r o => match r with
       | .ok v => bound e.type v (fun w => withVar (fun t => Code.Step below p t) { name := n, type := e.type, value := w } m) m o
       | .error _ => o = .failed m
   | .raise _, m => fun o => o = .failed m
   | .block p, m => after (Memory.within m.vars.length) (Code.Step below p m)
   | .guarded p h, m => after (Memory.within m.vars.length) (caught (after (Memory.within m.vars.length) (Code.Step below p m)) fun t => Code.Step below h t)
-  | .whilst c p, m => W.Choice m c (turn (after (Memory.within m.vars.length) (Code.Step below p m)) (below (.whilst c p))) fun o => o = .on m
-  | .repeats p c, m => fun o => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (fun t => W.Choice t c (fun o => o = .on t) (below (.repeats p c) t)) o ∨
+  | .whilst c p, m => W.Choice m c (fun m => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (below (.whilst c p))) fun m o => o = .on m
+  | .repeats p c, m => fun o => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (fun t => W.Choice t c (fun t o => o = .on t) (below (.repeats p c))) o ∨
       ∃ t, after (Memory.within m.vars.length) (Code.Step below p m) (.again t) ∧ below (.repeats p c) t o
   | .loop p, m => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (below (.loop p))
-  | .each n rows p, m => fun o => ((m.var? n).isSome = true ∧ o = .failed m) ∨ W.During m (fun M => answered (W.Listed M m rows) fun r o => match r with
+  | .each n rows p, m => fun o => ((m.var? n).isSome = true ∧ o = .failed m) ∨ W.During m (fun m M => answered (W.Listed M m rows) fun r o => match r with
       | .ok l => rounds (fun vs t => bound (.struct rows.fields) (some (.struct vs))
           (fun w => withVar (fun u => Code.Step below p u) { name := n, type := .struct rows.fields, value := w } t) t) l m o
       | .error _ => o = .failed m) o
@@ -751,7 +766,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .start, m => Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
-  | .zone e, m => W.During m fun M => answered (told (W.Eval M m e)) fun r o => match r with
+  | .zone e, m => W.During m fun m M => answered (told (W.Eval M m e)) fun r o => match r with
       | .ok v => (W.isZone v ∧ o = .on { m with zone := v }) ∨ (¬ W.isZone v ∧ o = .failed m)
       | .error _ => o = .failed m
 

@@ -123,7 +123,7 @@ reading_noun ctFlow (α : Type) : "{α}を文とする、分岐とハンドラ�
 reading_noun ctOp (α : Type) : "フラグの付いた{α}" note "分岐の無い並びの文 1 つ。フラグが立っていなければ、何もしない。" := Tree.Control.Op α
 reading_noun ctFlags : "フラグの値" note "番号ごとに、立っているかどうか。" := Tree.Control.Flags
 reading_noun ctOut (σ : Type) : "状態が{σ}である実行の終わり方" := Tree.Control.Out σ
-reading_noun ctWorld (α σ : Type) : "{α}と条件が状態{σ}にすること" note "文ごとの、ありうる結果と、条件ごとの、ありうる値。どちらも必ず 1 つはある。" := Tree.Control.World α σ
+reading_noun ctWorld (α σ : Type) : "{α}と条件が状態{σ}にすること" note "文ごとの、ありうる結果と、条件ごとの、ありうる値。結果の無い状態があってもよい。" := Tree.Control.World α σ
 reading_phrase ctOn {σ : Type} (s : σ) : "状態{s}での成功" := Tree.Control.Out.on s
 reading_phrase ctFail {σ : Type} (s : σ) : "状態{s}での失敗" := Tree.Control.Out.fail s
 reading_phrase ctEnds {α σ : Type} (W : Tree.Control.World α σ) (p : Tree.Control.Flow α) (s : σ) (o : Tree.Control.Out σ) :

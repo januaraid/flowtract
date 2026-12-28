@@ -131,10 +131,14 @@ theorem listed_same (hS : W.Still rd wr S) (hm : m.Wrote wr) : ∀ {rows : Rows}
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).2) h
   | .elements e fs, h => by unfold World.Listed; exact congrArg (fun R => Answer.next (told R) _) (eval_same hS hm h)
 
-theorem declared_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ns : List String} {t : Option Ty} {l : Core.Conv} : ∀ {v : Option Expr}, (∀ e ∈ v, e.Meets (.within rd)) →
-    W.Declared m ns t l v = (W.frozen S).Declared m ns t l v
+theorem declared_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ns : List String} {ss : List Nat} {t : Option Ty} {l : Core.Conv} : ∀ {v : Option Expr}, (∀ e ∈ v, e.Meets (.within rd)) →
+    W.Declared m ns ss t l v = (W.frozen S).Declared m ns ss t l v
   | none, _ => rfl
-  | some e, h => by unfold World.Declared; simp only [given_same hS hm (h e rfl)]; rfl
+  | some e, h => by
+    unfold World.Declared
+    have key : ∀ k M, W.Given M (m.at k) (t.getD e.type) l e = (W.frozen S).Given M (m.at k) (t.getD e.type) l e := fun k M => given_same hS (m := m.at k) hm (h e rfl)
+    exact congrArg (All · _) (funext fun a => funext fun r => propext ⟨fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 M) r ▸ h2⟩,
+      fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 M) r ▸ h2⟩⟩)
 
 theorem command_same (hS : W.Still rd wr S) {st : State} (hs : Wrote wr st) {c : Command} (hc : c.Meets (.within rd)) :
     Step.Ev (M.reading m.values) W.there (W.before st M) st c = Step.Ev (M.reading m.values) W.there (S M) st c := by
@@ -199,8 +203,8 @@ theorem answered {β : Type} {A : Option β → Prop} {Q Q' : β → Outcome →
   · exact ⟨.inl ⟨b, h1, (h b h1 o h2).1⟩, (h b h1 o h2).2⟩
   · exact ⟨.inr ⟨h1, rfl⟩, trivial⟩
 
-theorem during {Q Q' : Meaning → Outcome → Prop} (h : ∀ M, Carried wr (Q M) (Q' M)) : Carried wr (W.During m Q) ((W.frozen S).During m Q') :=
-  fun o ⟨M, h1, h2⟩ => ⟨⟨M, h1, (h M o h2).1⟩, (h M o h2).2⟩
+theorem during {Q Q' : Memory → Meaning → Outcome → Prop} (hm : m.Wrote wr) (h : ∀ m, m.Wrote wr → ∀ M, Carried wr (Q m M) (Q' m M)) : Carried wr (W.During m Q) ((W.frozen S).During m Q') :=
+  fun o ⟨s, M, h0, h1, h2⟩ => ⟨⟨s, M, h0, h1, (h (m.at s) hm M o h2).1⟩, (h (m.at s) hm M o h2).2⟩
 
 theorem bound {u : Ty} {v : Value} {K K' : Value → Outcome → Prop} (hm : m.Wrote wr) (h : ∀ w, Carried wr (K w) (K' w)) : Carried wr (bound u v K m) (bound u v K' m) := by
   rintro o (⟨w, h1, h2⟩ | ⟨e, h1, rfl⟩)
@@ -237,14 +241,14 @@ theorem rounds {F F' : List Value → Memory → Outcome → Prop} (h : ∀ r t,
   | [], _, hm => by rintro _ rfl; exact ⟨rfl, hm⟩
   | r :: rs, _, hm => .turn (h r _ hm) fun _ ht => rounds h rs ht
 
-theorem choice (hS : W.Still rd wr S) {e : Expr} (he : e.Meets (.within rd)) (hm : m.Wrote wr) (h : Carried wr R R') (h' : Carried wr N N') :
-    Carried wr (W.Choice m e R N) ((W.frozen S).Choice m e R' N') := by
-  refine during fun M => ?_
+theorem choice (hS : W.Still rd wr S) {e : Expr} (he : e.Meets (.within rd)) (hm : m.Wrote wr) {Y Y' N N' : Memory → Outcome → Prop} (h : ∀ t, t.Wrote wr → Carried wr (Y t) (Y' t)) (h' : ∀ t, t.Wrote wr → Carried wr (N t) (N' t)) :
+    Carried wr (W.Choice m e Y N) ((W.frozen S).Choice m e Y' N') := by
+  refine during hm fun m hm M => ?_
   rw [← test_same hS hm he]
   refine answered fun b _ => ?_
   match b with
-  | some true => exact h
-  | some false => exact h'
+  | some true => exact h m hm
+  | some false => exact h' m hm
   | none => rintro _ rfl; exact ⟨rfl, hm⟩
 
 end Carried
@@ -256,14 +260,14 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
   | .tables cs, h, m, hm => by
     rintro o (⟨h1, h2, rfl⟩ | ⟨h1, h2⟩)
     · exact ⟨.inl ⟨h1, h2, rfl⟩, hm⟩
-    · obtain ⟨M, h3, h4⟩ := h2
-      have key := fun r => steps_same (m := m) (M := M) hS cs h m.tables hm.1 r
+    · obtain ⟨s, M, h0, h3, h4⟩ := h2
+      have key := fun r => steps_same (m := m.at s) (M := M) hS cs h m.tables hm.1 r
       rcases h4 with ⟨r, h5, rfl⟩ | ⟨h5, rfl⟩
-      · refine ⟨.inr ⟨h1, M, h3, .inl ⟨r, (key _ h5).1, rfl⟩⟩, ?_⟩
+      · refine ⟨.inr ⟨h1, s, M, h0, h3, .inl ⟨r, (key _ h5).1, rfl⟩⟩, ?_⟩
         cases r with
         | ok t => exact ⟨(key _ h5).2 t rfl, hm.2⟩
         | error e => exact hm
-      · exact ⟨.inr ⟨h1, M, h3, .inr ⟨(key _ h5).1, rfl⟩⟩, trivial⟩
+      · exact ⟨.inr ⟨h1, s, M, h0, h3, .inr ⟨(key _ h5).1, rfl⟩⟩, trivial⟩
   | .function .., _, m, hm | .procedure .., _, m, hm => by
     have made : ∀ {b k mode t o}, Memory.Wrote wr t → Made b k mode m t o → o.Wrote wr := by
       rintro b k mode t o ht (⟨_, rfl⟩ | h)
@@ -283,27 +287,28 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     · cases ho; trivial
     split at ho
     · cases ho; exact hm
-    · rcases ho with ⟨r, _, ho⟩ | ⟨_, rfl⟩
+    · obtain ⟨_, _, _, _, ho⟩ := ho
+      rcases ho with ⟨r, _, ho⟩ | ⟨_, rfl⟩
       · cases r <;> cases ho <;> exact hm
       · trivial
   | .set n e, h, m, hm => by
     simp only [Code.Step]
     split
     · rintro _ rfl; exact ⟨rfl, hm⟩
-    · refine .during fun M => ?_
+    · refine .during hm fun m hm M => ?_
       rw [← given_same hS hm h]
       exact .answered fun r _ => .self fun o ho => assigned_wrote hm ho
   | .fields ns e, h, m, hm => by
     simp only [Code.Step]
     split
-    · refine .during fun M => ?_
+    · refine .during hm fun m hm M => ?_
       have e1 : W.Fields M m ns e = (W.frozen S).Fields M m ns e := by unfold World.Fields; rw [eval_same hS hm h]
       rw [← e1]
       exact .answered fun r _ => .self fun o ho => assigned_wrote hm ho
     · rintro _ rfl; exact ⟨rfl, hm⟩
-  | .ifs c p q, h, m, hm => .choice hS h.1 hm (step_frozen hS hb p h.2.1 m hm) (step_frozen hS hb q h.2.2 m hm)
+  | .ifs c p q, h, m, hm => .choice hS h.1 hm (step_frozen hS hb p h.2.1) (step_frozen hS hb q h.2.2)
   | .hold n e p, h, m, hm => by
-    refine .during fun M => ?_
+    refine .during hm fun m hm M => ?_
     rw [← eval_same hS hm h.1]
     refine .answered fun r _ => ?_
     cases r with
@@ -311,18 +316,18 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     | error e => rintro _ rfl; exact ⟨rfl, hm⟩
   | .block p, h, m, hm => .after (step_frozen hS hb p h m hm)
   | .guarded p q, h, m, hm => .after (.caught (.after (step_frozen hS hb p h.1 m hm)) (step_frozen hS hb q h.2))
-  | .whilst c p, h, m, hm => .choice hS h.1 hm (.turn (.after (step_frozen hS hb p h.2 m hm)) (hb (.whilst c p) h)) (by rintro _ rfl; exact ⟨rfl, hm⟩)
+  | .whilst c p, h, m, hm => .choice hS h.1 hm (fun m hm => .turn (.after (step_frozen hS hb p h.2 m hm)) (hb (.whilst c p) h)) (by rintro _ hm _ rfl; exact ⟨rfl, hm⟩)
   | .repeats p c, h, m, hm => by
     have h1 := Carried.after (k := m.vars.length) (step_frozen hS hb p h.2 m hm)
     rintro o (h2 | ⟨t, h2, h3⟩)
-    · obtain ⟨h4, h5⟩ := Carried.turn (Q' := fun t => (W.frozen S).Choice t c (fun o => o = .on t) (B' (.repeats p c) t)) h1 (fun t ht => .choice hS h.1 ht (by rintro _ rfl; exact ⟨rfl, ht⟩) (hb (.repeats p c) h t ht)) o h2
+    · obtain ⟨h4, h5⟩ := Carried.turn (Q' := fun t => (W.frozen S).Choice t c (fun t o => o = .on t) (B' (.repeats p c))) h1 (fun t ht => .choice hS h.1 ht (by rintro _ ht _ rfl; exact ⟨rfl, ht⟩) (hb (.repeats p c) h)) o h2
       exact ⟨.inl h4, h5⟩
     · obtain ⟨h4, h5⟩ := h1 _ h2
       obtain ⟨h6, h7⟩ := hb (.repeats p c) h t h5 o h3
       exact ⟨.inr ⟨t, h4, h6⟩, h7⟩
   | .loop p, h, m, hm => .turn (.after (step_frozen hS hb p h m hm)) (hb (.loop p) h)
   | .each n rows p, h, m, hm => by
-    refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during fun M => ?_)
+    refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hm fun m hm M => ?_)
     rw [listed_same hS hm h.1]
     refine .answered fun r _ => ?_
     cases r with
@@ -332,7 +337,7 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     simp only [Code.Step, Started] at ho
     split at ho
     · cases ho; exact hm
-    · obtain ⟨t, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
+    · obtain ⟨t, _, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
   | .commit, _, m, hm => .self fun o ho => by
     simp only [Code.Step] at ho
     split at ho <;> cases ho
@@ -344,7 +349,7 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     · cases ho; exact hm
     · rename_i s hs; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ho; exact ⟨hm.2 s hs, nofun⟩
   | .zone e, h, m, hm => by
-    refine .during fun M => ?_
+    refine .during hm fun m hm M => ?_
     rw [← eval_same hS hm h]
     refine .answered fun r _ => .self fun o ho => ?_
     cases r with

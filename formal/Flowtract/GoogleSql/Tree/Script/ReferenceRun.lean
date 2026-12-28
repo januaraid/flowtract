@@ -59,15 +59,12 @@ theorem answered_some {R : Option β → Prop} {Q : β → Outcome → Prop} (hR
   | some b => obtain ⟨o, ho⟩ := h b; exact ⟨o, .inl ⟨b, hr, ho⟩⟩
   | none => exact ⟨_, .inr ⟨hr, rfl⟩⟩
 
-theorem at_some (W : World) (m : Memory) : ∃ M, W.At m M := by
-  cases h : m.saved with
-  | none => exact ⟨_, 0, 0, fun x e => (by rw [h] at e; cases e), rfl⟩
-  | some x => exact ⟨_, x.time, 0, fun y e => (by rw [h] at e; cases e; rfl), rfl⟩
+theorem at_some (W : World) (m : Memory) : ∃ M, W.At m M := ⟨_, rfl⟩
 
-theorem during_some {m : Memory} {Q : Meaning → Outcome → Prop} (h : ∀ M, ∃ o, Q M o) : ∃ o, W.During m Q o := by
-  obtain ⟨M, hM⟩ := at_some W m
-  obtain ⟨o, ho⟩ := h M
-  exact ⟨o, M, hM, ho⟩
+theorem during_some {m : Memory} {Q : Memory → Meaning → Outcome → Prop} (h : ∀ m M, ∃ o, Q m M o) : ∃ o, W.During m Q o := by
+  obtain ⟨M, hM⟩ := at_some W (m.at m.now)
+  obtain ⟨o, ho⟩ := h _ M
+  exact ⟨o, _, M, Nat.le_refl _, hM, ho⟩
 
 /-! ### The values -/
 
@@ -102,10 +99,14 @@ theorem fields_some (M : Meaning) (m : Memory) (ns : List String) (e : Expr) : �
   case some.some vs xs => obtain ⟨r, h⟩ := convert_some M (fieldKinds e) vs xs; exact ⟨r, .inr h⟩
   all_goals exact ⟨_, .inr rfl⟩
 
-theorem declared_some (m : Memory) (ns : List String) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared m ns t l v r :=
+theorem rises_self (n : Nat) : ∀ k : Nat, Rises n (List.replicate k n) n
+  | 0 => rfl
+  | k + 1 => ⟨Nat.le_refl _, rises_self n k⟩
+
+theorem declared_some (m : Memory) (ns : List String) (ss : List Nat) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared m ns ss t l v r :=
   all_some (fun _ => match v with
     | none => ⟨_, _, .inl rfl, rfl⟩
-    | some _ => (at_some W m).elim fun M hM => (given_some ..).elim fun r h => ⟨r, M, hM, h⟩) _
+    | some _ => (at_some W _).elim fun M hM => (given_some ..).elim fun r h => ⟨r, M, hM, h⟩) _
 
 theorem held_some (m : Memory) (ns : List String) (vs : List Value) : ∃ r, Held m ns vs r := by
   cases h : m.found ns with
@@ -180,10 +181,10 @@ theorem rounds_some {F : List Value → Memory → Outcome → Prop} (h : ∀ r 
   | [], _ => ⟨_, rfl⟩
   | r :: rs, m => turn_some (h r m) (rounds_some h rs)
 
-theorem choice_some {m : Memory} {e : Expr} (h : ∃ o, R o) (h' : ∃ o, R' o) : ∃ o, W.Choice m e R R' o :=
-  during_some fun M => answered_some ((told_some (W.Eval M m e)).elim fun r h => ⟨_, r, h, rfl⟩) fun
-    | some true => h
-    | some false => h'
+theorem choice_some {Y N : Memory → Outcome → Prop} {m : Memory} {e : Expr} (h : ∀ m, ∃ o, Y m o) (h' : ∀ m, ∃ o, N m o) : ∃ o, W.Choice m e Y N o :=
+  during_some fun m M => answered_some ((told_some (W.Eval M m e)).elim fun r h => ⟨_, r, h, rfl⟩) fun
+    | some true => h m
+    | some false => h' m
     | none => ⟨_, rfl⟩
 
 theorem bound_some {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : Memory} (h : ∀ w, ∃ o, K w o) : ∃ o, bound u v K m o :=
@@ -217,7 +218,7 @@ theorem assigned_some {m : Memory} {ns : List String} : ∀ r, ∃ o, Assigned m
 theorem returns_some {m : Memory} {l : List (String × String)} (h : ∃ o, R o) : ∃ o, W.Returns m l R o := by
   obtain ⟨o, h⟩ := h
   have go : ∀ t, R (.on t) ∨ R (.returned t) → ∃ o, W.Returns m l R o := fun t h =>
-    (during_some (W := W) (m := t) fun M => answered_some (outs_some M (m.back true true t) t l) (assigned_some (m := m.back true true t) (ns := l.map (·.2)))).elim
+    (during_some (W := W) (m := t) fun t M => answered_some (outs_some M (m.back true true t) t l) (assigned_some (m := m.back true true t) (ns := l.map (·.2)))).elim
       fun o h2 => ⟨o, true, true, .inl ⟨t, t, h, .inl rfl, h2⟩⟩
   cases o with
   | on t => exact go t (.inl h)
@@ -237,7 +238,7 @@ theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
     | some p =>
       by_cases hl : p.params.length = as.length ∧ ((givesBack p.params as).map (·.2)).Nodup
       · simp only [ite_eq_left hl]
-        obtain ⟨o, ho⟩ := during_some (W := W) (m := m) fun M => answered_some (all_some (passes_some (W := W) M m) (p.params.zip as)) (Q := fun r o => match r with
+        obtain ⟨o, ho⟩ := during_some (W := W) (m := m) fun m M => answered_some (all_some (passes_some (W := W) M m) (p.params.zip as)) (Q := fun r o => match r with
           | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params as) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) fun
             | .ok _ => (returns_some (hb _ _)).elim fun o h => ⟨o, m.zone, .inl rfl, h⟩
@@ -248,13 +249,13 @@ theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
 
 theorem executes_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, ∃ o, below p m o) (m : Memory) (e : Expr) (ns : List String)
     (us : List (Option String × Expr)) : ∃ o, W.Executes below m e ns us o := by
-  have key := during_some (W := W) (m := m) fun M => answered_some (text_some (W := W) M m e us) (Q := fun r o => match r with
+  have key := during_some (W := W) (m := m) fun m M => answered_some (text_some (W := W) M m e us) (Q := fun r o => match r with
     | .error _ => o = .failed m
     | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
     | .ok (some s, vs) => match W.read (m.enter vs) s with
       | .refused => o = .failed m
       | .unknown => o = .unknown
-      | .query q => W.During (m.enter vs) (fun N => if ns.length = 0 then answered (told (W.Query N (m.enter vs) q)) fun r o => o = match r with
+      | .query q => W.During m (fun m N => if ns.length = 0 then answered (told (W.Query N (m.enter vs) q)) fun r o => o = match r with
             | .ok _ => .on m
             | .error _ => .failed m
           else if ns.length = q.output.length then answered (W.Into N m (m.enter vs) q ns) (Assigned m ns)
@@ -268,7 +269,7 @@ theorem executes_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p
       split
       · exact ⟨_, rfl⟩
       · exact ⟨_, rfl⟩
-      · refine during_some fun N => ?_
+      · refine during_some fun m N => ?_
         split
         · exact answered_some (told_some _) fun _ => ⟨_, rfl⟩
         · split
@@ -287,7 +288,7 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     · refine ⟨_, .inl ⟨h.1, ?_, rfl⟩⟩
       obtain ⟨c, h1, h2⟩ := List.any_eq_true.1 h.2
       exact List.any_eq_true.2 ⟨c, h1, by rw [beq_iff_eq.1 h2]; rfl⟩
-    · obtain ⟨o, ho⟩ := during_some (W := W) (m := m) (Q := fun M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) fun M =>
+    · obtain ⟨o, ho⟩ := during_some (W := W) (m := m) (Q := fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) fun m M =>
         answered_some (steps_some M m cs m.tables) fun _ => ⟨_, rfl⟩
       exact ⟨o, .inr ⟨h, ho⟩⟩
   | .function n mode temp d, m => by
@@ -306,56 +307,59 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     · exact ⟨_, rfl⟩
     split
     · exact ⟨_, rfl⟩
-    · exact answered_some (declared_some ..) fun
+    · obtain ⟨o, h⟩ := answered_some (declared_some (W := W) m ns (List.replicate ns.length m.now) t l v) (Q := fun r o => match r with
+        | .ok vs => o = .on ((m.at m.now).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
+        | .error _ => o = .failed (m.at m.now)) fun
         | .ok _ => ⟨_, rfl⟩
         | .error _ => ⟨_, rfl⟩
+      exact ⟨o, _, _, List.length_replicate, rises_self _ _, h⟩
   | .set n e, m => by
     simp only [Code.Step]
     split
     · exact ⟨_, rfl⟩
-    · exact during_some fun M => answered_some (given_some ..) fun _ => assigned_some _
+    · exact during_some fun _ M => answered_some (given_some ..) fun _ => assigned_some _
   | .fields ns e, m => by
     simp only [Code.Step]
     split
-    · exact during_some fun M => answered_some (fields_some ..) assigned_some
+    · exact during_some fun _ M => answered_some (fields_some ..) assigned_some
     · exact ⟨_, rfl⟩
-  | .ifs _ p q, m => choice_some (step_some hb p m) (step_some hb q m)
-  | .hold _ _ p, m => during_some fun _ => answered_some (told_some _) fun
+  | .ifs _ p q, m => choice_some (step_some hb p) (step_some hb q)
+  | .hold _ _ p, m => during_some fun _ _ => answered_some (told_some _) fun
       | .ok _ => bound_some fun _ => withVar_some (step_some hb p)
       | .error _ => ⟨_, rfl⟩
   | .block p, m => after_some (step_some hb p m)
   | .guarded p h, m => after_some (caught_some (after_some (step_some hb p m)) (step_some hb h))
-  | .whilst _ p, m => choice_some (turn_some (after_some (step_some hb p m)) (hb _)) ⟨_, rfl⟩
+  | .whilst _ p, m => choice_some (fun m => turn_some (after_some (step_some hb p m)) (hb _)) fun _ => ⟨_, rfl⟩
   | .repeats p c, m =>
-    have ⟨o, h⟩ := turn_some (after_some (f := Memory.within m.vars.length) (step_some hb p m)) (Q := fun t => W.Choice t c (fun o => o = .on t) (below (.repeats p c) t))
-      fun t => choice_some ⟨_, rfl⟩ (hb _ t)
+    have ⟨o, h⟩ := turn_some (after_some (f := Memory.within m.vars.length) (step_some hb p m)) (Q := fun t => W.Choice t c (fun t o => o = .on t) (below (.repeats p c)))
+      fun t => choice_some (fun _ => ⟨_, rfl⟩) (hb _)
     ⟨o, .inl h⟩
   | .loop p, m => turn_some (after_some (step_some hb p m)) (hb _)
   | .each n rows p, m => by
-    obtain ⟨o, h⟩ := during_some (W := W) (m := m) (Q := fun M => answered (W.Listed M m rows) fun r o => match r with
+    obtain ⟨o, h⟩ := during_some (W := W) (m := m) (Q := fun m M => answered (W.Listed M m rows) fun r o => match r with
       | .ok l => rounds (fun vs t => bound (.struct rows.fields) (some (.struct vs))
           (fun w => withVar (fun u => Code.Step W below p u) { name := n, type := .struct rows.fields, value := w } t) t) l m o
-      | .error _ => o = .failed m) fun M => answered_some (listed_some M m rows) fun
+      | .error _ => o = .failed m) fun m M => answered_some (listed_some M m rows) fun
         | .ok l => rounds_some (fun _ _ => bound_some fun _ => withVar_some (step_some hb p)) l m
         | .error _ => ⟨_, rfl⟩
     exact ⟨o, .inr h⟩
   | .call n as, m => calls_some hb m n as
   | .execute e ns us, m => executes_some hb m e ns us
   | .outside n as ts ns, m => by
-    have spoilt : ∃ o, Spoilt m ts ns o := ⟨_, [], m, touched_self ns m, rfl⟩
-    exact (during_some (W := W) (m := m) fun _ => answered_some (all_some (fun _ => told_some _) _) fun
+    have spoilt : ∀ m, ∃ o, Spoilt m ts ns o := fun m => ⟨_, [], m, touched_self ns m, rfl⟩
+    exact (during_some (W := W) (m := m) fun m _ => answered_some (all_some (fun _ => told_some _) _) fun
       | .error _ => ⟨_, rfl⟩
       | .ok _ => answered_some (told_some _) fun
         | .ok x => answered_some (held_some m ns x.2) fun
           | .ok _ => ⟨_, rfl⟩
-          | .error _ => spoilt
-        | .error _ => spoilt).elim fun o h => ⟨o, .inr h⟩
+          | .error _ => spoilt m
+        | .error _ => spoilt m).elim fun o h => ⟨o, .inr h⟩
   | .start, m => by
     show ∃ o, Started m o
     unfold Started
     split
     · exact ⟨_, rfl⟩
-    · exact ⟨_, 0, rfl⟩
+    · exact ⟨_, m.now, Nat.le_refl _, rfl⟩
   | .rollback, m => by
     show ∃ o, RolledBack m o
     unfold RolledBack
@@ -363,7 +367,7 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     · exact ⟨_, rfl⟩
     · have h : ∀ l : List Var, ∀ x, Undone l x x := fun _ _ => ⟨rfl, rfl, rfl, .inl rfl⟩
       exact ⟨_, _, _, _, _, each_self (h _) _, each_self (fun _ => each_self (h _) _) _, .inl rfl, .inl rfl, rfl⟩
-  | .zone _, m => during_some fun _ => answered_some (told_some _) fun
+  | .zone _, m => during_some fun _ _ => answered_some (told_some _) fun
       | .ok v => (Classical.em (W.isZone v)).elim (fun h => ⟨_, .inl ⟨h, rfl⟩⟩) fun h => ⟨_, .inr ⟨h, rfl⟩⟩
       | .error _ => ⟨_, rfl⟩
 
@@ -403,8 +407,8 @@ theorem Within.refl : Within R R := fun _ _ h => h
 theorem Within.answered {S : Option β → Prop} {Q Q' : β → Outcome → Prop} (h : ∀ b, Within (Q b) (Q' b)) : Within (answered S Q) (answered S Q') :=
   fun o ho => Or.imp_left fun ⟨b, hb, hq⟩ => ⟨b, hb, h b o ho hq⟩
 
-theorem Within.during {m : Memory} {Q Q' : Meaning → Outcome → Prop} (h : ∀ M, Within (Q M) (Q' M)) : Within (W.During m Q) (W.During m Q') :=
-  fun o ho ⟨M, hM, hq⟩ => ⟨M, hM, h M o ho hq⟩
+theorem Within.during {m : Memory} {Q Q' : Memory → Meaning → Outcome → Prop} (h : ∀ m M, Within (Q m M) (Q' m M)) : Within (W.During m Q) (W.During m Q') :=
+  fun o ho ⟨s, M, hs, hM, hq⟩ => ⟨s, M, hs, hM, h _ M o ho hq⟩
 
 theorem Within.bound {u : Ty} {v : Value} {K K' : Value → Outcome → Prop} {m : Memory} (h : ∀ w, Within (K w) (K' w)) : Within (bound u v K m) (bound u v K' m) :=
   fun o ho => Or.imp_left fun ⟨w, hw, hq⟩ => ⟨w, hw, h w o ho hq⟩
@@ -427,10 +431,10 @@ theorem Within.rounds {F F' : List Value → Memory → Outcome → Prop} (h : �
   | [], _ => .refl
   | r :: rs, m => .turn (h r m) (Within.rounds h rs)
 
-theorem Within.choice {m : Memory} {e : Expr} {N N' : Outcome → Prop} (h : Within R R') (h' : Within N N') : Within (W.Choice m e R N) (W.Choice m e R' N') :=
-  .during fun _ => .answered fun
-    | some true => h
-    | some false => h'
+theorem Within.choice {m : Memory} {e : Expr} {Y Y' N N' : Memory → Outcome → Prop} (h : ∀ m, Within (Y m) (Y' m)) (h' : ∀ m, Within (N m) (N' m)) : Within (W.Choice m e Y N) (W.Choice m e Y' N') :=
+  .during fun m _ => .answered fun
+    | some true => h m
+    | some false => h' m
     | none => .refl
 
 theorem Within.returns {m : Memory} {l : List (String × String)} (h : Within R R') : Within (W.Returns m l R) (W.Returns m l R') := by
@@ -447,17 +451,17 @@ theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m,
   | .skip, _ | .function .., _ | .raise _, _ | .leave, _ | .next, _ | .return, _ | .procedure .., _ | .commit, _ | .tables _, _ | .declare .., _ | .set .., _
   | .fields .., _ | .outside .., _ | .start, _ | .rollback, _ | .zone _, _ => .refl
   | .seq p q, m => .andThen (step_within hb p m) (step_within hb q)
-  | .ifs _ p q, m => .choice (step_within hb p m) (step_within hb q m)
-  | .hold _ _ p, m => .during fun _ => .answered fun
+  | .ifs _ p q, m => .choice (step_within hb p) (step_within hb q)
+  | .hold _ _ p, m => .during fun _ _ => .answered fun
       | .ok _ => .bound fun _ => .after (step_within hb p _)
       | .error _ => .refl
   | .block p, m => .after (step_within hb p m)
   | .guarded p h, m => .after (.caught (.after (step_within hb p m)) (step_within hb h))
-  | .whilst _ p, m => .choice (.turn (.after (step_within hb p m)) (hb _)) .refl
-  | .repeats p c, m => fun o ho => Or.imp (Within.turn (.after (step_within hb p m)) (fun t => .choice .refl (hb _ t)) o ho)
+  | .whilst _ p, m => .choice (fun m => .turn (.after (step_within hb p m)) (hb _)) fun _ => .refl
+  | .repeats p c, m => fun o ho => Or.imp (Within.turn (.after (step_within hb p m)) (fun t => .choice (fun _ => .refl) (hb _)) o ho)
       fun ⟨t, h1, h2⟩ => ⟨t, Within.after (step_within hb p m) _ nofun h1, hb _ t o ho h2⟩
   | .loop p, m => .turn (.after (step_within hb p m)) (hb _)
-  | .each _ _ p, m => fun o ho => Or.imp_right (Within.during (fun _ => .answered fun
+  | .each _ _ p, m => fun o ho => Or.imp_right (Within.during (fun m _ => .answered fun
       | .ok l => .rounds (fun _ _ => .bound fun _ => .after (step_within hb p _)) l m
       | .error _ => .refl) o ho)
   | .call n as, m => fun o ho => Or.imp_right fun ⟨h1, h2⟩ => ⟨h1, by
@@ -466,12 +470,12 @@ theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m,
       · split at h2
         · rename_i p _ hl
           simp only [ite_eq_left hl]
-          refine h2.imp_right (Within.during (fun M => .answered fun r => ?_) o ho)
+          refine h2.imp_right (Within.during (fun _ M => .answered fun r => ?_) o ho)
           cases r with
           | ok vs => exact fun o ho ⟨z, h3, h4⟩ => ⟨z, h3, Within.returns (hb _ _) o ho h4⟩
           | error e => exact .refl
         · rename_i hl; simp only [ite_eq_right hl]; exact h2⟩
-  | .execute e ns us, m => fun o ho => Or.imp_right (Or.imp_right (Within.during (fun _ => .answered fun r => by
+  | .execute e ns us, m => fun o ho => Or.imp_right (Or.imp_right (Within.during (fun _ _ => .answered fun r => by
       match r with
       | .error _ => exact .refl
       | .ok (none, _) => exact .refl
@@ -520,7 +524,7 @@ theorem ended_answered {S : Option β → Prop} {Q : β → Outcome → Prop} (h
   · exact h b hq
   · cases e
 
-theorem ended_during {m : Memory} {Q : Meaning → Outcome → Prop} (h : ∀ M, Ended (Q M)) : Ended (W.During m Q) := fun ⟨M, _, hq⟩ => h M hq
+theorem ended_during {m : Memory} {Q : Memory → Meaning → Outcome → Prop} (h : ∀ m M, Ended (Q m M)) : Ended (W.During m Q) := fun ⟨_, M, _, _, hq⟩ => h _ M hq
 
 theorem ended_bound {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : Memory} (h : ∀ w, Ended (K w)) : Ended (bound u v K m) := by
   rintro (⟨w, _, hq⟩ | ⟨_, _, e⟩)
@@ -567,28 +571,29 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
   | .tables _, _, _ => by
     rintro (⟨_, _, e⟩ | ⟨_, h⟩)
     · cases e
-    · exact ended_during (fun _ => ended_answered fun r h => by cases r <;> cases h) h
+    · exact ended_during (fun _ _ => ended_answered fun r h => by cases r <;> cases h) h
   | .declare .., _, m => by
     simp only [Ended, Code.Step]
     split
     · nofun
     split
     · nofun
-    · exact ended_answered fun r h => by cases r <;> cases h
+    · rintro ⟨_, _, _, _, h⟩
+      exact ended_answered (fun r h => by cases r <;> cases h) h
   | .set .., _, m => by
     simp only [Ended, Code.Step]
     split
     · nofun
-    · exact ended_during fun _ => ended_answered fun _ => ended_assigned _
+    · exact ended_during fun _ _ => ended_answered fun _ => ended_assigned _
   | .fields .., _, m => by
     simp only [Ended, Code.Step]
     split
-    · exact ended_during fun _ => ended_answered ended_assigned
+    · exact ended_during fun _ _ => ended_answered ended_assigned
     · nofun
   | .outside .., _, _ => by
     rintro (⟨_, e⟩ | h)
     · cases e
-    · exact ended_during (fun _ => ended_answered fun
+    · exact ended_during (fun _ _ => ended_answered fun
         | .error _ => nofun
         | .ok _ => ended_answered fun
           | .ok _ => ended_answered fun
@@ -600,14 +605,14 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     unfold Started
     split
     · nofun
-    · rintro ⟨_, e⟩; cases e
+    · rintro ⟨_, _, e⟩; cases e
   | .rollback, _, m => by
     show ¬ RolledBack m .going
     unfold RolledBack
     split
     · nofun
     · rintro ⟨_, _, _, _, _, _, _, _, e⟩; cases e
-  | .zone _, _, _ => ended_during fun _ => ended_answered fun
+  | .zone _, _, _ => ended_during fun _ _ => ended_answered fun
       | .ok _ => by rintro (⟨_, e⟩ | ⟨_, e⟩) <;> cases e
       | .error _ => nofun
   | .seq p q, h, m => by
@@ -617,11 +622,13 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     · exact step_ended p h.1 m h1
   | .ifs _ p q, h, m => by
     simp only [Code.straight, Bool.and_eq_true] at h
-    exact ended_during fun _ => ended_answered fun
-      | some true => step_ended p h.1 m
-      | some false => step_ended q h.2 m
-      | none => nofun
-  | .hold _ _ p, h, m => ended_during fun _ => ended_answered fun
+    show Ended (W.Choice m _ (Code.Step W below p) (Code.Step W below q))
+    refine ended_during fun m _ => ended_answered fun b => ?_
+    match b with
+    | some true => exact step_ended p h.1 m
+    | some false => exact step_ended q h.2 m
+    | none => nofun
+  | .hold _ _ p, h, m => ended_during fun _ _ => ended_answered fun
       | .ok _ => ended_bound fun _ => ended_after (step_ended p h _)
       | .error _ => nofun
   | .block p, h, m => ended_after (step_ended p h m)
@@ -634,7 +641,7 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
   | .each _ _ p, h, m => by
     rintro (⟨_, e⟩ | h1)
     · cases e
-    · refine ended_during (fun _ => ended_answered fun r => ?_) h1
+    · refine ended_during (fun m _ => ended_answered fun r => ?_) h1
       cases r with
       | ok l => exact ended_rounds (fun _ _ => ended_bound fun _ => ended_after (step_ended p h _)) l m
       | error _ => nofun

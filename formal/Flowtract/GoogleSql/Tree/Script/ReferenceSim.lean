@@ -4,7 +4,8 @@ import Flowtract.GoogleSql.Tree.Script.Followed
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceSim — what a written script does, the statements read for it do
 
-`Sim L L' X p f`: whatever the written script `p` (`Code.Run`) can do, the read script `f` (`Control.Flow.Ends`) can do, or `f` can fail. "Or can fail" is enough for a
+`Sim L L' X p f`: whatever the written script `p` (`Code.Run`) can do, the read script `f` (`Walk.Ends`: `Control.Flow.Ends`
+with a time that goes on) can do, or `f` can fail. "Or can fail" is enough for a
 verification, which is established only with the proof that nothing fails, and it is needed: a variable of Flowtract holds no array with a NULL element, one of BigQuery may.
 
 * `Sim.skip`, `.seq`, `.raise`, `.ifs`, `.block`, `.guarded` — the relation is put together from its parts. The leaves are open, so the forms that are rewritten (CALL, FOR, EXECUTE
@@ -15,13 +16,11 @@ verification, which is established only with the proof that nothing fails, and i
   the documentation says that it is coerced, and only where no value of the expression becomes another one in the variable (`Settled`: no NULL array, which BigQuery may keep or turn into an empty one).
 * `straight_sim` — a script of these forms that was read in its own shape. What `Matched` asks besides: one variable for each DECLARE and SET, with a type whose values are stored as they are (`Ty.steady`);
   read assignments that satisfy `Takes`; handlers that never end normally; no default time zone, no variable, function or procedure from outside at the start (`Like.start`).
-* `does_total`, `does_no_variable` — **the premise of `written_permits` on what the statements do (`Parts.Does`) can be met only where every read statement and condition has an outcome in every
-  state.** No statement or condition that needs the value of a variable, or a table the script makes, has one in a state without it. So for nearly every script no `Control.World` satisfies the
-  premise, and `written_permits` says nothing; `does_no_variable` shows it for a condition that is a variable.
-* `readsAny`, `ends_choice`, `straight_choice` — **the time.** The read statement of a place runs under any meaning the place may have (`Can`), and a run is a run under one choice of a meaning for every place. So a
+* `readsAny`, `ends_choice`, `straight_choice` — **the time.** The read statement of a place starts at a time not before the last one and runs under any meaning the place may have at that time (`Can`), and a run is a run
+  under one choice of a time and a meaning for every place (`Chosen`). So a
   statement that asks for the current time is covered, with the meanings of all times as those its place may have (`timely_all`). For one that does not, one meaning is enough (`World.Timeless.timely`; `Script.ReferenceTime`
-  derives that from the functions it calls). How the times of two places belong together is not kept: the choices are more than the runs of one clock.
-* `sim_permits` — from the written script to the list of statements, where that premise can be met (`Total`).
+  derives that from the functions it calls). The times do not go back along the places: this is `Core.MomentsFit.ordered`, for the statements of the script.
+* `sim_permits` — from the written script to the list of statements without branches (`written_permits`).
 
 **What is assumed.** No view that the script
 reads depends on a table that it writes (`World.Still`, and `Code.Uses` for the names): BigQuery evaluates a view when it is read, so of a script that writes a table and then reads an older view of it nothing is
@@ -34,9 +33,88 @@ A run of the written script whose outcome is `unknown` is not spoken of: that it
 namespace Flowtract.GoogleSql.Tree.Reference
 
 open Core (Value Err Each)
-open Control (Flow Out ends_append fail_of_fails)
+open Control (Flow Out)
 
-variable {W : World} {α σ : Type} {L L' L'' : Memory → σ → Prop} {X : Control.World α σ}
+variable {W : World} {α σ : Type}
+
+/-! ## Read statements that take their time -/
+
+/-- `Control.World` with one difference: a condition, too, leaves a state behind. It is needed for the time: a branch does not start before its condition.
+
+意味: 読んだ文と条件のすること。`test` は、条件の値と、条件を計算した後の状態。 -/
+structure Walk (α σ : Type) where
+  step : α → σ → Out σ → Prop
+  test : α → σ → Option Bool → σ → Prop
+
+/-- 意味: 条件 `c` が TRUE なら `Y` の結果、FALSE か NULL なら `N` の結果、エラーなら失敗。どれも、条件を計算した後の状態から。 -/
+def Walk.choice (X : Walk α σ) (c : α) (Y N : σ → Out σ → Prop) (s : σ) (o : Out σ) : Prop :=
+  (∃ t, X.test c s none t ∧ o = .fail t) ∨ (∃ t, X.test c s (some true) t ∧ Y t o) ∨ (∃ t, X.test c s (some false) t ∧ N t o)
+
+/-- 意味: 読んだスクリプトを状態 `s` から実行した結果が、`o` でありうること。`Control.Flow.Ends` と同じ形である。 -/
+def Walk.Ends (X : Walk α σ) : Flow α → σ → Out σ → Prop
+  | .done, s => fun o => o = .on s
+  | .stmt a r, s => Control.andThen (X.step a s) (X.Ends r)
+  | .raise _ _, s => fun o => o = .fail s
+  | .ifs c _ _ yes no r, s => Control.andThen (X.choice c (X.Ends yes) (X.Ends no) s) (X.Ends r)
+  | .guarded b _ h r, s => Control.andThen (Control.caught (X.Ends b s) (X.Ends h)) (X.Ends r)
+
+theorem andThen_assoc {A : Out σ → Prop} {B C : σ → Out σ → Prop} {o : Out σ} :
+    Control.andThen A (fun t => Control.andThen (B t) C) o ↔ Control.andThen (Control.andThen A B) C o := by
+  constructor
+  · rintro (⟨t, rfl, h⟩ | ⟨t, h, ⟨u, rfl, h1⟩ | ⟨u, h1, h2⟩⟩)
+    · exact .inl ⟨t, rfl, .inl ⟨t, rfl, h⟩⟩
+    · exact .inl ⟨u, rfl, .inr ⟨t, h, h1⟩⟩
+    · exact .inr ⟨u, .inr ⟨t, h, h1⟩, h2⟩
+  · rintro (⟨t, rfl, ⟨_, e, h⟩ | ⟨u, h, h1⟩⟩ | ⟨t, ⟨_, e, _⟩ | ⟨u, h, h1⟩, h2⟩)
+    · cases e; exact .inl ⟨_, rfl, h⟩
+    · exact .inr ⟨u, h, .inl ⟨t, rfl, h1⟩⟩
+    · cases e
+    · exact .inr ⟨u, h, .inr ⟨t, h1, h2⟩⟩
+
+theorem Walk.ends_append {X : Walk α σ} {g : Flow α} : ∀ {f : Flow α} {s : σ} {o : Out σ}, X.Ends (f.append g) s o ↔ Control.andThen (X.Ends f s) (X.Ends g) o
+  | .done, s, o => by
+    constructor
+    · exact fun h => .inr ⟨s, rfl, h⟩
+    · rintro (⟨_, _, e⟩ | ⟨t, e, h⟩) <;> cases e
+      exact h
+  | .raise _ _, s, o => by
+    constructor
+    · exact fun h => .inl ⟨s, h, rfl⟩
+    · rintro (⟨_, rfl, e⟩ | ⟨t, e, _⟩) <;> cases e
+      rfl
+  | .stmt _ r, s, o | .ifs _ _ _ _ _ r, s, o | .guarded _ _ _ r, s, o => by
+    have e : X.Ends (r.append g) = fun t => Control.andThen (X.Ends r t) (X.Ends g) := funext fun t => funext fun o => propext Walk.ends_append
+    simp only [Flow.append, Walk.Ends, e]
+    exact andThen_assoc
+
+theorem Walk.fails_never_on (X : Walk α σ) : ∀ (p : Flow α), p.fails = true → ∀ s t, ¬ X.Ends p s (.on t)
+  | .done, h, _, _ => by cases h
+  | .stmt _ r, h, _, _ => by
+    rintro (⟨_, e, _⟩ | ⟨_, _, h2⟩)
+    · cases e
+    · exact X.fails_never_on r h _ _ h2
+  | .raise _ _, _, _, _ => nofun
+  | .ifs _ _ _ yes no r, h, _, _ => by
+    simp only [Flow.fails, Bool.or_eq_true, Bool.and_eq_true] at h
+    rintro (⟨_, e, _⟩ | ⟨_, h1, h2⟩)
+    · cases e
+    · rcases h with ⟨hy, hn⟩ | hr
+      · rcases h1 with ⟨_, _, e⟩ | ⟨_, _, h1⟩ | ⟨_, _, h1⟩
+        · cases e
+        · exact X.fails_never_on yes hy _ _ h1
+        · exact X.fails_never_on no hn _ _ h1
+      · exact X.fails_never_on r hr _ _ h2
+  | .guarded b _ hd r, h, _, _ => by
+    simp only [Flow.fails, Bool.or_eq_true, Bool.and_eq_true] at h
+    rintro (⟨_, e, _⟩ | ⟨_, h1, h2⟩)
+    · cases e
+    · rcases h with ⟨hb, hh⟩ | hr
+      · rcases h1 with ⟨_, h1, _⟩ | ⟨_, _, h1⟩
+        · exact X.fails_never_on b hb _ _ h1
+        · exact X.fails_never_on hd hh _ _ h1
+      · exact X.fails_never_on r hr _ _ h2
+
+variable {L L' L'' : Memory → σ → Prop} {X : Walk α σ}
 
 /-! ## The relation and its composition -/
 
@@ -44,17 +122,17 @@ variable {W : World} {α σ : Type} {L L' L'' : Memory → σ → Prop} {X : Con
 
 意味: `L` で対応する状態から始めたとき、書かれたスクリプト `p` が普通に終わるなら、読んだスクリプト `f` も、`L'` で対応する状態で普通に終わりうるか、失敗しうること。`p` が失敗するなら、
 `f` も失敗しうること。 -/
-def Sim (W : World) (L L' : Memory → σ → Prop) (X : Control.World α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
-  (∀ t, p.Run W n m (.on t) → (∃ u, f.Ends X s (.on u) ∧ L' t u) ∨ ∃ u, f.Ends X s (.fail u)) ∧ ∀ t, p.Run W n m (.failed t) → ∃ u, f.Ends X s (.fail u)
+def Sim (W : World) (L L' : Memory → σ → Prop) (X : Walk α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
+  (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ t, p.Run W n m (.failed t) → ∃ u, X.Ends f s (.fail u)
 
 /-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。 -/
 def Code.Fails (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
 
-/-- 意味: 読んだ条件 `c` が、対応する状態で、書かれた条件 `e` の値を許すか、失敗しうること。 -/
-def SimTest (W : World) (L : Memory → σ → Prop) (X : Control.World α σ) (e : Expr) (c : α) : Prop :=
-  ∀ m s, L m s → ∀ M, W.At m M → ∀ b, W.Test M m e (some b) → X.test c s b ∨ X.test c s none
+/-- 意味: 読んだ条件 `c` が、対応する状態で、書かれた条件 `e` の、どの時刻の値も許して、その時刻の状態に対応する状態になるか、失敗しうること。 -/
+def SimTest (W : World) (L : Memory → σ → Prop) (X : Walk α σ) (e : Expr) (c : α) : Prop :=
+  ∀ m s, L m s → ∀ k M, m.now ≤ k → W.At (m.at k) M → ∀ b, W.Test M (m.at k) e (some b) → ∃ t, L (m.at k) t ∧ (X.test c s b t ∨ X.test c s none t)
 
-theorem ends_one {a : α} {s : σ} {o : Out σ} : (Flow.stmt a .done).Ends X s o ↔ X.step a s o := by
+theorem ends_one {a : α} {s : σ} {o : Out σ} : X.Ends (Flow.stmt a .done) s o ↔ X.step a s o := by
   constructor
   · rintro (⟨t, rfl, h⟩ | ⟨t, h, rfl⟩) <;> exact h
   · intro h
@@ -76,21 +154,21 @@ theorem Sim.skip : Sim W L L X .skip .done := by
 * `g` — 読んだ後の部分 -/
 theorem Sim.seq {p q : Code} {f g : Flow α} (hp : Sim W L L' X p f) (hq : Sim W L' L'' X q g) : Sim W L L'' X (.seq p q) (f.append g) := by
   intro n m s h
-  have stop : (∃ u, f.Ends X s (.fail u)) → ∃ u, (f.append g).Ends X s (.fail u) := fun ⟨u, hu⟩ => ⟨u, ends_append.2 (.inl ⟨u, rfl, hu⟩)⟩
+  have stop : (∃ u, X.Ends f s (.fail u)) → ∃ u, X.Ends (f.append g) s (.fail u) := fun ⟨u, hu⟩ => ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, hu⟩)⟩
   constructor
   · intro t ht
     rcases run_seq.1 ht with ⟨v, h1, h2⟩ | ⟨_, h2⟩
     · rcases (hp n m s h).1 v h1 with ⟨u, h3, h4⟩ | h3
       · rcases (hq n v u h4).1 t h2 with ⟨w, h5, h6⟩ | ⟨w, h5⟩
-        · exact .inl ⟨w, ends_append.2 (.inr ⟨u, h3, h5⟩), h6⟩
-        · exact .inr ⟨w, ends_append.2 (.inr ⟨u, h3, h5⟩)⟩
+        · exact .inl ⟨w, Walk.ends_append.2 (.inr ⟨u, h3, h5⟩), h6⟩
+        · exact .inr ⟨w, Walk.ends_append.2 (.inr ⟨u, h3, h5⟩)⟩
       · exact .inr (stop h3)
     · exact h2.elim
   · intro t ht
     rcases run_seq.1 ht with ⟨v, h1, h2⟩ | ⟨h1, _⟩
     · rcases (hp n m s h).1 v h1 with ⟨u, h3, h4⟩ | h3
       · obtain ⟨w, h5⟩ := (hq n v u h4).2 t h2
-        exact ⟨w, ends_append.2 (.inr ⟨u, h3, h5⟩)⟩
+        exact ⟨w, Walk.ends_append.2 (.inr ⟨u, h3, h5⟩)⟩
       · exact stop h3
     · exact stop ((hp n m s h).2 t h1)
 
@@ -119,27 +197,27 @@ theorem on_pure {R : Out σ → Prop} {o : Out σ} : Control.andThen R (fun t o 
 theorem Sim.ifs {e : Expr} {p q : Code} {c a b : α} {f g : Flow α} (hc : SimTest W L X e c) (hp : Sim W L L' X p f) (hq : Sim W L L' X q g) :
     Sim W L L' X (.ifs e p q) (.ifs c a b f g .done) := by
   intro n m s h
-  have key : ∀ o, (Code.ifs e p q).Run W n m o → W.Choice m e (p.Run W n m) (q.Run W n m) o := by cases n <;> exact fun _ h => h
-  have out : ∀ o, Control.choice X c (f.Ends X s) (g.Ends X s) s o → (Flow.ifs c a b f g .done).Ends X s o := fun o ho => on_pure.2 ho
-  have err : X.test c s none → ∃ u, (Flow.ifs c a b f g .done).Ends X s (.fail u) := fun h => ⟨s, out _ (.inl ⟨h, rfl⟩)⟩
+  have key : ∀ o, (Code.ifs e p q).Run W n m o → W.Choice m e (p.Run W n) (q.Run W n) o := by cases n <;> exact fun _ h => h
+  have out : ∀ o, X.choice c (X.Ends f) (X.Ends g) s o → X.Ends (Flow.ifs c a b f g .done) s o := fun o ho => on_pure.2 ho
+  have err : ∀ {t}, X.test c s none t → ∃ u, X.Ends (Flow.ifs c a b f g .done) s (.fail u) := fun {t} h => ⟨t, out _ (.inl ⟨t, h, rfl⟩)⟩
   constructor
   · intro t ht
-    rcases key _ ht with ⟨M, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩
-    · rcases hc m s h M hM b h1 with h3 | h3
+    rcases key _ ht with ⟨k, M, hk, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩
+    · obtain ⟨v, hv, h3 | h3⟩ := hc m s h k M hk hM b h1
       · match b, h2 with
         | some true, h2 =>
-          exact ((hp n m s h).1 t h2).imp (fun ⟨u, h4, h5⟩ => ⟨u, out _ (.inr (.inl ⟨h3, h4⟩)), h5⟩) fun ⟨u, h4⟩ => ⟨u, out _ (.inr (.inl ⟨h3, h4⟩))⟩
+          exact ((hp n _ v hv).1 t h2).imp (fun ⟨u, h4, h5⟩ => ⟨u, out _ (.inr (.inl ⟨v, h3, h4⟩)), h5⟩) fun ⟨u, h4⟩ => ⟨u, out _ (.inr (.inl ⟨v, h3, h4⟩))⟩
         | some false, h2 =>
-          exact ((hq n m s h).1 t h2).imp (fun ⟨u, h4, h5⟩ => ⟨u, out _ (.inr (.inr ⟨h3, h4⟩)), h5⟩) fun ⟨u, h4⟩ => ⟨u, out _ (.inr (.inr ⟨h3, h4⟩))⟩
+          exact ((hq n _ v hv).1 t h2).imp (fun ⟨u, h4, h5⟩ => ⟨u, out _ (.inr (.inr ⟨v, h3, h4⟩)), h5⟩) fun ⟨u, h4⟩ => ⟨u, out _ (.inr (.inr ⟨v, h3, h4⟩))⟩
         | none, h2 => cases h2
       · exact .inr (err h3)
     · cases h2
   · intro t ht
-    rcases key _ ht with ⟨M, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩
-    · rcases hc m s h M hM b h1 with h3 | h3
+    rcases key _ ht with ⟨k, M, hk, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩
+    · obtain ⟨v, hv, h3 | h3⟩ := hc m s h k M hk hM b h1
       · match b, h2 with
-        | some true, h2 => exact ((hp n m s h).2 t h2).imp fun u h4 => out _ (.inr (.inl ⟨h3, h4⟩))
-        | some false, h2 => exact ((hq n m s h).2 t h2).imp fun u h4 => out _ (.inr (.inr ⟨h3, h4⟩))
+        | some true, h2 => exact ((hp n _ v hv).2 t h2).imp fun u h4 => out _ (.inr (.inl ⟨v, h3, h4⟩))
+        | some false, h2 => exact ((hq n _ v hv).2 t h2).imp fun u h4 => out _ (.inr (.inr ⟨v, h3, h4⟩))
         | none, _ => exact err h3
       · exact err h3
     · cases h2
@@ -174,7 +252,8 @@ theorem Sim.block {p : Code} {f : Flow α} (hl : ∀ m s t u, L m s → L' t u �
     obtain ⟨u, h1⟩ := run_after_failed (key _ ht)
     exact (hp n m s h).2 u h1
 
-/-- **A block with a handler.** The handler has to be one that never ends normally, which is what the reader accepts.
+/-- **A block with a handler.** The handler has to be one that never ends normally, which is what the reader accepts; its statements are not read and fail
+(`unread_fails`).
 
 題名: ハンドラーが普通には終わらないとき、読んだスクリプトは、EXCEPTION のあるブロックのすることを許す
 
@@ -184,13 +263,13 @@ theorem Sim.block {p : Code} {f : Flow α} (hl : ∀ m s t u, L m s → L' t u �
 * `f` — 読んだブロックの中
 * `g` — 読んだハンドラー -/
 theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m s → L' t u → L'' (t.within m.vars.length) u)
-    (hp : Sim W L L' X p f) (hh : h.Fails W) (hg : g.fails = true) :
+    (hp : Sim W L L' X p f) (hh : h.Fails W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
     Sim W L L'' X (.guarded p h) (.guarded f a g .done) := by
   intro n m s hm
   have key : ∀ o, (Code.guarded p h).Run W n m o →
       after (Memory.within m.vars.length) (caught (after (Memory.within m.vars.length) (p.Run W n m)) fun t => h.Run W n t) o := by cases n <;> exact fun _ h => h
-  have fail : (∃ u, f.Ends X s (.fail u)) → ∃ u, (Flow.guarded f a g .done).Ends X s (.fail u) := fun ⟨u, hu⟩ =>
-    (fail_of_fails (W := X) hg u).imp fun v hv => on_pure.2 (.inr ⟨u, hu, hv⟩)
+  have fail : (∃ u, X.Ends f s (.fail u)) → ∃ u, X.Ends (Flow.guarded f a g .done) s (.fail u) := fun ⟨u, hu⟩ =>
+    (hg u).imp fun v hv => on_pure.2 (.inr ⟨u, hu, hv⟩)
   constructor
   · intro t ht
     obtain ⟨x, h1, h2⟩ := key _ ht
@@ -232,8 +311,8 @@ theorem Code.Fails.right {p q : Code} (h : q.Fails W) : (Code.seq p q).Fails W :
 
 theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W) : (Code.ifs e p q).Fails W := by
   intro n m t ht
-  have key : W.Choice m e (p.Run W n m) (q.Run W n m) (.on t) := by cases n <;> exact ht
-  rcases key with ⟨_, _, ⟨b, _, h2⟩ | ⟨_, h2⟩⟩
+  have key : W.Choice m e (p.Run W n) (q.Run W n) (.on t) := by cases n <;> exact ht
+  rcases key with ⟨_, _, _, _, ⟨b, _, h2⟩ | ⟨_, h2⟩⟩
   · match b, h2 with
     | some true, h2 => exact hp _ _ _ h2
     | some false, h2 => exact hq _ _ _ h2
@@ -299,27 +378,24 @@ theorem step_wider (hM : M.Wider M') (h : st.More P E S st') (hP : ∀ M n r, P 
 
 end
 
-/-- **What the read statements do**, as a `Control.World`. Where the meaning gives a read statement no outcome at all it fails here, so that there is always an outcome.
+/-- **What the read statements do**, as a `Control.World`: what their meaning permits and nothing else (`Parts.exactly`). A statement that is not read, because its branch or handler always ends with an
+error and is not written into the list, fails here. `reads_does`: this is a behaviour that `written_permits` accepts, for every script.
 
-意味: 読んだ文と条件のすること。意味がどの結果も許さない所では、失敗とする。 -/
+意味: 読んだ文と条件のすること。読まない文と条件（必ず RAISE に行き着く分岐とハンドラーの中のもの）は、失敗とする。 -/
 def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Control.World α State where
   step a s o := match o with
     | .on t => Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
-    | .fail t => t = s ∧ ((∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)) ∨
-        ¬ ∃ r, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) r)
-  test c s b := (∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨
-    (b = none ∧ ¬ ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r)
-  step_some a s := by
-    by_cases h : ∃ r, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) r
-    · obtain ⟨r, h⟩ := h
-      cases r with
-      | ok t => exact ⟨.on t, h⟩
-      | error e => exact ⟨.fail s, rfl, .inl ⟨e, h⟩⟩
-    · exact ⟨.fail s, rfl, .inr h⟩
-  test_some c s := by
-    by_cases h : ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r
-    · obtain ⟨r, h⟩ := h; exact ⟨_, .inl ⟨r, h, rfl⟩⟩
-    · exact ⟨none, .inr ⟨rfl, h⟩⟩
+    | .fail t => t = s ∧ ((∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)) ∨ ¬ R.read a)
+  test c s b := (∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨ (b = none ∧ ¬ R.read c)
+
+/-- 題名: 読んだ文と条件に許されることをし、読まないものを失敗とする動作は、どのスクリプトでも、読んだとおりの動作として認められる
+
+変数:
+* `R` — 読んだ部分
+* `E` — テーブルが前からあるか
+* `S` — 前の内容 -/
+theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : R.Does E S (reads R E S) :=
+  ⟨fun _ _ _ _ h => h, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
@@ -338,9 +414,10 @@ def World.Timeless {β : Type} (W : World) (F : List (String × FunDef)) (M : Me
 /-- **What is asked of the meanings of a place.** The meaning is chosen after the time: a statement that asks for the current time gets the meaning of the time it runs at. If the time does not matter, one meaning is
 enough (`World.Timeless.timely`); if every meaning of a time may be chosen, nothing at all is asked (`timely_all`).
 
-意味: 既定の時間帯を設定しておらず、作った関数が `F` であるどの状態、どの時刻 `N` にも、`Can` に当たる意味 `M` があって、時刻 `N` で `Q` に許される結果が、どれも `M` の下でも許されること。 -/
-def World.Timely {β : Type} (W : World) (F : List (String × FunDef)) (Can : Meaning → Prop) (Q : Meaning → Memory → β → Prop) : Prop :=
-  ∀ m N, m.zone = none → m.funs = F → W.At m N → ∃ M, Can M ∧ ∀ r, Q N m r → Q M m r
+意味: 既定の時間帯を設定しておらず、作った関数が `F` であるどの状態でも、文が始まる時刻に選べる意味 `M` が `Can` にあって、その時刻に `Q` に許される結果が、どれも `M` の下でも許されること。
+開いているトランザクションは無いとする。 -/
+def World.Timely {β : Type} (W : World) (F : List (String × FunDef)) (Can : Nat → Meaning → Prop) (Q : Meaning → Memory → β → Prop) : Prop :=
+  ∀ m N, m.zone = none → m.saved = none → m.funs = F → W.At m N → ∃ M, Can m.now M ∧ ∀ r, Q N m r → Q M m r
 
 /-- 題名: 結果が時刻によらず、その 1 つの意味を選べるなら、どの時刻の結果にも、選べる意味がある
 
@@ -350,8 +427,8 @@ def World.Timely {β : Type} (W : World) (F : List (String × FunDef)) (Can : Me
 * `M` — 1 つの意味
 * `Can` — 選べる意味
 * `Q` — 文の、許される結果 -/
-theorem World.Timeless.timely {β : Type} {F : List (String × FunDef)} {M : Meaning} {Can : Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : W.Timeless F M Q) (hM : Can M) :
-    W.Timely F Can Q := fun m N hz hf hN => ⟨M, hM, h m N hz hf hN⟩
+theorem World.Timeless.timely {β : Type} {F : List (String × FunDef)} {M : Meaning} {Can : Nat → Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : W.Timeless F M Q) (hM : ∀ k, Can k M) :
+    W.Timely F Can Q := fun m N hz _ hf hN => ⟨M, hM _, h m N hz hf hN⟩
 
 /-- 題名: どの時刻の意味も選べるなら、現在の時刻を使う文にも、どの時刻の結果にも、選べる意味がある
 
@@ -360,24 +437,32 @@ theorem World.Timeless.timely {β : Type} {F : List (String × FunDef)} {M : Mea
 * `F` — 関数の定義
 * `Can` — 選べる意味
 * `Q` — 文の、許される結果 -/
-theorem timely_all {β : Type} {F : List (String × FunDef)} {Can : Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : ∀ t s, Can (W.meaning t s none)) : W.Timely F Can Q := by
-  rintro m N hz _ ⟨t, s, _, rfl⟩
-  exact ⟨_, by rw [hz]; exact h t s, fun _ h => h⟩
+theorem timely_all {β : Type} {F : List (String × FunDef)} {Can : Nat → Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : ∀ k, Can k (W.meaning k k none)) : W.Timely F Can Q := by
+  intro m N hz hs _ hN
+  have e : N = W.meaning m.now m.now none := by rw [← hz]; unfold World.At at hN; rw [hs] at hN; exact hN
+  exact ⟨N, by rw [e]; exact h _, fun _ h => h⟩
 
 /-- 意味: 読んだ部分の、場所ごとの意味を `μ` にしたもの。 -/
 def Parts.under (R : Parts α) (μ : α → Meaning) : Parts α := { R with meaning := μ }
 
-/-- **What the read statements do when each may run at any of its times.** `ends_choice` turns a run into a choice of one meaning for every place.
+/-- 意味: 時刻 `k` の終わり方。 -/
+def _root_.Flowtract.GoogleSql.Tree.Control.Out.at (k : Nat) : Out State → Out (State × Nat)
+  | .on t => .on (t, k)
+  | .fail t => .fail (t, k)
 
-意味: 読んだ文と条件が、`Can` に当たる意味のどれかの下ですること。 -/
-def readsAny {Can : α → Meaning → Prop} (hC : ∀ a, ∃ M, Can a M) (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Control.World α State where
-  step a s o := ∃ M, Can a M ∧ (reads (Parts.under R fun _ => M) E S).step a s o
-  test c s b := ∃ M, Can c M ∧ (reads (Parts.under R fun _ => M) E S).test c s b
-  step_some a s := (hC a).elim fun M h => ((reads (Parts.under R fun _ => M) E S).step_some a s).imp fun _ h1 => ⟨M, h, h1⟩
-  test_some a s := (hC a).elim fun M h => ((reads (Parts.under R fun _ => M) E S).test_some a s).imp fun _ h1 => ⟨M, h, h1⟩
+/-- **What the read statements do when each runs at a time of its own, never before the one before it.** `Can a k`: the meanings the statement at `a` may have when it starts at `k`. `ends_choice` turns a run into a
+choice of one time and one meaning for every place.
 
-theorem ends_any {Can : α → Meaning → Prop} {hC : ∀ a, ∃ M, Can a M} {R : Parts α} {E : String → Option Bool} {S : Meaning → Tables} {a : α} {M : Meaning} (hM : Can a M) {s : State} {o : Out State}
-    (h : (Flow.stmt a .done).Ends (reads (Parts.under R fun _ => M) E S) s o) : (Flow.stmt a .done).Ends (readsAny hC R E S) s o := ends_one.2 ⟨M, hM, ends_one.1 h⟩
+意味: 読んだ文と条件が、前の文より早くない時刻に始まり、その時刻に `Can` に当たる意味のどれかの下ですること。状態は、テーブルと、最後の文の時刻。 -/
+def readsAny (Can : α → Nat → Meaning → Prop) (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Walk α (State × Nat) where
+  step a s o := ∃ k M x, s.2 ≤ k ∧ Can a k M ∧ (reads (Parts.under R fun _ => M) E S).step a s.1 x ∧ o = x.at k
+  test c s b t := ∃ k M, s.2 ≤ k ∧ Can c k M ∧ (reads (Parts.under R fun _ => M) E S).test c s.1 b ∧ t = (s.1, k)
+
+theorem ends_stmt {a : α} {W : Control.World α σ} {s : σ} {o : Out σ} : (Flow.stmt a .done).Ends W s o ↔ W.step a s o := on_pure
+
+theorem ends_any {Can : α → Nat → Meaning → Prop} {R : Parts α} {E : String → Option Bool} {S : Meaning → Tables} {a : α} {k : Nat} {M : Meaning} (hM : Can a k M) {s : State × Nat} (hk : s.2 ≤ k)
+    {o : Out State} (h : (Flow.stmt a .done).Ends (reads (Parts.under R fun _ => M) E S) s.1 o) : (readsAny Can R E S).Ends (Flow.stmt a .done) s (o.at k) :=
+  ends_one.2 ⟨k, M, o, hk, hM, ends_stmt.1 h, rfl⟩
 
 /-- **The memory of a written script and the state of the read statements.** `S`: what is there before the script; `P`: the names of the tables of variables; `V`: the variables that are visible, the
 newest first.
@@ -393,6 +478,12 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (V : S
   funs : m.funs = F
   saved : m.saved = none
   zone : m.zone = none
+
+theorem Like.at {S : Meaning → Tables} {P : String → Bool} {V : Scope} {F : List (String × FunDef)} {m : Memory} {s : State} (h : Like W S P V F m s) (k : Nat) : Like W S P V F (m.at k) s :=
+  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.saved, h.zone⟩
+
+/-- 意味: `Like` のように対応し、最後の文の時刻も同じであること。 -/
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (V : Scope) (F : List (String × FunDef)) (m : Memory) (s : State × Nat) : Prop := Like W S P V F m s.1 ∧ s.2 = m.now
 
 /-- 意味: 読んだ文から、見える変数 `V` が同じ型で見え、関数が `F` であること。 -/
 def VarTypes.Sees (τ : VarTypes) (V : Scope) (F : List (String × FunDef)) : Prop := (∀ x ∈ V, τ x.1 = some x.2.1) ∧ τ.defs = F
@@ -455,7 +546,7 @@ theorem Like.eval (h : Like W S P V F m s) (hS : W.Fixed S) (hv : VarTypes.Sees 
   rw [hS] at he
   exact Expr.Ev.wider (h.reading hv M) he (.mk (fun _ => .mk (s.tables (S M)) []) (fun _ _ => h.tables.tables hP M) nofun nofun)
 
-variable {R : Parts α} {Can : α → Meaning → Prop} {hC : ∀ a, ∃ M, Can a M}
+variable {R : Parts α} {Can : α → Nat → Meaning → Prop}
 
 /-- 題名: どの時刻の条件の結果にも、選べる意味があり、前からあるものの内容が変わらないなら、書かれた条件と同じ式を読んだ条件は、書かれた条件の値を許す
 
@@ -469,18 +560,21 @@ variable {R : Parts α} {Can : α → Meaning → Prop} {hC : ∀ a, ∃ M, Can 
 * `Can` — 場所ごとの、選べる意味
 * `c` — 読んだ条件 -/
 theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hW : W.Timely F (Can c) fun N m => W.Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) V F) :
-    SimTest W (Like W S P V F) (readsAny hC R W.there S) (R.cond c) c := by
-  rintro m s h N h1 b ⟨r, h2, h3⟩
-  obtain ⟨M, hM, hW⟩ := hW m N h.zone h.funs h1
+    SimTest W (Level W S P V F) (readsAny Can R W.there S) (R.cond c) c := by
+  rintro m s ⟨h, hn⟩ k N hk h1 b ⟨r, h2, h3⟩
+  have h := h.at k
+  rw [← hn] at hk
+  obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs h1
+  refine ⟨(s.1, k), ⟨h, rfl⟩, ?_⟩
   match r, h2, h3 with
   | some (.ok v), h2, h3 =>
     simp only [metBy] at h3
     split at h3
     · rename_i h4
       cases h3
-      exact .inl ⟨M, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩⟩
+      exact .inl ⟨k, M, hk, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩, rfl⟩
     · cases h3
-  | some (.error x), h2, h3 => cases h3; exact .inl ⟨M, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩⟩
+  | some (.error x), h2, h3 => cases h3; exact .inl ⟨k, M, hk, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
   | none, _, h3 => cases h3
 
 theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State} (h : W.Steps N m [c] st (some r)) :
@@ -506,16 +600,16 @@ theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State
 theorem sim_tables (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {c : Command}
     (hW : W.Timely F (Can a) fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) (hv : VarTypes.Sees (R.vars a) V F)
     (hs : R.stmt a = .other c) (hw : ∀ n ∈ c.writes ++ c.dropped, P n = false) :
-    Sim W (Like W S P V F) (Like W S P V F) (readsAny hC R W.there S) (.tables [c]) (.stmt a .done) := by
-  intro n m s h
-  have key : ∀ o, (Code.tables [c]).Run W n m o → W.During m (fun M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) o := by
+    Sim W (Level W S P V F) (Level W S P V F) (readsAny Can R W.there S) (.tables [c]) (.stmt a .done) := by
+  rintro n m s ⟨h, hn⟩
+  have key : ∀ o, (Code.tables [c]).Run W n m o → W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) o := by
     have hk : ¬ m.saved.isSome = true := by rw [h.saved]; nofun
     cases n <;> exact fun _ ho => ho.elim (fun h => absurd h.1 hk) (·.2)
-  have step : ∀ {N r}, W.At m N → W.Steps N m [c] m.tables (some r) → ∃ M, Can a M ∧ Step.Ev (M.reading m.values) W.there (S M) m.tables c r := fun h1 h2 =>
-    (hW m _ h.zone h.funs h1).imp fun M ⟨hM, h3⟩ => ⟨hM, h3 _ (by have h4 := steps_one h2; rw [hS] at h4; exact h4)⟩
+  have step : ∀ {k N r}, W.At (m.at k) N → W.Steps N (m.at k) [c] m.tables (some r) → ∃ M, Can a k M ∧ Step.Ev (M.reading m.values) W.there (S M) m.tables c r := fun {k _ _} h1 h2 =>
+    (hW (m.at k) _ h.zone h.saved h.funs h1).imp fun M ⟨hM, h3⟩ => ⟨hM, h3 _ (by have h4 := steps_one h2; rw [hS] at h4; exact h4)⟩
   constructor
   · intro t ht
-    rcases key _ ht with ⟨N, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
+    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
     · cases r with
       | error e => cases h3
       | ok u =>
@@ -524,20 +618,20 @@ theorem sim_tables (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
         obtain ⟨l, rfl, h4, h5⟩ := (step_wider (h.reading hv M) h.tables hP M hw).1 u h2
         have hl : ∀ n, P n = true → l.lookup n = none := fun n hn => Classical.byContradiction fun hc => by
           rw [hw n (h5 n hc)] at hn; cases hn
-        refine .inl ⟨l ++ s, ends_any hM (ends_one.2 (show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other h4)),
-          ⟨h.tables.app l, fun n hn => ?_, h.scope, h.names, fun x hx => ?_, h.funs, h.saved, h.zone⟩⟩
+        refine .inl ⟨(l ++ s.1, k), ends_any hM (hn ▸ hk) (o := .on _) (ends_stmt.2 (show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other h4)),
+          ⟨⟨h.tables.app l, fun n hn => ?_, h.scope, h.names, fun x hx => ?_, h.funs, h.saved, h.zone⟩, rfl⟩⟩
         · show (l ++ m.tables).lookup n = none
           rw [lookup_app, hl n hn]; exact h.clean n hn
         · obtain ⟨h6, h8⟩ := h.vars x hx
           exact ⟨h6, by rw [lookup_app, hl _ h6]; exact h8⟩
     · cases h3
   · intro t ht
-    rcases key _ ht with ⟨N, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
+    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
     · cases r with
       | ok u => cases h3
       | error e =>
         obtain ⟨M, hM, h2⟩ := step h1 h2
-        exact ⟨s, ends_any hM (ends_one.2 ⟨rfl, .inl ⟨e, show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other ((step_wider (h.reading hv M) h.tables hP M hw).2 e h2)⟩⟩)⟩
+        exact ⟨(s.1, k), ends_any hM (hn ▸ hk) (o := .fail _) (ends_stmt.2 ⟨rfl, .inl ⟨e, show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other ((step_wider (h.reading hv M) h.tables hP M hw).2 e h2)⟩⟩)⟩
     · cases h3
 
 /-! ### Variables that get a value -/
@@ -822,7 +916,7 @@ theorem sim_giving (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     ∀ x, W.Given (R.meaning a) m c.type l e (some (.error x)) → ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := by
   obtain ⟨u, hu, act, bad⟩ := giving_ok (W := W) (τ := R.vars a) (s := s) (T := S (R.meaning a)) (N := R.meaning a) (n := n) (e := e') (g := g) hq hy
   have fail : ∀ {x}, Original.Step (R.meaning a) (R.vars a) W.there (S (R.meaning a)) s (giving n c e' g) (.error x) →
-      ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := fun h => ⟨s, ends_one.2 ⟨rfl, .inl ⟨_, by rw [hs]; exact h⟩⟩⟩
+      ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := fun h => ⟨s, ends_stmt.2 ⟨rfl, .inl ⟨_, by rw [hs]; exact h⟩⟩⟩
   have refused : Refused ((R.meaning a).reading (s.values (R.vars a))) (s.tables (S (R.meaning a))) c.type e' → ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := by
     rintro (⟨x, h1⟩ | ⟨v, h1, u', h3, h4⟩)
     · exact fail (bad x h1)
@@ -837,7 +931,7 @@ theorem sim_giving (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
       have h3 := act v h3
       split at h3
       · exact .inr (fail h3)
-      · exact .inl (ends_one.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact h3))
+      · exact .inl (ends_stmt.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact h3))
     · exact .inr (refused h2)
   · intro x h1
     rcases takes_ok h hS hv hP ht h1 with ⟨w, h2, _⟩ | h2
@@ -870,12 +964,12 @@ theorem Like.nodup (h : Like W S P V F m s) : (m.vars.map (·.name)).Nodup := by
 * `g` — 1 行だけの走査の、列 -/
 theorem sim_set (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {l : Core.Conv} {e e' : Expr} {g : Head}
     (hW : W.Timely F (Can a) fun N m r => W.Given N m c.type l e (some r)) (hv : VarTypes.Sees (R.vars a) V F)
-    (hs : R.stmt a = giving n c e' g) (hT : ∀ M, Can a M → Takes M c.type l e e') (hn : (n, c.type, l) ∈ V) (hq : c.type.sql?.isSome = true) (hy : Steady c.type) :
-    Sim W (Like W S P V F) (Like W S P V F) (readsAny hC R W.there S) (.set n e) (.stmt a .done) := by
-  intro k m s h
-  have key : ∀ o, (Code.set n e).Run W k m o → match m.var? n with
+    (hs : R.stmt a = giving n c e' g) (hT : ∀ k M, Can a k M → Takes M c.type l e e') (hn : (n, c.type, l) ∈ V) (hq : c.type.sql?.isSome = true) (hy : Steady c.type) :
+    Sim W (Level W S P V F) (Level W S P V F) (readsAny Can R W.there S) (.set n e) (.stmt a .done) := by
+  rintro n' m s ⟨h, hl⟩
+  have key : ∀ o, (Code.set n e).Run W n' m o → match m.var? n with
       | none => o = .failed m
-      | some x => W.During m (fun M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o := by cases k <;> exact fun _ h => h
+      | some x => W.During m (fun m M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o := by cases n' <;> exact fun _ h => h
   -- the variable is visible, with the type of the column
   obtain ⟨y, hy1, hy2⟩ : ∃ y ∈ m.vars, (y.name, y.type, y.limit) = (n, c.type, l) := by rw [← h.scope] at hn; exact List.mem_map.1 hn
   cases hx : m.var? n with
@@ -887,14 +981,14 @@ theorem sim_set (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a 
   simp only [hx, (Prod.mk.inj hxt).1, (Prod.mk.inj hxt).2] at key
   constructor
   · intro t ht
-    rcases key _ ht with ⟨N, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
+    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
     · cases r with
       | error x => obtain ⟨_, _, h3⟩ := h3; cases h3
       | ok v =>
         cases h3
-        obtain ⟨M, hM, hW⟩ := hW m N h.zone h.funs h1
-        refine ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT M hM) hq hy h).1 v (hW _ h2)).imp (fun h5 =>
-          ⟨_, ends_any hM h5, More.over h.tables hPn (h.clean n hPn), h.clean, (assign_scope m.vars).trans h.scope, h.names, fun z hz => ?_, h.funs, h.saved, h.zone⟩) fun ⟨u, h5⟩ => ⟨u, ends_any hM h5⟩
+        obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs h1
+        refine ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT k M hM) hq hy (h.at k)).1 v (hW _ h2)).imp (fun h5 =>
+          ⟨(_, k), ends_any hM (hl ▸ hk) h5, ⟨More.over h.tables hPn (h.clean n hPn), h.clean, (assign_scope m.vars).trans h.scope, h.names, fun z hz => ?_, h.funs, h.saved, h.zone⟩, rfl⟩) fun ⟨u, h5⟩ => ⟨(u, k), ends_any hM (hl ▸ hk) h5⟩
         obtain ⟨z', h6, h7, h8, h9⟩ := assign_mem h.nodup z hz
         have h10 := h.vars z' h6
         refine ⟨by rw [h7]; exact h10.1, ?_⟩
@@ -904,12 +998,12 @@ theorem sim_set (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a 
         · rw [h7, h8, h9, ite_eq_right hk, List.lookup_cons, beq_eq_false_iff_ne.2 hk]; exact h10.2
     · cases h3
   · intro t ht
-    rcases key _ ht with ⟨N, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
+    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
     · cases r with
       | ok v => cases h3
       | error x =>
-        obtain ⟨M, hM, hW⟩ := hW m N h.zone h.funs h1
-        exact ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT M hM) hq hy h).2 x (hW _ h2)).imp fun _ h5 => ends_any hM h5
+        obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs h1
+        exact ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT k M hM) hq hy (h.at k)).2 x (hW _ h2)).elim fun u h5 => ⟨(u, k), ends_any hM (hl ▸ hk) h5⟩
     · cases h3
 
 /-- 意味: DECLARE の値の式。DEFAULT が無ければ、NULL。 -/
@@ -938,44 +1032,48 @@ def startValue (t : Ty) (value : Option Expr) : Expr := value.getD (.lit t .null
 * `g` — 1 行だけの走査の、列 -/
 theorem sim_declare (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {e' : Expr} {g : Head}
     (hW : W.Timely F (Can a) fun N m r => W.Given N m c.type l (startValue c.type value) (some r)) (hv : VarTypes.Sees (R.vars a) V F)
-    (hs : R.stmt a = giving n c e' g) (hT : ∀ M, Can a M → Takes M c.type l (startValue c.type value) e')
+    (hs : R.stmt a = giving n c e' g) (hT : ∀ k M, Can a k M → Takes M c.type l (startValue c.type value) e')
     (hc : type.or (value.map (·.type)) = some c.type) (hn : n ∉ V.map (·.1)) (hPn : P n = true) (hq : c.type.sql?.isSome = true) (hy : Steady c.type) :
-    Sim W (Like W S P V F) (Like W S P ((n, c.type, l) :: V) F) (readsAny hC R W.there S) (.declare [n] type l value) (.stmt a .done) := by
-  intro k m s h
+    Sim W (Level W S P V F) (Level W S P ((n, c.type, l) :: V) F) (readsAny Can R W.there S) (.declare [n] type l value) (.stmt a .done) := by
+  rintro n' m s ⟨h, hl⟩
   have hx : m.var? n = none := List.find?_eq_none.2 fun y hy1 => by
     have : y.name ∈ V.map (·.1) := by rw [← h.scope, List.map_map]; exact List.mem_map_of_mem (f := fun x : Var => x.name) hy1
     simpa using fun e : y.name = n => hn (e ▸ this)
-  have key : ∀ o, o ≠ .unknown → (Code.declare [n] type l value).Run W k m o → answered (W.Declared m [n] type l value) (fun r o => match r with
-        | .ok vs => o = .on (m.declare c.type l ([n].zip vs))
-        | .error _ => o = .failed m) o := by
-    have e : ∀ below o, o ≠ .unknown → (Code.declare [n] type l value).Step W below m o → answered (W.Declared m [n] type l value) (fun r o => match r with
-        | .ok vs => o = .on (m.declare c.type l ([n].zip vs))
-        | .error _ => o = .failed m) o := fun _ o hu ho => by
+  have key : ∀ o, o ≠ .unknown → (Code.declare [n] type l value).Run W n' m o → ∃ k, m.now ≤ k ∧ answered (W.Declared m [n] [k] type l value) (fun r o => match r with
+        | .ok vs => o = .on ((m.at k).declare c.type l ([n].zip vs))
+        | .error _ => o = .failed (m.at k)) o := by
+    have e : ∀ below o, o ≠ .unknown → (Code.declare [n] type l value).Step W below m o → ∃ k, m.now ≤ k ∧ answered (W.Declared m [n] [k] type l value) (fun r o => match r with
+        | .ok vs => o = .on ((m.at k).declare c.type l ([n].zip vs))
+        | .error _ => o = .failed (m.at k)) o := fun _ o hu ho => by
       have hd : ¬ ([n].any (fun n => (m.var? n).isSome) = true ∨ ¬ [n].Nodup) := by simp [hx]
       simp only [Code.Step] at ho
       split at ho
       · exact absurd ho hu
-      refine ho.imp_left fun ⟨r, h1, h2⟩ => ⟨r, h1, ?_⟩
+      obtain ⟨ss, k, hs, hr, ho⟩ := ho
+      match ss, hs with
+      | [k'], _ =>
+      obtain ⟨hr, rfl⟩ := hr
+      refine ⟨_, hr, ho.imp_left fun ⟨r, h1, h2⟩ => ⟨r, h1, ?_⟩⟩
       rw [hc] at h2
       cases r <;> exact h2
-    cases k <;> exact e _
+    cases n' <;> exact e _
   -- what is declared is a value of the read expression
-  have given : ∀ r, W.Declared m [n] type l value (some r) → ∃ M, Can a M ∧ ((∃ v, r = .ok [v] ∧ W.Given M m c.type l (startValue c.type value) (some (.ok v))) ∨
-      ∃ x, r = .error x ∧ W.Given M m c.type l (startValue c.type value) (some (.error x))) := by
-    intro r ⟨xs, h1, h2⟩
+  have given : ∀ k r, W.Declared m [n] [k] type l value (some r) → ∃ M, Can a k M ∧ ((∃ v, r = .ok [v] ∧ W.Given M (m.at k) c.type l (startValue c.type value) (some (.ok v))) ∨
+      ∃ x, r = .error x ∧ W.Given M (m.at k) c.type l (startValue c.type value) (some (.error x))) := by
+    intro k r ⟨xs, h1, h2⟩
     match xs, h1 with
     | [x], ⟨h1, _⟩ =>
-    obtain ⟨N, hN, h3⟩ : ∃ N, W.At m N ∧ W.Given N m c.type l (startValue c.type value) x := by
+    obtain ⟨N, hN, h3⟩ : ∃ N, W.At (m.at k) N ∧ W.Given N (m.at k) c.type l (startValue c.type value) x := by
       cases value with
       | none =>
         obtain ⟨z, h4, rfl⟩ := h1
         have hty : type.getD default = c.type := by cases type <;> simp_all
         rw [hty] at h4
-        exact (at_some W m).imp fun N hN => ⟨hN, some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
+        exact (at_some W (m.at k)).imp fun N hN => ⟨hN, some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
       | some e =>
         have hty : type.getD e.type = c.type := by cases type <;> simpa using hc
         rw [← hty]; exact h1
-    obtain ⟨M, hM, hW⟩ := hW m N h.zone h.funs hN
+    obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
     rcases h2 with ⟨vs, h4, h5⟩ | ⟨e, h4, h5⟩ | ⟨_, h5⟩
     · cases h5
@@ -985,10 +1083,10 @@ theorem sim_declare (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
     · cases h5
   constructor
   · intro t ht
-    rcases key (.on t) nofun ht with ⟨r, h1, h2⟩ | ⟨_, h2⟩
-    · rcases given r h1 with ⟨M, hM, ⟨v, rfl, h3⟩ | ⟨x, rfl, _⟩⟩
+    rcases key (.on t) nofun ht with ⟨k, hk, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
+    · rcases given k r h1 with ⟨M, hM, ⟨v, rfl, h3⟩ | ⟨x, rfl, _⟩⟩
       · cases h2
-        refine ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT M hM) hq hy h).1 v h3).imp (fun h5 => ⟨_, ends_any hM h5, More.over h.tables hPn (h.clean n hPn), h.clean, ?_, List.nodup_cons.2 ⟨hn, h.names⟩, fun z hz => ?_, h.funs, h.saved, h.zone⟩) fun ⟨u, h5⟩ => ⟨u, ends_any hM h5⟩
+        refine ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT k M hM) hq hy (h.at k)).1 v h3).imp (fun h5 => ⟨(_, k), ends_any hM (hl ▸ hk) h5, ⟨More.over h.tables hPn (h.clean n hPn), h.clean, ?_, List.nodup_cons.2 ⟨hn, h.names⟩, fun z hz => ?_, h.funs, h.saved, h.zone⟩, rfl⟩) fun ⟨u, h5⟩ => ⟨(u, k), ends_any hM (hl ▸ hk) h5⟩
         · show (n, c.type, l) :: m.vars.map (fun x => (x.name, x.type, x.limit)) = _
           rw [h.scope]
         · rcases List.mem_cons.1 (show z ∈ ({ name := n, type := c.type, limit := l, value := v } : Var) :: m.vars from hz) with rfl | hz
@@ -1000,51 +1098,13 @@ theorem sim_declare (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
       · cases h2
     · cases h2
   · intro t ht
-    rcases key (.failed t) nofun ht with ⟨r, h1, h2⟩ | ⟨_, h2⟩
-    · rcases given r h1 with ⟨M, hM, ⟨v, rfl, _⟩ | ⟨x, rfl, h3⟩⟩
+    rcases key (.failed t) nofun ht with ⟨k, hk, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
+    · rcases given k r h1 with ⟨M, hM, ⟨v, rfl, _⟩ | ⟨x, rfl, h3⟩⟩
       · cases h2
-      · exact ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT M hM) hq hy h).2 x h3).imp fun _ h5 => ends_any hM h5
+      · exact ((sim_giving (R := Parts.under R fun _ => M) hS hP hv hs (hT k M hM) hq hy (h.at k)).2 x h3).elim fun u h5 => ⟨(u, k), ends_any hM (hl ▸ hk) h5⟩
     · cases h2
 
 /-! ## Straight scripts -/
-
-/-- **A straight script and what was read for it.** `V`: the variables that are visible before it and behind it.
-
-意味: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラーからなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
-場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`V` は、前に見える変数と、後に見える変数。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
-inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F : List (String × FunDef)) (Can : α → Meaning → Prop) (R : Parts α) : Scope → Code → Flow α → Scope → Prop
-  | skip {V : Scope} : Matched W S P F Can R V .skip .done V
-  | seq {V V1 V2 : Scope} {p q : Code} {f g : Flow α} : Matched W S P F Can R V p f V1 → Matched W S P F Can R V1 q g V2 → Matched W S P F Can R V (.seq p q) (f.append g) V2
-  | raise {V V' : Scope} {x : Option Expr} {a : α} : Matched W S P F Can R V (.raise x) (.raise a .done) V'
-  | ifs {V V' : Scope} {p q : Code} {f g : Flow α} {c a b : α} : W.Timely F (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) V F →
-      Matched W S P F Can R V p f V' → Matched W S P F Can R V q g V' → Matched W S P F Can R V (.ifs (R.cond c) p q) (.ifs c a b f g .done) V'
-  | block {V N : Scope} {p : Code} {f : Flow α} : Matched W S P F Can R V p f (N ++ V) → Matched W S P F Can R V (.block p) f V
-  | guarded {V N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P F Can R V p f (N ++ V) → h.Fails W → g.fails = true → Matched W S P F Can R V (.guarded p h) (.guarded f a g .done) V
-  | tables {V : Scope} {a : α} {c : Command} : W.Timely F (Can a) (fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) → VarTypes.Sees (R.vars a) V F →
-      R.stmt a = .other c → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Matched W S P F Can R V (.tables [c]) (.stmt a .done) V
-  | set {V : Scope} {a : α} {n : String} {e e' : Expr} {c : Col} {l : Core.Conv} {g : Head} : W.Timely F (Can a) (fun N m r => W.Given N m c.type l e (some r)) →
-      VarTypes.Sees (R.vars a) V F → R.stmt a = giving n c e' g → (∀ M, Can a M → Takes M c.type l e e') → (n, c.type, l) ∈ V → c.type.sql?.isSome = true → Ty.steady c.type = true →
-      Matched W S P F Can R V (.set n e) (.stmt a .done) V
-  | declare {V : Scope} {a : α} {n : String} {type : Option Ty} {value : Option Expr} {e' : Expr} {c : Col} {l : Core.Conv} {g : Head} :
-      W.Timely F (Can a) (fun N m r => W.Given N m c.type l (startValue c.type value) (some r)) → VarTypes.Sees (R.vars a) V F → R.stmt a = giving n c e' g →
-      (∀ M, Can a M → Takes M c.type l (startValue c.type value) e') → type.or (value.map (·.type)) = some c.type → n ∉ V.map (·.1) → P n = true → c.type.sql?.isSome = true →
-      Ty.steady c.type = true → Matched W S P F Can R V (.declare [n] type l value) (.stmt a .done) ((n, c.type, l) :: V)
-
-/-- A straight script in a world in which nothing that was there before changes. -/
-theorem fixed_sim (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (h : Matched W S P F Can R V p f V') :
-    Sim W (Like W S P V F) (Like W S P V' F) (readsAny hC R W.there S) p f := by
-  induction h with
-  | skip => exact .skip
-  | seq _ _ h1 h2 => exact h1.seq h2
-  | raise => exact .raise
-  | ifs hW hv _ _ h1 h2 => exact .ifs (test_like hS hP hW hv) h1 h2
-  | block _ h1 => exact .block (fun _ _ _ _ => .leave) h1
-  | guarded _ hh hg h1 => exact .guarded (fun _ _ _ _ => .leave) h1 hh hg
-  | tables hW hv hs hw => exact sim_tables hS hP hW hv hs hw
-  | set hW hv hs ht hn hq hy => exact sim_set hS hP hW hv hs ht hn hq (steady_ok hy)
-  | declare hW hv hs ht hc hn hp hq hy => exact sim_declare hS hP hW hv hs ht hc hn hp hq (steady_ok hy)
-
-/-! ### One meaning for every place -/
 
 /-- 意味: スクリプトの、文と条件の場所。RAISE と、分岐やハンドラーの目印は、入らない。 -/
 def _root_.Flowtract.GoogleSql.Tree.Control.Flow.places : Flow α → List α
@@ -1052,6 +1112,82 @@ def _root_.Flowtract.GoogleSql.Tree.Control.Flow.places : Flow α → List α
   | .stmt a r => a :: r.places
   | .ifs c _ _ yes no r => c :: (yes.places ++ (no.places ++ r.places))
   | .guarded b _ h r => b.places ++ (h.places ++ r.places)
+
+/-- 題名: 読まない文だけからなり、どの道も RAISE に行き着くハンドラーは、どの状態からも失敗して終わりうる
+
+変数:
+* `Can` — 場所ごとの、選べる意味
+* `R` — 読んだ部分
+* `E` — テーブルが前からあるか
+* `S` — 前の内容
+* `g` — 読んだハンドラー -/
+theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ M, Can a k M) {R : Parts α} {E : String → Option Bool} {S : Meaning → Tables} {g : Flow α} (hg : g.fails = true)
+    (hr : ∀ a ∈ g.places, ¬ R.read a) (u : State × Nat) : ∃ v, (readsAny Can R E S).Ends g u (.fail v) := by
+  have go : ∀ (g : Flow α) (u : State × Nat), (∀ a ∈ g.places, ¬ R.read a) → ∃ o, (readsAny Can R E S).Ends g u o := by
+    intro g
+    induction g with
+    | done => exact fun u _ => ⟨_, rfl⟩
+    | raise => exact fun u _ => ⟨_, rfl⟩
+    | stmt a r => exact fun u h => ⟨.fail u, .inl ⟨u, rfl, (hC a u.2).elim fun M hM => ⟨u.2, M, .fail u.1, Nat.le_refl _, hM, ⟨rfl, .inr (h a (by simp [Flow.places]))⟩, rfl⟩⟩⟩
+    | ifs c _ _ _ _ _ => exact fun u h => ⟨.fail u, .inl ⟨u, rfl, .inl ⟨u, (hC c u.2).elim fun M hM => ⟨u.2, M, Nat.le_refl _, hM, .inr ⟨rfl, h c (by simp [Flow.places])⟩, rfl⟩, rfl⟩⟩⟩
+    | guarded b h0 hd r ih1 ih2 ih3 =>
+      intro u h
+      have h1 : ∀ a ∈ b.places, ¬ R.read a := fun a ha => h a (by simp [Flow.places, ha])
+      have h2 : ∀ a ∈ hd.places, ¬ R.read a := fun a ha => h a (by simp [Flow.places, ha])
+      have h3 : ∀ a ∈ r.places, ¬ R.read a := fun a ha => h a (by simp [Flow.places, ha])
+      have next : ∀ o, Control.caught ((readsAny Can R E S).Ends b u) ((readsAny Can R E S).Ends hd) o → ∃ o, (readsAny Can R E S).Ends (Flow.guarded b h0 hd r) u o := by
+        intro o ho
+        cases o with
+        | on t => exact (ih3 t h3).imp fun o h4 => .inr ⟨t, ho, h4⟩
+        | fail t => exact ⟨.fail t, .inl ⟨t, rfl, ho⟩⟩
+      obtain ⟨o, ho⟩ := ih1 u h1
+      cases o with
+      | on t => exact next _ (.inl ⟨t, ho, rfl⟩)
+      | fail t => obtain ⟨o, h4⟩ := ih2 t h2; exact next _ (.inr ⟨t, ho, h4⟩)
+  obtain ⟨o, h⟩ := go g u hr
+  cases o with
+  | on t => exact absurd h (Walk.fails_never_on _ g hg _ _)
+  | fail t => exact ⟨t, h⟩
+
+/-- **A straight script and what was read for it.** `V`: the variables that are visible before it and behind it.
+
+意味: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラーからなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
+場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`V` は、前に見える変数と、後に見える変数。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
+inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F : List (String × FunDef)) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scope → Code → Flow α → Scope → Prop
+  | skip {V : Scope} : Matched W S P F Can R V .skip .done V
+  | seq {V V1 V2 : Scope} {p q : Code} {f g : Flow α} : Matched W S P F Can R V p f V1 → Matched W S P F Can R V1 q g V2 → Matched W S P F Can R V (.seq p q) (f.append g) V2
+  | raise {V V' : Scope} {x : Option Expr} {a : α} : Matched W S P F Can R V (.raise x) (.raise a .done) V'
+  | ifs {V V' : Scope} {p q : Code} {f g : Flow α} {c a b : α} : W.Timely F (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) V F →
+      Matched W S P F Can R V p f V' → Matched W S P F Can R V q g V' → Matched W S P F Can R V (.ifs (R.cond c) p q) (.ifs c a b f g .done) V'
+  | block {V N : Scope} {p : Code} {f : Flow α} : Matched W S P F Can R V p f (N ++ V) → Matched W S P F Can R V (.block p) f V
+  | guarded {V N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P F Can R V p f (N ++ V) → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P F Can R V (.guarded p h) (.guarded f a g .done) V
+  | dead {V V' : Scope} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P F Can R V p f V'
+  | tables {V : Scope} {a : α} {c : Command} : W.Timely F (Can a) (fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) → VarTypes.Sees (R.vars a) V F →
+      R.stmt a = .other c → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Matched W S P F Can R V (.tables [c]) (.stmt a .done) V
+  | set {V : Scope} {a : α} {n : String} {e e' : Expr} {c : Col} {l : Core.Conv} {g : Head} : W.Timely F (Can a) (fun N m r => W.Given N m c.type l e (some r)) →
+      VarTypes.Sees (R.vars a) V F → R.stmt a = giving n c e' g → (∀ k M, Can a k M → Takes M c.type l e e') → (n, c.type, l) ∈ V → c.type.sql?.isSome = true → Ty.steady c.type = true →
+      Matched W S P F Can R V (.set n e) (.stmt a .done) V
+  | declare {V : Scope} {a : α} {n : String} {type : Option Ty} {value : Option Expr} {e' : Expr} {c : Col} {l : Core.Conv} {g : Head} :
+      W.Timely F (Can a) (fun N m r => W.Given N m c.type l (startValue c.type value) (some r)) → VarTypes.Sees (R.vars a) V F → R.stmt a = giving n c e' g →
+      (∀ k M, Can a k M → Takes M c.type l (startValue c.type value) e') → type.or (value.map (·.type)) = some c.type → n ∉ V.map (·.1) → P n = true → c.type.sql?.isSome = true →
+      Ty.steady c.type = true → Matched W S P F Can R V (.declare [n] type l value) (.stmt a .done) ((n, c.type, l) :: V)
+
+/-- A straight script in a world in which nothing that was there before changes. -/
+theorem fixed_sim (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (h : Matched W S P F Can R V p f V') :
+    Sim W (Level W S P V F) (Level W S P V' F) (readsAny Can R W.there S) p f := by
+  induction h with
+  | skip => exact .skip
+  | seq _ _ h1 h2 => exact h1.seq h2
+  | raise => exact .raise
+  | ifs hW hv _ _ h1 h2 => exact .ifs (test_like hS hP hW hv) h1 h2
+  | block _ h1 => exact .block (fun _ _ _ _ h h' => ⟨h.1.leave h'.1, h'.2⟩) h1
+  | guarded _ hh hg hr h1 => exact .guarded (fun _ _ _ _ h h' => ⟨h.1.leave h'.1, h'.2⟩) h1 hh (unread_fails hC hg hr)
+  | dead hp hf hr => exact fun _ _ s _ => ⟨fun _ ht => absurd ht (hp _ _ _), fun _ _ => unread_fails hC hf hr s⟩
+  | tables hW hv hs hw => exact sim_tables hS hP hW hv hs hw
+  | set hW hv hs ht hn hq hy => exact sim_set hS hP hW hv hs ht hn hq (steady_ok hy)
+  | declare hW hv hs ht hc hn hp hq hy => exact sim_declare hS hP hW hv hs ht hc hn hp hq (steady_ok hy)
+
+/-! ### One meaning for every place -/
 
 theorem ends_congr {E : String → Option Bool} {μ ν : α → Meaning} : ∀ (f : Flow α), (∀ a ∈ f.places, μ a = ν a) → ∀ {s : State} {o : Out State},
     f.Ends (reads (Parts.under R μ) E S) s o → f.Ends (reads (Parts.under R ν) E S) s o
@@ -1075,94 +1211,165 @@ theorem ends_congr {E : String → Option Bool} {μ ν : α → Meaning} : ∀ (
         fun ⟨t, h2, h3⟩ => ⟨t, ends_congr b (fun a h => he a (by simp [Flow.places, h])) h2, ends_congr g (fun a h => he a (by simp [Flow.places, h])) h3⟩
     exact h.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1, go h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, go h1, ends_congr r (fun a h => he a (by simp [Flow.places, h])) h2⟩
 
+/-- 意味: 場所ごとに、選べる時刻と意味を 1 つずつ選んだもの `κ` で、`l` の場所の時刻が `n` から `k` まで後戻りせず、`Q` であるものがあること。 -/
+def Got (Can : α → Nat → Meaning → Prop) (n : Nat) (l : List α) (k : Nat) (Q : (α → Nat × Meaning) → Prop) : Prop :=
+  ∃ κ : α → Nat × Meaning, (∀ a, Can a (κ a).1 (κ a).2) ∧ Rises n (l.map fun a => (κ a).1) k ∧ Q κ
+
+/-- 意味: `Q` が、`l` の場所での選び方だけによること。 -/
+def Rests (l : List α) (Q : (α → Nat × Meaning) → Prop) : Prop := ∀ κ κ', (∀ a ∈ l, κ a = κ' a) → Q κ → Q κ'
+
+theorem rises_append : ∀ {l l' : List Nat} {n j k : Nat}, Rises n l j → Rises j l' k → Rises n (l ++ l') k
+  | [], _, _, _, _, rfl, h => h
+  | _ :: _, _, _, _, _, h, h' => ⟨h.1, rises_append h.2 h'⟩
+
+theorem rises_const (k : Nat) : ∀ l : List α, Rises k (l.map fun _ => k) k
+  | [] => rfl
+  | _ :: l => ⟨Nat.le_refl _, rises_const k l⟩
+
+theorem Rises.sorted : ∀ {l : List Nat} {n k : Nat}, Rises n l k → (n :: l).Pairwise (· ≤ ·)
+  | [], _, _, _ => List.pairwise_singleton ..
+  | s :: l, n, _, h => by
+    have h1 := h.2.sorted
+    refine List.pairwise_cons.2 ⟨fun x hx => ?_, h1⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact h.1
+    · exact Nat.le_trans h.1 ((List.pairwise_cons.1 h1).1 x hx)
+
+theorem Got.mono {n k : Nat} {l : List α} {Q Q' : (α → Nat × Meaning) → Prop} (h : Got Can n l k Q) (hq : ∀ κ, Q κ → Q' κ) : Got Can n l k Q' :=
+  h.imp fun _ h => ⟨h.1, h.2.1, hq _ h.2.2⟩
+
 /-- Two choices are put together: the first on `l`, the second elsewhere. -/
-theorem choice_join {l : List α} {μ ν : α → Meaning} (hμ : ∀ a, Can a (μ a)) (hν : ∀ a, Can a (ν a)) :
-    ∃ κ : α → Meaning, (∀ a, Can a (κ a)) ∧ (∀ a ∈ l, μ a = κ a) ∧ ∀ a, a ∉ l → ν a = κ a := by
+theorem Got.append {n j k : Nat} {l l' : List α} {Q Q' : (α → Nat × Meaning) → Prop} (h : Got Can n l j Q) (h' : Got Can j l' k Q') (hd : ∀ a ∈ l, a ∉ l') (hq : Rests l Q) (hq' : Rests l' Q') :
+    Got Can n (l ++ l') k fun κ => Q κ ∧ Q' κ := by
   classical
-  refine ⟨fun a => if a ∈ l then μ a else ν a, fun a => ?_, fun a h => by simp [h], fun a h => by simp [h]⟩
-  dsimp only
-  split
-  · exact hμ a
-  · exact hν a
+  obtain ⟨μ, h1, h2, h3⟩ := h
+  obtain ⟨ν, h4, h5, h6⟩ := h'
+  have e : ∀ a ∈ l, μ a = (fun a => if a ∈ l then μ a else ν a) a := fun a h => by simp [h]
+  have e' : ∀ a ∈ l', ν a = (fun a => if a ∈ l then μ a else ν a) a := fun a h => by simp only [ite_eq_right fun h' => hd a h' h]
+  refine ⟨fun a => if a ∈ l then μ a else ν a, fun a => ?_, ?_, hq _ _ e h3, hq' _ _ e' h6⟩
+  · dsimp only
+    split
+    · exact h1 a
+    · exact h4 a
+  · rw [List.map_append]
+    refine rises_append (j := j) ?_ ?_
+    · rw [← List.map_congr_left fun a h => congrArg Prod.fst (e a h)]; exact h2
+    · rw [← List.map_congr_left fun a h => congrArg Prod.fst (e' a h)]; exact h5
 
-/-- **A run is a run under one choice of meanings.** A script without loops comes to every place at most once, so the time at which it does is one time. Where a place stands twice in the read script, as in a
-written-out loop, the two have to be told apart first (`Nodup`).
+/-- The places a run does not come to get its last time. -/
+theorem Got.fill (hC : ∀ a k, ∃ M, Can a k M) (k : Nat) (l : List α) : Got Can k l k fun _ => True :=
+  ⟨fun a => (k, (hC a k).choose), fun a => (hC a k).choose_spec, rises_const k l, trivial⟩
 
-題名: どの場所も 1 度しか現れないスクリプトで、文ごとに選べる意味のどれかの下で実行した結果は、場所ごとに意味を 1 つずつ選んで実行した結果である
+theorem Got.one (hC : ∀ a k, ∃ M, Can a k M) {a : α} {n k : Nat} {M : Meaning} (hk : n ≤ k) (hM : Can a k M) : Got Can n [a] k fun κ => (κ a).2 = M := by
+  classical
+  refine ⟨fun b => if b = a then (k, M) else (k, (hC b k).choose), fun b => ?_, ⟨?_, ?_⟩, by simp⟩
+  · dsimp only
+    split
+    · rename_i e; rw [e]; exact hM
+    · exact (hC b k).choose_spec
+  · simpa using hk
+  · simp [Rises]
+
+theorem rests_ends {E : String → Option Bool} {f : Flow α} {s : State} {o : Out State} : Rests f.places fun κ => f.Ends (reads (Parts.under R fun a => (κ a).2) E S) s o :=
+  fun _ _ h h1 => ends_congr f (fun a ha => congrArg Prod.snd (h a ha)) h1
+
+theorem rests_true {l : List α} : Rests l fun _ => True := fun _ _ _ h => h
+
+theorem rests_one {a : α} {M : Meaning} : Rests [a] fun κ => (κ a).2 = M := fun κ κ' h h1 => by show (κ' a).2 = M; rw [← h a (List.mem_singleton_self a)]; exact h1
+
+/-- **A run is a run under one choice of times and meanings.** A script without loops comes to every place at most once, so the time at which it does is one time, and the times do not go back along the places as they
+stand in the script. A place the run does not come to gets a time that fits. Where a place stands twice in the read script, as in a written-out loop, the two have to be told apart first (`Nodup`).
+
+題名: どの場所も 1 度しか現れないスクリプトで、文ごとに、前の文より早くない時刻と、その時刻に選べる意味のどれかの下で実行した結果は、場所ごとに時刻と意味を 1 つずつ選んで実行した結果であり、その時刻は、場所の並びの順に後戻りしない
 
 変数:
 * `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
+* `Can` — 場所と時刻ごとの、選べる意味
 * `E` — テーブルが前からあるか
 * `S` — 前の内容
 * `f` — 読んだスクリプト
-* `s` — 始まりの状態
+* `s` — 始まりの状態と時刻
 * `o` — 終わり方 -/
-theorem ends_choice {E : String → Option Bool} : ∀ (f : Flow α), f.places.Nodup → ∀ {s : State} {o : Out State}, f.Ends (readsAny hC R E S) s o →
-    ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ f.Ends (reads (Parts.under R μ) E S) s o
-  | .done, _, _, _, h | .raise .., _, _, _, h => ⟨fun a => (hC a).choose, fun a => (hC a).choose_spec, h⟩
+theorem ends_choice (hC : ∀ a k, ∃ M, Can a k M) {E : String → Option Bool} : ∀ (f : Flow α), f.places.Nodup → ∀ {s : State × Nat} {o : Out (State × Nat)}, (readsAny Can R E S).Ends f s o →
+    ∃ k x, o = x.at k ∧ Got Can s.2 f.places k fun κ => f.Ends (reads (Parts.under R fun a => (κ a).2) E S) s.1 x
+  | .done, _, s, _, h => ⟨s.2, .on s.1, h, (Got.fill hC s.2 []).mono fun _ _ => rfl⟩
+  | .raise .., _, s, _, h => ⟨s.2, .fail s.1, h, (Got.fill hC s.2 []).mono fun _ _ => rfl⟩
   | .stmt a r, hd, s, o, h => by
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hd
-    rcases h with ⟨t, rfl, M, hM, h3⟩ | ⟨t, ⟨M, hM, h3⟩, h4⟩
-    · obtain ⟨κ, h5, h6⟩ := one hC a hM
-      exact ⟨κ, h5, .inl ⟨t, rfl, by have := h3; simp only [reads, Parts.under, h6] at this ⊢; exact this⟩⟩
-    · obtain ⟨μ, h5, h6⟩ := one hC a hM
-      obtain ⟨ν, h7, h8⟩ := ends_choice r h2 h4
-      obtain ⟨κ, h9, h10, h11⟩ := choice_join (l := [a]) h5 h7
-      refine ⟨κ, h9, .inr ⟨t, ?_, ends_congr r (fun b hb => h11 b fun hc => h1 (List.mem_singleton.1 hc ▸ hb)) h8⟩⟩
-      have := h3; simp only [reads, Parts.under, ← h10 a (List.mem_singleton_self a), h6] at this ⊢; exact this
+    have ha : ∀ b ∈ [a], b ∉ r.places := fun b hb hr => h1 (List.mem_singleton.1 hb ▸ hr)
+    have step : ∀ {κ : α → Nat × Meaning} {M s x}, (κ a).2 = M → (reads (Parts.under R fun _ => M) E S).step a s x → (reads (Parts.under R fun a => (κ a).2) E S).step a s x := by
+      intro κ M s x e h; simp only [reads, Parts.under, e] at h ⊢; exact h
+    rcases h with ⟨t, rfl, k, M, x, hk, hM, h3, e⟩ | ⟨t, ⟨k, M, x, hk, hM, h3, e⟩, h4⟩
+    · cases x <;> cases e
+      exact ⟨k, .fail _, rfl, ((Got.one hC hk hM).append (Got.fill hC k r.places) ha rests_one rests_true).mono fun κ h => .inl ⟨_, rfl, step h.1 h3⟩⟩
+    · cases x <;> cases e
+      obtain ⟨j, y, rfl, h5⟩ := ends_choice hC r h2 h4
+      exact ⟨j, y, rfl, ((Got.one hC hk hM).append h5 ha rests_one rests_ends).mono fun κ h => .inr ⟨_, step h.1 h3, h.2⟩⟩
   | .ifs c x y yes no r, hd, s, o, h => by
-    simp only [Flow.places, List.nodup_cons, List.nodup_append, List.mem_append, not_or] at hd
-    obtain ⟨⟨hc1, hc2, hc3⟩, hy, ⟨hn, hr, hnr⟩, hyr⟩ := hd
+    have hall : (((c :: yes.places) ++ no.places) ++ r.places).Nodup := by simpa [Flow.places] using hd
+    obtain ⟨h1, hr, h1r⟩ := List.nodup_append.1 hall
+    obtain ⟨h2, hn, h2n⟩ := List.nodup_append.1 h1
+    obtain ⟨hcy, hy⟩ := List.nodup_cons.1 h2
+    have dr : ∀ a ∈ (c :: yes.places) ++ no.places, a ∉ r.places := fun a ha hb => h1r a ha a hb rfl
+    have dn : ∀ a ∈ c :: yes.places, a ∉ no.places := fun a ha hb => h2n a ha a hb rfl
+    have dy : ∀ a ∈ [c], a ∉ yes.places := fun a ha hb => hcy (List.mem_singleton.1 ha ▸ hb)
+    have test : ∀ {κ : α → Nat × Meaning} {M s b}, (κ c).2 = M → (reads (Parts.under R fun _ => M) E S).test c s b → (reads (Parts.under R fun a => (κ a).2) E S).test c s b := by
+      intro κ M s b e h; simp only [reads, Parts.under, e] at h ⊢; exact h
     -- the condition and the branch
-    have go : ∀ {o}, Control.choice (readsAny hC R E S) c (yes.Ends (readsAny hC R E S) s) (no.Ends (readsAny hC R E S) s) s o →
-        ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ Control.choice (reads (Parts.under R μ) E S) c (yes.Ends (reads (Parts.under R μ) E S) s) (no.Ends (reads (Parts.under R μ) E S) s) s o := by
-      have test : ∀ {M b} {κ : α → Meaning}, κ c = M → (reads (Parts.under R fun _ => M) E S).test c s b → (reads (Parts.under R κ) E S).test c s b := by
-        intro M b κ e h; simp only [reads, Parts.under, e] at h ⊢; exact h
-      rintro o (⟨⟨M, hM, h1⟩, rfl⟩ | ⟨⟨M, hM, h1⟩, h2⟩ | ⟨⟨M, hM, h1⟩, h2⟩) <;> obtain ⟨μ, h5, h6⟩ := one hC c hM
-      · exact ⟨μ, h5, .inl ⟨test h6 h1, rfl⟩⟩
-      · obtain ⟨ν, h7, h8⟩ := ends_choice yes hy h2
-        obtain ⟨κ, h9, h10, h11⟩ := choice_join (l := [c]) h5 h7
-        exact ⟨κ, h9, .inr (.inl ⟨test ((h10 c (List.mem_singleton_self c)).symm.trans h6) h1, ends_congr yes (fun b hb => h11 b fun hc => hc1 (List.mem_singleton.1 hc ▸ hb)) h8⟩)⟩
-      · obtain ⟨ν, h7, h8⟩ := ends_choice no hn h2
-        obtain ⟨κ, h9, h10, h11⟩ := choice_join (l := [c]) h5 h7
-        exact ⟨κ, h9, .inr (.inr ⟨test ((h10 c (List.mem_singleton_self c)).symm.trans h6) h1, ends_congr no (fun b hb => h11 b fun hc => hc2 (List.mem_singleton.1 hc ▸ hb)) h8⟩)⟩
+    have go : ∀ {o}, (readsAny Can R E S).choice c ((readsAny Can R E S).Ends yes) ((readsAny Can R E S).Ends no) s o →
+        ∃ k z, o = z.at k ∧ Got Can s.2 (Flow.ifs c x y yes no .done).places k fun κ => (Flow.ifs c x y yes no .done).Ends (reads (Parts.under R fun a => (κ a).2) E S) s.1 z := by
+      have e : (Flow.ifs c x y yes no .done).places = ([c] ++ yes.places) ++ no.places := by simp [Flow.places]
+      rw [e]
+      have head : ∀ {k M}, s.2 ≤ k → Can c k M → Got Can s.2 ([c] ++ yes.places) k fun κ => (κ c).2 = M := fun hk hM =>
+        ((Got.one hC hk hM).append (Got.fill hC _ yes.places) dy rests_one rests_true).mono fun _ h => h.1
+      have rests_head : ∀ {M : Meaning}, Rests ([c] ++ yes.places) fun κ => (κ c).2 = M := fun κ κ' h h1 => by show (κ' c).2 = _; rw [← h c (by simp)]; exact h1
+      rintro o (⟨t, ⟨k, M, hk, hM, h1, rfl⟩, rfl⟩ | ⟨t, ⟨k, M, hk, hM, h1, rfl⟩, h2⟩ | ⟨t, ⟨k, M, hk, hM, h1, rfl⟩, h2⟩)
+      · refine ⟨k, .fail s.1, rfl, ?_⟩
+        exact ((head hk hM).append (Got.fill hC k no.places) dn rests_head rests_true).mono fun κ h => on_pure.2 (.inl ⟨test h.1 h1, rfl⟩)
+      · obtain ⟨j, z, rfl, h3⟩ := ends_choice hC yes hy h2
+        refine ⟨j, z, rfl, ?_⟩
+        refine (((Got.one hC hk hM).append h3 dy rests_one rests_ends).append (Got.fill hC j no.places) dn ?_ rests_true).mono fun κ h => on_pure.2 (.inr (.inl ⟨test h.1.1 h1, h.1.2⟩))
+        exact fun _ _ h h1 => ⟨rests_one _ _ (fun a ha => h a (List.mem_append_left _ ha)) h1.1, rests_ends _ _ (fun a ha => h a (List.mem_append_right _ ha)) h1.2⟩
+      · obtain ⟨j, z, rfl, h3⟩ := ends_choice hC no hn h2
+        refine ⟨j, z, rfl, ?_⟩
+        exact ((head hk hM).append h3 dn rests_head rests_ends).mono fun κ h => on_pure.2 (.inr (.inr ⟨test h.1 h1, h.2⟩))
+    have e : (Flow.ifs c x y yes no r).places = (Flow.ifs c x y yes no .done).places ++ r.places := by simp [Flow.places]
+    have dr : ∀ a ∈ (Flow.ifs c x y yes no .done).places, a ∉ r.places := by simpa [Flow.places] using dr
+    rw [e]
     rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
-    · obtain ⟨μ, h3, h4⟩ := go h1; exact ⟨μ, h3, .inl ⟨t, rfl, h4⟩⟩
-    · obtain ⟨μ, h3, h4⟩ := go h1
-      obtain ⟨ν, h5, h6⟩ := ends_choice r hr h2
-      obtain ⟨κ, h7, h8, h9⟩ := choice_join (l := (Flow.ifs c x y yes no .done).places) h3 h5
-      have h10 := ends_congr (R := R) (S := S) (E := E) (Flow.ifs c x y yes no .done) h8 (on_pure.2 h4)
-      refine ⟨κ, h7, .inr ⟨t, on_pure.1 h10, ends_congr r (fun b hb => h9 b ?_) h6⟩⟩
-      simp only [Flow.places, List.append_nil, List.mem_cons, List.mem_append, not_or]
-      exact ⟨fun e => hc3 (e ▸ hb), fun h => hyr b h b (.inr hb) rfl, fun h => hnr b h b hb rfl⟩
+    · obtain ⟨k, z, h3, h4⟩ := go h1
+      cases z <;> cases h3
+      exact ⟨k, .fail _, rfl, (h4.append (Got.fill hC k r.places) dr rests_ends rests_true).mono fun κ h => .inl ⟨_, rfl, on_pure.1 h.1⟩⟩
+    · obtain ⟨k, z, h3, h4⟩ := go h1
+      cases z <;> cases h3
+      obtain ⟨j, y', rfl, h5⟩ := ends_choice hC r hr h2
+      exact ⟨j, y', rfl, (h4.append h5 dr rests_ends rests_ends).mono fun κ h => .inr ⟨_, on_pure.1 h.1, h.2⟩⟩
   | .guarded b x g r, hd, s, o, h => by
-    simp only [Flow.places, List.nodup_append, List.mem_append] at hd
-    obtain ⟨hb, ⟨hg, hr, hgr⟩, hbr⟩ := hd
-    have go : ∀ {o}, Control.caught (b.Ends (readsAny hC R E S) s) (fun t => g.Ends (readsAny hC R E S) t) o →
-        ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ Control.caught (b.Ends (reads (Parts.under R μ) E S) s) (fun t => g.Ends (reads (Parts.under R μ) E S) t) o := by
-      rintro o (⟨t, h1, h2⟩ | ⟨t, h1, h2⟩) <;> obtain ⟨μ, h3, h4⟩ := ends_choice b hb h1
-      · exact ⟨μ, h3, .inl ⟨t, h4, h2⟩⟩
-      · obtain ⟨ν, h5, h6⟩ := ends_choice g hg h2
-        obtain ⟨κ, h7, h8, h9⟩ := choice_join (l := b.places) h3 h5
-        exact ⟨κ, h7, .inr ⟨t, ends_congr b h8 h4, ends_congr g (fun a ha => h9 a fun hc => hbr a hc a (.inl ha) rfl) h6⟩⟩
+    have hall : ((b.places ++ g.places) ++ r.places).Nodup := by simpa [Flow.places] using hd
+    obtain ⟨h1, hr, h1r⟩ := List.nodup_append.1 hall
+    obtain ⟨hb, hg, h2g⟩ := List.nodup_append.1 h1
+    have dg : ∀ a ∈ b.places, a ∉ g.places := fun a ha hb => h2g a ha a hb rfl
+    have go : ∀ {o}, Control.caught ((readsAny Can R E S).Ends b s) ((readsAny Can R E S).Ends g) o →
+        ∃ k z, o = z.at k ∧ Got Can s.2 (Flow.guarded b x g .done).places k fun κ => (Flow.guarded b x g .done).Ends (reads (Parts.under R fun a => (κ a).2) E S) s.1 z := by
+      have e : (Flow.guarded b x g .done).places = b.places ++ g.places := by simp [Flow.places]
+      rw [e]
+      rintro o (⟨t, h1, rfl⟩ | ⟨t, h1, h2⟩) <;> obtain ⟨k, z, h3, h4⟩ := ends_choice hC b hb h1 <;> cases z <;> cases h3
+      · exact ⟨k, .on _, rfl, (h4.append (Got.fill hC k g.places) dg rests_ends rests_true).mono fun κ h => on_pure.2 (.inl ⟨_, h.1, rfl⟩)⟩
+      · obtain ⟨j, y, rfl, h5⟩ := ends_choice hC g hg h2
+        exact ⟨j, y, rfl, (h4.append h5 dg rests_ends rests_ends).mono fun κ h => on_pure.2 (.inr ⟨_, h.1, h.2⟩)⟩
+    have e : (Flow.guarded b x g r).places = (Flow.guarded b x g .done).places ++ r.places := by simp [Flow.places]
+    have dr : ∀ a ∈ (Flow.guarded b x g .done).places, a ∉ r.places := by
+      have e' : (Flow.guarded b x g .done).places = b.places ++ g.places := by simp [Flow.places]
+      rw [e']; exact fun a ha hb => h1r a ha a hb rfl
+    rw [e]
     rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
-    · obtain ⟨μ, h3, h4⟩ := go h1; exact ⟨μ, h3, .inl ⟨t, rfl, h4⟩⟩
-    · obtain ⟨μ, h3, h4⟩ := go h1
-      obtain ⟨ν, h5, h6⟩ := ends_choice r hr h2
-      obtain ⟨κ, h7, h8, h9⟩ := choice_join (l := (Flow.guarded b x g .done).places) h3 h5
-      have h10 := ends_congr (R := R) (S := S) (E := E) (Flow.guarded b x g .done) h8 (on_pure.2 h4)
-      refine ⟨κ, h7, .inr ⟨t, on_pure.1 h10, ends_congr r (fun a ha => h9 a ?_) h6⟩⟩
-      simp only [Flow.places, List.append_nil, List.mem_append, not_or]
-      exact ⟨fun h => hbr a h a (.inr ha) rfl, fun h => hgr a h a ha rfl⟩
-where
-  one (hC : ∀ a, ∃ M, Can a M) (a : α) {M : Meaning} (hM : Can a M) : ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ μ a = M := by
-    classical
-    refine ⟨fun b => if b = a then M else (hC b).choose, fun b => ?_, by simp⟩
-    dsimp only
-    split
-    · rename_i e; rw [e]; exact hM
-    · exact (hC b).choose_spec
+    · obtain ⟨k, z, h3, h4⟩ := go h1
+      cases z <;> cases h3
+      exact ⟨k, .fail _, rfl, (h4.append (Got.fill hC k r.places) dr rests_ends rests_true).mono fun κ h => .inl ⟨_, rfl, on_pure.1 h.1⟩⟩
+    · obtain ⟨k, z, h3, h4⟩ := go h1
+      cases z <;> cases h3
+      obtain ⟨j, y', rfl, h5⟩ := ends_choice hC r hr h2
+      exact ⟨j, y', rfl, (h4.append h5 dr rests_ends rests_ends).mono fun κ h => .inr ⟨_, on_pure.1 h.1, h.2⟩⟩
 
 /-! ### The theorem -/
 
@@ -1190,16 +1397,24 @@ script is in `Matched`.
 * `V'` — 後に見える変数
 * `p` — 書かれたスクリプト
 * `f` — 読んだスクリプト -/
-theorem straight_sim {rd wr : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (hu : p.Uses rd wr)
+theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd wr : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (hu : p.Uses rd wr)
     (h : Matched (W.frozen S) S P F Can R V p f V') :
-    Sim W (fun m s => Like W S P V F m s ∧ m.Wrote wr) (fun m s => Like W S P V' F m s ∧ m.Wrote wr) (readsAny hC R W.there S) p f := by
+    Sim W (fun m s => Level W S P V F m s ∧ m.Wrote wr) (fun m s => Level W S P V' F m s ∧ m.Wrote wr) (readsAny Can R W.there S) p f := by
   intro n m s ⟨hm, hw⟩
   have go := run_frozen hS n p hu m hw
-  obtain ⟨h1, h2⟩ := fixed_sim (hC := hC) (W := W.frozen S) (fun _ => rfl) hP h n m s (Like.frozen.1 hm)
-  exact ⟨fun t ht => (h1 t (go _ ht).1).imp_left fun ⟨u, h3, h4⟩ => ⟨u, h3, Like.frozen.2 h4, (go _ ht).2⟩, fun t ht => h2 t (go _ ht).1⟩
+  obtain ⟨h1, h2⟩ := fixed_sim (Can := Can) (W := W.frozen S) hC (fun _ => rfl) hP h n m s ⟨Like.frozen.1 hm.1, hm.2⟩
+  exact ⟨fun t ht => (h1 t (go _ ht).1).imp_left fun ⟨u, h3, h4⟩ => ⟨u, h3, ⟨Like.frozen.2 h4.1, h4.2⟩, (go _ ht).2⟩, fun t ht => h2 t (go _ ht).1⟩
 
-/-- 題名: 読んだスクリプトが、文ごとに選べる意味のどれかの下で、書かれたスクリプトのすることを許し、どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの意味の選び方があって、
-その意味の下で読んだものが、同じように終わりうるか、失敗しうる
+/-- **One time and one meaning for every place.** The times do not go back along the places `l` as they stand in the script: this is what the goals ask of the clock (`Core.MomentsFit.ordered`), when the clock at a later
+index is not earlier (`World.meaning`).
+
+意味: `τ` が場所ごとの時刻で、`μ` が場所ごとの、その時刻に選べる意味で、`l` の順に、時刻が `n` から後戻りしないこと。 -/
+structure Chosen (Can : α → Nat → Meaning → Prop) (n : Nat) (l : List α) (τ : α → Nat) (μ : α → Meaning) : Prop where
+  can : ∀ a, Can a (τ a) (μ a)
+  ordered : (n :: l.map τ).Pairwise (· ≤ ·)
+
+/-- 題名: 読んだスクリプトが、文ごとに選べる時刻と意味のどれかの下で、書かれたスクリプトのすることを許し、どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、
+その時刻の意味の選び方があって、その意味の下で読んだものが、同じように終わりうるか、失敗しうる
 
 変数:
 * `W` — スクリプトの周り
@@ -1207,95 +1422,43 @@ theorem straight_sim {rd wr : String → Prop} (hS : W.Still rd wr S) (hP : ∀ 
 * `L'` — 終わりの状態の対応
 * `S` — 前からあるものの内容
 * `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
+* `Can` — 場所と時刻ごとの、選べる意味
 * `p` — 書かれたスクリプト
 * `f` — 読んだスクリプト
 * `n` — 追う深さ
 * `m` — 書かれたスクリプトの始まりの状態
-* `s` — 読んだものの始まりの状態 -/
-theorem straight_choice {E : String → Option Bool} {L L' : Memory → State → Prop} {p : Code} {f : Flow α} (h : Sim W L L' (readsAny hC R E S) p f) (hd : f.places.Nodup) {n : Nat} (hm : L m s) :
-    (∀ t, p.Run W n m (.on t) → ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ ((∃ u, f.Ends (reads (Parts.under R μ) E S) s (.on u) ∧ L' t u) ∨ ∃ u, f.Ends (reads (Parts.under R μ) E S) s (.fail u))) ∧
-      ∀ t, p.Run W n m (.failed t) → ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ ∃ u, f.Ends (reads (Parts.under R μ) E S) s (.fail u) := by
+* `s` — 読んだものの始まりの状態と時刻 -/
+theorem straight_choice {E : String → Option Bool} {L L' : Memory → State × Nat → Prop} {p : Code} {f : Flow α} (h : Sim W L L' (readsAny Can R E S) p f) (hC : ∀ a k, ∃ M, Can a k M)
+    (hd : f.places.Nodup) {n : Nat} {s : State × Nat} (hm : L m s) :
+    (∀ t, p.Run W n m (.on t) → ∃ τ μ, Chosen Can s.2 f.places τ μ ∧
+        ((∃ u, f.Ends (reads (Parts.under R μ) E S) s.1 (.on u.1) ∧ L' t u) ∨ ∃ u, f.Ends (reads (Parts.under R μ) E S) s.1 (.fail u))) ∧
+      ∀ t, p.Run W n m (.failed t) → ∃ τ μ, Chosen Can s.2 f.places τ μ ∧ ∃ u, f.Ends (reads (Parts.under R μ) E S) s.1 (.fail u) := by
   obtain ⟨h1, h2⟩ := h n m s hm
   refine ⟨fun t ht => ?_, fun t ht => ?_⟩
-  · rcases h1 t ht with ⟨u, h3, h4⟩ | ⟨u, h3⟩ <;> obtain ⟨μ, h5, h6⟩ := ends_choice f hd h3
-    · exact ⟨μ, h5, .inl ⟨u, h6, h4⟩⟩
-    · exact ⟨μ, h5, .inr ⟨u, h6⟩⟩
+  · rcases h1 t ht with ⟨u, h3, h4⟩ | ⟨u, h3⟩ <;> obtain ⟨k, x, e, κ, h5, h6, h7⟩ := ends_choice hC f hd h3 <;> cases x <;> cases e
+    · exact ⟨_, _, ⟨h5, h6.sorted⟩, .inl ⟨(_, k), h7, h4⟩⟩
+    · exact ⟨_, _, ⟨h5, h6.sorted⟩, .inr ⟨_, h7⟩⟩
   · obtain ⟨u, h3⟩ := h2 t ht
-    obtain ⟨μ, h5, h6⟩ := ends_choice f hd h3
-    exact ⟨μ, h5, u, h6⟩
+    obtain ⟨k, x, e, κ, h5, h6, h7⟩ := ends_choice hC f hd h3
+    cases x <;> cases e
+    exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
-theorem Like.start : Like W S P [] F { funs := F } [] :=
-  ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl⟩
+theorem Like.start : Level W S P [] F { funs := F } ([], 0) :=
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl⟩, rfl⟩
 
 /-! ## The list without branches -/
 
-variable {E : String → Option Bool}
+/-- **From the script as it is written to the list of statements**. Nothing is asked for in states that no run reaches, so scripts with variables and with tables they make are covered. The statements of the list carry
+the meanings chosen for their places, so the list depends on the choice (`ws μ`); what is shown for the list under every choice whose times do not go back is shown for the script.
 
-/-- 意味: 読んだ文と条件のどれにも、どの状態でも、許される結果があること。 -/
-def Total (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Prop :=
-  (∀ a, R.read a → ∀ s, ∃ r, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) r) ∧
-    ∀ c, R.read c → ∀ s : State, ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r
-
-/-- **What `written_permits` asks of its `W`.**
-
-題名: 「分岐のために書いた文の並びは、分岐のあるスクリプトのすることを許す」という定理の仮定を満たす動作があるのは、読んだ文と条件のどれにも、どの状態でも、許される結果があるときに限る
-
-`Control.World` は、どの文にも、どの状態でも結果があることを求め、`Parts.Does` は、その結果がどれも読んだ文のものであることを求めるからである。
-
-変数:
-* `R` — 読んだ部分
-* `E` — テーブルが前からあるか
-* `S` — 前の内容 -/
-theorem does_total : (∃ X : Control.World α State, R.Does E S X) ↔ Total R E S := by
-  constructor
-  · rintro ⟨X, h⟩
-    refine ⟨fun a ha s => ?_, fun c hc s => ?_⟩
-    · obtain ⟨o, ho⟩ := X.step_some a s
-      cases o with
-      | on t => exact ⟨_, h.on a s t ha ho⟩
-      | fail t => obtain ⟨e, he⟩ := h.fail a s t ha ho; exact ⟨_, he⟩
-    · obtain ⟨b, hb⟩ := X.test_some c s
-      obtain ⟨r, hr, _⟩ := h.test c s b hc hb
-      exact ⟨r, hr⟩
-  · refine fun h => ⟨reads R E S, fun a s t _ h1 => h1, fun a s t ha h1 => ?_, fun c s b hc h1 => ?_⟩
-    · exact h1.2.resolve_right fun h2 => h2 (h.1 a ha s)
-    · exact h1.resolve_right fun h2 => h2.2 (h.2 c hc s)
-
-/-- **No behaviour meets that premise where a condition is a variable**: in a state in which the variable has no value, reading it has no outcome. The same holds for every other condition and statement that
-needs the value of a variable or a table the script makes.
-
-題名: 変数をそのまま条件にする IF のあるスクリプトでは、「分岐のために書いた文の並びは、分岐のあるスクリプトのすることを許す」という定理の仮定を満たす動作が、1 つも無い
-
-変数:
-* `R` — 読んだ部分
-* `E` — テーブルが前からあるか
-* `S` — 前の内容
-* `c` — 読んだ条件
-* `f` — 変数を読む関数
-* `n` — 変数の名前
-* `t` — 変数の型 -/
-theorem does_no_variable {c : α} (hc : R.read c) {f : Fn} {n : String} {t : Ty} (hf : f.variable? = some n) (he : R.cond c = .call f t []) :
-    ¬ ∃ X : Control.World α State, R.Does E S X := by
-  rw [does_total]
-  intro h
-  obtain ⟨r, hr⟩ := h.2 c hc []
-  rw [he] at hr
-  obtain ⟨v, h1, _⟩ := read_value hf hr
-  simp only [State.values, List.lookup_nil] at h1
-  split at h1 <;> simp_all
-
-/-- **From the script as it is written to the list of statements**, where the premise of `written_permits` can be met (`does_total`). The statements of the list carry the meanings chosen for their places, so the list
-depends on the choice (`ws μ`); what is shown for the list under every choice is shown for the script.
-
-題名: どの場所も 1 度しか現れず、どの選び方でも、読んだ文と条件のどれにも、どの状態でも結果があるなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの意味の選び方があって、書かれたスクリプトが普通に終わるとき、
+題名: どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、その時刻の意味の選び方があって、書かれたスクリプトが普通に終わるとき、
 分岐のために書いた文の並びも、同じテーブルで成功するか、失敗しうる。書かれたスクリプトが失敗するとき、並びも失敗しうる
 
 変数:
 * `W` — スクリプトの周り
 * `P` — 変数のテーブルの名前であること
 * `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
+* `Can` — 場所と時刻ごとの、選べる意味
 * `name` — 条件の変数の名前
 * `p` — 書かれたスクリプト
 * `r` — 読んだスクリプト
@@ -1308,31 +1471,28 @@ depends on the choice (`ws μ`); what is shown for the list under every choice i
 * `F` — 関数の定義
 * `n` — 追う深さ -/
 theorem sim_permits {name : Nat → String} {p : Code} {r : Flow α} {ops : List (Control.Op α)} {k : Nat} {ws : (α → Meaning) → List (Meaning × VarTypes × Original)} {b : Place}
-    {L' L : Memory → State → Prop} (hs : Sim W L' L (readsAny hC R W.there S) p r) (h0 : L' { funs := F } []) (hd : r.places.Nodup)
-    (hR : ∀ μ : α → Meaning, (∀ a, Can a (μ a)) → Total (Parts.under R μ) W.there S) (hF : ∀ i, P (name i) = true)
+    {L' L : Memory → State × Nat → Prop} (hs : Sim W L' L (readsAny Can R W.there S) p r) (h0 : L' { funs := F } ([], 0)) (hd : r.places.Nodup)
+    (hC : ∀ a k, ∃ M, Can a k M) (hF : ∀ i, P (name i) = true)
     (hN : ∀ i j, name i = name j → i = j) (hP : ∀ M n r, P n = true → ¬ S M n r) (hr : r.flat none 0 = .ok (ops, k))
-    (h : ∀ μ : α → Meaning, (∀ a, Can a (μ a)) → ∃ q, Control.Op.All (Parts.under R μ) name P b ops (ws μ) q)
+    (h : ∀ τ μ, Chosen Can 0 r.places τ μ → ∃ q, Control.Op.All (Parts.under R μ) name P b ops (ws μ) q)
     (hb : b.flags = []) (hv : ∀ n, b.vars n = none) (ht : b.tables.Hold W.there S []) (n : Nat) :
-    (∀ t, p.Run W n { funs := F } (.on t) → ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ ((∃ u u', L t u ∧ u.More P W.there S u' ∧ Original.Ev W.there S [] (ws μ) (u', none)) ∨
+    (∀ t, p.Run W n { funs := F } (.on t) → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ((∃ u u', L t u ∧ u.1.More P W.there S u' ∧ Original.Ev W.there S [] (ws μ) (u', none)) ∨
         ∃ u' e, Original.Ev W.there S [] (ws μ) (u', some e))) ∧
-      ∀ t, p.Run W n { funs := F } (.failed t) → ∃ μ : α → Meaning, (∀ a, Can a (μ a)) ∧ ∃ u' e, Original.Ev W.there S [] (ws μ) (u', some e) := by
-  have go : ∀ μ : α → Meaning, (∀ a, Can a (μ a)) → (∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.on t) → ∃ t', Original.Ev W.there S [] (ws μ) (t', none) ∧ t.More P W.there S t') ∧
+      ∀ t, p.Run W n { funs := F } (.failed t) → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ∃ u' e, Original.Ev W.there S [] (ws μ) (u', some e) := by
+  have go : ∀ τ μ, Chosen Can 0 r.places τ μ → (∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.on t) → ∃ t', Original.Ev W.there S [] (ws μ) (t', none) ∧ t.More P W.there S t') ∧
       ∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.fail t) → ∃ t' e, Original.Ev W.there S [] (ws μ) (t', some e) := by
-    intro μ hμ
-    have hR := hR μ hμ
-    have hD : (Parts.under R μ).Does W.there S (reads (Parts.under R μ) W.there S) :=
-      ⟨fun a s t _ h1 => h1, fun a s t ha h1 => h1.2.resolve_right fun h2 => h2 (hR.1 a ha s), fun c s b hc h1 => h1.resolve_right fun h2 => h2.2 (hR.2 c hc s)⟩
-    obtain ⟨q, h⟩ := h μ hμ
-    exact written_permits hP hD hF hN hr h hb (fun _ _ => rfl) (.empty hv) ht
-  obtain ⟨h3, h4⟩ := straight_choice hs hd (n := n) h0
+    intro τ μ hμ
+    obtain ⟨q, h⟩ := h τ μ hμ
+    exact written_permits hP (reads_does _ _ _) hF hN hr h hb (fun _ _ => rfl) (.empty hv) ht
+  obtain ⟨h3, h4⟩ := straight_choice hs hC hd (n := n) h0
   refine ⟨fun t hk => ?_, fun t hk => ?_⟩
-  · obtain ⟨μ, hμ, h5⟩ := h3 t hk
-    refine ⟨μ, hμ, ?_⟩
+  · obtain ⟨τ, μ, hμ, h5⟩ := h3 t hk
+    refine ⟨τ, μ, hμ, ?_⟩
     rcases h5 with ⟨u, h5, h6⟩ | ⟨u, h5⟩
-    · obtain ⟨u', h7, h8⟩ := (go μ hμ).1 u h5
+    · obtain ⟨u', h7, h8⟩ := (go τ μ hμ).1 u.1 h5
       exact .inl ⟨u, u', h6, h8, h7⟩
-    · exact .inr ((go μ hμ).2 u h5)
-  · obtain ⟨μ, hμ, u, h5⟩ := h4 t hk
-    exact ⟨μ, hμ, (go μ hμ).2 u h5⟩
+    · exact .inr ((go τ μ hμ).2 u h5)
+  · obtain ⟨τ, μ, hμ, u, h5⟩ := h4 t hk
+    exact ⟨τ, μ, hμ, (go τ μ hμ).2 u h5⟩
 
 end Flowtract.GoogleSql.Tree.Reference

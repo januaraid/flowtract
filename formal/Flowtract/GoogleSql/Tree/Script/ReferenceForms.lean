@@ -151,13 +151,15 @@ theorem raise_ends {x : Option Expr} : (Code.seq (.raise x) q).Run W n m o ↔ o
 * `p` — THEN の部分
 * `q` — ELSE の部分
 * `m` — 始まりの状態
+* `s` — 条件を計算する時刻
 * `M` — 関数の意味
 * `v` — 条件の値
 * `o` — 終わり方 -/
-theorem unmet_else {c : Expr} {M : Meaning} {v : Value} (hM : W.At m M) (h : W.Eval M m c (.ok v)) (hv : v = none ∨ v = some (.bool false)) (hq : q.Run W n m o) :
+theorem unmet_else {s : Nat} (hs : m.now ≤ s) {c : Expr} {M : Meaning} {v : Value} (hM : W.At (m.at s) M) (h : W.Eval M (m.at s) c (.ok v)) (hv : v = none ∨ v = some (.bool false))
+    (hq : q.Run W n (m.at s) o) :
     (Code.ifs c p q).Run W n m o := by
-  have ht : W.Test M m c (some (some false)) := ⟨some (.ok v), h, by rcases hv with rfl | rfl <;> rfl⟩
-  have key : W.Choice m c (p.Run W n m) (q.Run W n m) o := ⟨M, hM, .inl ⟨some false, ht, hq⟩⟩
+  have ht : W.Test M (m.at s) c (some (some false)) := ⟨some (.ok v), h, by rcases hv with rfl | rfl <;> rfl⟩
+  have key : W.Choice m c (p.Run W n) (q.Run W n) o := ⟨s, M, hs, hM, .inl ⟨some false, ht, hq⟩⟩
   cases n <;> exact key
 
 /-- 題名: ROLLBACK の後のテーブルは、トランザクションの始まりのものである。始まりが無ければ、失敗する
@@ -182,12 +184,13 @@ theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = so
 * `W` — スクリプトの周り
 * `n` — 追う深さ
 * `m` — 始まりの状態
+* `s` — 文が始まる時刻
 * `M` — その時刻の、関数の意味
 * `c` — 文 -/
-theorem tables_unknown {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At m M) (h : ∀ r, ¬ Step.Ev (M.reading m.values) W.there (W.before m.tables M) m.tables c r) :
+theorem tables_unknown {s : Nat} (h0 : m.now ≤ s) {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At (m.at s) M) (h : ∀ r, ¬ Step.Ev (M.reading m.values) W.there (W.before m.tables M) m.tables c r) :
     (Code.tables [c]).Run W n m .unknown := by
-  have key : W.During m (fun M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) .unknown :=
-    ⟨M, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩
+  have key : W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) .unknown :=
+    ⟨s, M, h0, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩
   cases n <;> exact .inr ⟨fun hk => (by rw [hs] at hk; cases hk.1), key⟩
 
 /-- 題名: トランザクションの中では、一時的でないテーブルを作る文は、必ず失敗する
