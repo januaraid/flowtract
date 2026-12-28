@@ -102,9 +102,116 @@ theorem arrayAgg_every {w : World} {s : Site} {ord : Shuffle Row} {rows : List R
 section
 variable {w : World} {db : Database} {ch : Choice} {s : Site}
 
-/-- 意味: 配列の値を、`value` という項目 1 つの STRUCT に入れる問い合わせ。配列が NULL なら、STRUCT も NULL。 -/
+/-- 意味: 乱数の列 1 を見て、NULL の STRUCT か、空の配列を `value` に持つ STRUCT を選ぶ式。 -/
+def blankE (t : SqlType) : Expr :=
+  .ite (.call .lt [.col 1, .lit .float64 (some (.float (.ofBits 4602678819172646912)))]) (.lit (.struct [("value", .array t)]) none)
+    (.call (.struct ["value"]) [.lit (.array t) (some (.arr []))])
+
+/-- 意味: 配列の値を、`value` という項目 1 つの STRUCT に入れる問い合わせ。配列が NULL なら、STRUCT が NULL になるか、`value` が空の配列になる。
+変数に入った NULL の配列が、NULL のままか、空の配列になるかを、公式文書が述べていないので、乱数で選び、どちらも許す。 -/
 def structOf (t : SqlType) (q : Rel) : Rel :=
-  .project [.ite (.call .isNull [.col 0]) (.lit (.struct [("value", .array t)]) none) (.call (.struct ["value"]) [.col 0])] q
+  .project [.ite (.call .isNull [.col 0]) (blankE t) (.call (.struct ["value"]) [.col 0])] (Batch.draw q)
+
+/-- The number that is drawn stands in a column of its own, behind the row. -/
+theorem draw_reach {q : Rel} {out c : Cells} (hc : c ∈ ((Batch.draw q).den w db ch s out).reach) :
+    ∃ c' ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach, ∃ b, c = c' ++ [b] ∧ ∀ y, b = some y → y.HasType .float64 := by
+  simp only [Batch.draw, Rel.den, Den.window] at hc
+  generalize q.den w db (ch.kid 0) (s.at 0) out = d at hc ⊢
+  have run : ∀ (j : Nat) (rows : List Row) (i : Nat), (winRun w (.pos (.fresh .rand) 0 none []) ch s j rows i).val.HasType .float64 := fun j rows i =>
+    FreshFn.allowed_typed (f := .rand) (FreshFn.value_allowed _ _)
+  have early : ∀ (x : Cells × EDen) (l : List Cells) (order : Cells → Row) (sh : Nat → Shuffle Cells) (n : Nat → Nat), x ∈ Den.windowOf (cellsOf (exprsOf w.env out [])) order [] sh
+      (fun j g i => Den.onCellRows (exprsOf w.env out []) (winRun w (.pos (.fresh .rand) 0 none []) ch s j · i) g) n l → ∀ y, x.2.cell = some y → y.HasType .float64 := by
+    intro x l order sh n hx y hy
+    obtain ⟨j, _, g, i, _, _, e⟩ := Den.mem_windowOf hx
+    rw [e, Den.onCellRows] at hy
+    split at hy
+    · unfold EDen.cell at hy
+      split at hy <;> cases hy
+      exact run _ _ _
+    · cases hy
+  rcases Den.mem_reach.1 hc with ⟨r, hr, rfl⟩ | h | h
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
+    have := Den.windowOf_perm.mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+    obtain ⟨_, _, _, _, _, _, e⟩ := Den.mem_windowOf hx
+    exact ⟨_, Den.settle_reach_mem (Den.mem_reach.2 (.inl ⟨_, this, rfl⟩)), _, by simp [Row.full]; rfl, fun y hy => by cases hy; rw [e]; exact run _ _ _⟩
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+    have := Den.windowOf_perm.mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+    exact ⟨_, Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inl this))), _, rfl, early x _ _ _ _ hx⟩
+  · rcases List.mem_append.1 h with h | h
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+      have := Den.windowOf_perm.mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+      exact ⟨_, Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inl this))), _, rfl, early x _ _ _ _ hx⟩
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+      exact ⟨x, Den.settle_reach_mem hx, _, rfl, nofun⟩
+
+/-- What is chosen for a NULL array: NULL, or a STRUCT with an empty array. -/
+theorem blank_eval {env : Env} {out : Cells} {t : SqlType} {a b : Cell} (hb : ∀ y, b = some y → y.HasType .float64) :
+    ((blankE t).eval env out [a, b]).errs = [] ∧ (((blankE t).eval env out [a, b]).val = none ∨ ((blankE t).eval env out [a, b]).val = some (.struct [some (.arr [])])) := by
+  obtain ⟨d, e1, e2, e3, -⟩ := Batch.lt_eval (env := env) (out := out) (v := a) hb
+  have h1 : (Expr.call (.struct ["value"]) [.lit (.array t) (some (.arr []))]).eval env out [a, b] = .pure (some (.struct [some (.arr [])])) := by
+    simp only [Expr.eval, Expr.evalList]; rfl
+  have h2 : (Expr.lit (.struct [("value", .array t)]) none).eval env out [a, b] = .pure none := by simp only [Expr.eval]
+  rw [blankE, Expr.eval, e1, h1, h2]
+  unfold EDen.ite
+  simp only [e3, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  split
+  · exact ⟨e2, .inl rfl⟩
+  · split
+    · exact ⟨by simp [e2, EDen.pure], .inl rfl⟩
+    · exact ⟨by simp [e2, EDen.pure], .inr rfl⟩
+
+/-- The expression of `structOf` on a row with one more column, the number that is drawn. -/
+theorem structE_eval {env : Env} {out : Cells} {t : SqlType} {a b : Cell} (hb : ∀ y, b = some y → y.HasType .float64) :
+    ((Expr.ite (.call .isNull [.col 0]) (blankE t) (.call (.struct ["value"]) [.col 0])).eval env out [a, b]).errs = [] ∧
+      ∀ x, a = some x → (x ≠ none ∧ ((Expr.ite (.call .isNull [.col 0]) (blankE t) (.call (.struct ["value"]) [.col 0])).eval env out [a, b]).val = some (.struct [x])) ∨
+        (x = none ∧ (((Expr.ite (.call .isNull [.col 0]) (blankE t) (.call (.struct ["value"]) [.col 0])).eval env out [a, b]).val = none ∨
+          ((Expr.ite (.call .isNull [.col 0]) (blankE t) (.call (.struct ["value"]) [.col 0])).eval env out [a, b]).val = some (.struct [some (.arr [])]))) := by
+  obtain ⟨h1, h2⟩ := blank_eval (env := env) (out := out) (t := t) (a := a) hb
+  rw [Expr.eval]
+  generalize (blankE t).eval env out [a, b] = d at h1 h2
+  rcases a with _ | _ | a
+  · exact ⟨rfl, nofun⟩
+  · refine ⟨?_, fun x hx => .inr ?_⟩
+    · show [] ++ d.errs = []
+      simpa using h1
+    · cases hx; exact ⟨rfl, h2⟩
+  · exact ⟨rfl, fun x hx => .inl (by cases hx; exact ⟨nofun, rfl⟩)⟩
+
+theorem structOf_risks {D : Decls} {t : SqlType} {q : Rel} {out : Cells} (h : q.Risks D w db ((ch.kid 0).kid 0) ((s.at 0).at 0) out)
+    (one : ∀ c ∈ (q.den w db ((ch.kid 0).kid 0) ((s.at 0).at 0) out).reach, ∃ a, c = [a]) : (structOf t q).Risks D w db ch s out := by
+  refine ⟨⟨h, exprsSafe_static rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl⟩, fun e he _ c hc => ?_⟩
+  obtain rfl := List.mem_singleton.1 he
+  obtain ⟨c', h1, b, rfl, hb⟩ := draw_reach hc
+  obtain ⟨a, rfl⟩ := one c' h1
+  have := (structE_eval (env := w.env) (out := out) (t := t) (a := a) hb).1
+  rw [show ([a] ++ [b] : Cells) = [a, b] from rfl, this]; nofun
+
+/-- 題名: 配列の値を STRUCT に入れる問い合わせは、値のある配列を、そのまま入れ、NULL の配列では、NULL か、空の配列を入れたものを返す -/
+theorem structOf_rows {t : SqlType} {q : Rel} {o : Row} (h : ((structOf t q).den w db ch s o.full).errs = []) :
+    (q.den w db ((ch.kid 0).kid 0) ((s.at 0).at 0) o.full).errs = [] ∧ ∀ x, (q.den w db ((ch.kid 0).kid 0) ((s.at 0).at 0) o.full).rows = [[x]] →
+      ∃ v, ((structOf t q).den w db ch s o.full).rows = [[v]] ∧ ((x ≠ none ∧ v = some (.struct [x])) ∨ (x = none ∧ (v = none ∨ v = some (.struct [some (.arr [])])))) := by
+  obtain ⟨h1, h2⟩ := Rel.project_rows h
+  obtain ⟨h3, -, h4⟩ := Rel.window_rows h1
+  refine ⟨h3, fun x hx => ?_⟩
+  have first : ∀ r ∈ ((Batch.draw q).den w db (ch.kid 0) (s.at 0) o.full).rows, ∃ y, r = [x, y] := fun r hr => by
+    rw [show ((Batch.draw q).den w db (ch.kid 0) (s.at 0) o.full).rows = _ from h4] at hr
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hr
+    have := Den.windowOf_perm.mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hz)
+    rw [hx] at this
+    exact ⟨_, by rw [List.mem_singleton.1 this]; rfl⟩
+  have hl : ((Batch.draw q).den w db (ch.kid 0) (s.at 0) o.full).rows.length = 1 := by
+    refine (congrArg List.length h4).trans ?_
+    rw [List.length_map, ← List.length_map (f := Prod.fst), Den.windowOf_perm.length_eq, hx]; rfl
+  have reach : ∀ c ∈ ((Batch.draw q).den w db (ch.kid 0) (s.at 0) o.full).reach, _ := fun c hc => draw_reach hc
+  rw [show ((structOf t q).den w db ch s o.full).rows = _ from h2]
+  generalize hr : ((Batch.draw q).den w db (ch.kid 0) (s.at 0) o.full).rows = l at hl first
+  match l, hl with
+  | [r], _ =>
+    obtain ⟨y, rfl⟩ := first r (.head _)
+    obtain ⟨c', -, b, e, hb⟩ := reach (Row.full [x, y]) (Den.mem_reach.2 (.inl ⟨_, by rw [hr]; exact .head _, rfl⟩))
+    obtain ⟨-, e⟩ := List.append_inj' (show [some x] ++ [some y] = c' ++ [b] from e) rfl
+    obtain rfl := List.singleton_inj.1 e
+    exact ⟨_, rfl, (structE_eval (a := some x) hb).2 x rfl⟩
 
 /-- 意味: 新しい行のテーブル `T` に現れる分割 `e` を集めて、変数に入れる問い合わせ。`t` は分割の型。 -/
 def partsPlan (t : SqlType) (e : Expr) (T : String) : Rel :=
@@ -129,11 +236,11 @@ theorem parts_step {D : Decls} {t : SqlType} {e : Expr} {T : String} {new : Tabl
       ∃ v, ((partsPlan t e T).den w db ch s (Row.full [])).rows = [[v]] ∧ Row.write [v] [.struct [("value", .array t)]] = some [v] ∧ IsParts v ∧
         ∀ x : Value, x = none ∨ x.plain = true → (InParts v x = true ↔ x ≠ none ∧ ∃ r ∈ new, part r = x)) := by
   let sub : Rel := .project [.call (.struct [""]) [.col 0]] (.agg [] [⟨.of everyOne .arrayAgg, [e]⟩] (.scan T))
-  refine ⟨⟨⟨Rel.alone_risks (sub := sub) fun ch s => ⟨⟨⟨trivial, exprsSafe_static (by simp [hs]), fun a ha => ?_⟩, exprsSafe_static rfl⟩,
-    fun _ => sub.single_rows rfl⟩, exprsSafe_static rfl⟩, exprsSafe_static rfl⟩, fun h => ?_⟩
+  refine ⟨structOf_risks ⟨Rel.alone_risks (sub := sub) fun ch s => ⟨⟨⟨trivial, exprsSafe_static (by simp [hs]), fun a ha => ?_⟩, exprsSafe_static rfl⟩,
+    fun _ => sub.single_rows rfl⟩, exprsSafe_static rfl⟩ (fun c hc => by obtain ⟨_, -, rfl⟩ := Rel.project_reach hc; exact ⟨_, rfl⟩), fun h => ?_⟩
   · obtain rfl := List.mem_singleton.1 ha
     exact ⟨fun _ _ _ => AggFn.safe_free rfl fun _ _ => trivial, fun _ _ _ _ => AggFn.safe_free rfl fun _ _ => trivial⟩
-  · obtain ⟨h1, h2⟩ := Rel.project_rows h
+  · obtain ⟨h1, h2⟩ := structOf_rows h
     obtain ⟨ch', s', h5, -, h4⟩ := Rel.fieldOf_rows (o := []) h1
     obtain ⟨-, h8, h9⟩ := Rel.agg_rows (o := []) h5
     have sc := Rel.scan_rows (w := w) (ch := ch'.kid 0) (s := s'.at 0) (out := Row.full []) hT
@@ -151,14 +258,19 @@ theorem parts_step {D : Decls} {t : SqlType} {e : Expr} {T : String} {new : Tabl
       obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr
       exact ⟨_, cell r' hr', (hp r' (sc.mem_iff.1 hr')).2⟩) h8
     generalize (AggFn.run w _ _ _ (AggFn.of everyOne AggFn.arrayAgg)).val = x at h9 k
-    rw [show partsPlan t e T = structOf t _ from rfl, show structOf t _ = Rel.project _ _ from rfl, h2, h4, h9]
-    refine ⟨_, rfl, ?_⟩
+    obtain ⟨v, r1, r2⟩ := h2 x (by rw [h4, h9]; rfl)
+    refine ⟨v, r1, ?_⟩
     rcases k with ⟨rfl, k⟩ | ⟨xs, rfl, k1, k2⟩
-    · refine ⟨rfl, .inl rfl, fun x _ => ⟨fun h => ?_, fun ⟨h, r, hr, e⟩ => ?_⟩⟩
-      · cases x <;> cases h
+    · have r2 : v = none ∨ v = some (.struct [some (.arr [])]) := r2.elim (fun h => absurd rfl h.1) (·.2)
+      refine ⟨?_, r2.imp id fun h => ⟨_, h⟩, fun x _ => ⟨fun h => ?_, fun ⟨h, r, hr, e⟩ => ?_⟩⟩
+      · rcases r2 with rfl | rfl
+        · rfl
+        · simp [Row.write, Datum.writeFields, Datum.write, Datum.writeElems]
+      · rcases r2 with rfl | rfl <;> cases x <;> simp [InParts, inArray] at h
       · obtain ⟨d, rfl⟩ := Option.ne_none_iff_exists'.1 h
         exact absurd ((mem d).2 ⟨r, hr, e⟩) (k d)
-    · have wr := Datum.write_array ht k1
+    · obtain rfl : v = some (.struct [some (.arr xs)]) := r2.elim (·.2) fun h => nomatch h.1
+      have wr := Datum.write_array ht k1
       have e2 : (Datum.struct [some (.arr xs)]).write (.struct [("value", .array t)]) = some (.struct [some (.arr xs)]) := by
         rw [Datum.write]; simp [Datum.writeFields, wr]
       refine ⟨?_, .inr ⟨xs, rfl⟩, fun x hx => ?_⟩
@@ -367,8 +479,14 @@ theorem declared_step {E : RunWorld} {inv : Database → Prop} {D : Decls} {view
       Closure.StoredSteps E inv (D.set P [.struct [("value", .array t)]]) views rest db')
     (h : (views.plan q).push [] = emptyParts t := by rfl) :
     Closure.StoredSteps E inv D views ((P, .table q [.struct [("value", .array t)]]) :: rest) db :=
-  Closure.StoredSteps.table (emptyParts t) (fun ch => ⟨⟨⟨trivial, exprsSafe_static rfl⟩, exprsSafe_static rfl⟩, fun _ =>
-    ⟨fun r hr => by obtain rfl := List.mem_singleton.1 hr; exact nofun, fun _ _ => next _ fun m h => by simp [Database.set, h]⟩⟩) h
+  Closure.StoredSteps.table (emptyParts t) (fun ch => ⟨structOf_risks ⟨trivial, exprsSafe_static rfl⟩ (fun c hc => by obtain ⟨_, -, rfl⟩ := Rel.project_reach hc; exact ⟨_, rfl⟩), fun he => by
+    obtain ⟨v, h1, h2⟩ := (structOf_rows he).2 none rfl
+    refine ⟨fun r hr => ?_, fun _ _ => next _ fun m h => by simp [Database.set, h]⟩
+    obtain rfl := List.mem_singleton.1 ((show ((emptyParts t).den (E.at P) db ch _ (Row.full [])).rows = [[v]] from h1) ▸ hr)
+    rcases h2 with h2 | ⟨-, rfl | rfl⟩
+    · exact absurd rfl h2.1
+    · nofun
+    · simp [Row.write, Datum.writeFields, Datum.write, Datum.writeElems]⟩) h
 
 end Partitions
 

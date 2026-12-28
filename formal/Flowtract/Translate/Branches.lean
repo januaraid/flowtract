@@ -7,8 +7,8 @@ import Flowtract.Translate.Variables
 # Flowtract.Translate.Branches — the statements written for the branches of a script, in the scripts that were read
 
 `Tree.jobs_permit` says that a list of statements permits what the script with its branches permits, where a check of the list succeeds (`followed`, `Translate.BranchCheck`). Here the
-list is the one the translation was made from: `Written.readJobs` says that the statements `Desk.readJobs` reads are those `Written` speaks about. `Jobs.branches` puts this together with
-`Jobs.nodes`: the nodes made of a script permit what the script permits with its branches as they are written. `step_branches` says it of every script of a delivered translation: one for
+list is the one the translation was made from: `Written.readJobs` says that the statements `Desk.readJobs` reads are those `Written` speaks about. `turned_lines` (`Translate.BranchesRun`)
+puts this together with the nodes made of a script. `step_branches` says it of every script of a delivered translation: one for
 which the check fails is refused (`Script.read`, `operationStep`).
 -/
 
@@ -245,71 +245,6 @@ theorem entries_of : ∀ {es : List ReadStmt} {ws : List (Meaning × VarTypes ×
     obtain ⟨rfl, h⟩ := h
     show ReadStmt.entry M e :: entries (ws.map (·.1)) es = _
     rw [entries_of h]; rfl
-
-/-- **The nodes made of a script permit what the script permits with its branches**, where the nodes permit no error (`safe`; the proof of normal execution shows it) and the script comes
-to no statement without any result (`free`). A run along the branches does not fail then.
-
-題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、無い
-
-`cs` は読んだ文である。製品がノードを作る並び（`Script.commands`、`operationCommands`）は、期限で消える行、ほかの者も書くテーブルの写し、最初と最後のキーの確認を書き加えたもので、期限と写しが無ければ、`cs` の前と後に
-キーの確認を加えただけのものである（`commands_same`、`operationCommands_same`）。そのほかのときも、行がどこで消え、ほかの者がテーブルを変えるなかで `cs` を順に行うどの実行の結果も、書き加えた並びから作ったノードが許すことを、`step_meanwhile` が述べる。
-期限で消える行か写しのあるときの実行を、分岐をたどる側（`ps`、`rs`）から述べる定理は無い。
-
-変数:
-* `t` — スクリプトの読み取りに渡すもの
-* `s` — 最初の文の前に見えるもの
-* `texts` — ジョブの文字列
-* `cs` — 読んだ文
-* `s'` — 最後の文の後に見えるもの
-* `js` — ジョブごとの、分岐の無い並びと、読んだ文
-* `M` — ノードごとの、関数の意味
-* `M0` — 読まない部分に付ける、関数の意味
-* `T` — スクリプトの外のテーブルの内容
-* `its` — スクリプトより前のノードの内容
-* `helpers` — 対象のほかに、スクリプトが書いてよいテーブル
-* `start` — スクリプトの前に分かっていること
-* `target` — 対象のテーブル
-* `final` — 対象の最後の版の名前
-* `ns` — 直したノード
-* `names` — 文ごとの、式を計算するノードの名前
-* `ps` — ジョブごとの、書かれたスクリプト
-* `ms` — 読んだ文ごとの、関数の意味。どれもノードのもので、どの文がどのノードのものを持つかは述べない
-* `rs` — `ps` の文と条件を、そのために読んだものに置き換えたスクリプト -/
-theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List GoogleSql.Tree.Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
-    {js : List (ReadJob Part)} (hj : t.readJobs 0 s texts = some js) (hf : followed s js = true)
-    {M : String → Meaning} (hP : ∀ n, Helpers (M n)) (hT : ∀ n, GoogleSql.Tree.Truths (M n)) (M0 : Meaning) {T : Tables} {its : List (String × GoogleSql.Tree.Item)}
-    {helpers : List String} {start : GoogleSql.Tree.Names} {target final : String} {ns : List GoogleSql.Tree.Node} {names : List String}
-    (hn : GoogleSql.Tree.Script.nodes helpers start target final cs = .ok (ns, names)) (hr : start.Right T its)
-    (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev T M its ns (.error e))
-    (free : ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs))
-    (own : ∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before T its start M n r)
-    (fits : (startTables s js).Hold (start.has.lookup ·) (GoogleSql.Tree.before T its start) []) :
-    ∃ ps rs, ∃ ms : List Meaning, FromTexts t 0 texts ps js ∧ (ms.length = (stmtsOf js).length ∧ ∀ N ∈ ms, ∃ n ∈ names, N = M n) ∧ GoogleSql.Tree.JobsRead M0 ms ps js rs ∧
-      ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
-        (∀ st rows, GoogleSql.Tree.endsAll W rs [] (.on st) → st.lookup target = some (some rows) →
-          ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
-        ∀ st, ¬ GoogleSql.Tree.endsAll W rs [] (.fail st) := by
-  obtain ⟨ws, h1, h2, h3, h4⟩ := h.nodes hs hP hn hr safe free
-  obtain ⟨js', ps, a1, a2, a3⟩ := h1.readJobs
-  cases hj.symm.trans a1
-  obtain ⟨rs, b1, b2⟩ := followed_permit hf a2.flat M0 (Ms := ws.map (·.1)) (by simpa using (congrArg List.length a3).symm) fun M' hM => by
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hM
-    obtain ⟨n, -, h5⟩ := h2 x hx
-    rw [h5]; exact hT n
-  have ents := entries_of a3
-  rw [ents] at b2
-  refine ⟨ps, rs, ws.map (·.1), a2, ⟨by simpa using (congrArg List.length a3).symm, fun N hN => ?_⟩, b1, fun W hW => ?_⟩
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hN; exact h2 x hx
-  obtain ⟨c1, c2⟩ := b2 _ _ W [] hW (fun M n r ha => own M n r (addedIn_own hf ha)) (fun _ _ => rfl) fits
-  refine ⟨fun st rows hst ht => ?_, fun st hst => ?_⟩
-  · obtain ⟨st', d1, d2⟩ := c1 st hst
-    refine h3 st' rows d1 ?_
-    rcases d2 target with e | e | e
-    · rw [e]; exact ht
-    · rw [ht] at e; cases e.1
-    · rw [ht] at e; cases e.1
-  · obtain ⟨st', e, d1⟩ := c2 st hst
-    exact h4 st' e d1
 
 /-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通っていて、分岐のあるスクリプトに許される結果は、その並びにも許される
 
