@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.CopiesBack
 import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.Zone
 import Flowtract.Words.Parts.Cases
@@ -153,6 +154,20 @@ reading_noun fwSteady : "書いたノードのほかに誰も書かないこと�
 reading_names Flowtract.Translate.step_said : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "w" => "ほかのテーブル"
 reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの者も書くテーブル", "cs" => "読んだ文の並び", "part" => "途中の計算", "c" => "替えた後の文", "t" => "変える先のテーブル", "w" => "テーブル"
+reading_phrase fwNoCopy (ws : List String) (n : String) : "名前{n}が、{ws}のどのテーブルの写しの名前でもないかどうか" := Tree.noCopy ws n
+reading_phrase fwOnShared (c : Tree.Command) (E : String → Option Bool) (ws : List String) : "{c}は、{ws}のテーブルについて、写しの名前を使わず、消さず、書くなら、その行を変えるか、すでに在るときに作り直さない文である（スクリプトの前にテーブルが在るか：{E}）"
+  note "行を変える対象は、列の重ならないテーブルである。" := c.OnShared E ws
+reading_phrase fwHeldBy (ts : List Core.SqlType) (C : Except Core.Err (List Tree.Stored) → Prop) (rows : List (List Core.Value)) : "内容{C}は、行{rows}の 1 つだけで、どの行も、列の型{ts}のテーブルに書き込んだとおりの値を持つ" := Tree.HeldBy ts C rows
+reading_phrase fwEvAt (E : String → Option Bool) (st : Tree.State) (l : List (Tree.Tables × Tree.Meaning × Tree.Command)) (r : Tree.State × Option Core.Err) :
+    "{st}から、文の並び{l}を順に行うとき、結果{r}が許される（スクリプトの前にテーブルが在るか：{E}）" note "文のそれぞれが、自分の時点の、スクリプトの外のテーブルの内容と、関数の意味を持つ。" := Tree.Script.EvAt E st l r
+reading_phrase fwBeside (E : String → Option Bool) (ws : List String) (st : Tree.State) (l : List (Tree.Tables × Tree.Meaning × Tree.Command)) (r : Tree.State × Option Core.Err) :
+    "ほかの者も{ws}のテーブルを書く間に、{st}から、文の並び{l}を順に行うとき、結果{r}が許される（スクリプトの前にテーブルが在るか：{E}）"
+  note "ほかの者も書くテーブルの行を変えた文の結果は、後の文に渡らない。次の文は、自分の時点に在る内容を見つける。" := Tree.Script.Beside E ws st l r
+reading_phrase fwBehind (ws : List String) (cs : List Tree.Command) (l l0 : List (Tree.Tables × Tree.Meaning × Tree.Command)) :
+    "{l0}は、文{cs}を、書いた並び{l}の時点に置いたもので、SQL の文のそれぞれが、{ws}のテーブルの 1 つの内容を見つける" note "ほかの者も書くテーブルの内容は、書いた並びのどれかの文が見つけるもので、行の順だけが違ってよい。" := Tree.Behind ws cs l l0
+reading_phrase fwSameBut (ws : List String) (s t : Tree.State) : "{s}と{t}は、{ws}のテーブルの写しのほかでは同じである" := Tree.SameBut ws s t
+reading_names Flowtract.GoogleSql.Tree.onCopies_back : "E" => "前からの有無", "ws" => "ほかの者も書くテーブル", "cs" => "読んだ文の並び", "l" => "書いた文の並び", "w" => "テーブル", "y" => "書いた文", "c" => "読んだ文", "u" => "変える先のテーブル", "rows" => "行の並び",
+  "st" => "初めの状態", "res" => "結果", "l0" => "読んだ文の実行", "s" => "読んだ文の後の状態"
 reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "足す変数のテーブル", "t" => "新しいテーブル"
