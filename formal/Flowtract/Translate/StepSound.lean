@@ -1062,7 +1062,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
     (q : String) (h2 : q ∈ Adapter.outsidePremises f.static.report.reading) (h1 : e.raw.concerned q = true) :
     q ∈ (assembled sha i f p cs).readingPremises ∧ e.raw.name ∈ (assembled sha i f p cs).concerning q := by
   obtain ⟨x, hx, hxq, hn⟩ := Adapter.concernedNodes_mem (List.mem_map_of_mem he) h2 h1
-  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_append_left _ hx, beq_iff_eq.2 hxq⟩, hn⟩⟩
+  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_append_left _ hx), beq_iff_eq.2 hxq⟩, hn⟩⟩
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
   rcases Adapter.closurePremises_spec _ (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) _ h2 with h | ⟨-, h, -⟩ | ⟨h, -⟩
   · exact h
@@ -2185,7 +2185,7 @@ theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view �
   have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
   have ho : (p.done[k]'(by omega)).source.storesText = true :=
     storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
-  refine List.mem_append_right _ ?_
+  refine List.mem_append_right _ (List.mem_append_left _ ?_)
   rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
   exact List.mem_singleton.2 rfl
 
@@ -2721,6 +2721,42 @@ theorem step_versions : ∀ n ∈ d.nodes, ∀ v ∈ pastReads n.stage,
     simpa [Delivered.trees, List.flatMap_map] using this.symm
   rw [e] at hp
   simpa [Delivered.stages, Function.comp_def] using (pastFault?_none hp).2 (n.name, n.columns, n.stage) (List.mem_map.2 ⟨n, hn, rfl⟩) v hv
+
+omit h in
+theorem named_concerned {l : List (String × List String)} {p n : String} {ns : List String} (h : (p, ns) ∈ l) (hn : n ∈ ns) :
+    n ∈ (l.filter (·.1 == p)).flatMap (·.2) :=
+  List.mem_flatMap.2 ⟨(p, ns), List.mem_filter.2 ⟨h, beq_self_eq_true p⟩, hn⟩
+
+/-- 題名: 集約関数か窓関数か外部の表関数に渡らない行での失敗が考えられる問い合わせがあれば、それを数えていないという前提が、そのノードの名前とともに、渡される変換の前提に載る
+
+実行のどの場合の、どのノードのどの問い合わせについても、読むビューの問い合わせを開いて見る。考えられること（`Rel.Uncounted`）は、問い合わせの意味を定める計画と、関数が失敗しないための条件で述べ、報告がどう探すかによらない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `p` — 実行の場合（どのテーブルが先に在るか、どれを全件更新するか）
+* `c₁`、`c₂` — その場合に実行するもののうち、この問い合わせの前と後
+* `m`、`y` — この問い合わせの結果のテーブルの名前と、そのノード
+* `q` — その問い合わせ。例: 結合の上の `SUM(amount)` -/
+theorem step_dropped : ∀ p c₁ m y c₂, GoogleSql.Core.Stages.closure d.stages p = c₁ ++ (m, y) :: c₂ → ∀ q, ((∃ ts, y = .result q ts) ∨ ∃ ts, y = .view q ts) → ((GoogleSql.Core.Closure.views [] c₁).plan q).Uncounted →
+    droppedPremise ∈ d.readingPremises ∧ ∃ x ∈ d.stages, (m, y) ∈ x.2.closure x.1 (p x.1) ∧ x.1 ∈ d.concerning droppedPremise := by
+  obtain ⟨f, u, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
+  intro p c₁ m y c₂ e q hy hq
+  have es : (assembled sha i f u cs).stages = cs.map fun x => (x.name, x.stage) := by
+    have := congrArg (List.map fun x : String × List (String × GoogleSql.Core.SqlType) × GoogleSql.Core.Stage => (x.1, x.2.2)) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1
+    simpa [Delivered.stages, List.map_map, Function.comp_def] using this
+  obtain ⟨x, hx, hc, hm⟩ := droppedNodes_mem (vs := []) (ms := []) (fun _ => rfl) e hy hq
+  replace hm := Eq.mp (congrArg (x.1 ∈ droppedNodes [] ·) es) hm
+  constructor
+  · refine List.mem_append_right _ (List.mem_append_right _ ?_)
+    rw [ite_eq_right (by simp only [List.isEmpty_iff]; exact List.ne_nil_of_mem hm)]
+    exact List.mem_singleton.2 rfl
+  · refine ⟨x, hx, hc, named_concerned (List.mem_append_right _ ?_) hm⟩
+    split
+    · rename_i hn; rw [hn] at hm; cases hm
+    · exact List.mem_singleton.2 rfl
 
 /-- 題名: 渡された変換では、1 つの文が、ビューを通して、同じテーブルを 2 つ以上の時点で読むことが無い
 
