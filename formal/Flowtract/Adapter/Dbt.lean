@@ -4321,7 +4321,7 @@ def runsWhileRendered (e : Json) : Bool :=
 
 /-- A hook with `transaction: false` counts as well, although dbt runs it for a materialized view only.
 
-意味: マニフェストの要素 `e` が送る SQL。フックのすべてと `sql_header`。決められないフックは、書かれたままの文字列を持つ。プロジェクトのフック（`on-run-start` など）では、そのコードも持つ。
+意味: マニフェストの要素 `e` が送る SQL。フックのすべてと `sql_header`。コンパイルされたコードは、2 つ以上の文に分かれるときだけ持つ（dbt は、ビューの問い合わせを、括弧に入れずに自分の文へ書き入れる）。決められないフックは、書かれたままの文字列を持つ。プロジェクトのフック（`on-run-start` など）では、そのコードも持つ。
 プログラムが作るテーブルと、決められないフックのある要素と、書き出すときに SQL を実行しうる Jinja のある要素（`runsWhileRendered`）と、対応していない種別か更新の方式（プロジェクトが定めたものなど）のモデルは、何を実行するかが、ここからはすべては分からない。 -/
 def writerOf (ctx : Context) (e : Json) : Writer :=
   let raws := (hooksOf "pre-hook" e ++ hooksOf "post-hook" e).filterMap (·.getStr? "sql")
@@ -4337,7 +4337,7 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
       [if e.getStr? "language" == some "python" then "are programs in Python" else if made.any (!builtinMaterializations.contains ·) then "have a materialization of the project" else "have a kind or an update that Flowtract does not read"]
     else []
   { first := turn "on-run-start", last := turn "on-run-end", name := nameOf "alias" e
-    texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
+    texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else severalAmong code.toList
     hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
     unseen }
 

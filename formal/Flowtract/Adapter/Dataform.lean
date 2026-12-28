@@ -1,3 +1,4 @@
+import Flowtract.Adapter.Library
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
 import Flowtract.Studied
@@ -1643,18 +1644,24 @@ def assertionKeys : List String :=
 /-- 意味: 要素 `a` の実行するものが SQL の文字列からすべては分からないとき、その理由（`Writer.unseen`）。 -/
 def unseenWhy (a : Json) : String := if isJit a then "are compiled at run time" else "have no statements in the artifact, or a key that Flowtract does not know"
 
-/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
-The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
+/-- 意味: 要素 `a` の書く文字列のうち、ツールが自分の文の中へ、そのまま書き入れるもの。問い合わせ、増分更新の問い合わせ、更新の条件とキー、分割とクラスタの式。 -/
+def placedTexts (a : Json) : List String :=
+  ["query", "incrementalQuery"].filterMap a.getStr? ++ (writtenTexts a).map (·.2) ++ ((bigqueryOf a).getStr? "partitionBy").toList ++ textsOf (bigqueryOf a) "clusterBy"
 
-意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
+/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or changes nothing but what it makes itself.**
+The last are a table, a view and an assertion of which every text that the tool puts into its own statement is part of that one statement, and a property graph. Where such a text has a `;`, what follows is a statement of its own and is searched (`severalAmong`).
+
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。テーブル、ビュー、アサーションの問い合わせなどは、2 つ以上の文に分かれるときだけ持つ（`placedTexts`、`severalAmong`）。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
 何を実行するかが、ここからはすべては分からない。無効なものと、自分のもののほかに何も書かないアサーションとプロパティグラフは、含まない。 -/
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
-      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
+      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t) ++ severalAmong (placedTexts t)
         hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t
         unseen := if unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t then [unseenWhy t] else if supportedNodeKind (kindOf t) then [] else ["have a kind that Flowtract does not read"] }) ++
     (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a, unseen := if unseenIn operationFields (textsOf a "queries") a then [unseenWhy a] else [] }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true, unseen := [unseenWhy a] }) ++
+    (((running (entries j "assertions")).map fun a =>
+      let unseen := !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1
+      { name := nameOf a, texts := severalAmong (placedTexts a), hidden := unseen, unseen := if unseen then [unseenWhy a] else [] : Writer }).filter fun w => w.hidden || w.texts != []) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
@@ -1664,7 +1671,27 @@ def writers (j : Json) : List Writer :=
 def order (j : Json) : List (String × String) :=
   ["tables", "operations", "assertions", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
 
-/-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
+/-- 題名: 無効でないテーブル、ビュー、アサーションの問い合わせが 2 つ以上の文に分かれるなら、その問い合わせは、要素の送る SQL として調べられる
+
+変数:
+* `s` — 成果物の節。`tables` か `assertions`
+* `a` — 節の要素
+* `q` — 要素の問い合わせ -/
+theorem several_searched {j a : Json} {s q : String} (hs : s = "tables" ∨ s = "assertions") (ha : a ∈ running (entries j s)) (hq : a.getStr? "query" = some q) (h : q ∈ severalAmong [q]) :
+    ∃ w ∈ writers j, w.name = nameOf a ∧ q ∈ w.texts := by
+  have h1 : q ∈ severalAmong (placedTexts a) := by
+    simp only [severalAmong, List.mem_filter] at h ⊢
+    exact ⟨by simp [placedTexts, hq], h.2⟩
+  rcases hs with rfl | rfl
+  · exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨a, ha, rfl⟩))), rfl, List.mem_append_right _ h1⟩
+  · refine ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_map.2 ⟨a, ha, rfl⟩, ?_⟩)), rfl, h1⟩
+    have : severalAmong (placedTexts a) ≠ [] := List.ne_nil_of_mem h1
+    simp [this]
+
+/-- What stands behind a `;` in the query of an assertion is searched. -/
+example : (writers (.obj [("assertions", .arr [.obj [("query", .str "select 1; delete from x where true")], .obj [("query", .str "select ';'")]])])).map (·.texts) = [["select 1; delete from x where true"]] := by decide +kernel
+
+/-- An assertion with a query of one statement runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
 /-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
