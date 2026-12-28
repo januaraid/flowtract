@@ -490,6 +490,19 @@ def plainObjectsAsks : List Ask :=
 /-- 意味: Dataform の作るテーブルとビューの名前に、ツールの知らない種類のものが無いという前提の文。 -/
 def plainObjectsPremise : String := Ask.full plainObjectsAsks
 
+/-- What is not proved of the drop Dataform sends itself: that statements of the author around it do the same without it (`Whole/SentJob.lean` has the state behind the drop and the making, not the statements before and behind).
+
+意味: `otherKindPremise` が、外部で確認するよう求めること。 -/
+def otherKindAsks : List Ask :=
+  [
+    { en := "Dataform: where a table or a logical view of the closure has statements before or after its query, no logical view stands under the name of the table, and no table under the name of the view, when the run starts."
+      ja := "Dataform：依存閉包の表か論理ビューに、クエリの前か後の文があるとき、実行の始まりに、その表の名前に論理ビューは無く、そのビューの名前に表は無い。"
+      more := "Dataform drops an object of the other kind itself, between the statements before the query and the one that makes the table or view. Flowtract does not write this drop into the statements it verifies. A statement before the query could still read or change the old object. After a change of the type of an action, drop the old object before the run."
+      moreJa := "Dataform は、別の種類のものが在れば、クエリの前の文と、表やビューを作る文の間で、自分で消す。Flowtract は、検証する文に、この消す文を書かない。クエリの前の文は、まだ古いものを読んだり変えたりしうる。アクションの種類を変えた後は、実行の前に古いものを消す。" } ]
+
+/-- 意味: 前後に文のある、Dataform のテーブルとビューの名前に、別の種類のものが無いという前提の文。 -/
+def otherKindPremise : String := Ask.full otherKindAsks
+
 /-- 意味: `viewOverViewPremise` が、外部で確認するよう求めること。 -/
 def viewOverViewAsks : List Ask :=
   [
@@ -524,7 +537,8 @@ def outsidePremises (r : Reading) : List String :=
       fullRefreshPremise,
       viewOverViewPremise ]
    else [ emptyTablePremise,
-      plainObjectsPremise ]) ++
+      plainObjectsPremise,
+      otherKindPremise ]) ++
   (if r.versionConfirmed then [] else
     [ versionPremise ]) ++
   if r.ownMacros then [ ownMacrosPremise ] else []
@@ -552,12 +566,13 @@ def RawNode.standsByName (n : RawNode) : Bool := n.kind == .table || n.kind == .
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise, otherKindPremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
   p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view
+    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view ||
+    p == otherKindPremise && n.standsByName && !n.runs.onlyMain
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1462,13 +1477,13 @@ theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises 
 set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
   simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
-  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with (((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨⟨h, -⟩, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
@@ -1479,7 +1494,7 @@ theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Boo
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
   · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+    rcases h with h | h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
   · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる

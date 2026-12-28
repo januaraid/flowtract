@@ -447,6 +447,142 @@ theorem view_alone (hm : m.tables = []) (h : Job s k clock finds f j a w K m [.v
     · simp [Store.over, nothing e3, routines, Store.put]
     · simp [Store.over, nothing e3, nothing e1, routines, Store.put, hn]
 
+/-! ### Any job behind the statement that makes the dataset -/
+
+/-- What a job says of the columns of a table it has not written does not matter. -/
+theorem written_agrees {C C' : String → Columns} {st : State} (h : ∀ n, (st.lookup n).isSome = true → C n = C' n) : written C st = written C' st := by
+  funext x
+  cases x with
+  | table n =>
+    unfold written
+    dsimp only
+    split
+    · cases e : st.lookup n with
+      | none => rfl
+      | some y => rw [h n (by rw [e]; rfl)]
+    · rfl
+  | function | procedure => rfl
+
+theorem kept_lookup {W : World} {m m' : Memory} (h : W.Ages m m') (n : String) : (m'.tables.lookup n).isSome = (m.tables.lookup n).isSome := by
+  obtain ⟨_, _, _, h, _, rfl⟩ := h
+  show (List.lookup n _).isSome = _
+  rcases lookup_aged h with e | ⟨l, l', e1, e2, _⟩
+  · rw [e]
+  · rw [e1, e2]; rfl
+
+/-- 意味: 書いたテーブルの列について、2 つが同じことを述べること。 -/
+def Agree (st : State) (K K' : String → Option Columns) : Prop := ∀ n, (st.lookup n).isSome = true → K n = K' n
+
+theorem Agree.keeps {K K' : String → Option Columns} (h : Agree m.tables K K') {C : String → Columns} (hC : Keeps m K C) :
+    ∃ C', Keeps m K' C' ∧ ∀ st : State, (∀ n, (st.lookup n).isSome = (m.tables.lookup n).isSome) → written C' st = written C st := by
+  refine ⟨fun n => if (m.tables.lookup n).isSome then C n else (K' n).getD (C n), fun hs n c hn => ?_, fun st hst => written_agrees fun n hn => ?_⟩
+  · dsimp only
+    split
+    · rename_i e; exact hC hs n c (by rw [h n e]; exact hn)
+    · rw [hn]; rfl
+  · rw [hst n] at hn; exact ite_eq_left hn
+
+theorem Agree.moved {K K' : String → Option Columns} {W : World} {m' : Memory} (h : Agree m.tables K K') (ha : W.Ages m m') : Agree (m'.tables.filter fun x => !lasting x.1) K K' := fun n hn => by
+  rw [lookup_kept] at hn
+  split at hn
+  · cases hn
+  · rw [kept_lookup ha n] at hn; exact h n hn
+
+theorem Agree.carries {K K' K2 : String → Option Columns} {W : World} {known : String → Code → Prop} {found : Nat → Store} {m' : Memory} {c : Code} (h : Agree m.tables K K') (hc : Carries W known found m m' K K2 c) :
+    Carries W known found m m' K' K2 c := fun n => by
+  obtain ⟨b, h1, h2⟩ := hc n
+  refine ⟨b, ?_, h2⟩
+  split
+  · rename_i e; rw [ite_eq_left e] at h1; rw [h1, h n e]
+  · rename_i e; rwa [ite_eq_right e] at h1
+
+/-- **A job does not depend on what is said of the columns of a table it has not written.** -/
+theorem job_agrees {cs : List Act} {r : Option (Store × Nat)} (h : Job s k clock finds f j a w K m cs r S) : ∀ {K' : String → Option Columns}, Agree m.tables K K' → Job s k clock finds f j a w K' m cs r S := by
+  induction h with
+  | @done a w K C m m' ha hC =>
+    intro K' h
+    cases e : m.saved with
+    | some x => exact .done ha fun hs => by rw [e] at hs; cases hs
+    | none =>
+      obtain ⟨C', h1, h2⟩ := h.keeps hC
+      have e2 : m.settled = m := by unfold Memory.settled; rw [e]
+      rw [← h2 _ fun n => by rw [kept_lookup ha n, e2]]
+      exact .done ha h1
+  | next g hc hr ih => intro K' h; exact .next g (h.carries hc) hr
+  | returned g hc hC ha => intro K' h; exact .returned g (h.carries hc) hC ha
+  | stops g h1 h2 => intro K' _; exact .stops g h1 h2
+  | endless g => intro K' _; exact .endless g
+  | clash h1 h2 => intro K' _; exact .clash h1 h2
+  | «open» h1 h2 => intro K' _; exact .open h1 h2
+  | view hs ha hC hr ih =>
+    intro K' h
+    obtain ⟨C', h1, h2⟩ := h.keeps hC
+    have := ih (h.moved ha)
+    rw [← h2 _ (kept_lookup ha)] at this
+    exact .view hs ha h1 this
+  | kind h1 h2 h3 => exact fun _ => .kind h1 h2 h3
+  | drop hs ha hC h3 hr ih =>
+    intro K' h
+    obtain ⟨C', h1, h2⟩ := h.keeps hC
+    have := ih (h.moved ha)
+    rw [← h2 _ (kept_lookup ha)] at this h3
+    exact .drop hs ha h1 h3 this
+  | other h1 h2 h3 => exact fun _ => .other h1 h2 h3
+  | delete hs ha hC hr ih =>
+    intro K' h
+    obtain ⟨C', h1, h2⟩ := h.keeps hC
+    have := ih (h.moved ha)
+    rw [← h2 _ (kept_lookup ha)] at this
+    exact .delete hs ha h1 this
+
+/-- 題名: データセットを作る文を先に置いたジョブは、その文で失敗するか、残りだけを送ったときと同じことをする。残りが何を作るものでもよい
+
+ビューを作る文と、別の種類のものを消す文が残りにあるときも述べる。名前の下に何も無いデータセットで、初めに作るものがビューである場合が、これに当たる。ツールは、残りをブロックに入れて送る。変数の宣言も、エラーの受け手も無いブロックが、中の文を順に行うことは、文字列の受け取り方（`Speech`）の側で述べる。
+
+変数:
+* `s` — 実行の周り
+* `k` — ノードの名前
+* `clock` — 文の番号ごとの時刻
+* `finds` — 文の番号ごとの、見つけるもの
+* `f` — ジョブが始めに見つけたもの
+* `j` — ジョブの番号
+* `a` — ジョブの中の番号
+* `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
+* `m` — 始まりの状態
+* `cs` — 残りの働き
+* `what` — データセットを作る文の種類の名前
+* `d` — データセット
+* `r` — 結果
+* `S` — いつどの文が行われたか -/
+theorem dataset_first {what d : String} {r : Option (Store × Nat)} (h : Job s k clock finds f j a w K m (.code (.passed what d) :: cs) r S) :
+    (r = none ∧ (m.saved.isSome = true ∨ (s.around k clock finds w).refuses m (.passed what d)) ∧ ∀ x i, ¬ S x i) ∨ Job s k clock finds f j (a + 1) w K m cs r S := by
+  have key : ∀ {n o l}, (Code.passed what d).Walk (s.around k clock finds w) n [] m o l → (((m.saved.isSome = true ∨ (s.around k clock finds w).refuses m (.passed what d)) ∧ o = .failed m) ∨ o = .on m) ∧ l = [] := fun {n o l} g => by
+    cases n <;> exact g
+  cases h with
+  | next g hc hr =>
+    obtain ⟨⟨-, e⟩ | e, rfl⟩ := key g
+    · cases e
+    · cases e
+      right
+      have e3 : ∀ {A : Marks}, (marks j a []).and A = A := fun {A} => by funext x i; simp [Marks.and, marks]
+      rw [e3]
+      refine job_agrees hr fun n hn => ?_
+      obtain ⟨b, h1, h2⟩ := hc n
+      rw [ite_eq_left hn] at h1
+      subst h1
+      rcases h2 with h2 | h2
+      · cases h2
+      · exact h2
+  | returned g => obtain ⟨⟨-, e⟩ | e, -⟩ := key g <;> cases e
+  | stops g h1 h2 =>
+    obtain ⟨⟨e, -⟩ | rfl, rfl⟩ := key g
+    · exact .inl ⟨rfl, e, fun x i h => by simp [marks] at h⟩
+    · exact absurd rfl (h1 m).1
+  | endless g => obtain ⟨⟨-, e⟩ | e, -⟩ := key (g 0) <;> cases e
+  | «open» _ h2 => exact absurd rfl (h2 _)
+  | clash h1 => obtain ⟨_, h1, -⟩ := h1; cases h1
+
 /-! ### The query does not see the drop -/
 
 /-- 意味: 名前の集まり `rd` にテーブル `T` は無く、`rd` の中のビューは、どれも、`rd` の中の名前だけを読むこと。`st` は、置いてあるもの。 -/

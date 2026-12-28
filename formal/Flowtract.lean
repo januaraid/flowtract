@@ -435,6 +435,8 @@ import Flowtract.Whole.SentCompared
 import Flowtract.Whole.Joined
 import Flowtract.Whole.Shut
 import Flowtract.Whole.SentJoined
+import Flowtract.Whole.SentNode
+import Flowtract.Whole.SentEmpty
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtCreation
 import Flowtract.Whole.SentDbtEntry

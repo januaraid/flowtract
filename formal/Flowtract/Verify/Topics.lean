@@ -177,6 +177,7 @@ def readingTopics : List (String × Topic) :=
     (Adapter.emptyTablePremise, .update),
     (Adapter.plainObjectsPremise, .execution),
     (Adapter.viewOverViewPremise, .execution),
+    (Adapter.otherKindPremise, .execution),
     (Adapter.compileStatePremise, .compileState),
     (Adapter.compileSamePremise, .compileState),
     (Adapter.fullRefreshPremise, .refreshFlag),
@@ -324,7 +325,7 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h | h <;> (rw [h]; in_topics)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h <;> (rw [h]; in_topics)
+      rcases h with h | h | h <;> (rw [h]; in_topics)
   · split at h
     · cases h
     · (rw [List.mem_singleton.1 h]; in_topics)

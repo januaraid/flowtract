@@ -1665,7 +1665,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
   · subst h
     exact absurd (by
       simp only [Adapter.RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
-      rcases h1 with ((((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
+      rcases h1 with (((((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨⟨e, -⟩, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
 
 /-- 題名: 閉包に分割の期限の宣言があれば、宣言に頼る事項を含む文が、渡される変換の前提に必ず載る -/
 theorem assembled_expiration {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted}

@@ -53,7 +53,7 @@ theorem objects_printed {sha : ByteArray → String} {si : StepInput} {format to
   refine ⟨raw, a1, a2, fun hf hs => ?_, fun hf hs => ?_⟩
   · obtain ⟨b1, b2⟩ := a3 Adapter.plainObjectsPremise (by simp only [Adapter.outsidePremises, ite_eq_right hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
     exact ⟨_, names_printed (.inl rfl) b1, a2 ▸ b2⟩
-  · obtain ⟨b1, b2⟩ := a3 Adapter.viewOverViewPremise (by simp only [Adapter.outsidePremises, ite_eq_left hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true])
+  · obtain ⟨b1, b2⟩ := a3 Adapter.viewOverViewPremise (by simp only [Adapter.outsidePremises, ite_eq_left hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
     exact ⟨_, names_printed (.inr rfl) b1, a2 ▸ b2⟩
 
 theorem statement_printed {n t : String} (h : (n, t) ∈ i.translation.statementPremises) : .statementSuccess n t ∈ printedPremises i r :=
@@ -81,7 +81,7 @@ theorem always_read {sha : ByteArray → String} {si : StepInput} {format toFile
     rcases h1 t hl with h2 | ⟨h2, -⟩ | ⟨h2, -⟩
     · exact h2
     · simp only [Adapter.nodePremises, List.mem_cons, List.not_mem_nil, or_false] at ht h2
-      rcases ht with rfl | rfl | rfl | rfl <;> rcases h2 with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+      rcases ht with rfl | rfl | rfl | rfl <;> rcases h2 with h | h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl <;> exact absurd h2 (Ask.full_ne rfl)
   · rcases h1 _ (Adapter.expiration_listed _) with h2 | ⟨h2, -⟩ | ⟨-, h2⟩
