@@ -421,6 +421,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
+* `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
+* `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
 * `touched` — ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい（`Command.touched`） -/
 structure Scope where
   target : String
@@ -450,9 +452,11 @@ structure Scope where
   given : List String := []
   wrote : List String := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
+  sure : List String := []
+  met : List (Needed × List String) := []
   touched : List String := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
@@ -559,12 +563,12 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
 
 * `writes` — 文が書いてよい、前からあるテーブル
 * `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
-* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指す先（`KeyFact.refers`）
+* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指すテーブル、その列の番号、キーの列の型、指すテーブルの列（`KeyFact.refers`）
 * `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの -/
 structure Surroundings where
   writes : List ScopeTable := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
@@ -2869,11 +2873,6 @@ def constraintNotes (name : String) (actions : List RawAction) : List String :=
       | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
       | _ => none
 
-/-- 意味: CREATE TABLE の文が主キーを宣言し、`ks`（文の後にキーについて分かっていること）からは、その主キーが在るかどうかが分からないとき、行が主キーを守ることを外で確かめる前提の文。分かれば、
-モデルの中で確かめる（`Scope.keyChecks`）ので、無い。 -/
-def declaredNotes (ks : List (String × KeyFact)) (c : RawTable) : List String :=
-  if c.1.2.2.2.1.isSome && (primaryOf? (pathName c.1.1.2.1) ks).isNone then ["On " ++ pathName c.1.1.2.1 ++ ": " ++ keysText] else []
-
 /-- The documentation: setting a value to NULL clears the value of that option.
 
 意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限を付けること、それを NULL で無くすこと、変更の履歴には、それぞれの文がある。
@@ -3059,7 +3058,7 @@ def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   if s.given.contains name then (name, .unsure) :: s.keys
   else if keep && (s.table? name).isSome then s.keys ++ (if (s.table? name).any (·.made) then [] else (name, .unsure) :: written)
   else if keep && !s.lacks name then (name, .unsure) :: written ++ s.keys
-  else (if name = s.target then s.owed.flatMap fun k => [(name, k.2), (name, .key (some "") (some k.1))] else []) ++ written ++
+  else (if name = s.target then s.owed.flatMap fun k => [(name, .refers k.2.1 k.2.2.1 k.2.2.2.1 k.2.2.2.2), (name, .key (some "") (some k.1))] else []) ++ written ++
     (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else (c.source?.map KeyFact.took).getD .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
@@ -3294,7 +3293,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
   | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
-      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
+      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
@@ -4007,55 +4006,92 @@ def anyRow (t : String) (cols : List (String × Option Ty)) : Scan :=
   let xs := columnsFrom 1 cols; let cs := xs.map (·.2)
   .table ⟨cs, false, []⟩ t "" (xs.map (·.1))
 
-/-- 意味: 文 `c` が、行を加えるか、行の値を変えうるテーブル。行を消すだけの文と、空のテーブルを作る文には無い。主キーを守る行からいくつか消しても、残る行は主キーを守る。 -/
-def Command.brings : Command → Option String
-  | .create n .. => some n
-  | .dml _ (.delete _) | .dml _ .truncate => none
-  | .dml t _ => some t.name
-  | _ => none
-
-/-- 意味: 文 `c` が、作るか、行を変えるテーブル。行を消すだけの文と、空のテーブルを作る文も入る。 -/
-def Command.alters : Command → Option String
-  | .create n .. | .empty n .. => some n
-  | .dml t _ => some t.name
-  | _ => none
+/-- 意味: 名前が `ks` の列の、列が `cols` のテーブルでの番号。どれかが見つからなければ「なし」。 -/
+def keyPlaces (cols : List (String × Option Ty)) (ks : List String) : Option (List Nat) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
 
 /-- **A declared key is an obligation for the rows that the pipeline writes itself.** BigQuery does not check the key and may rely on it from the statement on that declares it: for a later
 statement of the script, and for others who read the table meanwhile. So it is asked after the statements that add or change rows, not only where a later statement reads the table.
 Where a column of the key cannot be compared the check asks more, never less: no row at all.
 
-意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
-def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command :=
-  let cols := t.cols.map fun c => (c.1, some c.2)
-  let places (cols : List (String × Option Ty)) (ks : List String) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
+意味: 名前が `n`、列が `cols` のテーブルのどの行も、キー `k` を破らないことを確かめる ASSERT。型の無い列は、値の意味を持たない。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
+def Scope.checkOf (s : Scope) (n : String) (cols : List (String × Option Ty)) (k : TableKey) : Option Command :=
   match k.refers with
-  | none => some (noneBreaks (((places cols k.columns).bind (keyBreaks t.name cols)).getD (anyRow t.name cols)))
+  | none => some (noneBreaks (((keyPlaces cols k.columns).bind (keyBreaks n cols)).getD (anyRow n cols)))
   | some (p, ps) => (s.columns? p).map fun pcols =>
-    noneBreaks (((places cols k.columns).bind fun ks => (places pcols ps).bind (refBreaks t.name cols ks p pcols)).getD (anyRow t.name cols))
+    noneBreaks (((keyPlaces cols k.columns).bind fun ks => (keyPlaces pcols ps).bind (refBreaks n cols ks p pcols)).getD (anyRow n cols))
 
-/-- **Before the first statement.** Another node of the closure may have changed the table a foreign key refers to, for example removed a row, since the rows with the key were written. What the pipeline
-makes itself is an obligation, so the key is asked before a statement of this node reads the two tables. No node reads them in between: one that reads the table with the key waits for this node.
+/-- 意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT（`Scope.checkOf`）。 -/
+def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command := s.checkOf t.name (t.cols.map fun c => (c.1, some c.2)) k
 
-意味: 最初の文の前に在るテーブルの、在るかもしれない外部キーのうち、指すテーブルが `changed` にあるものを、行が守ることを確かめる ASSERT。 -/
-def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
-  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
-    if k.refers.any (changed.contains ·.1) then s.keyCheck t k else none
+/-- **Before the first statement.** What the last statement of the last run left was checked, and since then anything may have happened to the table a foreign key refers to: rows go away by age, another node or another
+entry of the project changes it, somebody outside does. **A key is asked before a statement of this node reads its table, unless a listed premise covers it that the project itself does not contradict.** So every foreign key
+is asked. A primary key is broken by no row that goes away; that nobody else wrote its table is the listed premise (`GoogleSql.earlierText`), which the project contradicts where another entry of it writes the table:
+there it is asked too.
 
-/-- The keys that a statement adds or can break are asked after it.
+意味: 最初の文の前に確かめる ASSERT。前から在るテーブルの、在るかもしれない外部キーのどれもと、`others`（プロジェクトのほかの要素も書くテーブル）の主キーを、行が守ること。`read` は、文が読むだけのテーブルとその外部キーで、同じように確かめるもの。 -/
+def Scope.firstChecks (s : Scope) (others : List String) (read : List (String × TableKey)) : List Command :=
+  (s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+    if k.refers.isSome || others.contains t.name then s.keyCheck t k else none) ++
+  read.eraseDups.filterMap fun x => (s.columns? x.1).bind fun cols => s.checkOf x.1 cols x.2
 
-意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
-外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの文の最後のものの後に、まとめて確かめる。 -/
+/-- 意味: 文が変えるテーブル `u` が、列が `cols` のテーブルの全部の列を持ち、どの列の値にも意味があり、名前が `ks` の列の値が、書き込んでも変わらない型であること。 -/
+def Target.holdsKey (u : Target) (cols : List (String × Option Ty)) (ks : List String) : Bool :=
+  decide (u.cols.map (fun c => (c.name, some c.type)) = cols) && u.cols.all (·.type.sql?.isSome) && decide u.ids.Nodup &&
+    ((keyPlaces cols ks).getD []).all fun i => (u.types[i]?).any (·.storedAsIs)
+
+/-- **Rows that go away break no key of their own table.** Of the rows that keep a primary key or a foreign key, any part keeps it.
+
+意味: 文が、テーブル `t` のキー `k` を破りえないこと。文は、`t` に書かないか、その行をいくつか消すだけか、`t` を空で作り、キーの指すテーブルを変えない。 -/
+def Command.sparesKey (t : ScopeTable) (k : TableKey) : Command → Bool
+  | .dml u d => (u.name != t.name || match d with
+      | .truncate => true
+      | .delete _ => u.holdsKey (t.cols.map fun c => (c.1, some c.2)) k.columns
+      | _ => false) && k.refers.all (·.1 != u.name)
+  | .create n .. | .drop n _ => n != t.name && k.refers.all (·.1 != n)
+  | .empty n .. => k.refers.all (·.1 != n)
+  | .set ns _ => !ns.contains t.name && k.refers.all (!ns.contains ·.1)
+  | .assert _ | .query .. => true
+  | .gated _ c => !(c.writes ++ c.dropped).contains t.name && k.refers.all (!(c.writes ++ c.dropped).contains ·.1)
+
+/-- 意味: 文に付いた条件が成り立たないとき、文が、テーブル `t` のキー `k` を破りえないこと。行を変えない文も、いまの行を読んで書き戻す（`Unmoved`）。 -/
+def Command.staysKey (s : Scope) (t : ScopeTable) (k : TableKey) : Command → Bool
+  | .gated _ (.dml u _) => (u.name != t.name || u.holdsKey (t.cols.map fun c => (c.1, some c.2)) k.columns) &&
+      k.refers.all fun r => r.1 != u.name || (s.columns? r.1).any (u.holdsKey · r.2)
+  | .gated _ (.set ns _) => !ns.contains t.name && k.refers.all (!ns.contains ·.1)
+  | .gated .. => true
+  | c => c.sparesKey t k
+
+/-- **One processing, several statements.** Outside processing that writes several tables has no state between them: its keys are asked when the last of its tables is written.
+
+意味: テーブル `t` のキー `k` が、契約の述べる 1 つの処理の、書き終わっていない途中にあること。`t` か、キーの指すテーブルを、もう書いた。 -/
+def Scope.pending (s : Scope) (t : ScopeTable) (k : TableKey) : Bool := !s.given.isEmpty && (s.wrote.contains t.name || k.refers.any (s.wrote.contains ·.1))
+
+/-- 意味: `s'` で見えるテーブル `t` のキー `k` が、`s` でも、同じ列のテーブルの、在るかもしれないキーで、書き終わっていない途中になく、指すテーブルの列も同じこと。 -/
+def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
+  s.tables.any (fun u => u.name == t.name && decide (u.cols = t.cols)) && (keysOf s.known true t.name [] [] s.keys).contains k && !s.pending t k &&
+    k.refers.all fun r => decide (s.columns? r.1 = s'.columns? r.1)
+
+/-- **The keys that a statement adds or can break are asked after it.** Every key is asked except where the statement cannot have broken it, so a new kind of statement asks too much and never too little.
+`keysFollow` checks the whole of what was made of the statement once more, and `keys_stand` is what follows of every run.
+
+意味: 文の後に見えるテーブルに在るかもしれないキーについて、行がそれを守ることを確かめる ASSERT。文の前から同じ形で在り、文が破りえないもの（`Command.sparesKey`）は、確かめない。
+指すテーブルが見えなければ、確認は作れない。破りうる文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
+書くなら、その代わりの文の最後のものの後に、まとめて確かめる（`Scope.pending`）。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
-  if s'.given.length < s.given.length && !s'.given.isEmpty then [] else
-  let wrote := if s.given.isEmpty then [] else s'.wrote
-  s'.tables.flatMap fun t =>
-    let brought := (wrote ++ cs.filterMap (·.brings)).contains t.name
-    let before := keysOf [] true t.name [] [] s.keys
-    let told := keysOf [] true t.name [] [] s'.keys
-    (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
-      let due := brought || (told.contains k && !before.contains k)
-      if due || k.refers.any ((wrote ++ cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+  s'.tables.flatMap fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
+    if s'.pending t k || (s.carriesKey s' t k && cs.all (·.sparesKey t k)) then none else s'.keyCheck t k
+
+/-- **A key that cannot be asked is refused, not listed.** That the rows of a table the pipeline writes satisfy a key is an obligation of the pipeline, and no premise can stand for it.
+
+意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）と、`spared` の答えが真のものは除く。 -/
+def Scope.unseenRefs (s : Scope) (spared : ScopeTable → TableKey → Bool := fun _ _ => false) : List (String × String) :=
+  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+    if s.pending t k || spared t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
+
+/-- 意味: `Scope.unseenRefs` の `x` のために断る文の、見つけたものと、代わりの書き方。 -/
+def unseenRefText (x : String × String) : String × String :=
+  ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", a table that the statements cannot see there (it is no declared dependency of the node, or it is the table of the node before it is made), so that the rows they write cannot be checked against the key",
+    x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; where it is the table of the node itself, write the rows after it is made; or no such key")
 
 /-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
 def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
@@ -4114,7 +4150,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []
       | true, some ts, none => (s.toUndo ts).map fun ss => ss.map fun x => .other x.save
-      | false, some _, some ss => s.backs ss
+      | false, some _, some ss => (s.backs ss).map (· ++ (s.keyChecks s (ss.map (·.back))).map .other)
       | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
     .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
@@ -4312,7 +4348,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、どの道でも作った関数と手続き（`sure`。条件の付いた文は、加えない）、使うもの（`met`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4343,6 +4379,50 @@ theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := 
   simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩ := h
   exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
+
+/-! ## Every key is asked where it can be broken -/
+
+/-- 意味: 文に付いた条件の変数。 -/
+def Command.flag? : Command → Option String
+  | .gated f _ => some f
+  | _ => none
+
+/-- 意味: 文から条件を除いたもの。 -/
+def Command.unguarded : Command → Command
+  | .gated _ c => c
+  | c => c
+
+/-- 意味: 2 つの文が、同じ ASSERT であること。 -/
+def Command.sameAsk : Command → Command → Bool
+  | .assert q, .assert r => decide (q.output = r.output) && q.asRead == r.asRead && Scan.same 64 q.scan r.scan
+  | _, _ => false
+
+theorem Command.sameAsk_eq {a b : Command} (h : a.sameAsk b = true) : a = b := by
+  unfold Command.sameAsk at h
+  split at h
+  · rename_i q r
+    obtain ⟨o, s, f⟩ := q; obtain ⟨o', s', f'⟩ := r
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    rw [h.1.1, h.1.2, Scan.same_eq _ _ _ h.2]
+  · cases h
+
+/-- 意味: 文の並び `cs` のどこかに確認 `ask` があり、その後の文がどれも、テーブル `t` のキー `k` を破りえないこと。 -/
+def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command → Bool
+  | [] => false
+  | c :: cs => endsAsked ask t k cs || (c.sameAsk ask && cs.all (·.sparesKey t k))
+
+/-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
+
+意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。最初の文の前から在るかもしれないキー（`Scope.known`）は、文によって変わらない。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
+def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
+  decide (s'.known = s.known) && s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
+    | none => s.carriesKey s' t k && cs.all (·.sparesKey t k)
+    | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
+      ((s.carriesKey s' t k && (cs.map (·.unguarded)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.unguarded))) &&
+      match cs.findSome? (·.flag?) with
+      | none => true
+      | some f => ofVariable f && cs.all (fun c => c.flag?.all (· == f) && !(c.writes ++ c.dropped).contains f) && s.carriesKey s' t k && cs.all (·.staysKey s' t k)
 
 /-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
 def countsComputed (m : Msg) : Bool :=
@@ -4384,6 +4464,10 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
     refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
+  let unseen := x.2.unseenRefs fun t k => s.carriesKey x.2 t k && cs.all (·.sparesKey t k)
+  if unseen.isEmpty = false then
+    notCovered "FOREIGN KEY" (unseenRefText (unseen.headD ("", ""))).1 (unseenRefText (unseen.headD ("", ""))).2
+  if s.keysFollow x.2 cs = false then refuse (.inconsistent "script" "a declared key that is not asked after a statement that can break it")
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -4459,6 +4543,16 @@ def Command.mentions : Command → List String
   | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.mentions
   | .gated _ c => c.mentions
   | .empty .. | .drop .. => []
+
+/-- 意味: 文 `c` が、テーブル `n` の行を読まないこと。`n` への INSERT と TRUNCATE は、書くだけである。UPDATE、DELETE、MERGE は、`n` の行を読む。過去の版を読むことも、読むことに数える。Flowtract が置いた、キーの確認（`noneBreaks`）は数えない。 -/
+def Command.leavesUnread (n : String) : Command → Bool
+  | .dml t d => (t.name != n || match d with
+      | .insert _ | .truncate => true
+      | _ => false) && d.mentions.all (current · != n)
+  | .assert q => q.output.map (·.1) == [keyColumn] || q.scan.mentions.all (current · != n)
+  | .create _ _ _ q | .set _ q | .query _ q => q.scan.mentions.all (current · != n)
+  | .gated _ c => c.leavesUnread n
+  | .empty .. | .drop .. => true
 
 /-- 意味: 文が、名前 `n` のテーブルを読むか変えるどのところでも、`n` が列 `key` で分割されているときの絞り込みの要求を、満たすと分かること。`key` が無ければ、条件が要らないと分かること。
 `COPY` と `CLONE` の元の読み取りには、条件が要らない。`vs` は、`Dml.filters` のもの。 -/
@@ -4764,6 +4858,17 @@ def Script.Item.added (it : Script.Item) : Bool := match it.kind with
   | .declare .. => Adapter.addedDeclarations.contains it.whole
   | _ => false
 
+/-- **What a statement uses, whatever form it is written in.** The callees, the models and the tables are taken from the answer. The analyzer puts the body of a template in the place of a call, so there the answer
+does not show the call; every template whose name stands in the statement counts (`namedIn`).
+
+意味: 文 `it` が使うもののすべて。`m` は、解析器の答え。契約の述べる効果で置き換えた処理では、契約を引いた名前も。 -/
+def Script.Item.uses (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Needed :=
+  ((match it.kind with | .noted _ _ answered _ => answered.map Needed.outside | _ => []) ++ (namedIn s.templates it.sql).map (Needed.script ·.name) ++ neededOf env.spelling m).eraseDups
+
+/-- 意味: 文 `it` が、実行されれば必ず作る関数と手続きの名前。条件の付いた文は、実行されないことがあるので、空。`m` は、解析器の答え。作ったものを消す文は、読めない。 -/
+def Script.Item.makes (it : Script.Item) (m : Msg) : List String :=
+  if it.gate.isSome then [] else (match it.kind with | .noted _ made _ _ => made | _ => []) ++ (creationsOf m).filterMap createdName?
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -4792,6 +4897,8 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
+          sure := s.sure ++ it.makes m
+          met := s.met ++ (it.uses env s m).map (·, s.sure)
           touched := s.touched ++ x.1.flatMap Command.touched
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
@@ -4858,6 +4965,7 @@ structure Script.Item.Passed (env : Env) (s : Scope) (it : Script.Item) (m : Msg
   called : s.calledB env z.2 (unplaced (s.placed it.sql m)) = true
   follows : Script.Item.follows s os = true
   holds : it.gate ≠ none → s.Holds z.2
+  keyed : s.keysFollow z.2 (z.1.map Original.command) = true
 
 /-- A condition leaves a statement that does nothing as it is, and takes no statement away. -/
 theorem behind_nil {s : Scope} {it : Script.Item} {os : List Original} (h : it.behind s os = .ok []) : os = [] := by
@@ -4900,15 +5008,17 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
   obtain ⟨c6, h⟩ := refuse_passed h
   obtain ⟨c7, h⟩ := refuse_passed h
   obtain ⟨c8, h⟩ := refuse_passed h
+  obtain ⟨-, h⟩ := refuse_passed h
+  obtain ⟨c9, h⟩ := refuse_passed h
   exact ⟨os, ds, raw, ws, (bs, s'), ⟨h1, h2, h3, h4, Bool.not_eq_false _ ▸ c2, Bool.not_eq_false _ ▸ c3, Bool.not_eq_false _ ▸ c4, Bool.not_eq_false _ ▸ c5,
     Bool.not_eq_false _ ▸ c6, Bool.not_eq_false _ ▸ c7, fun hg => by
       obtain ⟨g, hg⟩ := Option.ne_none_iff_exists'.1 hg
-      exact Scope.holdsB_ok (by simpa [hg] using c8)⟩, (Except.ok.inj h).symm⟩
+      exact Scope.holdsB_ok (by simpa [hg] using c8), Bool.not_eq_false _ ▸ c9⟩, (Except.ok.inj h).symm⟩
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf, sure := s.sure ++ it.makes m, met := s.met ++ (it.uses env s m).map (·, s.sure)
       touched := s.touched ++ (z.1.map Original.command).flatMap Command.touched }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
@@ -4937,6 +5047,19 @@ theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     x.2.visits = s.visits ++ x.1.flatMap s.visitsOf := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
+
+/-- 題名: 文を読むと、それまでの文が使うものに、この文の使うもののすべてが、文の前に確かに作られた関数と手続きの名前とともに加わり、確かに作られたものには、この文が必ず作るものが加わる
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_met {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.met = s.met ++ (it.uses env s m).map (·, s.sure) ∧ x.2.sure = s.sure ++ it.makes m := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  exact ⟨rfl, rfl⟩
 
 theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     x.2.touched = s.touched ++ x.1.flatMap Command.touched := by

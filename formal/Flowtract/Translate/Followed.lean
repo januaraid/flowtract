@@ -1282,4 +1282,68 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   unfold crossFault? at hc
   exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1 he hr⟩
 
+/-- **No object the closure uses is made by the project after the node, or at an undeclared time.**
+
+題名: 渡された変換では、閉包のノードが使うことになりうる関数、手続き、モデル、ビューを、成果物のほかの要素が作るか、変えるか、消しうるなら、その要素は、宣言された依存から先に終わり、どの種類の実行でも作る。1 つの問い合わせだけを送るノード自身は、使うものを作らない
+
+直接に使うものは、文の答えが挙げる関数、手続き、モデルと、SQL の字面が挙げるものと、読むビューである（`Done.usesNow`）。使う関数の本体や、ビューが、また使うものも、深さを問わずに数える（`Adapter.Uses`）。作りうることは、
+探し方によらずに述べてある（`Adapter.Maker.Makes`）。文の並びを送るノードの、自身の作るものは、`step_made_first` が、文ごとに述べる。
+先に終わる要素は、作成、全件更新、増分更新のどれでも、その名前の `CREATE` を送る（`Adapter.Provides`、`Adapter.Settled`）。どのモデルよりも先に動く要素（`on-run-start`）も、同じである。ある種類の実行だけが作るものを、作らない実行で使えば、初回には無く、次からは前の実行のものだからである。作り手には、成果物のどの要素も、どのノードも在る（`Adapter.makers_cover`）。
+
+述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。これは、使うものとともに、外部で確認する前提に挙げる（`step_told`）。
+プロジェクトの外の変更。先に作られるものが、契約のとおりであること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 使うノード
+* `o` — 使うことになりうるもの。例: モデル `p.ml.churn`
+* `x` — 作り手。閉包の中のものも、外のものも含む。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
+theorem step_makers {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ o, ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes o →
+        (x.entry.name ≠ e.raw.origin → Adapter.Uses (makersOf f.static.report.reading.writers f.static.content.nodes done) (e.usesNow f.static.content.nodes done) o →
+          Adapter.Before f.static.content.nodes e.raw x ∧ Adapter.Provides f.static.content.nodes x o) ∧
+        (x.entry.name = e.raw.origin → queryOnly e.raw = true → ∀ p ∈ e.usesNow f.static.content.nodes done,
+          ¬Adapter.Uses (Adapter.others (makersOf f.static.report.reading.writers f.static.content.nodes done) e.raw) [p] o) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he o x hx hm => ?_⟩
+  obtain ⟨h1, h2⟩ := makers_ordered hd.ordered he hx hm
+  refine ⟨h1, fun hn hq p hp ho => ?_⟩
+  have := h2 hn (p, []) (by rw [Done.meets, hq]; exact List.mem_map.2 ⟨p, hp, rfl⟩) ho
+  cases o <;> simp [Adapter.Made.among] at this
+
+/-- **A delivered pipeline has no table or view and model of one name.** BigQuery keeps no table beside a model of the same name in one dataset (observed; `Adapter.OneName`).
+
+題名: 渡された変換のどのノードについても、その使うことになりうるモデルの名前では、プロジェクトのどの要素もテーブルもビューも作らず、その作るテーブルとビューの名前では、どの要素もモデルを作らない
+
+名前は、書かれた形で比べ、省かれた部分は合うとし、大文字と小文字は区別しない（`Adapter.Made.named`）。作るものは、操作でないノードと、`CREATE` の文に書かれたものである（`Adapter.created_listed`）。
+
+述べていないこと: `CREATE` の文に書かれない作り方（`LOAD DATA`、名前の変更、プログラム、実行時に作る文）。プロジェクトの外の作るもの。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — ノード
+* `m` — モデルの名前。例: `p.ml.churn`
+* `t` — テーブルかビューの名前 -/
+theorem step_kinds_apart {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done,
+        (∀ m, Adapter.Uses (makersOf f.static.report.reading.writers f.static.content.nodes done) (e.usesNow f.static.content.nodes done) (.model m) →
+          ∀ t ∈ Adapter.tablesOf (makersOf f.static.report.reading.writers f.static.content.nodes done) f.static.content.nodes, (Adapter.Made.model m).named t = false) ∧
+        ∀ t ∈ e.raw.tablesMade, ∀ m ∈ Adapter.modelsMade (makersOf f.static.report.reading.writers f.static.content.nodes done), (Adapter.Made.model t).named m = false := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  exact ⟨f, ds, done, hf.report, hds, hd, fun e he => made_names_apart hd.ordered he⟩
+
 end Flowtract.Translate

@@ -27,8 +27,35 @@ theorem Jobs.split {t : Desk} {j : Nat} {s : GoogleSql.Tree.Scope} {xs cs s'} (h
 
 /-- **The script of an update with `copy_partitions` holds the statements in place of the copy jobs.** The hypotheses are what `step_branches_run` and `step_live_run` say of the node.
 
-意味: ノードの木 `.update c u rf rw'` が成果物のノード `n` から来て、場合 `b` でテーブルが在り、全件更新でないとき、そこで実行するスクリプトから読んだ文の並び `cmds` は、複製の代わりの文 `copies` を、
-中間テーブルを作る文の後に含む。`copies` は、対象のテーブルの分割で、中間テーブルの行の分割だけを、丸ごと置き換える。 -/
+題名: `copy_partitions` の更新で実行するスクリプトの文の並びは、複製の代わりの文を、中間テーブルを作る文の後に含む
+
+ノードの木 `.update c u rf rw'` が成果物のノード `n` から来て、場合 `b` でテーブルが在り、全件更新でないとき、そこで実行するスクリプトから読んだ文の並び `cmds` は、複製の代わりの文 `copies` を、
+中間テーブルを作る文の後に含む。`copies` は、対象のテーブルの分割で、中間テーブルの行の分割だけを、丸ごと置き換える。
+
+述べていないこと: 期限で消える行や写しのために加わった文が、`copies` の間に入ったときの結果。`cmds` は、読んだ文の並びである。
+
+変数:
+* `snap` — ビューを、読んだ時点の結果を写し取ったテーブルとして載せること
+* `desk` — 送る道ごとの、読み取りの材料
+* `ages`、`tables` — 期限の宣言と、解析のときに宣言した表
+* `moved`、`fades` — 名前を後の内容へ替えたノードと、文が分割の期限を設定したテーブル
+* `n` — 成果物から読み取ったノード
+* `b` — 場合。例: テーブルが在り、全件更新は求められていない
+* `sql` — ノードの SQL
+* `c`、`u`、`rf`、`rw'` — 作成、更新、全件更新、テーブルが在るときの別の全件更新の文の並び
+* `t` — 更新の道の、読み取りの材料
+* `before` — 最初の文の前に見えるもの
+* `texts` — 更新で送るジョブの文字列
+* `cmds` — 読んだ文の並び
+* `w` — 実行するスクリプト
+* `inc` — 増分更新の宣言
+* `k` — 中間テーブルを作るジョブより前に送るジョブの数
+* `source` — 複製の元の中間テーブルの名前
+* `D` — 宣言
+* `pre`、`copies`、`post` — 複製の代わりの文と、その前と後の文
+* `key` — 行の分割の決まり方
+* `first`、`seen` — 中間テーブルを作るジョブまでの文と、その後に見えるもの
+* `x` — 複製の代わりの文を始める前に見える、対象のテーブル -/
 theorem OfJobs.copies {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved fades : List String} {n : Adapter.RawNode} {b : GoogleSql.Core.Branch} {sql : String}
     {c u rf rw' t before texts cmds w inc k source} {D : GoogleSql.Tree.Decls} (hs : OriginWith snap desk ages tables moved n sql fades (.update c u rf rw'))
     (hj : OfJobs desk ages tables moved n b t before texts cmds w) (hi : n.incremental = some inc) (hp : b.present = true) (hr : ¬(b.refresh = true ∧ inc.fullRefresh = .allowed))
