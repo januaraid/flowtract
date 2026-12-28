@@ -36,7 +36,7 @@
 | BEGIN TRANSACTION と COMMIT | 条件を仮定して済 | 中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る） |
 | BEGIN TRANSACTION と ROLLBACK | 条件を仮定して済 | 同上 |
 | SET @@time_zone = e | 条件を仮定して済 | 定数だけ。計算した時間帯は、証明ができるまで断る |
-| RETURN | 条件を仮定して済 | IF か、x の無い CASE の THEN の側で終わる RETURN の後の文は、ELSE の側に移して読む。ELSE の側で終わり THEN の側が続くもの、後ろに文のあるブロックと `CASE x` の中のもの、繰り返しとハンドラーの文の中のものと、呼び出した手続きの中のものは、断る。ハンドラーで守られた側（BEGIN から EXCEPTION まで）の RETURN は、後ろに文が無ければ受け付ける |
+| 最後の RETURN | 条件を仮定して済 | 呼び出した手続きの中のものは、断る |
 | 分岐の部分と RAISE の場所の印 | 条件を仮定して済 | 文ではないので、読むものは無い |
 | ほかの文 | 断る |  |
 <!-- forms end -->
