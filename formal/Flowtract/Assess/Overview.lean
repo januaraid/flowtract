@@ -56,6 +56,8 @@ inductive NextStep where
   | compileResults (nodes : List String)
   /-- The columns of these external input tables are not known. -/
   | metadata (tables : List String)
+  /-- The SQL of these tables of the project does not show their columns, and other nodes read them. -/
+  | nodeColumns (tables : List String)
   /-- The columns of these external input tables are not known, and an operation of the project makes the tables. -/
   | declareMade (tables : List String)
   /-- Tables the SQL reads without the project declaring them. -/
@@ -75,6 +77,7 @@ def NextStep.word : NextStep → String
   | .correctDeclaration _ => "correctDeclaration"
   | .compileResults _ => "addCompileResults"
   | .metadata _ => "getMetadata"
+  | .nodeColumns _ => "getMetadataOfProjectTables"
   | .declareMade _ => "declareMadeTables"
   | .declareSource _ => "declareSource"
   | .declareOrder _ => "declareDependency"
@@ -85,7 +88,7 @@ def NextStep.word : NextStep → String
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .correctDeclaration ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .declareOrder ns | .firstRun ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
+  | .repair ns | .correctDeclaration ns | .compileResults ns | .metadata ns | .nodeColumns ns | .declareMade ns | .declareSource ns | .declareOrder ns | .firstRun ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -96,6 +99,7 @@ def NextStep.text : NextStep → String
   | .correctDeclaration _ => "These operations make a table whose declared columns differ from those the statements give it. The details of the node show both. Correct the declaration in the Lean project (or the metadata), or show the user the SQL if the declaration is what is meant. Until then translate and verify refuse every table that depends on the operation."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
+  | .nodeColumns _ => "The columns of these tables of the project are not known, because their own SQL could not be analysed; the nodes that read them were looked at by their words only. If the tables exist, metadata of them (names and types of columns, no rows; with the user's permission) lets the next diagnosis look behind them: put them into the same file and run the same command with --metadata <file>. What is found that way is marked as resting on assumed columns and counted apart, and no table comes within the range by it."
   | .declareMade _ => "The columns of these external input tables are not known either, but an operation of the project itself makes the tables, so they need not exist yet and metadata of them can be missing or old. Take the columns from the statement that makes the table (the details of the node that reads it name the operation) and declare them in the Lean project; flowtract translate compares the declaration with that statement."
   | .declareSource _ => "The SQL of these nodes reads or writes a table that is neither built nor declared by the project. The details of the node name it, and a name of the project that resembles it; ask the user whether the declaration is missing."
   | .declareOrder _ => "These nodes read a table that the project makes, and no declared dependency says which of the two runs first. What they read can then differ from run to run. Ask the user what is meant: if the rows of the same run, declare the dependency (Dataform: ref; dbt: ref); if the rows of earlier runs, Flowtract does not follow that in this place yet."
@@ -128,6 +132,11 @@ def Result.makes (r : Result) (s : String) : Bool := r.nodes.any fun n => n.part
 /-- 意味: スキーマの分からない外部の入力テーブルのうち、プロジェクトの操作が作るのではないもの。メタデータを求めるのは、これだけである。 -/
 def toFetch {sha : ByteArray → String} (b : Base sha) (r : Result) : List String := (withoutSchema b r).filter fun s => !r.makes s
 
+/-- 意味: 列が SQL からもメタデータからも分からず、ほかのノードが読むか依存するプロジェクトのテーブル。これのメタデータがあれば、その下流を調べられる。 -/
+def columnsWanted {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let read := Lookup.setOf (r.nodes.flatMap fun n => (n.deps ++ n.reads).filter (· != n.name))
+  (r.nodes.filter fun n => n.sort.buildsRelation && n.table.isNone && (b.sentFor n.name).isNone && read.contains n.name).map (·.name)
+
 /-- 意味: 次にできることの一覧。当てはまるものだけを挙げる。未対応の機能も使うノードには、契約を求めない。契約だけでは範囲に入らないからである。 -/
 def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List NextStep :=
   let matter (ms : List Matter) (o : Obstacle) : Bool := ms.any fun m => o.feature == .matter m
@@ -136,6 +145,7 @@ def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List Ne
     .correctDeclaration (nodesWhere r (matter [.wrongDeclaration])),
     .compileResults (nodesWhere r (matter [.missingCompileResult])),
     .metadata (toFetch b r),
+    .nodeColumns (columnsWanted b r),
     .declareMade ((withoutSchema b r).filter r.makes),
     .declareSource (nodesWhere r (matter [.unknownTable, .metadataView])),
     .declareOrder (nodesWhere r (matter [.unorderedRead])),

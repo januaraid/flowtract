@@ -99,8 +99,8 @@ structure SchemaUse where
   metadata : List String := []
   /-- Entries of the metadata that could not be used, with the reason. -/
   refused : List (String × String) := []
-  /-- Tables of the metadata that no node of the project reads as an external input. -/
-  unrelated : Nat := 0
+  /-- Tables of the metadata that are neither nodes nor declared inputs. Where the SQL reads one all the same, its columns are used to look further (`known`). -/
+  unrelated : List String := []
   /-- Tables of the metadata, used or not, of which the collation of a column is not known. -/
   collationUnknown : List String := []
   /-- What the metadata of a table say and its columns do not show (`Schema.notesOfTable`). -/
@@ -272,8 +272,10 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
   let isSource : Std.HashSet String := Std.HashSet.ofList content.sources
   let step (acc : List Schema.Table × Std.HashMap String Schema.Table × SchemaUse) (t : Schema.Table) :=
     let (used, nodes, use) := acc
-    if isNode.contains t.table then (used, nodes.insertIfNew t.table t, use)
-    else if !isSource.contains t.table then (used, nodes, { use with unrelated := use.unrelated + 1 })
+    if !isSource.contains t.table || isNode.contains t.table then
+      let use := if isNode.contains t.table then use else { use with unrelated := use.unrelated ++ [t.table] }
+      if Schema.wellFormed [t] then (used, nodes.insertIfNew t.table t, use)
+      else (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else if declaredNames.contains t.table then
       (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used")] })
     else if !Schema.wellFormed [t] then

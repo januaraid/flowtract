@@ -24,7 +24,7 @@ open Flowtract.Verify.ModelConditions (Topic topicOf)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。妨げになっているノードは、最終テーブルか、その依存閉包にあるものだけを数える（`NodeReport.blocking`）。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
+いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。`behind` は、列を仮定した解析だけで妨げと分かったノードで、妨げになっているノードには入れない。妨げになっているノードは、最終テーブルか、その依存閉包にあるものだけを数える（`NodeReport.blocking`）。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
 欠陥については入れる。 -/
 structure FeatureCount where
   feature : Feature
@@ -32,6 +32,8 @@ structure FeatureCount where
   syntaxOnly : Nat
   blocked : Nat
   finals : Nat
+  /-- The nodes in which it was seen as an obstacle only in an analysis with assumed columns. None of them is among `blocked`. -/
+  behind : Nat
   /-- Of the nodes that use it: those in which an external contract gives it its meaning. -/
   underContract : Nat
 
@@ -257,8 +259,12 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     let found := (n.parts.filter (·.basis != .syntaxOnly)).flatMap (·.used)
     ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups.filter (!found.contains ·))
   let under := Lookup.setOf (underFinals b r)
-  let blocked := tally (r.nodes.flatMap fun n => ((rootObstacles (n.blocking under)).map (·.feature)).eraseDups)
-  let sets := finals.map fun t => ((rootObstacles t.obstacles).map (·.feature)).eraseDups
+  let seen (os : List Obstacle) : List Feature := ((rootObstacles (os.filter (·.basis != .assumedColumns))).map (·.feature)).eraseDups
+  let blocked := tally (r.nodes.flatMap fun n => seen (n.blocking under))
+  let behind := tally (r.nodes.flatMap fun n =>
+    let os := n.blocking under
+    (((os.filter (·.basis == .assumedColumns)).map (·.feature)).eraseDups.filter fun f => !(seen os).contains f))
+  let sets := finals.map fun t => seen t.obstacles
   let blockedFinals := tally sets.flatten
   let inputs := inputTables b r
   let contracted := tally (nodes.flatMap (·.underContract))
@@ -281,8 +287,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       | n => some (m, n)
     byContracts := (calls.eraseDups.mergeSort (· ≤ ·)).map fun n => (n, calls.count n)
     features := Feature.all.filterMap fun f =>
-      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, contracted.getD f 0⟩
-      if c.using_ + c.blocked + c.finals + c.underContract = 0 then none else some c
+      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, behind.getD f 0, contracted.getD f 0⟩
+      if c.using_ + c.blocked + c.finals + c.behind + c.underContract = 0 then none else some c
     blockingSets :=
       let ordered := (sets.filter (!·.isEmpty)).map fun s => Feature.all.filter s.contains
       let counted := ordered.eraseDups.map fun s => (s, (ordered.filter (· == s)).length)
@@ -304,7 +310,7 @@ inductive Label where
   | verification | none_ | framework | dataform | dbt | scope | wholeProject | oneTarget
   | nodes | kind | count | externalInputs | total | withoutSchema
   | tables | finalTables | classes
-  | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked
+  | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked | nodesBlockedBehind
   | blockingSets | present | blocking
   | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
   | origins | ownOnly | upstreamOnly | ownAndUpstream | noObstacle
@@ -317,7 +323,7 @@ def Label.all : List Label :=
   [.schema, .schemaValue, .message, .messageText, .decision, .decisionText, .verification, .none_,
     .framework, .dataform, .dbt, .scope, .wholeProject, .oneTarget, .nodes, .kind, .count, .externalInputs,
     .total, .withoutSchema, .tables, .finalTables, .classes, .features, .feature, .inSql, .class_,
-    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
+    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .nodesBlockedBehind, .blockingSets, .present, .blocking,
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
     .tablePremises, .about, .counted, .countedText, .defectiveNodes, .defects, .defectsText,
@@ -362,6 +368,7 @@ def Label.text : Label → String
   | .nodesUsingSyntaxOnly => "nodesUsingFromSyntaxOnly"
   | .nodesBlocked => "nodesBlocked"
   | .finalTablesBlocked => "finalTablesBlocked"
+  | .nodesBlockedBehind => "nodesBlockedBehindAssumedColumns"
   | .blockingSets => "blockingSets"
   | .present => "present"
   | .blocking => "blocking"
@@ -438,7 +445,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
     [(.feature, .text (.feature f))] ++ (if f.words.isSome then [(.inSql, .text (.inSql f))] else [])
   -- the class is that of an obstacle: a feature that stands in no way has none
   let cls (c : FeatureCount) : List (Label × Doc) :=
-    if 0 < c.blocked + c.finals then [(.class_, .text (.cls c.feature.cls))] else []
+    if 0 < c.blocked + c.finals + c.behind then [(.class_, .text (.cls c.feature.cls))] else []
   -- a feature an external contract gives the meaning of is told apart from a built-in one
   let contracted (c : FeatureCount) : List (Label × Doc) := if 0 < c.underContract then [(.usesContract, .flag true)] else []
   let mark (m : Mark) : List (Label × Doc) := [(.premise, .text (.mark m)), (.explanation, .text (.markText m))]
@@ -450,7 +457,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
-      .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals))]))),
+      .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals + c.behind))]))),
       (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1))),
       (.tablePremises, .arr (s.premises.map fun x => .obj [(.about, .text (.topic x.1))]))])
   | .counts =>
@@ -472,7 +479,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.contractCounts, .arr (s.byContracts.map fun x => .obj [(.contracts, .count x.1), (.finalTables, .count x.2)])),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
           [(.nodesUsing, .count c.using_), (.nodesUsingSyntaxOnly, .count c.syntaxOnly),
-            (.nodesUsingUnderContract, .count c.underContract), (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals)]))),
+            (.nodesUsingUnderContract, .count c.underContract), (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals),
+            (.nodesBlockedBehind, .count c.behind)]))),
         (.blockingSets, .arr (s.blockingSets.map fun x =>
           .obj [(.features, .arr (x.1.map fun f => .text (.feature f))), (.finalTables, .count x.2)]))])
 
@@ -768,7 +776,7 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
     simp only [↓reduceIte, Bool.false_eq_true, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
       Bool.and_true, Bool.and_eq_true] <;>
     refine ⟨free _ (fun c => ?_) _, free _ (fun x => rfl) _, free _ (fun x => rfl) _⟩ <;>
-    cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
+    cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals + c.behind <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
 
 /-- 題名: どれか 1 つの最終テーブルが外部契約などに頼っていれば、集計のどの形にも、そのことが必ず書かれる
 

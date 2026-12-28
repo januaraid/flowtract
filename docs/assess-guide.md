@@ -72,6 +72,13 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
+**プロジェクトが作るテーブルの列も渡せる。** 上流のテーブルの SQL が解析できないと、列が分からず、その先のテーブルは字面だけしか調べられない。診断は、そのようなテーブルの名前と、列を取り出す問い合わせも出す（`WHAT TO DO NEXT`、JSON では `metadataQuery`）。テーブルが在れば、結果を同じファイルに入れて、もう 1 度動かす。
+
+- 仮の列で調べたノードには `examined with assumed columns of a table of the project` と付き、そこで見つかった妨げの根拠は `assumedColumns` になる。集計では `nodesBlockedBehindAssumedColumns` に分けて数える。
+- これによって「範囲内」になるテーブルは無い。
+- 列が SQL から分かるノードでは、SQL の列を使う。渡した列と名前、型、順序が違えば、そのノードに書く（JSON では `metadataDiffers`）。
+- プロジェクトが宣言していないテーブルを SQL が読むときも、メタデータがあれば先を調べる。宣言が無いことは、妨げとして残る（JSON では `metadataOfUndeclaredTables`）。
+
 メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
@@ -214,6 +221,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - `syntaxOnly`: 文を解析できなかったので、**SQL の字面だけから分かった**。関数の呼び出しと主な構文の語を拾い、変換の規則が無いものを妨げに挙げる。型や意味は見ていない。漏れも、利用者の関数との取り違えもありうる。
 - `provisional`: 解析器が知らない関数（利用者の関数など）を、この診断のためだけに、仮の型で宣言して解析し直した結果から分かった。行ごとに値を返す関数だけにできる（テーブル関数と、集約として使われている利用者の関数にはできず、その文は `syntaxOnly` になる。契約を宣言すれば、どちらも解析できる）。その関数のまわりにある別の妨げを見つけるためのもので、これによって「範囲内」になることは無い。関数の結果の型に左右されること（出力の列を含む）は分からず、下流にも渡さない。
 - `conversion`: 変換そのものが述べた理由である。
+- `assumedColumns`: プロジェクトのほかのテーブルの列を、渡されたメタデータのとおりと仮定した解析か変換から分かった。上流の SQL が解析できるようになると、列が変わり、この妨げも変わりうる。
 
 読むときの注意:
 

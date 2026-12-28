@@ -80,6 +80,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
         ("uses", strs (p.used.map Feature.name)), ("usesUnderContract", strs (p.underContract.map Feature.name)), ("converted", .bool p.converted)])),
+    ("columnsFrom", match r.table with | none => .null | some _ => .str (if r.fromMetadata then "metadata" else "sql")),
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
@@ -133,6 +134,11 @@ def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
 def tablePremiseJson (x : TablePremise) : Json :=
   .obj [("about", .str (premiseTopic x.text).nameEn), ("text", .str x.text), ("tables", strs x.tables)]
 
+/-- 意味: メタデータのうち、ノードでも宣言された入力でもなく、どのクエリも読まないテーブル。 -/
+def unusedTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let read := readTables r
+  b.schemaUse.unrelated.filter (!read.contains ·)
+
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
@@ -150,13 +156,16 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),
     ("missingSchemas", strs (withoutSchema b r)),
     ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
-    ("metadataQuery", match metadataQuery (toFetch b r) with | [] => .null | q => .str ("\n".intercalate q)),
+    ("metadataQuery", match metadataQuery (toFetch b r ++ columnsWanted b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted models s)), ("read", .bool (read.contains s))])),
     ("collationUnknown", strs (collationUnknown b)),
     ("metadataNotes", .arr ((metadataNotes b).map fun n => .obj [("table", .str n.1), ("text", .str n.2)])),
-    ("metadataNotUsed", .obj [("unrelatedTables", nat b.schemaUse.unrelated),
+    ("metadataNotUsed", .obj [("unrelatedTables", nat (unusedTables b r).length), ("unrelatedNames", strs (unusedTables b r)),
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
+    ("metadataOfUndeclaredTables", strs (b.schemaUse.unrelated.filter read.contains)),
+    ("metadataDiffers", .arr ((r.nodes.filter (·.differs)).map fun n => .obj [("table", .str n.name),
+      ("fromSql", .arr (((n.table.map (·.columns)).getD []).map columnJson)), ("fromMetadata", .arr (((n.given.map (·.columns)).getD []).map columnJson))])),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
     ("warnings", .arr (x.warnings.map Translate.warningJson)),
@@ -244,6 +253,7 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
   (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
     ["      depends on " ++ oneLine (", ".intercalate n.deps) ++
       (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
+  (if n.differs then ["      the given metadata state other columns than the SQL makes; those of the SQL are used (a table that a later run will change, or an older artifact)"] else []) ++
   n.counted.map (obstacleLine n.kind)
 
 /-- 意味: 呼び出しの形 1 つについて書く行。 -/
@@ -279,6 +289,7 @@ def nextLines (x : NextStep) : List String :=
           "  The same file later gives the declarations in the Lean project (flowtract import-bq-schema).",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
+    | .nodeColumns ts => ts.map (fun s => "      " ++ oneLine s) ++ (metadataQuery ts).map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])
@@ -324,6 +335,10 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
   (if b.schemaUse.refused.isEmpty then [] else
     ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
+  (match unusedTables b r with
+    | [] => []
+    | ts => ["", "Tables in the metadata that are neither built nor declared by the project, and that no SQL reads (" ++ toString ts.length ++ "):"] ++ (ts.take 10).map ("  " ++ oneLine ·) ++
+      if 10 < ts.length then ["  … the others: metadataNotUsed in the JSON form"] else []) ++
   (match collationUnknown b with
     | [] => []
     | ts => ["", "The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT and the member field_collations does not name it (the query under WHAT TO DO NEXT and bq show state it). They were taken as having none; translate and verify refuse to read a table with a collated column:"] ++
@@ -427,7 +442,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
       obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
       refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
       · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
-      · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
+      · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩))))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
 
 /-- 題名: 一部のテーブルについてだけ外で確かめる前提は、文字の出力でも JSON の出力でも、1 つ残らず示される

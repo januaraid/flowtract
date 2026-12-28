@@ -41,4 +41,10 @@ reading_noun daContractList : "契約の一覧が、宣言されたままでは�
 reading_names Flowtract.Assess.confirmed_seen : "kind" => "ノードの種別", "o" => "妨げ", "c" => "原因", "m" => "種類"
 reading_names Flowtract.Assess.result_grounded : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "r" => "ノードの診断", "o" => "妨げ", "x" => "起点ノードの名前", "t" => "起点ノードの診断", "p" => "起点の妨げ"
 
+/-! ## Assumed columns -/
+
+reading_phrase daAssumedObstacle (d : String) : "{d}の列を仮定して調べたことの妨げ" := assumedObstacle d
+reading_phrase daAssuming (r : NodeReport) (ds : List String) : "{r}に、テーブル{ds}の列を仮定したことを書いたもの" := r.assuming ds
+reading_names Flowtract.Assess.assumed_told : "r" => "ノードの診断", "ds" => "仮列のテーブル一覧", "d" => "テーブル"
+
 end Flowtract.Words

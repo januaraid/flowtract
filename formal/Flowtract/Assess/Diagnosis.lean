@@ -103,7 +103,7 @@ def Feature.cls : Feature → Class
     | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
     | .dependencyCycle | .defectiveDependency | .wrongDeclaration | .ownTableAbsent => .defectiveInput
-    | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
+    | .missingSchema | .unknownTable | .upstreamColumns | .assumedColumns | .missingCompileResult | .rejected
     | .dependencies | .ownTableUnsure | .metadataView | .contractList | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction => .additionalDefinition
   | .function w =>
@@ -168,6 +168,7 @@ inductive Basis where
   | syntaxOnly
   | provisional
   | conversion
+  | assumedColumns
   deriving DecidableEq, Repr
 
 def Basis.word : Basis → String
@@ -176,6 +177,7 @@ def Basis.word : Basis → String
   | .syntaxOnly => "syntaxOnly"
   | .provisional => "provisional"
   | .conversion => "conversion"
+  | .assumedColumns => "assumedColumns"
 
 /-- What a basis establishes, and what it does not. -/
 def Basis.text : Basis → String
@@ -186,6 +188,8 @@ def Basis.text : Basis → String
   | .provisional =>
     "from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded"
   | .conversion => "from the conversion into the formal model"
+  | .assumedColumns =>
+    "from an analysis in which the columns of another table of the project were taken from the given metadata, because its SQL does not show them yet: when that SQL can be analysed, the columns can turn out otherwise, and this obstacle with them"
 
 /-- 意味: ノードのどのクエリか。作成のクエリ、増分クエリ、全件更新のクエリ。`statements` は、更新の文と、クエリの前後に実行する文。 -/
 inductive Part where
@@ -458,6 +462,12 @@ structure NodeReport where
   own : List Obstacle
   /-- The table its readers are analysed against. -/
   table : Option Schema.Table
+  /-- What the given metadata state for this table. -/
+  given : Option Schema.Table := none
+  /-- The SQL does not show the columns, and `table` is what the metadata state. -/
+  fromMetadata : Bool := false
+  /-- The other tables whose columns were taken from the metadata, directly or further upstream, when this node was examined. -/
+  assumes : List String := []
   /-- The declared inputs as they are after the node, where an operation up to and including it makes them (`leftAfter`). -/
   left : List Schema.Table := []
 
@@ -868,7 +878,9 @@ def known (p : Project) (reader : String) (done : Std.HashMap String NodeReport)
         .missing (some ⟨.matter .missingSchema, some part, .artifact,
           "the schema of the external input table " ++ name ++
             " is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)" ++ madeText (makerOf? p done name), []⟩)
-      else .missing none
+      else match p.nodeMetadata[name]? with
+        | some t => .table t
+        | none => .missing none
 
 /-- What the diagnosis of one query needs or gives. -/
 inductive Progress (α : Type) where
@@ -1376,7 +1388,9 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
-      | none => p.nodeMetadata[n.name]? }
+      | none => p.nodeMetadata[n.name]?
+    given := p.nodeMetadata[n.name]?
+    fromMetadata := (derived.filter fun t => Schema.wellFormed [t]).isNone && (p.nodeMetadata[n.name]?).isSome }
 
 /-- 題名: どのクエリも読まないテーブルのスキーマが無いことを妨げに挙げるとき、そのテーブルは、ノードの診断が列を要るとするテーブルにも入る
 
@@ -1479,6 +1493,55 @@ def PartReport.unasked (part : Part) : PartReport :=
 def unaskedOf (p : Project) (n : RawNode) : List PartReport :=
   if p.collecting && !Translate.queryOnly n then (partsOf (asked p.contracts n)).map fun x => .unasked x.1 else []
 
+/-- 意味: ノードの診断 `r` の妨げのそれぞれを、`f` で変えたもの。 -/
+def NodeReport.mapObstacles (f : Obstacle → Obstacle) (r : NodeReport) : NodeReport :=
+  { r with own := r.own.map f, parts := r.parts.map fun q => { q with obstacles := q.obstacles.map f } }
+
+theorem NodeReport.obstacles_map (f : Obstacle → Obstacle) (r : NodeReport) : (r.mapObstacles f).obstacles = r.obstacles.map f := by
+  simp [NodeReport.obstacles, NodeReport.mapObstacles, List.map_flatMap, List.flatMap_map]
+
+/-- 意味: ノード `n` を調べるのに、渡されたメタデータの列を使ったテーブル（自分を除く）。依存先とクエリが読むもののうち、列が SQL から分からなかったもの。SQL から分かったものなら、そのノードを調べるのに使ったもの。 -/
+def assumedOf (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) (r : NodeReport) : List String :=
+  (((n.declaredDeps ++ r.reads).eraseDups.filter (· != n.name)).flatMap fun d => match done[d]? with
+    | some u => if u.fromMetadata then [d] else u.assumes
+    | none => if (p.look d).isSome && (p.nodeMetadata[d]?).isSome then [d] else []).eraseDups.filter (· != n.name)
+
+/-- 意味: 仮の列で調べたことの妨げ。もとは、列の分からなかったノードの妨げである。 -/
+def assumedObstacle (d : String) : Obstacle :=
+  ⟨.matter .assumedColumns, none, .artifact, "the SQL of " ++ d ++ " does not show its columns yet, so this node was examined with the columns that the given metadata state for " ++ d ++
+    ". What was found behind it is counted apart; the node is not within the range before the SQL of " ++ d ++ " can be analysed", [d]⟩
+
+/-- 意味: ノードの診断 `r` に、テーブル `ds` の列を仮定したことを書いたもの。解析か変換から分かった妨げの根拠は、仮定した列に基づくものになる。`ds` が空なら、そのまま。 -/
+def NodeReport.assuming (r : NodeReport) (ds : List String) : NodeReport :=
+  if ds.isEmpty then r else
+  let r := r.mapObstacles fun o => if o.basis == .analysis || o.basis == .conversion then { o with basis := .assumedColumns } else o
+  { r with own := r.own ++ ds.map assumedObstacle, assumes := ds }
+
+theorem NodeReport.assuming_name (r : NodeReport) (ds : List String) : (r.assuming ds).name = r.name := by
+  unfold NodeReport.assuming
+  split <;> rfl
+
+/-- 題名: 仮の列で調べたノードには、そのテーブルごとに、仮の列で調べたという妨げが必ず挙がる
+
+**Assumed columns never bring a node, or a table that depends on it, within the range**: within means that no obstacle is listed.
+
+変数:
+* `r` — 診断
+* `ds` — 列を仮定したテーブル
+* `d` — その 1 つ -/
+theorem assumed_told (r : NodeReport) {ds : List String} {d : String} (h : d ∈ ds) : assumedObstacle d ∈ (r.assuming ds).obstacles := by
+  unfold NodeReport.assuming
+  cases ds with
+  | nil => cases h
+  | cons x xs => exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h))
+
+/-- 意味: SQL から分かった列と、渡されたメタデータの列が、名前（大文字と小文字は区別しない）か型か順序で違うこと。 -/
+def NodeReport.differs (r : NodeReport) : Bool :=
+  let shape (t : Schema.Table) := (t.columns.filter (!·.pseudo)).map fun c => (Feature.upper c.name, c.type.name)
+  match r.table, r.given with
+  | some t, some g => !r.fromMetadata && shape t != shape g
+  | _, _ => false
+
 /-- 意味: ノード 1 つの診断。作成のクエリを先に診断し、増分クエリには、その出力の列を持つ、更新前の
 テーブルを渡す。 -/
 def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) :
@@ -1496,7 +1559,9 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
   else
     match diagnoseStatements p pool done n parts with
     | .need rs => .need rs
-    | .done (parts, found) => .done { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
+    | .done (parts, found) =>
+      let r := { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
+      .done (r.assuming (assumedOf p done n r))
 
 /-! ## The rounds -/
 
@@ -1612,7 +1677,7 @@ theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String)
       · cases hr
       · split at hr
         · cases hr
-        · cases hr; rfl
+        · cases hr; exact NodeReport.assuming_name _ _
     unfold advance
     split
     · apply ih

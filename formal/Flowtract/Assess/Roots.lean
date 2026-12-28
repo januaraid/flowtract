@@ -12,13 +12,6 @@ Reasons about the list of the declared contracts stop every query that is analys
 
 namespace Flowtract.Assess
 
-/-- 意味: ノードの診断 `r` の妨げのそれぞれを、`f` で変えたもの。 -/
-def NodeReport.mapObstacles (f : Obstacle → Obstacle) (r : NodeReport) : NodeReport :=
-  { r with own := r.own.map f, parts := r.parts.map fun q => { q with obstacles := q.obstacles.map f } }
-
-theorem NodeReport.obstacles_map (f : Obstacle → Obstacle) (r : NodeReport) : (r.mapObstacles f).obstacles = r.obstacles.map f := by
-  simp [NodeReport.obstacles, NodeReport.mapObstacles, List.map_flatMap, List.flatMap_map]
-
 /-- 意味: 契約の宣言の一覧についての妨げのうち、同じ文が前のノードにもう挙がっているものに、そのノードをもとの妨げの場所として書いたもの。 -/
 def shareLists : Std.HashMap String String → List NodeReport → List NodeReport
   | _, [] => []
