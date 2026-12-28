@@ -18,7 +18,7 @@ reading_phrase vdNews {α : Type} (ss : List (Step α)) : "{ss}から、現在�
 /-! ## Lines and their marks -/
 
 reading_noun vdLine : "読み下しの行の文" note "行の頭と、行の中の区切りごとの文。" := Line
-reading_phrase vdLineText (l : Line) : "{l}の文字" := l.text
+reading_phrase vdLineText (l : Line) : "{l}の行の文字" := l.text
 reading_phrase vdLineParts (l : Line) : "{l}の、区切りごとの文" := l.parts
 reading_phrase vdRowsOf (a b : List Line) : "比較対象の行{a}と現在の行{b}の比較" := rowsOf a b
 reading_phrase vdOldParts (f : Bool) (a b : Line) : "{b}と並べた、比較対象の行{a}の区切りと、違いの印の有無（細かく探すか：{f}）" := oldParts f a b

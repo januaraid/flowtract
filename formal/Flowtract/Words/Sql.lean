@@ -153,7 +153,7 @@ reading_noun premise : "証明対象の前提" note "作成者の前提、入力
 reading_phrase premiseHolds (m : RunMoment) (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{m}を実行の時点として、{w}と{db}で成り立つ" := @Premise.holds m d w db
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
-reading_phrase assumptionCondition (d : AssumptionDef) (m : RunMoment) : "{m}を実行の時点とする、{d}の条件" := @AssumptionDef.pred d m
+reading_phrase assumptionCondition (d : AssumptionDef) (m : RunMoment) : "{m}を実行の時点とする、作成者の前提{d}の条件" := @AssumptionDef.pred d m
 reading_phrase assumptionPred (d : AssumptionDef) (m : RunMoment) (db : Database) : "{d}の条件は、{m}を実行の時点として、{db}で成り立つ" := @AssumptionDef.pred d m db
 reading_phrase assumptionHolds (m : RunMoment) (d : AssumptionDef) (db : Database) : "{d}が、{m}を実行の時点として、{db}で成り立つ"
   note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := @AssumptionDef.holds m d db
