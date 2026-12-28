@@ -172,8 +172,7 @@ theorem setOptions_columned {s : Scope} {place : Option String} {view : Bool} {n
     have := passOver_columned (n := n) r h
     unfold Columned at this ⊢
     rw [this]
-    exact congrArg (columnsAfter n · r.1) ((columnNames_of (by unfold Scope.fades Scope.needing; split <;> rfl) n).trans
-      (mapped_columnNames (fun t => if t.name = name then _ else t) rfl (fun t => by split <;> exact ⟨rfl, rfl⟩) n))
+    exact congrArg (columnsAfter n · r.1) (columnNames_of (by unfold Scope.fades Scope.needing; split <;> rfl) n)
 
 theorem functionOf_columned {s : Scope} {f : RawFunction} {n : String} : Yields (Columned s n) (s.functionOf f) := by
   intro r h
@@ -459,7 +458,7 @@ theorem defaultCheck_idle {name : String} {t : Ty} {l : Limit} {d : Default} : Y
 theorem checks_idle {before : Scope} {r : RawStmt} : Yields (fun cs => ∀ c ∈ cs, c.idle = true) (r.checks before) := by
   intro cs h
   unfold RawStmt.checks at h
-  obtain ⟨ds, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
+  obtain ⟨ds, -, h⟩ := bind_ok.1 h
   obtain ⟨css, h1, h⟩ := bind_ok.1 h
   cases h
   intro c hc

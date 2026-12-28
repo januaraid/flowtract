@@ -1,0 +1,493 @@
+{
+ "date": "2026-12-28",
+ "runsPerStatement": 1,
+ "parts": {
+  "kinds": {
+   "tries": "別の種類のものが同じ名前にあるとき",
+   "answers": {
+    "dv_t-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_bdv_t AS SELECT 1 AS a; DROP VIEW IF EXISTS ds.rp_bdv_t; SELECT TO_JSON_STRING(r) FROM ds.rp_bdv_t r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdv_t which has type TABLE. A view was expected. at [1:84]"
+    },
+    "dv_t2-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_bdv_t2 AS SELECT 1 AS a; DROP VIEW ds.rp_bdv_t2; SELECT TO_JSON_STRING(r) FROM ds.rp_bdv_t2 r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdv_t2 which has type TABLE. A view was expected. at [1:85]"
+    },
+    "dt_v-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE VIEW ds.rp_bdt_v AS SELECT 1 AS a; DROP TABLE IF EXISTS ds.rp_bdt_v; SELECT TO_JSON_STRING(r) FROM ds.rp_bdt_v r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdt_v which has type VIEW. A table was expected. at [1:83]"
+    },
+    "dx_t-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_bdx_t AS SELECT 1 AS a; DROP EXTERNAL TABLE IF EXISTS ds.rp_bdx_t; SELECT TO_JSON_STRING(r) FROM ds.rp_bdx_t r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdx_t which has type TABLE. An external table was expected. at [1:84]"
+    },
+    "dm_t-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_bdm_t AS SELECT 1 AS a; DROP MATERIALIZED VIEW IF EXISTS ds.rp_bdm_t; SELECT TO_JSON_STRING(r) FROM ds.rp_bdm_t r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdm_t which has type TABLE. A materialized view was expected. at [1:84]"
+    },
+    "dm_v-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE VIEW ds.rp_bdm_v AS SELECT 1 AS a; DROP MATERIALIZED VIEW IF EXISTS ds.rp_bdm_v; SELECT TO_JSON_STRING(r) FROM ds.rp_bdm_v r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdm_v which has type VIEW. A materialized view was expected. at [1:83]"
+    },
+    "dv_ine-270": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_bdv_ine AS SELECT 1 AS a; DROP VIEW IF EXISTS ds.rp_bdv_ine; CREATE TABLE IF NOT EXISTS ds.rp_bdv_ine (a INT64); INSERT INTO ds.rp_bdv_ine VALUES (2); SELECT TO_JSON_STRING(r) FROM ds.rp_bdv_ine r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_bdv_ine which has type TABLE. A view was expected. at [1:86]"
+    },
+    "dv_none-270": {
+     "sql": "DECLARE z INT64; DROP VIEW IF EXISTS ds.rp_bdv_none; CREATE TABLE ds.rp_bdv_none AS SELECT 3 AS a; SELECT TO_JSON_STRING(r) FROM ds.rp_bdv_none r;",
+     "rows": [
+      "(\"{\\\"a\\\":3}\")"
+     ]
+    },
+    "dt_m-276": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE TABLE ds.rp_dtmb AS SELECT 1 AS a; CREATE MATERIALIZED VIEW ds.rp_dtm AS SELECT a FROM ds.rp_dtmb; DROP TABLE IF EXISTS ds.rp_dtm; SELECT TO_JSON_STRING(r) FROM ds.rp_dtm r;",
+     "error": "Invalid value: Cannot drop p:ds.rp_dtm which has type MATERIALIZED_VIEW. A table was expected. at [1:171]"
+    },
+    "mk-234": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE MODEL ds.nm TRANSFORM(x + 1 AS y) OPTIONS (model_type='TRANSFORM_ONLY') AS SELECT 1 AS x; SELECT 'ok';",
+     "rows": [
+      "(\"ok\")"
+     ]
+    },
+    "tab-235": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE TABLE ds.nm AS SELECT 1 AS a; SELECT 'made';",
+     "error": "Invalid value: p:ds.nm is not allowed for this operation because it currently has type MODEL. at [1:18]"
+    },
+    "use-236": {
+     "sql": "DECLARE n INT64; SELECT * FROM ML.TRANSFORM(MODEL ds.nm, (SELECT 1 AS x));",
+     "rows": [
+      "(2,1)"
+     ]
+    },
+    "m_then_t-272": {
+     "sql": "DECLARE z INT64; CREATE MODEL ds.rp_cm1 OPTIONS(model_type='linear_reg', input_label_cols=['y'], max_iterations=1) AS SELECT x, x*2.0 AS y FROM UNNEST(GENERATE_ARRAY(1,20)) x; CREATE TABLE ds.rp_cm1 AS SELECT 1 AS a; SELECT table_type FROM ds.INFORMATION_SCHEMA.TABLES WHERE table_name='rp_cm1';",
+     "error": "Already Exists: Table p:ds.rp_cm1 at [1:189]"
+    },
+    "t_then_m-272": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_cm2 AS SELECT 1 AS a; CREATE MODEL ds.rp_cm2 OPTIONS(model_type='linear_reg', input_label_cols=['y'], max_iterations=1) AS SELECT x, x*2.0 AS y FROM UNNEST(GENERATE_ARRAY(1,20)) x; SELECT table_type FROM ds.INFORMATION_SCHEMA.TABLES WHERE table_name='rp_cm2';",
+     "error": "Query error: rp_cm2 is not allowed for this operation because it is currently a table. at [1:71]"
+    },
+    "m_then_rt-272": {
+     "sql": "DECLARE z INT64; CREATE MODEL ds.rp_cm3 OPTIONS(model_type='linear_reg', input_label_cols=['y'], max_iterations=1) AS SELECT x, x*2.0 AS y FROM UNNEST(GENERATE_ARRAY(1,20)) x; CREATE OR REPLACE TABLE ds.rp_cm3 AS SELECT 1 AS a; SELECT table_type FROM ds.INFORMATION_SCHEMA.TABLES WHERE table_name='rp_cm3';",
+     "error": "Invalid value: p:ds.rp_cm3 is not allowed for this operation because it currently has type MODEL. at [1:189]"
+    },
+    "t_then_rm-272": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_cm4 AS SELECT 1 AS a; CREATE OR REPLACE MODEL ds.rp_cm4 OPTIONS(model_type='linear_reg', input_label_cols=['y'], max_iterations=1) AS SELECT x, x*2.0 AS y FROM UNNEST(GENERATE_ARRAY(1,20)) x; SELECT table_type FROM ds.INFORMATION_SCHEMA.TABLES WHERE table_name='rp_cm4';",
+     "error": "Query error: rp_cm4 is not allowed for this operation because it is currently a table. at [1:71]"
+    }
+   }
+  },
+  "alter": {
+   "tries": "列を変える文の組み合わせ",
+   "answers": {
+    "drop_add-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_add AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_add DROP COLUMN x; ALTER TABLE ds.rp_adrop_add ADD COLUMN x INT64; SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_add r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"x\\\":null}\")"
+     ]
+    },
+    "drop_add_str-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_add_str AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_add_str DROP COLUMN x; ALTER TABLE ds.rp_adrop_add_str ADD COLUMN x STRING; SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_add_str r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"x\\\":null}\")"
+     ]
+    },
+    "ren_add-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_aren_add AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_aren_add RENAME COLUMN x TO y; ALTER TABLE ds.rp_aren_add ADD COLUMN x INT64; SELECT TO_JSON_STRING(r) FROM ds.rp_aren_add r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"y\\\":2,\\\"x\\\":null}\")"
+     ]
+    },
+    "ren_back-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_aren_back AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_aren_back RENAME COLUMN x TO y; ALTER TABLE ds.rp_aren_back RENAME COLUMN y TO x; SELECT TO_JSON_STRING(r) FROM ds.rp_aren_back r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"x\\\":2}\")"
+     ]
+    },
+    "drop_ren-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_ren AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_ren DROP COLUMN x; ALTER TABLE ds.rp_adrop_ren RENAME COLUMN k TO x; SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_ren r;",
+     "rows": [
+      "(\"{\\\"x\\\":1}\")"
+     ]
+    },
+    "drop_cre_add-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_cre_add AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_cre_add DROP COLUMN x; CREATE OR REPLACE TABLE ds.rp_adrop_cre_add AS SELECT 5 AS k; ALTER TABLE ds.rp_adrop_cre_add ADD COLUMN x INT64; SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_cre_add r;",
+     "rows": [
+      "(\"{\\\"k\\\":5,\\\"x\\\":null}\")"
+     ]
+    },
+    "ren_cre_add-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_aren_cre_add AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_aren_cre_add RENAME COLUMN x TO y; CREATE OR REPLACE TABLE ds.rp_aren_cre_add AS SELECT 5 AS k; ALTER TABLE ds.rp_aren_cre_add ADD COLUMN x INT64; SELECT TO_JSON_STRING(r) FROM ds.rp_aren_cre_add r;",
+     "rows": [
+      "(\"{\\\"k\\\":5,\\\"x\\\":null}\")"
+     ]
+    },
+    "drop_add_ins-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_add_ins AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_add_ins DROP COLUMN x; ALTER TABLE ds.rp_adrop_add_ins ADD COLUMN x INT64; INSERT INTO ds.rp_adrop_add_ins (k, x) VALUES (7, 8); SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_add_ins r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"x\\\":null}\")",
+      "(\"{\\\"k\\\":7,\\\"x\\\":8}\")"
+     ]
+    },
+    "drop_add_if-268": {
+     "sql": "DECLARE z INT64; CREATE TABLE ds.rp_adrop_add_if AS SELECT 1 AS k, 2 AS x; ALTER TABLE ds.rp_adrop_add_if DROP COLUMN x; ALTER TABLE ds.rp_adrop_add_if ADD COLUMN IF NOT EXISTS x INT64; SELECT TO_JSON_STRING(r) FROM ds.rp_adrop_add_if r;",
+     "rows": [
+      "(\"{\\\"k\\\":1,\\\"x\\\":null}\")"
+     ]
+    }
+   }
+  },
+  "order": {
+   "tries": "後の文で作る一時関数と、前の文のビュー",
+   "answers": {
+    "view_then_fn-266": {
+     "sql": "DECLARE z INT64; CREATE OR REPLACE VIEW ds.rp_v AS SELECT 1 AS x; CREATE TEMP FUNCTION f(a INT64) AS (a + 1); SELECT f(x) FROM ds.rp_v;",
+     "rows": [
+      "(2)"
+     ]
+    }
+   }
+  },
+  "script": {
+   "tries": "変数の初期値、手続きの中のRETURNと時間帯、EXECUTE IMMEDIATEの結果の型",
+   "answers": {
+    "p1-240": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE PROCEDURE ds.z_ret(OUT o INT64) BEGIN SET o = 1; RETURN; SET o = 2; END; SELECT 'ok';",
+     "rows": [
+      "(\"ok\")"
+     ]
+    },
+    "p2-240": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE PROCEDURE ds.z_tz(OUT o STRING, OUT z STRING) BEGIN SET o = STRING(TIMESTAMP '2024-01-01 00:00:00+00'); SET z = @@time_zone; END; SELECT 'ok';",
+     "rows": [
+      "(\"ok\")"
+     ]
+    },
+    "p3-240": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE PROCEDURE ds.z_set() BEGIN SET @@time_zone = 'Asia/Tokyo'; END; SELECT 'ok';",
+     "rows": [
+      "(\"ok\")"
+     ]
+    },
+    "rand2-241": {
+     "sql": "DECLARE a, b FLOAT64 DEFAULT RAND(); SELECT a = b, a, b;",
+     "rows": [
+      "(true,f4606137613834994358,f4606137613834994358)"
+     ]
+    },
+    "uuid2-241": {
+     "sql": "DECLARE a, b STRING DEFAULT GENERATE_UUID(); SELECT a = b;",
+     "rows": [
+      "(true)"
+     ]
+    },
+    "ts2-241": {
+     "sql": "DECLARE a, b TIMESTAMP DEFAULT CURRENT_TIMESTAMP(); SELECT a = b, a, b;",
+     "rows": [
+      "(true,ts1798442936540742,ts1798442936540742)"
+     ]
+    },
+    "ret-241": {
+     "sql": "DECLARE o INT64; CALL ds.z_ret(o); SELECT o, 'after the call';",
+     "rows": [
+      "(1,\"after the call\")"
+     ]
+    },
+    "tzcall-241": {
+     "sql": "DECLARE o STRING; DECLARE z STRING; SET @@time_zone = 'Asia/Tokyo'; CALL ds.z_tz(o, z); SELECT o, z, STRING(TIMESTAMP '2024-01-01 00:00:00+00'), @@time_zone;",
+     "rows": [
+      "(\"2024-01-01 09:00:00+09\",\"Asia/Tokyo\",\"2024-01-01 09:00:00+09\",\"Asia/Tokyo\")"
+     ]
+    },
+    "tzback-241": {
+     "sql": "DECLARE o STRING; CALL ds.z_set(); SELECT STRING(TIMESTAMP '2024-01-01 00:00:00+00'), @@time_zone;",
+     "rows": [
+      "(\"2024-01-01 09:00:00+09\",\"Asia/Tokyo\")"
+     ]
+    },
+    "tzdyn-241": {
+     "sql": "DECLARE o STRING; EXECUTE IMMEDIATE \"SET @@time_zone = 'Asia/Tokyo'\"; SELECT STRING(TIMESTAMP '2024-01-01 00:00:00+00'), @@time_zone;",
+     "rows": [
+      "(\"2024-01-01 09:00:00+09\",\"Asia/Tokyo\")"
+     ]
+    },
+    "tzdyn2-241": {
+     "sql": "DECLARE o STRING; SET @@time_zone = 'Asia/Tokyo'; EXECUTE IMMEDIATE \"SELECT STRING(TIMESTAMP '2024-01-01 00:00:00+00')\" INTO o; SELECT o;",
+     "rows": [
+      "(\"2024-01-01 09:00:00+09\")"
+     ]
+    },
+    "int_f-241": {
+     "sql": "DECLARE v FLOAT64; EXECUTE IMMEDIATE \"SELECT 1\" INTO v; SELECT v;",
+     "rows": [
+      "(f4607182418800017408)"
+     ]
+    },
+    "f_int-241": {
+     "sql": "DECLARE v INT64; EXECUTE IMMEDIATE \"SELECT 1.5\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type FLOAT64 which is not assignable to variable v of type INT64 at [1:1]"
+    },
+    "f_int0-241": {
+     "sql": "DECLARE v INT64; EXECUTE IMMEDIATE \"SELECT 2.0\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type FLOAT64 which is not assignable to variable v of type INT64 at [1:1]"
+    },
+    "int_s-241": {
+     "sql": "DECLARE v STRING; EXECUTE IMMEDIATE \"SELECT 1\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type INT64 which is not assignable to variable v of type STRING at [1:1]"
+    },
+    "s_d-241": {
+     "sql": "DECLARE v DATE; EXECUTE IMMEDIATE \"SELECT '2020-01-01'\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type STRING which is not assignable to variable v of type DATE at [1:1]"
+    },
+    "s_dc-241": {
+     "sql": "DECLARE v DATE; EXECUTE IMMEDIATE \"SELECT CONCAT('2020-01-', '01')\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type STRING which is not assignable to variable v of type DATE at [1:1]"
+    },
+    "big-241": {
+     "sql": "DECLARE v FLOAT64; EXECUTE IMMEDIATE \"SELECT 9007199254740993\" INTO v; SELECT CAST(v AS INT64);",
+     "rows": [
+      "(9007199254740992)"
+     ]
+    },
+    "n_i-241": {
+     "sql": "DECLARE v INT64; EXECUTE IMMEDIATE \"SELECT NUMERIC '3'\" INTO v; SELECT v;",
+     "error": "Value returned by Dynamic SQL has type NUMERIC which is not assignable to variable v of type INT64 at [1:1]"
+    }
+   }
+  },
+  "external": {
+   "tries": "分割の列を宣言した外部テーブル",
+   "answers": {
+    "mk-231": {
+     "sql": "DECLARE n INT64; CREATE OR REPLACE EXTERNAL TABLE ds.x_hcol (name STRING, post_abbr STRING) WITH PARTITION COLUMNS (dt DATE) OPTIONS (format='PARQUET', uris=['gs://cloud-samples-data/bigquery/hive-partitioning-samples/autolayout/*'], hive_partition_uri_prefix='gs://cloud-samples-data/bigquery/hive-partitioning-samples/autolayout'); SELECT 'ok';",
+     "rows": [
+      "(\"ok\")"
+     ]
+    },
+    "cols-232": {
+     "sql": "DECLARE n INT64; SELECT ordinal_position, column_name, data_type FROM ds.INFORMATION_SCHEMA.COLUMNS WHERE table_name='x_hcol' ORDER BY 1;",
+     "rows": [
+      "(1,\"name\",\"STRING\")",
+      "(2,\"post_abbr\",\"STRING\")",
+      "(3,\"dt\",\"DATE\")"
+     ]
+    },
+    "star-232": {
+     "sql": "DECLARE n INT64; SELECT * FROM ds.x_hcol LIMIT 1;",
+     "rows": [
+      "(\"Alabama\",\"AL\",d18581)"
+     ]
+    }
+   }
+  },
+  "evaluation": {
+   "tries": "値の決まらない問い合わせを、複数の行が読むとき",
+   "answers": {
+    "rand1-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE k = (SELECT CAST(FLOOR(RAND()*7) AS INT64))) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    },
+    "rand2-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE k = (SELECT CAST(FLOOR(RAND()*7) AS INT64))) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    },
+    "rand3-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE k = (SELECT CAST(FLOOR(RAND()*7) AS INT64))) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    },
+    "any1-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE k = (SELECT ANY_VALUE(k) FROM t)) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    },
+    "any2-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE k = (SELECT ANY_VALUE(k) FROM t)) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    },
+    "row-243": {
+     "sql": "DECLARE z INT64; CREATE TEMP TABLE t AS SELECT x, MOD(x, 7) k FROM UNNEST(GENERATE_ARRAY(1,1000)) x; SELECT COUNT(*) FROM (SELECT x, COUNT(*) n FROM (SELECT * FROM t WHERE RAND() < 0.5) q CROSS JOIN UNNEST([1,2,3]) v GROUP BY x) WHERE n <> 3;",
+     "rows": [
+      "(0)"
+     ]
+    }
+   }
+  },
+  "ml": {
+   "tries": "ML.BUCKETIZE と ML.DISTANCE の端の値",
+   "answers": {
+    "b-239": {
+     "sql": "DECLARE n INT64; SELECT x, ML.BUCKETIZE(x, [9007199254740993]) AS b FROM UNNEST([9007199254740992, 9007199254740993]) AS x;",
+     "rows": [
+      "(9007199254740992,\"bin_2\")",
+      "(9007199254740993,\"bin_2\")"
+     ]
+    },
+    "EUCLIDEAN_big-265": {
+     "sql": "SELECT ML.DISTANCE([1e140], [-1e140], 'EUCLIDEAN');",
+     "rows": [
+      "(f6706083530579604345)"
+     ]
+    },
+    "EUCLIDEAN_big8-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1e140,1e140,1e140,1e140,1e140,1e140,1e140], [-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140], 'EUCLIDEAN');",
+     "rows": [
+      "(f6712545235788843715)"
+     ]
+    },
+    "EUCLIDEAN_mix-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1.0], [1.0,-1e140], 'EUCLIDEAN');",
+     "rows": [
+      "(f6703538036534102723)"
+     ]
+    },
+    "EUCLIDEAN_b150-265": {
+     "sql": "SELECT ML.DISTANCE([1e150], [-1e150], 'EUCLIDEAN');",
+     "rows": [
+      "(f6855478317337843375)"
+     ]
+    },
+    "EUCLIDEAN_b160-265": {
+     "sql": "SELECT ML.DISTANCE([1e160], [-1e160], 'EUCLIDEAN');",
+     "error": "double overflow: 2e+160 * 2e+160; error in ML.DISTANCE expression"
+    },
+    "EUCLIDEAN_small-265": {
+     "sql": "SELECT ML.DISTANCE([1e-140], [1e-140], 'EUCLIDEAN');",
+     "rows": [
+      "(f0)"
+     ]
+    },
+    "EUCLIDEAN_tiny-265": {
+     "sql": "SELECT ML.DISTANCE([1e-200], [1e-200], 'EUCLIDEAN');",
+     "rows": [
+      "(f0)"
+     ]
+    },
+    "EUCLIDEAN_nan-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('NaN' AS FLOAT64)], [1.0], 'EUCLIDEAN');",
+     "rows": [
+      "(nan)"
+     ]
+    },
+    "EUCLIDEAN_inf-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('inf' AS FLOAT64)], [1.0], 'EUCLIDEAN');",
+     "rows": [
+      "(f9218868437227405312)"
+     ]
+    },
+    "MANHATTAN_big-265": {
+     "sql": "SELECT ML.DISTANCE([1e140], [-1e140], 'MANHATTAN');",
+     "rows": [
+      "(f6706083530579604345)"
+     ]
+    },
+    "MANHATTAN_big8-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1e140,1e140,1e140,1e140,1e140,1e140,1e140], [-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140], 'MANHATTAN');",
+     "rows": [
+      "(f6719594329461715833)"
+     ]
+    },
+    "MANHATTAN_mix-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1.0], [1.0,-1e140], 'MANHATTAN');",
+     "rows": [
+      "(f6706083530579604345)"
+     ]
+    },
+    "MANHATTAN_b150-265": {
+     "sql": "SELECT ML.DISTANCE([1e150], [-1e150], 'MANHATTAN');",
+     "rows": [
+      "(f6855478317337843375)"
+     ]
+    },
+    "MANHATTAN_b160-265": {
+     "sql": "SELECT ML.DISTANCE([1e160], [-1e160], 'MANHATTAN');",
+     "rows": [
+      "(f7005000486838336707)"
+     ]
+    },
+    "MANHATTAN_small-265": {
+     "sql": "SELECT ML.DISTANCE([1e-140], [1e-140], 'MANHATTAN');",
+     "rows": [
+      "(f0)"
+     ]
+    },
+    "MANHATTAN_tiny-265": {
+     "sql": "SELECT ML.DISTANCE([1e-200], [1e-200], 'MANHATTAN');",
+     "rows": [
+      "(f0)"
+     ]
+    },
+    "MANHATTAN_nan-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('NaN' AS FLOAT64)], [1.0], 'MANHATTAN');",
+     "rows": [
+      "(nan)"
+     ]
+    },
+    "MANHATTAN_inf-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('inf' AS FLOAT64)], [1.0], 'MANHATTAN');",
+     "rows": [
+      "(f9218868437227405312)"
+     ]
+    },
+    "COSINE_big-265": {
+     "sql": "SELECT ML.DISTANCE([1e140], [-1e140], 'COSINE');",
+     "rows": [
+      "(f4607182418800017408)"
+     ]
+    },
+    "COSINE_big8-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1e140,1e140,1e140,1e140,1e140,1e140,1e140], [-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140,-1e140], 'COSINE');",
+     "rows": [
+      "(f4607182418800017408)"
+     ]
+    },
+    "COSINE_mix-265": {
+     "sql": "SELECT ML.DISTANCE([1e140,1.0], [1.0,-1e140], 'COSINE');",
+     "rows": [
+      "(f4607182418800017408)"
+     ]
+    },
+    "COSINE_b150-265": {
+     "sql": "SELECT ML.DISTANCE([1e150], [-1e150], 'COSINE');",
+     "rows": [
+      "(f4607182418800017408)"
+     ]
+    },
+    "COSINE_b160-265": {
+     "sql": "SELECT ML.DISTANCE([1e160], [-1e160], 'COSINE');",
+     "error": "double overflow: 1e+160 * -1e+160; error in ML.DISTANCE expression"
+    },
+    "COSINE_small-265": {
+     "sql": "SELECT ML.DISTANCE([1e-140], [1e-140], 'COSINE');",
+     "rows": [
+      "(f0)"
+     ]
+    },
+    "COSINE_tiny-265": {
+     "sql": "SELECT ML.DISTANCE([1e-200], [1e-200], 'COSINE');",
+     "error": "Cannot compute cosine distance against zero vector. Error in ML.DISTANCE expression"
+    },
+    "COSINE_nan-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('NaN' AS FLOAT64)], [1.0], 'COSINE');",
+     "rows": [
+      "(nan)"
+     ]
+    },
+    "COSINE_inf-265": {
+     "sql": "SELECT ML.DISTANCE([CAST('inf' AS FLOAT64)], [1.0], 'COSINE');",
+     "rows": [
+      "(nan)"
+     ]
+    }
+   }
+  }
+ }
+}

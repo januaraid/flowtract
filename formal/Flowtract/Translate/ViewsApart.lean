@@ -75,23 +75,26 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, he, e1⟩ := hd.named n hn
-  obtain ⟨⟨n', hn', a1, a2, -⟩, g, x, snap, hx, hN⟩ := hd.made e he
+  obtain ⟨n', hn', a1, a2, -⟩ := hd.made e he
+  obtain ⟨k, hk⟩ := List.getElem?_of_mem he
+  obtain ⟨g, x, snap, hx, hN⟩ := hd.facts k e hk
+  clear hk
   obtain rfl : n' = n := by
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
     obtain ⟨k', hk', rfl⟩ := List.mem_iff_getElem.1 hn'
     have e : (d.nodes.map (·.name))[k']'(by simpa using hk') = (d.nodes.map (·.name))[k]'(by simpa using hk) := by simpa using a1.trans e1
     have := (List.Nodup.getElem_inj (step_apart h).1).1 e
     subst this; rfl
-  obtain ⟨moved, ho⟩ := hN.began
+  have ho := hN.began
   obtain ⟨m1, m2, -⟩ := hf.nodes _ hx
   have m1 : e.raw ∈ f.static.content.nodes := hN.raw ▸ m1
-  obtain ⟨raw, b1, _, -, b2, -, -, -, -, _, _, _, -, -, -, -, -, -, -, -, -, -, b3, -⟩ := facts _ hn
+  obtain ⟨raw, b1, _, -, b2, -, -, -, -, _, _, -, -, -, -, -, -, -, -, -, -, b3, -⟩ := facts _ hn
   obtain rfl : raw = e.raw := by
     have h1 := Adapter.find_by_name _ hcons.unique e.raw m1
     have h2 := Adapter.find_by_name _ hcons.unique raw b1
     rw [b2, ← e1, h1] at h2
     cases h2; rfl
-  refine ⟨_, m1, e1, snap, e.sql, e.tables, moved, e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩⟩
+  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩⟩
   · rw [a2, ← hf.ages.1]; exact ho
   · refine Bool.eq_false_iff.2 fun hc => quiet ?_
     rw [← hf.ages.1] at hc

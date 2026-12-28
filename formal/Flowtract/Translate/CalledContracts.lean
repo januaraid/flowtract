@@ -199,4 +199,25 @@ theorem step_contracted {sha : ByteArray → String} {i : StepInput} {format : C
   obtain ⟨e, he', rfl⟩ := List.mem_map.1 (show c ∈ d.contracts.map (·.contract) from hm)
   exact ⟨e, he', he⟩
 
+/-- 題名: 渡された変換が使わない契約として分けて挙げる契約の相手は、どの場合の、どのノードの問い合わせも呼ばない
+
+形式モデルのノードについて述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `c` — 使わない契約
+* `p` — 場合。例: テーブルはまだ無い
+* `x` — ノード
+* `q` — その問い合わせ -/
+theorem step_unused_uncalled {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∀ c ∈ d.unusedContracts, ∀ p, ∀ x ∈ d.stages.closure p, ∀ q, (∃ cols, x.2 = .view q cols) ∨ (∃ cols, x.2 = .result q cols) → c.callee ∉ q.callees := by
+  intro c hc p x hx q hq hm
+  obtain ⟨c', h1, h2⟩ := step_contracted h p x hx q hq _ hm
+  obtain ⟨_, -, -, h3, h4⟩ := step_contracts h
+  obtain ⟨n, hn, h5⟩ := h3 c' h1
+  exact h4 c hc n hn (h2 ▸ h5)
+
 end Flowtract.Translate

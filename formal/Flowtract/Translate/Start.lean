@@ -33,21 +33,22 @@ variable {sha : ByteArray → String} {i : StepInput}
 * `c`、`u`、`refresh` — 作成、更新、全件更新の文の並び
 * `fading` — 操作の文が、分割の期限を設定するテーブル。操作のほかでは空
 * `tables` — 解析のときに宣言した表
-* `start` — スクリプトの前に分かっている名前
 * `own` — 作成の後のテーブル
-* `creation`、`texts` — 作成と更新で送るジョブの文字列
+* `creation`、`texts` — 成果物から組み立てた、作成と更新で送るジョブの文字列。操作では、どちらも同じ
 * `s1`、`s2` — 作成と更新の、最後の文の後に見えるもの
 * `y` — 作成の文の並びのうち、ノードのテーブルの最後の版を作るもの -/
 theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh, n.source = .update c u refresh →
-        ∃ fading tables start own creation texts s1 s2, (fading = [] ∨ raw.kind = .operation) ∧
-          (createScript (fadingNode fading raw) start creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
-          (updateScript (fadingNode fading raw) start own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧
+        ∃ fading tables own creation texts s1 s2, (fading = [] ∨ raw.kind = .operation) ∧
+          (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok creation ∧
+          (if raw.incremental.isSome then jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts else texts = creation) ∧
+          (createScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
+          (updateScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧
           ∀ y ∈ c, y.name = GoogleSql.Core.after raw.name → y.stmt.types = own.cols.filterMap (·.2.sql?) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨aw, a5⟩, -, a6, -⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun c u refresh hs => ?_⟩
   have made {own} (hm : madeAs raw.name own c = true) : ∀ y ∈ c, y.name = GoogleSql.Core.after raw.name → y.stmt.types = own.cols.filterMap (·.2.sql?) := fun y hy e => by
     have := List.all_eq_true.1 hm y hy
@@ -58,12 +59,12 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
   | script | only | operation => cases hs
-  | update _ _ hc ho hm _ hu _ _ _ =>
+  | update hi hj hc ho hm hj' hu e _ _ =>
     cases hs
     obtain ⟨s2, hu⟩ := hu
-    exact ⟨[], tables, _, _, _, _, _, s2, .inl rfl, hc, ho, hu, made hm⟩
-  | keeps _ hk _ _ hc ho hm hu =>
+    exact ⟨[], tables, _, _, _, _, s2, .inl rfl, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi, ← e]; exact hj', hc, ho, hu, made hm⟩
+  | keeps _ hk hi hj hc ho hm hu =>
     cases hs
-    exact ⟨_, tables, _, _, _, _, _, _, .inr hk, hc, ho, hu, made hm⟩
+    exact ⟨_, tables, _, _, _, _, _, .inr hk, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
 
 end Flowtract.Translate

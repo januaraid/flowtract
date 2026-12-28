@@ -50,7 +50,7 @@ theorem step_hands {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
               ∃ rows given site u, HandedRows T ps rows ∧ given.Perm rows ∧ E.ext site (nodeCallee n.name) ⟨[], given⟩ = .ok u ∧ t.Perm u) := by
   obtain ⟨rep, ds, cs, -, h2, -, h4, hn⟩ := node_facts h
   refine ⟨rep, cs, h2, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, a3, a2, -, -, -, -, sql, tables, moved, hsql, a5, -, a6, -⟩ := hn n hn'
+  obtain ⟨raw, a1, snap, a3, a2, -, -, -, -, sql, tables, hsql, ⟨-, a5⟩, -, a6, -⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun hx => ?_⟩
   obtain ⟨-, -, -, -, hk, hq, -⟩ := queryOf_contract hx hsql
   have hsnap : snap = false := by
@@ -58,13 +58,14 @@ theorem step_hands {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
     | false => rfl
     | true => have := (a3 rfl).2.1; rw [hk] at this; cases this
   subst hsnap
+  generalize movedBefore (d.trees.before n.name) = moved at a5
   generalize n.source = source at a5 ⊢
   obtain ⟨_, a5⟩ := a5
   cases a5 with
   | @query s q _ _ hh =>
     obtain ⟨c, c1, c2, ⟨ps, c3, c4⟩, c5⟩ := handsOver_ok hh hx
     rw [a2] at c2 c4 c5
-    refine ⟨c, c1, c2, tables, moved, s, _, a6, by rw [hk]; rfl, fun _ => ⟨q, rfl⟩, ?_⟩
+    refine ⟨c, c1, c2, tables, _, s, _, a6, by rw [hk]; rfl, fun _ => ⟨q, rfl⟩, ?_⟩
     rintro _ rfl
     cases hl : loses raw tables with
     | true => exact ⟨ps, c3, fun D E T t hD ht => handedOver c4 hD ht⟩

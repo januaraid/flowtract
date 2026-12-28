@@ -380,13 +380,14 @@ structure Scope.Beside (s s' : Scope) : Prop where
   kinds : s'.kinds = s.kinds
   copied : s'.copied = s.copied
   replaced : s'.replaced = s.replaced
+  target : s'.target = s.target
 
 theorem unzoned_beside (s : Scope) : s.Beside s.unzoned ∧ s.unzoned.within = s.within := by
-  unfold Scope.unzoned; split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, rfl⟩
+  unfold Scope.unzoned; split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem inZone_beside (s : Scope) (z : ZoneSet) : s.Beside (s.inZone z) ∧ (s.inZone z).within = s.within := by
-  obtain ⟨⟨h1, h2, h3, h4⟩, h5⟩ := unzoned_beside { s with zone := some z, tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
-  exact ⟨⟨h1, h2, h3, h4⟩, h5⟩
+  obtain ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩ := unzoned_beside { s with zone := some z, tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
+  exact ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩
 
 theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : Stmt} {x : List Original × Scope} (h : s.setOf declared names q = .ok x) :
     s.Beside x.2 ∧ x.2.within = s.within := by
@@ -401,7 +402,7 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   · cases h
   cases h
   dsimp only
-  split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, rfl⟩
+  split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem holdZone_beside {s : Scope} {q : Stmt} {x : List Original × Scope} (h : s.holdZone q = .ok x) : s.Beside x.2 ∧ x.2.within = s.within := by
   unfold Scope.holdZone at h
@@ -410,8 +411,8 @@ theorem holdZone_beside {s : Scope} {q : Stmt} {x : List Original × Scope} (h :
   · split at h
     · cases h
     · cases h
-      obtain ⟨⟨h1, h2, h3, h4⟩, h5⟩ := inZone_beside { s with vars := ⟨zoneVariable, .simple "STRING", s.varTable zoneVariable⟩ :: s.vars.filter (·.name != zoneVariable) } .held
-      exact ⟨⟨h1, h2, h3, h4⟩, h5⟩
+      obtain ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩ := inZone_beside { s with vars := ⟨zoneVariable, .simple "STRING", s.varTable zoneVariable⟩ :: s.vars.filter (·.name != zoneVariable) } .held
+      exact ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩
   · cases h
 
 /-- **Whatever kind of item is read, it leaves what `RawStmt.commands` leaves, or nothing that a later check of a table looks at has changed.** What is proved of `RawStmt.commands` is
@@ -421,7 +422,7 @@ carried over to every statement of a script by this one theorem, so that a new k
 theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {x : List Original × Scope} (h : it.steps env s m read = .ok x) :
     (∃ (r : RawStmt) (joined : List (Col × String)) (y : List Command × Scope), r.commands s it.place joined = .ok y ∧ x.2 = y.2) ∨
       (s.Beside x.2 ∧ ((∀ b u, it.kind ≠ .transaction b u) → x.2.within = s.within)) := by
-  have same : s.Beside s := ⟨fun _ h => h, rfl, rfl, rfl⟩
+  have same : s.Beside s := ⟨fun _ h => h, rfl, rfl, rfl, rfl⟩
   have set {declared names q} (h : s.setOf declared names q = .ok x) : s.Beside x.2 ∧ ((∀ b u, it.kind ≠ .transaction b u) → x.2.within = s.within) :=
     (setOf_beside h).imp_right fun h _ => h
   unfold Script.Item.steps at h
@@ -433,21 +434,21 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
   · cases h
     dsimp only
     split
-    · exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    · exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
     · exact .inr ⟨same, fun _ => rfl⟩
-  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl⟩, fun _ => rfl⟩
+  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
-    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · rename_i hk
     refine .inr ⟨?_, fun hn => absurd hk (hn _ _)⟩
     split at h <;>
       (obtain ⟨_, _, h⟩ := bind_ok.1 h
        cases h
-       exact ⟨List.subset_append_left _ _, rfl, rfl, rfl⟩)
+       exact ⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩)
   · cases h; exact .inr ((inZone_beside _ _).imp_right fun h _ => h)
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -481,7 +482,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     cases h
     dsimp only
     rw [e]
-    exact .inr ⟨⟨hn, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨hn, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
