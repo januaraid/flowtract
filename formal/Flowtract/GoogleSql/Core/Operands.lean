@@ -454,15 +454,26 @@ theorem pickCauses_placed {cols : Delivery} {db : Database} {ch : Choice} {node 
   Delivery.picked (P := fun p => ∀ c ∈ p.answerCauses cols (E.at node) db ch node, c.node = node ∧ PlacedAt E db (q.push []) c)
     answerCauses_placed fun _ _ => idleCauses_placed _
 
+/-- 意味: 入力が `db` の実行で、ノード `node` より前のノードがどれも成功し、その後のテーブルの状態が `db'` であること。 -/
+def RunReaches (E : RunWorld) (nodes : Closure) (st : Nat → Step) (db : Database) (node : String) (db' : Database) : Prop :=
+  ∃ errs, runNodes E [] (nodes.takeWhile (·.1 ≠ node)) st db = ⟨db', true, errs⟩
+
+/-- Views leave the tables as they are. -/
+theorem runNodes_views : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), nodes.all (·.2.isView) = true → runNodes E vs nodes st db = ⟨db, true, []⟩
+  | [], _, _, _, _ => rfl
+  | (_, .view _ _) :: rest, _, _, _, h => runNodes_views rest _ _ _ (by simpa [Node.isView] using h)
+  | (_, .result _ _) :: _, _, _, _, h => by simp [Node.isView] at h
+
 theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
-    ∀ c ∈ nodeCauses E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db', writtenPlan.go c.node vs nodes = some p ∧
-      PlacedAt E db' (p.push []) c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
+    ∀ c ∈ nodeCauses E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db' errs, writtenPlan.go c.node vs nodes = some p ∧
+      PlacedAt E db' (p.push []) c ∧ runNodes E vs (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
   | [], _, _, _, _, c, hc => nomatch hc
   | (n, .view q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
-    obtain ⟨hm, p, db', h1, h2, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
+    obtain ⟨hm, p, db', errs, h1, h2, h0, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
     have hne : n ≠ c.node := fun e => hn (e ▸ hm)
-    exact ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
+    exact ⟨List.mem_cons_of_mem _ hm, p, db', errs, by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
+      by rw [List.takeWhile_cons_of_pos (by simpa using hne)]; unfold runNodes; exact h0,
       fun m hm => h3 m fun h => hm (List.mem_cons_of_mem _ h)⟩
   | (n, .result q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
@@ -470,11 +481,13 @@ theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Ste
     simp only at hc
     rcases List.mem_append.1 hc with hc | hc
     · obtain ⟨e, h⟩ := pickCauses_placed c hc
-      exact ⟨by simp [e], _, db, by unfold writtenPlan.go; rw [ite_eq_left e.symm], h, fun _ _ => rfl⟩
+      exact ⟨by simp [e], _, db, [], by unfold writtenPlan.go; rw [ite_eq_left e.symm], h, by rw [List.takeWhile_cons_of_neg (by simp [e])]; rfl, fun _ _ => rfl⟩
     · split at hc
-      · obtain ⟨hm, p, db', h1, h2, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
+      · rename_i hok
+        obtain ⟨hm, p, db', errs, h1, h2, h0, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
         have hne : n ≠ c.node := fun e => hn (e ▸ hm)
-        refine ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2, fun m hm => ?_⟩
+        refine ⟨List.mem_cons_of_mem _ hm, p, db', _, by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
+          by rw [List.takeWhile_cons_of_pos (by simpa using hne)]; unfold runNodes; simp only [hok, ↓reduceIte, h0]; rfl, fun m hm => ?_⟩
         rw [h3 m fun h => hm (List.mem_cons_of_mem _ h)]
         have : m ≠ n := fun e => hm (e ▸ List.mem_cons_self)
         simp [Database.set, this]
@@ -492,29 +505,30 @@ operator reads a table as it is, the row is one of that table; for a table no no
 * `st` — エンジンの選択。例: 並べ替えをしない選択
 * `db` — 入力のデータベース。例: `raw.orders` に、金額が INT64 の最大値の行が 1 つ
 * `c` — 挙げた場所。例: `mart.valid_orders` の射影の 0 番目の式と、その行
-* `db'` — ノード `c.node` を実行するときのテーブルの状態。例: 入力のまま -/
+* `db'` — その実行で、`c.node` より前のノードがどれも成功して終わったときの、テーブルの状態。例: 入力のまま -/
 theorem causes_place (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database)
     (hd : (nodes.map (·.1)).Nodup) : ∀ c ∈ causes E nodes target st db, c.at_.expr ≠ none →
-    ∃ (op : Rel) (e : Expr) (db' : Database), placeOf nodes c = some (op, e) ∧ (c.at_.sub, c.at_.err) ∈ e.raised (E.env c.node) [] c.at_.row ∧
+    ∃ (op : Rel) (e : Expr) (db' : Database), RunReaches E nodes st db c.node db' ∧ placeOf nodes c = some (op, e) ∧ (c.at_.sub, c.at_.err) ∈ e.raised (E.env c.node) [] c.at_.row ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
   intro c hc hx
-  have key : ∃ p db', writtenPlan nodes c.node = some p ∧ PlacedAt E db' (p.push []) c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
+  have key : ∃ p db' errs, writtenPlan nodes c.node = some p ∧ PlacedAt E db' (p.push []) c ∧ runNodes E [] (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
     unfold causes at hc
     split at hc
-    · split at hc
+    · rename_i hall
+      split at hc
       · rename_i q hq
         obtain ⟨e, h⟩ := answerCauses_placed c hc
-        exact ⟨_, db, e ▸ plan_views hd rfl hq, h, fun _ _ => rfl⟩
+        exact ⟨_, db, [], e ▸ plan_views hd rfl hq, h, runNodes_views _ _ _ _ (List.all_eq_true.2 fun x hx => List.all_eq_true.1 hall x ((List.takeWhile_sublist _).subset hx)), fun _ _ => rfl⟩
       · cases hc
     · split at hc
       · exact (nodeCauses_placed nodes [] st db hd c hc).2
       · cases hc
-  obtain ⟨p, db', h1, h2, h3⟩ := key
+  obtain ⟨p, db', errs, h1, h2, h0, h3⟩ := key
   obtain ⟨i, hi⟩ := Option.ne_none_iff_exists'.1 hx
   obtain ⟨path, op, e, h4, h5, h6, h7, h8⟩ := h2 i hi
   simp only [List.reverse_nil, List.nil_append] at h4
-  exact ⟨op, e, db', by simp [placeOf, placeIn, plan, h1, h4, h5, hi, h6], h7, h8, h3⟩
+  exact ⟨op, e, db', ⟨errs, h0⟩, by simp [placeOf, placeIn, plan, h1, h4, h5, hi, h6], h7, h8, h3⟩
 
 end
 
