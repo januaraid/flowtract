@@ -17,8 +17,8 @@ def said (ps : List PrintedPremise) : List String := ps.filterMap fun | .reading
 
 variable {U : Type} {S : Setup U} {i : Input} {r : Report} {all : List GoogleSql.Core.Contract} {c : Case}
 
-/-- Every premise of the reading is printed, in one form or another, and excludes what its text excludes. -/
-theorem reading_printed {t : String} (ht : t ∈ i.translation.readingPremises) : ∃ p ∈ printedPremises i r, ∀ d : Departure, (∀ k, d ≠ .again k) → d.Sentence t → Excludes p d := by
+/-- Every premise of the reading that is told is printed, in one form or another, and excludes what its text excludes. -/
+theorem reading_printed {t : String} (ht : t ∈ i.translation.toldPremises) : ∃ p ∈ printedPremises i r, ∀ d : Departure, (∀ k, d ≠ .again k) → d.Sentence t → Excludes p d := by
   by_cases hk : t ∈ saidByKind r
   · obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 hk
     refine ⟨.premise p, by
@@ -33,6 +33,7 @@ theorem reading_printed {t : String} (ht : t ∈ i.translation.readingPremises) 
 set_option maxRecDepth 4000 in
 /-- What the reading says of the names of some nodes is printed with these nodes. -/
 theorem names_printed {t : String} (h : t = Adapter.plainObjectsPremise ∨ t = Adapter.viewOverViewPremise) (ht : t ∈ i.translation.readingPremises) : .reading t (i.translation.concerning t) ∈ printedPremises i r := by
+  have ht := i.translation.toldPremises_mem ht (by rcases h with rfl | rfl <;> exact Ask.full_ne rfl)
   have hk : t ∉ saidByKind r := fun hk => by
     obtain ⟨p, -, e⟩ := List.mem_filterMap.1 hk
     cases p <;> cases e <;> (rcases h with h | h <;> exact absurd h (Ask.full_ne rfl))
@@ -162,32 +163,43 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
     (hcs : Translate.contractsOf sha si = .ok cs) {look : Look} {n : Node} {text : String} {m : Proto.Msg} {q q' : GoogleSql.Tree.Stmt} (hn : OneNode i.translation look n text m q q')
     {d : Departure} (h : d.Concerns cs look [n] (said (printedPremises i r))) : ∃ p ∈ printedPremises i r, Excludes p d := by
   obtain ⟨h1, h2⟩ := always_read hstep
-  have read : ∀ t ∈ i.translation.readingPremises, (∀ k, d ≠ .again k) → d.Sentence t → ∃ p ∈ printedPremises i r, Excludes p d := fun t ht hd hs =>
-    let ⟨p, a, b⟩ := reading_printed (r := r) ht; ⟨p, a, b d hd hs⟩
+  have read : ∀ t ∈ i.translation.readingPremises, t ≠ GoogleSql.Tree.stampPremise → (∀ k, d ≠ .again k) → d.Sentence t → ∃ p ∈ printedPremises i r, Excludes p d := fun t ht hn hd hs =>
+    let ⟨p, a, b⟩ := reading_printed (r := r) (i.translation.toldPremises_mem ht hn); ⟨p, a, b d hd hs⟩
   have one : ∀ {P : Node → Prop}, (∃ x ∈ [n], P x) → P n := by
     rintro P ⟨x, hx, h⟩; cases List.mem_singleton.1 hx; exact h
   obtain ⟨hdrop, hagain⟩ := Translate.step_written_forms hstep hcs (hn.form_written cs)
   cases d with
-  | others => exact read _ (h1 Adapter.noInterferencePremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-  | artifact => exact read _ (h1 Adapter.unmodifiedPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-  | statements => exact read _ (h1 Adapter.standardStatementsPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | others => exact read _ (h1 Adapter.noInterferencePremise (by simp)) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | artifact => exact read _ (h1 Adapter.unmodifiedPremise (by simp)) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | statements => exact read _ (h1 Adapter.standardStatementsPremise (by simp)) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | resent | scratch => exact absurd (.inl ⟨_, hn.makes⟩) (one h)
-  | partly | failure => exact read _ (h1 Adapter.completeRunPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | partly | failure => exact read _ (h1 Adapter.completeRunPremise (by simp)) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | invalid => exact ⟨.sqlValidity, by simp [printedPremises], by simp [Excludes, Departure.Sentence, Departure.Sentence.sentences]⟩
   | aged =>
     rcases h2 with h2 | h2
-    · exact read _ h2 nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-    · exact read _ h2 nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact read _ h2 (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact read _ h2 (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | hidden => exact absurd ⟨q', hn.makes⟩ (one h)
   | zone =>
+    have told : ∀ t ∈ GoogleSql.Tree.zonePremises, t ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m) → ∃ p ∈ printedPremises i r, Excludes p .zone := by
+      intro t ht e
+      have hs : ∀ t ∈ GoogleSql.Tree.zonePremises, Departure.zone.Sentence t := fun _ h => h
+      have hz : t ∈ GoogleSql.Tree.environmentPremises := by
+        rcases List.mem_cons.1 ht with rfl | ht
+        · exact .head _
+        · cases List.mem_singleton.1 ht; exact .tail _ (.head _)
+      obtain ⟨u, hu, hu'⟩ : ∃ u ∈ i.translation.toldPremises, u ∈ GoogleSql.Tree.zonePremises :=
+        (i.translation.toldPremises_all ((hn.noted _ e).1 hz)).elim (fun h => ⟨_, h, ht⟩) fun h => ⟨_, h.2, .head _⟩
+      let ⟨p, a, b⟩ := reading_printed (r := r) hu
+      exact ⟨p, a, b _ nofun (hs u hu')⟩
     by_cases e : GoogleSql.Tree.zonePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
-    · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact told _ (.head _) e
     by_cases e' : GoogleSql.Tree.stampPremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
-    · exact read _ ((hn.noted _ e').1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact told _ (.tail _ (.head _)) e'
     · exact absurd (hn.has (P := ZoneFree) (zoneFree_of e e')) (one h)
   | datetime =>
     by_cases e : GoogleSql.Tree.datetimePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
-    · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) (Ask.full_ne_next rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
     · exact absurd (hn.has (P := fun sql m => GoogleSql.Tree.writesDatetime sql m = false) (datetime_of e)) (one h)
   | keys =>
     by_cases e : GoogleSql.Tree.keyPremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
@@ -200,12 +212,12 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
       obtain ⟨c, hc, t, h3, h4⟩ := e
       obtain ⟨c', hc', h5⟩ := List.mem_map.1 (show (c.1, c.2.type) ∈ q.output.map fun c => (c.1, c.2.type) by rw [hn.same.columns]; exact List.mem_map.2 ⟨c, hc, rfl⟩)
       obtain ⟨x, hx, h6⟩ := List.mem_map.1 (show (n.name, _) ∈ i.translation.nodes.map _ from hn.trees ▸ List.mem_singleton.2 rfl)
-      refine read _ (Translate.step_collation hstep x hx (by rw [hn.kinds x hx]; decide +kernel) ⟨true, false⟩ ⟨x.name, false, q, none⟩ ?_ c' hc' t ?_ (by simpa using h4)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+      refine read _ (Translate.step_collation hstep x hx (by rw [hn.kinds x hx]; decide +kernel) ⟨true, false⟩ ⟨x.name, false, q, none⟩ ?_ c' hc' t ?_ (by simpa using h4)) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
       · rw [show x.source = .single false q from congrArg (·.2) h6]; simp [GoogleSql.Tree.Stage.nodes]
       · rw [show c'.2.type = c.2.type from congrArg (·.2) h5]; exact h3
   | dropped =>
     cases e : (q.form cs fun _ => none).folds with
-    | true => exact read _ (hdrop e) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    | true => exact read _ (hdrop e) (Ask.full_ne rfl) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
     | false => exact absurd (hn.forms (Q := (·.folds = false)) ((hn.same.form _).1.symm.trans e)) h
   | again k =>
     cases e : (q.form cs fun _ => none).again with

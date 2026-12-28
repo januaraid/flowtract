@@ -3,6 +3,7 @@ import Flowtract.Words.Parts.Followed
 import Flowtract.Translate.Told
 import Flowtract.Translate.MadeFirst
 import Flowtract.GoogleSql.Tree.Placed
+import Flowtract.GoogleSql.Tree.FormsAll
 
 /-!
 # Flowtract.Words.Parts.Sound — words for what a node uses and who makes it, and for the order of the columns of a call
@@ -130,10 +131,18 @@ reading_names Flowtract.Translate.step_made_first : "sha" => "ハッシュ関数
 
 /-! ## When a premise about the environment or about the rows of a function is printed (`Tree.Zone`, `Tree.NeverFails`) -/
 
+reading_phrase soTold (d : Translate.Delivered) : "{d}の読み取りの前提のうち、報告に書くもの" note "既定のタイムゾーンについての強い方の文があるときは、弱い方を書かない。" := d.toldPremises
 reading_phrase soZonePremises : "既定のタイムゾーンが UTC であるという前提の 2 つの文" := Tree.zonePremises
-reading_phrase soWritesStamp (sql : String) (m : Proto.Msg) : "SQL：{sql}か、その答え{m}に、TIMESTAMP の定数、TIMESTAMP のある型の変換、TIMESTAMP の語のどれかがあるかどうか" := Tree.writesStamp sql m
+reading_phrase soWritesStamp (sql : String) (m : Proto.Msg) : "SQL：{sql}か、その答え{m}に、TIMESTAMP のある型の変換か、タイムゾーンまで書いた文字列 1 つの定数のほかの、TIMESTAMP の定数か語があるかどうか" := Tree.writesStamp sql m
 reading_phrase soAggFails (f : Tree.Fn) : "集約関数{f}が、数や長さの大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.aggFails f
-reading_phrase soPlaceFails (f : Tree.Fn) (n : Nat) : "位置で決まる窓関数{f}が、引数{n}個の呼び出しで、行番号の大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.placeFails f n
+reading_phrase soPlaceFails (f : Tree.Fn) (t : Tree.Ty) (n : String) (as : List Tree.Expr) : "書かれた引数が{as}で、結果の型が{t}、NULL の扱いが{n}の、位置で決まる窓関数{f}が、行番号の大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.placeFails f t n as
+reading_phrase soRowOf (as : List Tree.Expr) (r : Core.Row) : "値の並び{r}が、書かれた引数{as}の値でありうること（定数の引数の所には、その値がある）" := Tree.RowOf as r
+reading_noun soFormEnv : "たどる時に見える、ビューの名前と、契約の約束" := Tree.FormEnv
+reading_noun soWrittenForm : "文の書き方をたどって見つけたもの" := Tree.WrittenForm
+reading_phrase soScanForm (s : Tree.Scan) (E : Tree.FormEnv) (L : List Tree.ColId) : "{s}を、{E}と、最も新しい行の列{L}のもとで、たどって見つけたもの" := Tree.Scan.form E L s
+reading_phrase soFormFolds (w : Tree.WrittenForm) : "{w}に、失敗しうる集約関数、窓関数、テーブル関数のどれかの呼び出しがあるかどうか" := w.folds
+reading_phrase soSameUnfailing (M : Tree.Meaning) (M' : Tree.Meaning) : "{M}と{M'}が、失敗しうる集約関数と窓関数、テーブル関数の結果のほかは、同じであること" := M.SameUnfailing M'
+reading_phrase soZoneNamed (b : List Char) : "文字の並び{b}に、日付と時刻のほかに、UTC との差かタイムゾーンの名前まで書いてあるかどうか" := Tree.zoneNamed b
 reading_phrase soPlacedFn (f : Tree.Fn) : "窓関数{f}の値が、行の位置で決まるかどうか" := Tree.Fn.placed f
 
 /-! ## The order of the columns of a call (`Tree.Placed`) -/

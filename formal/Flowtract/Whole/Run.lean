@@ -171,7 +171,7 @@ structure Node where
 * `reader` — 実行の後に対象を読む者の、時刻ごとの関数の意味
 * `outer` — どのノードも作らないテーブルの、時刻ごとの内容
 * `gone` — 時刻 `u` に、ノードのテーブル `n` のその行が、期限によって消えていてよいこと
-* `left` — ノードの前のジョブがテーブル `n` に残した行 `l` のうち、時刻 `u` に在るもの。無くなってよいのは、`gone` の言う行だけである
+* `left` — ノードの前のジョブがテーブル `n` に残した行 `l` のうち、時刻 `u` に在るもの。無くなってよいのは、`gone` の言う行だけである。ある時刻に無い行が、後の時刻に在ることも、ここでは除かない。許す実行が増えるだけで、それで何かが成り立つことは無い
 * `start` — 実行の前の倉庫。ノードの名前については、あるか無いかを、必ず述べる -/
 structure Site where
   world : String → World
@@ -196,7 +196,7 @@ def Sees (outer : Tables) (s : Store) (st : State) (M : Meaning) : Tables := fun
 
 /-- **What the jobs before have left, as it stands at a moment.** The rows a job wrote age while a later job of the same node runs.
 
-意味: 前のジョブが書いたもの `w` の、時刻 `u` の姿。期限によって消えてよい行だけが、消えていてもよい。 -/
+意味: 前のジョブが書いたもの `w` の、時刻 `u` の姿。期限によって消えてよい行だけが、消えていてもよい。テーブルごと消えることは、ここには無い。期限の来る前に読むという前提の文（`Adapter.expirationPremise`）が除く（`Departure.aged`）。 -/
 def Site.aged (s : Site) (u : Nat) (w : Store) : Store
   | .table n => match w (.table n) with
     | some (some (.rows cs l)) => some (some (.rows cs (s.left u n l).1))
