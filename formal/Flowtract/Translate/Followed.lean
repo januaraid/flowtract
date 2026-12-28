@@ -804,6 +804,56 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   unfold crossFault? at hc
   exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk'
 
+/-- **No model that a statement makes is missing** in the lists that `step_models` compares.
+
+題名: 渡された変換のどのスクリプトでも、文が作るか消すモデルは、そのノードの作るモデルの一覧にあり、ALTER MODEL と EXPORT MODEL の対象は、そのノードの変えるモデルの一覧にある
+
+`step_models` は、この 2 つの一覧を、モデルを使うノードと比べる。だから、モデルを作る文があるのに、それを待たないノードが、そのモデルを使うことを見落とすことは無い。
+
+述べていないこと: 読んだ文の並びが、書いた文のすべてであること（`step_reads`、`step_around`）。文の名前の書き方が違うのに、BigQuery では同じモデルであること。関数の本体や、宣言されていないノードが使うモデル。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。例: `CREATE MODEL …` を送る操作
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ。例: `CREATE MODEL …`
+* `ddl` — テーブルを作るか消す文かどうか
+* `st` — 文を読んだもの
+* `joined` — ソースの行に値を足す変数のテーブル
+* `n` — 渡された変換の、同じ名前のノード
+* `x` — モデルの名前と、作るか消すものかどうか -/
+theorem step_models_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl st joined, z.item.kind = .statement ddl →
+            z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (st, joined) →
+              ∃ n ∈ d.nodes, n.name = e.raw.name ∧ ∀ x ∈ st.models, x.2 ∈ if x.1 = true then n.models else n.altered := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
+  obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
+  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr => ?_⟩
+  obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
+  have hm : (e.raw.name, e.models, e.altered) ∈ d.nodes.map fun n => (n.name, n.models, n.altered) := hd.models ▸ List.mem_map.2 ⟨e, he, rfl⟩
+  obtain ⟨n, hn, e1⟩ := List.mem_map.1 hm
+  obtain ⟨e1, e2, e3⟩ : n.name = e.raw.name ∧ n.models = e.models ∧ n.altered = e.altered := by simpa using e1
+  refine ⟨n, hn, e1, fun x hx => ?_⟩
+  have := hs.told (hz.carry (p := (·.told)) GoogleSql.Tree.item_told (fun _ => rfl) hj (GoogleSql.Tree.item_models hz.does hk hr hx))
+  obtain ⟨b, k⟩ := x
+  rw [e2, e3]
+  rcases List.mem_append.1 this with h | h
+  · obtain ⟨_, h, e⟩ := List.mem_map.1 h; cases e; exact h
+  · obtain ⟨_, h, e⟩ := List.mem_map.1 h; cases e; exact h
+
 /-! ## The texts of settings -/
 
 /-- **Every node of the closure was read from an entry that gives no reason to refuse it.** Each rule of the reading that adds a reason

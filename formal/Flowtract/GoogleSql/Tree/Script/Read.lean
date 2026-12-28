@@ -412,7 +412,7 @@ structure ScopeObject where
 意味: 文の前に見えるもの。
 
 * `target` — パイプラインのテーブルの名前
-* `ended` — 前のジョブとともに消えた一時テーブルのうち、同じ名前のテーブルを後のジョブがまだ作っていないもの
+* `ended` — 前のジョブとともに消えた一時テーブルのうち、同じ名前のテーブルを後のジョブがまだ作っていないもの。`DROP VIEW IF EXISTS` が空けた自分の名前も入る
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数。後に宣言したものが先に並ぶ。同じ名前を違う型で宣言し直すと、前のものも残り、名前は先に並ぶほうを指す（`Scope.var?`）
@@ -3526,8 +3526,14 @@ def Scope.objectFault? (s : Scope) (what name : String) : Option (String × Stri
     | none => (name ++ ", which is a table here", "another name than that of a table; " ++ what ++ " does not take the place of a table"))
   else none
 
+/-- 意味: 種類 `kind` の `name` を消す文の後で、無いと分かる名前の一覧。IF EXISTS を付けてビューを消す文が成功すれば、その名前のものは何も無い。ほかの文では、`s` のものと同じである。 -/
+def Scope.endedBy (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bool) : List String := if quiet && kind.said == "VIEW" then name :: s.ended else s.ended
+
 /-- **Dropping one that is not there fails**, with IF EXISTS it does nothing. Of a name that no statement before speaks of nothing is known: that it was there is among what the note
 of the statement asks to confirm.
+
+After DROP VIEW IF EXISTS the name is free: a table of this name makes the statement fail, and otherwise nothing is left under it. `Scope.ended` records it, so that CREATE VIEW
+without OR REPLACE can follow. Without IF EXISTS the statement fails in the first run, and CREATE VIEW without OR REPLACE stays refused after it.
 
 意味: 保存した行を持たない種類 `kind` のものを消す文。後のノードがその名前を使うかどうかは、ここでは分からない。モデルについては `Translate.modelFault?` が見る。外部テーブルとビューは、
 自分の名前のものだけを受け付ける。`quiet` は、IF EXISTS と書かれていること。 -/
@@ -3545,7 +3551,7 @@ def Scope.dropObject (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bo
       else if !o.there && !quiet then notCovered what (name ++ ", which a statement before it drops, so that this statement fails in every run") "IF EXISTS"
       else gone
 where
-  gone := .ok ([], { s with notes := s.notes ++ notes, objects := { name, kind, there := false } :: s.objects })
+  gone := .ok ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects })
 
 /-- 意味: 外部テーブルの列の定義 `d` を断る理由のうち、`columnReasons` のほかのもの。既定の値は、書く文の無い外部テーブルには付けられない。長さ、桁数、中の欄の設定は、新しいテーブルの列と同じものだけを
 読む。 -/
@@ -3621,6 +3627,16 @@ def RawAside.models : RawAside → List String
   | .model c => [pathName c.1]
   | _ => []
 
+/-- 意味: 見えるもの `s` が、スクリプトの扱うモデルについて言うこと。作るか消すモデルの名前（`true`）と、在るものとして変えるか書き出すモデルの名前（`false`）。 -/
+def Scope.told (s : Scope) : List (Bool × String) := ((s.objects.filter (·.kind.said == "MODEL")).map fun o => (true, o.name)) ++ s.altered.map (false, ·)
+
+/-- 意味: 文 `st` が、作るか消すモデルの名前（`true`）と、在るものとして変えるか書き出すモデルの名前（`false`）。問い合わせの中で使うモデルは入らない。 -/
+def RawStmt.models : RawStmt → List (Bool × String)
+  | .unstored (.model c) => [(true, pathName c.1.2.1)]
+  | .drop object _ path _ => if object = "MODEL" then [(true, pathName path)] else []
+  | .aside x => x.models.map (false, ·)
+  | _ => []
+
 /-- **A statement beside the tables** changes nothing that a query reads. The query of an EXPORT DATA has to succeed, as any other.
 
 意味: `RawAside` の文。残る文は、EXPORT DATA の問い合わせだけである。 -/
@@ -3643,7 +3659,7 @@ theorem asideOf_ok {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s
   · cases h; rfl
 
 theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : Bool} {notes : List String} {r : List Command × Scope} (h : s.dropObject kind name quiet notes = .ok r) :
-    r = ([], { s with notes := s.notes ++ notes, objects := { name, kind, there := false } :: s.objects }) ∧ (quiet = false → (s.object? name).all (·.there) = true) ∧
+    r = ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects }) ∧ (quiet = false → (s.object? name).all (·.there) = true) ∧
       (s.object? name).all (·.kind.said == kind.said) = true := by
   unfold Scope.dropObject Scope.dropObject.gone at h
   dsimp only at h

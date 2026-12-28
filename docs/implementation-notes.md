@@ -329,7 +329,8 @@ What `translate` answered for small invented Dataform compile results, one per r
 | an external table without a list of columns or with `WITH PARTITION COLUMNS`: `f@@files` declared / not declared | 0 / 4 |
 | `max_staleness` with `metadata_cache_mode`; `tags`; `enable_change_history`; `hive_partition_uri_prefix` without partition columns | 4 |
 | `CREATE OR REPLACE VIEW v …`, also with descriptions | 0 |
-| `CREATE OR REPLACE VIEW v`, then `DROP VIEW v`, `CREATE VIEW v` or `CREATE VIEW IF NOT EXISTS v`; `DROP VIEW IF EXISTS v`, then `CREATE VIEW v` | 4 |
+| `CREATE OR REPLACE VIEW v`, then `DROP VIEW v`, `CREATE VIEW v` or `CREATE VIEW IF NOT EXISTS v`; `DROP VIEW v`, then `CREATE VIEW v` | 4 |
+| `DROP VIEW IF EXISTS v`, then `CREATE VIEW v` | 0 |
 | `CREATE OR REPLACE MODEL …`, `CREATE MODEL IF NOT EXISTS …`, with `TRANSFORM`, remote, or imported | 0 |
 | the model made and `ALTER MODEL … SET OPTIONS (description …)` in the same operation | 0 |
 | the model made and dropped, or made, dropped and altered; made by one operation and dropped by another; made by two; made by an operation the user of the model does not wait for | 4 |

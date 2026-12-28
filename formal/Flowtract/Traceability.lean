@@ -1679,13 +1679,13 @@ def requirements : List Entry := [
           technical := [.list [
             "ビューを作る操作の処理は、読まれるたびに計算する問い合わせである。対象として実行の後に読むときは、その行を写し取った最後のテーブルになる（step_shown）。",
             "外部テーブルを作る操作の処理は、`<名前>@@files` という入力テーブルを読むビューである。その列は、文が書いた列か、プロジェクトがこの名前で宣言した列で、両方が在れば同じである（step_files）。",
-            "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。",
+            "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。比べる一覧に、文が作るか消すモデルと、変えるか書き出すモデルのどれも抜けていない（step_models_told）。",
             "学習に使う問い合わせと、EXPORT DATA の問い合わせは、失敗しないことが証明の目標に入る。後に残るテーブルの行には関わらない（step_statements）。"]]
           limits := "同じ操作の中で、ビューか外部テーブルを作り、ほかの文でテーブルを書くことは、まだ断る。モデルが作られるときと、後の文が使うときの間に、ほかの者がモデルを置き換えないことは、外部で確認する前提である。"
           confirm := [
             { what := "ファイルが、決まった列と型で読めて、1 つの文が読む間に変わらないこと" },
             { what := "ビュー、外部テーブル、モデルを作る文が成功すること（接続、権限、学習、同じ名前の別の種類のものが無いことを含む）" }] },
-        statements := [``Flowtract.Translate.step_shown, ``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models] },
+        statements := [``Flowtract.Translate.step_shown, ``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models, ``Flowtract.Translate.step_models_told] },
       { title := "外部テーブル、ビュー、モデルを作るか消す文が、スクリプトの前の文のためにいつも失敗するなら、その文は読まれない。読んだ文の後に在るとするものは、公式文書のとおりのものである",
         description := {
           summary := "いつも失敗する実行を、正常な実行に数えないためである。前の文が作ったものを、OR REPLACE も IF NOT EXISTS も無しに作る文と、前の文が消したものを、IF EXISTS 無しに消す文は断る。IF NOT EXISTS の文は、前の文が作ったものを、その列のまま残す。"
