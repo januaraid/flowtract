@@ -295,6 +295,8 @@ structure RawNode where
 
   意味: `declaredDeps` のうち、成果物に宣言は無いが、SQL に名前があり、それを作るノードが、宣言された依存をたどって必ず先に終わるものと、宣言されたソース（`Adapter.impliedNodes`）。 -/
   implied : List String := []
+  /-- 意味: `declaredDeps` のうち、ノードがテーブルとして作って残すもの。このノードが始まるときには、必ず在る。ビューは入らない。 -/
+  standing : List String := []
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.

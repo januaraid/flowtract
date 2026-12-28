@@ -122,8 +122,10 @@ theorem functionOf_within {s : Scope} {f : RawFunction} : Stays s.within (s.func
 theorem commands_within {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Stays s.within (r.commands s place joined) := by
   unfold RawStmt.commands
   split
-  case h_7 =>
+  case h_7 c =>
     intro r h
+    split at h
+    · exact passOver_within (s := { s with copied := s.copied ++ c.source?.toList }) _ h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_within b h1
   case h_8 => exact functionOf_within
