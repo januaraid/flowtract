@@ -593,6 +593,8 @@ inductive Failure where
   | busy
   /-- 意味: 時間の上限で止まった。 -/
   | stopped
+  /-- 意味: setup が起動したプログラムが、メモリの上限で止まった。 -/
+  | outOfMemory
   /-- 意味: 手順は済んだのに、使えるツールチェーンが見つからない。 -/
   | stillMissing
   /-- 意味: setup が作ったのではないものが、作業する場所にある。 -/
@@ -603,7 +605,7 @@ inductive Failure where
 
 def Failure.all : List Failure :=
   [.unsupported, .noDownloader, .archiveUnreadable, .archiveWrong, .elanFailed, .downloadFailed,
-   .downloadWrong, .writeFailed, .noPlace, .busy, .stopped, .stillMissing,
+   .downloadWrong, .writeFailed, .noPlace, .busy, .stopped, .outOfMemory, .stillMissing,
    .foreign, .broken]
 
 /-- The name of a failure in the table and in the JSON answer. -/
@@ -619,6 +621,7 @@ def Failure.name : Failure → String
   | .noPlace => "noPlace"
   | .busy => "busy"
   | .stopped => "stopped"
+  | .outOfMemory => "memoryLimit"
   | .stillMissing => "stillMissing"
   | .foreign => "foreign"
   | .broken => "broken"
@@ -645,6 +648,7 @@ def Failure.cause : Failure → String
   | .noPlace => "there is no directory to put the toolchain in: {detail}; nothing was fetched and nothing was written"
   | .busy => "another flowtract setup is running for the same directory"
   | .stopped => "the time limit was reached; the working directory is left and the next flowtract setup clears it"
+  | .outOfMemory => "the memory limit was reached by {detail}; if there is a working directory, the next flowtract setup clears it"
   | .stillMissing => "every step was carried out, and the toolchain is still not found ({detail})"
   | .foreign => "flowtract setup works at {detail}, and there is something there that it did not make, or the archive you named; nothing was removed and nothing was fetched"
   | .broken => "the Lean toolchain {toolchain} at {detail} is the one the commands of Flowtract find, and its programs lean and lake do not both start; flowtract setup did not put it there, so nothing was removed and nothing was fetched"
@@ -662,6 +666,7 @@ def Failure.remedy : Failure → String
   | .noPlace => "Give the environment variable FLOWTRACT_HOME an absolute path (the same for flowtract setup and for every later use), or remove it: then .local/share/flowtract in the home directory is used. Then run flowtract setup again."
   | .busy => "Wait until it has ended."
   | .stopped => "Run flowtract setup again with a larger --time-limit (seconds), or fetch {url} in another way and run flowtract setup --archive <that file>."
+  | .outOfMemory => "Run flowtract setup again with a larger --memory-limit (megabytes), or without this option."
   | .stillMissing => "Run flowtract setup again; if it stays so, report it (https://github.com/januaraid/flowtract/issues) with this message."
   | .foreign => "Look at it and move it to another place if it is yours, or name another directory in the environment variable FLOWTRACT_HOME (for flowtract setup and for every later use); then run flowtract setup again."
   | .broken => "If elan installed it: `elan toolchain uninstall {toolchain}`. Otherwise install it again in the way it was installed, or take it off PATH. Then run flowtract setup again."

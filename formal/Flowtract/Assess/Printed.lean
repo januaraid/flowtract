@@ -82,18 +82,37 @@ theorem premise_printed {sha : ByteArray → String} (b : Base sha) (r : Result)
   simp only [List.mem_append]
   simp [h1]
 
-/-- 題名: 位置づけごとの件数は、JSON の出力と件数の集計にすべて入り、0 でない件数は、文字の出力に 1 行ずつ書かれる
+private theorem mem_fieldsJson {l : Label} {d : Doc} : ∀ {fs : List (Label × Doc)}, (l, d) ∈ fs → (l.text, d.toJson) ∈ Doc.fieldsJson fs
+  | (_, _) :: fs, h => by
+    rcases List.mem_cons.1 h with h | h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_fieldsJson h)
+
+/-- 題名: 最終テーブルの位置づけごとの件数は、JSON の出力と件数つきの集計に、0 のものも含めてすべて入り、0 でない件数は、文字の出力に 1 行ずつ書かれる
 
 変数:
 * `b` — 診断の始まりで決まったもの
 * `r` — 渡された結果
-* `s` — 位置づけ。例: 「契約があれば範囲内」 -/
-theorem counts_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (s : Standing) (hs : s ∈ Standing.all)
-    (h : standingCount (summarised b r) s ≠ 0) :
-    (∃ more, ("  " ++ toString (standingCount (summarised b r) s) ++ "  " ++ s.text ++ more) ∈ textLines b r) ∧
-    ∃ fields, json b r = .obj fields ∧
-      ("overview", .obj [("finalTables", overviewJson (summarised b r)), ("allTables", overviewJson r.targets)]) ∈ fields := by
-  refine ⟨?_, _, rfl, by simp⟩
+* `s` — 位置づけ。例: 「契約があれば範囲内」
+* `counts` — 最終テーブルの件数の項目
+* `all` — すべてのテーブルの件数 -/
+theorem counts_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (s : Standing) (hs : s ∈ Standing.all) :
+    (standingCount (summarised b r) s ≠ 0 →
+      ∃ more, ("  " ++ toString (standingCount (summarised b r) s) ++ "  " ++ s.text ++ more) ∈ textLines b r) ∧
+    (∃ fields counts all, json b r = .obj fields ∧ ("overview", .obj [("finalTables", .obj counts), ("allTables", all)]) ∈ fields ∧
+      ((Label.standing s).text, .num (toString (standingCount (summarised b r) s))) ∈ counts) ∧
+    ∃ fields counts all, (summarise b r).doc .counts = .obj fields ∧ (.overview, .obj [(.finalTables, .obj counts), (.allTables, all)]) ∈ fields ∧
+      (.standing s, .count (standingCount (summarised b r) s)) ∈ counts := by
+  have hc : (Label.standing s, Doc.count (standingCount (summarised b r) s)) ∈
+      (Label.total, Doc.count (Counts.of (summarised b r)).total) :: (.restingOnContract, .count (Counts.of (summarised b r)).underContract) ::
+        (Counts.of (summarised b r)).standings.map fun x => (Label.standing x.1, Doc.count x.2) :=
+    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨(s, _), List.mem_map.2 ⟨s, hs, rfl⟩, rfl⟩))
+  refine ⟨fun h => ?_, ⟨_, _, overviewJson r.targets, rfl, ?_, mem_fieldsJson hc⟩, ⟨_, _, (Counts.of r.targets).doc, rfl, ?_, hc⟩⟩
+  rotate_left
+  · show ("overview", Json.obj [("finalTables", overviewJson (summarised b r)), ("allTables", overviewJson r.targets)]) ∈ _
+    simp
+  · refine List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_))
+    exact List.mem_cons_self
   have key : ∃ more, ("  " ++ toString (standingCount (summarised b r) s) ++ "  " ++ s.text ++ more) ∈ overviewLines b r := by
     refine ⟨if s == .within && !(withinUnderContract (summarised b r)).isEmpty then
       "; " ++ toString (withinUnderContract (summarised b r)).length ++ " of them only as far as the external processing keeps to the declared contracts"
@@ -128,7 +147,9 @@ theorem refusal_shown (kind : String) (o : Obstacle) (x : Refusal) (h : refusal?
     | some p => cases p <;> rfl
   all_goals simp [h]
 
-/-- 題名: 列の名前や型のために作れない出力と、GoogleSQL の文法に無い集合演算には、BigQuery が受け付けないことが示される
+/-- 題名: 診断が、作成のクエリの解析の答えから「出力の列」の妨げとしたものと、GoogleSQL の文法に無い集合演算の妨げには、BigQuery が受け付けないことが示される
+
+作れない列が、必ず「出力の列」の妨げになることは、この命題は述べない。
 
 変数:
 * `kind` — ノードの種別
@@ -147,7 +168,7 @@ theorem column_refused (kind : String) (o : Obstacle) (hb : o.basis = .analysis)
       | none => exact absurd he (by simpa using List.find?_eq_none.1 hf p hp)
       | some q => exact ⟨_, rfl, rfl⟩
 
-/-- 題名: 解析されたクエリが読む外部の入力テーブルは、スキーマが分からなければ、「スキーマの分からないテーブル」の一覧に必ず入る
+/-- 題名: 解析されたクエリが読む外部の入力テーブルは、スキーマが分からなければ、「スキーマの分からないテーブル」の一覧に入る。読むテーブルの分からないクエリもあるノードについては、依存先に宣言されたテーブルに限る
 
 変数:
 * `b` — 診断の始まりで決まったもの

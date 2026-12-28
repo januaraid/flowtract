@@ -76,20 +76,23 @@ theorem version_warning_whole (c : Compiled) (i f : Option Compiled) (m : Json)
 * `fr` — 全件更新のマニフェスト（あれば）
 * `e` — `nodes` の要素。例: `sql_header` に一時的な関数を書いたモデル
 * `path` — 作成か全件更新
-* `src` — クエリと `sql_header` を読む要素。作成ではそのモデル、全件更新では全件更新のコンパイル結果の同じモデル
-* `ds` — 変数の宣言の並び -/
+* `header` — 本体の文の前に置く `sql_header`
+* `code` — `_dbt_max_partition` を使うかどうかを調べる、コンパイル済みのクエリ -/
 theorem creation_job_written (ctx : Context) (fr : Option Json) (e : Json) :
-    ∀ path ∈ [RunPath.create, .refresh], ∃ (ds : List String) (header : Option String),
-      (header = sentHeader e ∨ kindOf e = .incremental ∧ path = .refresh ∧ header = (otherEntry fr (idOf e)).bind headerOf) ∧
+    ∀ path ∈ [RunPath.create, .refresh], ∃ (header code : Option String),
+      (header = sentHeader e ∧ code = e.getStr? "compiled_code" ∨
+        kindOf e = .incremental ∧ path = .refresh ∧ header = (otherEntry fr (idOf e)).bind headerOf ∧ code = incrementalCode fr (idOf e)) ∧
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++
-        [ds.map (Piece.sql .declaration) ++ header.toList.map (.sql .header) ++ [.main]] ++
+        [((batchDeclarations e ++ if (configOf e).getStr? "materialized" == some "incremental" then
+            (maxPartition (partitionOf e) (relationOf e) (code.getD "")).toList else []).map fun s => Piece.sql .declaration (s ++ ";")) ++
+          header.toList.map (.sql .header) ++ [.main]] ++
         (hookSql ctx "post-hook" e).map ([.sql .after ·]) := by
-  have job : ∀ (h c : Option String), ∃ ds : List String, creationJob e h c = ds.map (Piece.sql .declaration) ++ h.toList.map (.sql .header) ++ [.main] := by
+  have job : ∀ (h c : Option String), creationJob e h c =
+      ((batchDeclarations e ++ if (configOf e).getStr? "materialized" == some "incremental" then
+        (maxPartition (partitionOf e) (relationOf e) (c.getD "")).toList else []).map fun s => Piece.sql .declaration (s ++ ";")) ++ h.toList.map (.sql .header) ++ [.main] := by
     intro h c
-    refine ⟨(batchDeclarations e).map (· ++ ";") ++ (if (configOf e).getStr? "materialized" == some "incremental" then
-      (maxPartition (partitionOf e) (relationOf e) (c.getD "")).toList.map (· ++ ";") else []), ?_⟩
     unfold creationJob
-    split <;> simp [List.map_append, Function.comp_def]
+    split <;> simp [List.map_append]
   intro path hp
   unfold runsOf
   split
@@ -97,12 +100,9 @@ theorem creation_job_written (ctx : Context) (fr : Option Json) (e : Json) :
     have hk' : kindOf e = .incremental := by simpa using hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · obtain ⟨ds, h⟩ := job (sentHeader e) (e.getStr? "compiled_code")
-      exact ⟨ds, _, .inl rfl, by rw [← h]; rfl⟩
-    · obtain ⟨ds, h⟩ := job ((otherEntry fr (idOf e)).bind headerOf) (incrementalCode fr (idOf e))
-      exact ⟨ds, _, .inr ⟨hk', rfl, rfl⟩, by rw [← h]; rfl⟩
-  · obtain ⟨ds, h⟩ := job (sentHeader e) (e.getStr? "compiled_code")
-    exact ⟨ds, _, .inl rfl, by rw [← h]; cases path <;> rfl⟩
+    · exact ⟨_, _, .inl ⟨rfl, rfl⟩, by rw [← job]; rfl⟩
+    · exact ⟨_, _, .inr ⟨hk', rfl, rfl, rfl⟩, by rw [← job]; rfl⟩
+  · exact ⟨_, _, .inl ⟨rfl, rfl⟩, by rw [← job]; cases path <;> rfl⟩
 
 end Flowtract.Adapter.Dbt
 

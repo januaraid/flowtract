@@ -3,10 +3,10 @@ import Flowtract.Verify.PrintedReport
 import Flowtract.Reading.Parts
 
 /-!
-# Flowtract.Verify.ProgramFacts — general statements, said of the goals and of the checkers of a product run
+# Flowtract.Verify.ProgramFacts — general statements, said of the goals of a product run
 
-`partialCorrect_only_success`, `goal_without_identification` and `unstated_evidence_no_effect` speak about a general relation, about one case,
-and under a hypothesis about the checkers. Here they are said of the goals the kernel is asked, and of the checkers of a run.
+`partialCorrect_only_success` and `goal_without_identification` speak about a general relation and about one case. Here they are said of the
+goals the kernel is asked.
 -/
 
 namespace Flowtract.Verify
@@ -53,29 +53,5 @@ theorem program_goal_without_identification (P : Program) (all : List GoogleSql.
     (t : String) (cs : List OutputColumn) :
     P.postGoal all { rd with target := t, columns := cs } as = P.postGoal all rd as ∧
       P.successGoal all { rd with target := t, columns := cs } as = P.successGoal all rd as := ⟨rfl, rfl⟩
-
-/-- 題名: 製品の実行では、仕様に明示されていない前提を使う証明を足しても、終了の大分類、検証の成否、どの命題の異常の有無と結果も変わらない
-
-変数:
-* `i` — 検証の入力
-* `L` — ライブラリ
-* `e` — 足す証拠。例: 仕様に無い前提を使う証明
-* `p` — 仕様の命題 -/
-theorem run_unstated_no_effect (i : Input) (L : Project) (e : ProofEvidence)
-    (hb : e.binding = genBinding (request i).spec (request i).impl)
-    (hm : ∃ p ∈ (request i).spec.propositions, e.key = p.key)
-    (hu : ∀ p ∈ (request i).spec.propositions, e.key = p.key →
-      withinStated ((request i).spec.statedFor p) e.artifact.used = false) :
-    (mkReport (checkers i L) { request i with evidence := e :: (request i).evidence }).exitClass = (mkReport (checkers i L) (request i)).exitClass ∧
-    verify (checkers i L) { request i with evidence := e :: (request i).evidence } = verify (checkers i L) (request i) ∧
-    ∀ p ∈ (request i).spec.propositions,
-      (HasAnomaly (checkers i L) { request i with evidence := e :: (request i).evidence } p ↔ HasAnomaly (checkers i L) (request i) p) ∧
-      rowResult (checkers i L) { request i with evidence := e :: (request i).evidence } p = rowResult (checkers i L) (request i) p := by
-  refine unstated_evidence_no_effect _ _ e hb hm hu fun p _ _ h => ?_
-  have h1 := satResult_run i L ((request i).spec.statedFor p) e.statedSat
-  have h2 := satResult_run i L e.artifact.used e.usedSat
-  unfold evidenceVerdict at h
-  cases ha : e.artifact <;> simp only [ha, observeWith, Artifact.used] at h h2 <;>
-    simp only [classify] at h <;> (repeat' split at h) <;> simp_all
 
 end Flowtract.Verify

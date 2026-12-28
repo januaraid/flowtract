@@ -356,7 +356,7 @@ pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], requir
             cmd.env_remove(name);
         }
         packages::own_only(&mut cmd, Some(&fetched));
-        match bounded::run(cmd, Vec::new(), Some(bounds)) {
+        match bounded::run(cmd, Vec::new(), Some(bounds)).map(Ended::limit_named) {
             Err(e) => Ok(Err(format!("the Lean build tool lake could not be started ({})", e.kind()))),
             Ok(Ended::Stopped(by)) => Err(stopped(by)),
             Ok(Ended::Exited { status, stdout, .. }) => Ok(Ok((status.success(), String::from_utf8_lossy(&stdout).into_owned()))),

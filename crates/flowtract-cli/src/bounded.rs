@@ -1,10 +1,10 @@
 //! The resource limits of a run: started programs, and the work this program does itself.
 //!
-//! One mechanism for every operation that has the options `--time-limit` and `--memory-limit` (`read`,
-//! `translate`, `docs`; `Flowtract.Cli.Operation.optional`). The values of the limits and what is printed
-//! when one of them stops a run are stated by the formal specification for `translate`
-//! (`Flowtract.Translate.proceed?`); for `read` and `docs` no definition hands them to this program, and
-//! `Limits` below reads them from the command line by the rule of `Flowtract.Cli.parseLimit` with the defaults
+//! One mechanism for every operation that has the options `--time-limit` and `--memory-limit` (every operation that
+//! starts a program: `Flowtract.Cli.Operation.optional`, `Flowtract.Effects.limits_cover_starts`). The values of the
+//! limits and what is printed when one of them stops a run are stated by the formal specification for `translate`
+//! (`Flowtract.Translate.proceed?`); for `read`, `docs`, `describe`, `init`, `upgrade` and `setup` no definition hands
+//! them to this program, and `Limits` below reads them from the command line by the rule of `Flowtract.Cli.parseLimit` with the defaults
 //! of `Flowtract.Cli.defaultLimits`. That a run is in fact stopped is not proved anywhere: it is this code and
 //! the operating system (trust boundary, `Flowtract.Effects`).
 //!
@@ -37,12 +37,11 @@
 //! * any other system (macOS among them) — **no memory limit is applied**: nothing here enforces it, and
 //!   a started program may be left running if this program itself is killed.
 //! A program killed by the sampling is reported as stopped by the memory limit. A program that ends on its
-//! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is seen as a
-//! program that failed (the caller reports a failure of the tool, also exit code 5). The memory of this
-//! program itself is not bounded. On Windows the job object also says afterwards how much memory the
-//! largest program in it had committed at its peak; a caller that started a program which starts others
-//! (`lake`, which starts the compilers) reads from it whether one of them reached the limit
-//! (`Ended::Exited::over_memory`), so that a build that failed because a compiler was refused memory is
+//! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is reported in the
+//! same way: the job object says afterwards how much memory the largest program in it had committed at its
+//! peak, and whether an allocation was refused at the limit (also one large allocation far below it), and a
+//! program that failed after one of the two counts as stopped by the limit (`Ended::limit_named`). The memory of this program itself is not bounded. For `lake`, which starts the
+//! compilers, the caller reads the same fact (`Ended::Exited::over_memory`), so that a build that failed because a compiler was refused memory is
 //! reported as a limit that was reached and not as a build that failed. The class of the end is the rule
 //! `Flowtract.Cli.buildOutcome`, which has no operating system in it; which limits can be seen differs: on
 //! Linux a compiler that took the memory and ended between two looks is not seen, and on macOS only the time
@@ -99,7 +98,7 @@ use crate::Outcome;
 
 /// What is enforced of the resource limits, per operating system, as stated in the usage text of every
 /// operation that has the options.
-pub const LIMITS_BOUNDARY: &str = "Resource limits of the commands that take these options (read, translate, instruct, check, verify, assess, docs): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run. The first judgement of the command line, which states the limits of the run, and the wording of an end by the verifier are calls of their own with a fixed limit of 60 seconds and 8192 megabytes, which no option changes; a judgement stopped by it ends the run with exit code 5. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth, to the started program and to every program it starts; on Linux the programs a started program starts itself, such as the compilers of lake, are sampled several times a second, each on its own); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
+pub const LIMITS_BOUNDARY: &str = "Resource limits of the commands that take these options (read, translate, instruct, check, verify, assess, docs, describe, init, upgrade, setup): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run. The first judgement of the command line, which states the limits of the run, and the wording of an end by the verifier are calls of their own with a fixed limit of 60 seconds and 8192 megabytes, which no option changes; a judgement stopped by it ends the run with exit code 5. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth, to the started program and to every program it starts; on Linux the programs a started program starts itself, such as the compilers of lake, are sampled several times a second, each on its own); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
 
 /// The limits applied to started programs.
 #[derive(Debug, Clone, Copy)]
@@ -126,7 +125,18 @@ pub(crate) enum Ended {
     Stopped(Stopped),
 }
 
-/// The limits of a run of `read` or `docs`, read from the command line by this program.
+impl Ended {
+    /// A program that failed after it had reached the memory limit was stopped by the limit: the cause is known and
+    /// is named, and the failure says nothing about the program itself.
+    pub(crate) fn limit_named(self) -> Ended {
+        match self {
+            Ended::Exited { status, over_memory: true, .. } if !status.success() => Ended::Stopped(Stopped::Memory),
+            ended => ended,
+        }
+    }
+}
+
+/// The limits of a run whose limits no definition hands over (`read`, `docs`, `describe`, `init`, `upgrade`, `setup`), read from the command line by this program.
 ///
 /// The rule is the one of the formal specification (`Flowtract.Cli.parseLimit`: a positive decimal number;
 /// `Flowtract.Cli.defaultLimits`), written here a second time because no definition hands the limits of
@@ -267,7 +277,7 @@ pub(crate) fn run(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std:
 /// `run` for a Lean program of Flowtract, which is started with the shared libraries of the Lean toolchain
 /// (`toolchain`).
 pub(crate) fn run_lean(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> Result<Ended, NotStarted> {
-    let ended = run_started(cmd, input, bounds, toolchain::spawn)?;
+    let ended = run_started(cmd, input, bounds, toolchain::spawn)?.limit_named();
     if let Ended::Exited { status, stderr, .. } = &ended {
         if let Some(not_loaded) = toolchain::not_loaded(status, stderr) {
             return Err(not_loaded);
@@ -306,6 +316,9 @@ pub(crate) enum Watched<T> {
 /// limits as `run_lean`. A run a limit stops does not wait for the end of the conversation.
 pub(crate) fn converse_lean<T: Send + 'static>(cmd: Command, bounds: Option<&Bounds>, talk: impl FnOnce(ChildStdin, ChildStdout) -> T + Send + 'static) -> Result<Watched<T>, NotStarted> {
     let ended = watched(cmd, bounds, toolchain::spawn, talk)?;
+    if matches!(&ended, Watched::Exited { status, over_memory: true, .. } if !status.success()) {
+        return Ok(Watched::Stopped(Stopped::Memory));
+    }
     if let Watched::Exited { status, stderr, .. } = &ended {
         if let Some(not_loaded) = toolchain::not_loaded(status, stderr) {
             return Err(not_loaded);
@@ -354,7 +367,7 @@ fn watched<T: Send + 'static, E: From<std::io::Error>>(mut cmd: Command, bounds:
             started.kill();
         }
         if let Some(status) = child.try_wait()? {
-            let over_memory = bounds.is_some_and(|b| guard.peak().is_some_and(|peak| peak >= b.memory));
+            let over_memory = bounds.is_some_and(|b| guard.peak().is_some_and(|peak| peak >= b.memory) || guard.refused());
             // what the program started and left behind ends with it (Windows: the job object is closed below;
             // Unix: already done above, unless the end could not be seen without waiting)
             started.kill();
@@ -397,19 +410,39 @@ pub(crate) fn command(exe: &Path, args: &[&str]) -> Command {
 mod os {
     use super::Child;
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectAssociateCompletionPortInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 
-    /// The job object of one started program; closing it kills what is still in it.
-    pub(super) struct Guard(HANDLE);
+    /// `JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT` (winnt.h): a program in the job object asked for memory beyond its limit.
+    const REFUSED: u32 = 9;
+
+    /// The job object of one started program, and the port it reports to (null if there is none); closing the
+    /// first kills what is still in it.
+    pub(super) struct Guard(HANDLE, HANDLE);
 
     impl Guard {
         pub(super) fn none() -> Guard {
-            Guard(std::ptr::null_mut())
+            Guard(std::ptr::null_mut(), std::ptr::null_mut())
+        }
+
+        /// Did the system refuse memory to a program of the job object, because of the limit?
+        pub(super) fn refused(&self) -> bool {
+            if self.1.is_null() {
+                return false;
+            }
+            let (mut message, mut key, mut about) = (0u32, 0usize, std::ptr::null_mut());
+            // SAFETY: a port this process owns and three places for the answer; it does not wait (0 milliseconds).
+            while unsafe { GetQueuedCompletionStatus(self.1, &mut message, &mut key, &mut about, 0) } != 0 {
+                if message == REFUSED {
+                    return true;
+                }
+            }
+            false
         }
 
         /// The most memory one program of the job object had committed, in bytes.
@@ -432,6 +465,10 @@ mod os {
                 // SAFETY: the handle was returned by CreateJobObjectW and is closed once.
                 unsafe { CloseHandle(self.0) };
             }
+            if !self.1.is_null() {
+                // SAFETY: the handle was returned by CreateIoCompletionPort and is closed once.
+                unsafe { CloseHandle(self.1) };
+            }
         }
     }
 
@@ -449,13 +486,23 @@ mod os {
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             info.ProcessMemoryLimit = usize::try_from(memory.saturating_add(memory / 8)).unwrap_or(usize::MAX);
             let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            // before the program is in it, so that nothing is missed; without the port the peak is what is left
+            let mut port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, std::ptr::null_mut(), 0, 1);
+            if !port.is_null() {
+                let to = JOBOBJECT_ASSOCIATE_COMPLETION_PORT { CompletionKey: std::ptr::null_mut(), CompletionPort: port };
+                let size = std::mem::size_of::<JOBOBJECT_ASSOCIATE_COMPLETION_PORT>() as u32;
+                if SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation, std::ptr::addr_of!(to).cast(), size) == 0 {
+                    CloseHandle(port);
+                    port = std::ptr::null_mut();
+                }
+            }
+            let guard = Guard(job, port);
             if SetInformationJobObject(job, JobObjectExtendedLimitInformation, std::ptr::addr_of!(info).cast(), size) == 0
                 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0
             {
-                CloseHandle(job);
                 return Guard::none();
             }
-            Guard(job)
+            guard
         }
     }
 
@@ -485,6 +532,10 @@ mod os {
     impl Guard {
         pub(super) fn none() -> Guard {
             Guard
+        }
+
+        pub(super) fn refused(&self) -> bool {
+            false
         }
 
         /// Nothing on this system says how much memory a program of the started program had.
@@ -535,6 +586,10 @@ mod os {
     impl Guard {
         pub(super) fn none() -> Guard {
             Guard
+        }
+
+        pub(super) fn refused(&self) -> bool {
+            false
         }
 
         pub(super) fn peak(&self) -> Option<u64> {

@@ -36,10 +36,13 @@ theorem filterSettled_some {ds : List Done} {w v : Adapter.Warning} (h : filterS
       · cases h
       · cases h; exact ⟨rfl, ⟨_, rfl⟩, .inl rfl⟩
 
-/-- 題名: 成果物の全体と、渡された変換のノードについての読み取りの警告は、分割の列での絞り込みを文が示したものを除き、すべて変換に載る
+/-- 題名: 成果物の全体についての警告と、渡された変換のノードについての警告は、読み取りから変換へ、すべて引き継がれる。例外は、文を読めば足りると分かった絞り込みの要求、無効にしたテーブルの警告、閉包の外についての全件更新の指定の警告である
 
-載らないのは、分割の列での絞り込みを要求するテーブルを、ノードが実際に絞って読むと文から分かったときの、その要求についての警告だけである。絞り込みの要求についての警告は、
-載るときに、対象に列の名前が付き、確認する事実が、検証しない問い合わせについてだけのものになることがある。
+絞り込みの要求についての警告が無くなるのは、そのノードの文が、要求するテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。
+絞り込みの要求について載るときには、対象に列の名前が付き、確認する事実が、検証しない問い合わせについてだけのものになることがある。
+
+この命題が述べない警告は 2 つある。無効にしたテーブルを入力とみなすという警告（`disabled_table_is_input`）は、閉包の操作がそのテーブルを書くとき、入力ではないので載らない。成果物の全体についての、全件更新の指定に依るかもしれないという警告（`Adapter.flagCodes`）は、
+述べているモデルが閉包に無いとき、載らない。ノードが自分のテーブルを読むことについての絞り込みの警告が無くなるときに、絞っていることは、述べない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -50,11 +53,13 @@ theorem filterSettled_some {ds : List Done} {w v : Adapter.Warning} (h : filterS
 * `w` — 読み取りの警告。例: `mart.daily` の `expirationDays` についてのもの
 * `x` — 渡された変換の警告
 * `s` — 対象に付く列の名前
-* `t` — 絞り込みを要求するテーブル -/
+* `t` — 絞り込みを要求するテーブル
+* `n` — そのテーブルを読むノード
+* `c` — 分割の列 -/
 theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.reading.report = some rep ∧
     ∀ w ∈ rep.reading.warnings, w.node = "" ∧ w.code ∉ Adapter.flagCodes ∨ w.node ∈ d.nodes.map (·.name) → w.code ≠ "disabled_table_is_input" →
       (∃ x ∈ d.warnings, x.code = w.code ∧ (∃ s, x.subject = w.subject ++ s) ∧ (x.confirm = w.confirm ∨ w.confirm = Adapter.filterPremise)) ∨
-        ∃ t, w = Adapter.filterReader w.node t := by
+        ∃ t, w = Adapter.filterReader w.node t ∧ (w.node ≠ t → ∃ n ∈ d.nodes, n.name = w.node ∧ ((∃ c, n.source.pruned t (some c) = true) ∨ n.source.onlyCopies t = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
@@ -73,8 +78,14 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
   · exact .inl ⟨w, mem (by rw [hin]; rfl), rfl, ⟨"", by simp⟩, .inl rfl⟩
   · cases hv : filterSettled p.done w with
     | none =>
-      obtain ⟨y, -, -, ew, -⟩ := filterSettled_none hv
-      exact .inr ⟨_, ew⟩
+      obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hv
+      refine .inr ⟨_, ew, fun hne => ?_⟩
+      obtain ⟨c, hcol⟩ := Option.isSome_iff_exists.1 hy
+      have hg := pruned_of_filtered (d := y) hx (by rw [hxa]; exact hne) (hxa ▸ hxn)
+      rw [hcol] at hg
+      obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
+      have hl : k < cl.length := by omega
+      exact ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg.imp (⟨c, ·⟩) id⟩
     | some v =>
       have e := filterSettled_some hv
       have placed : (v.placed f.static.tr.closure).code = v.code ∧ (v.placed f.static.tr.closure).subject = v.subject ∧
@@ -97,7 +108,7 @@ theorem step_version_told (h : step sha i = .done format toFile d) : ∃ rep, i.
       ∃ x ∈ d.warnings, x.code = "version_not_confirmed" ∧ (∃ s, x.subject = w.subject ++ s) := by
   obtain ⟨rep, hr, hw⟩ := step_warned h
   refine ⟨rep, hr, fun w hm hc hn => ?_⟩
-  rcases hw w hm (.inl ⟨hn, by rw [hc]; decide⟩) (by rw [hc]; decide) with ⟨x, hx, h1, h2, -⟩ | ⟨t, ht⟩
+  rcases hw w hm (.inl ⟨hn, by rw [hc]; decide⟩) (by rw [hc]; decide) with ⟨x, hx, h1, h2, -⟩ | ⟨t, ht, -⟩
   · exact ⟨x, hx, h1.trans hc, h2⟩
   · rw [ht] at hc
     have e : ∀ n t, (Adapter.filterReader n t).code ≠ "version_not_confirmed" := fun _ _ => by simp [Adapter.filterReader]
