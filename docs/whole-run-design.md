@@ -146,7 +146,7 @@ A. Hypotheses nobody discharges
 B. Outcomes and rules missing on the reference side
 1. `unknown` and `Forever`: 7 says nothing about them (9 neither about getting stuck). The theorem excludes them.
 2. `Code.Run` has no loss of rows between statements (stage 4 of written-run-plan 6).
-3. Several jobs; copies (`works_on_copy`); a statement read at several moments (`statement_in_parts`); others writing a table during the script (`written_alone`). These four are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
+3. Several jobs; copies (`works_on_copy`); others writing a table during the script (`written_alone`). These three are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
 4. Query-only nodes and views (`OneQuery` branch): no `Code`. The tool sends CREATE TABLE AS / CREATE VIEW for them, so this is link 3 again plus one step rule each.
 5. Views read later in the run: `Origin.view_permitted` uses the delivered tree; materialized views only per statement.
 

@@ -1081,7 +1081,6 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 * `held` — 書くノードが、書く文のほかでそのテーブルを読むなら、渡された警告にある
 * `jobs` — いくつものジョブを送りうるノードは、渡された警告にある
 * `added` — 行を変える文を書き加えうるノードは、渡された警告にある
-* `splits` — 書かれた 1 つの文を 2 つ以上に分けて読んだノードは、渡された警告にある
 * `aged` — 前後の文が作り直して読むテーブルの、宣言された期限は、どれも使っている（`agedBeside?`）
 * `alone` — 書くほかのテーブルのうち、ほかの誰も同時に書かないことが前提に載っていないものは、渡された警告にある
 * `views` — どのノードの書くテーブルも、前のノードのビューは指さない（`viewsFault?`）
@@ -1113,7 +1112,6 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   added : ∀ e ∈ done, mayAdd f.ages e.raw e.tables e.fading = true → addedWarning e.raw.name ∈ d.warnings
   views : ∀ e ∈ done, viewsBefore done e = true
   copies : ∀ e ∈ done, d.copies done e = true → copyWarning e.raw.name ∈ d.warnings
-  splits : ∀ e ∈ done, e.splits = true → splitWarning e.raw.name ∈ d.warnings
   alone : ∀ e ∈ done, ∀ w ∈ e.aloneToo, aloneWarning e.raw.name w ∈ d.warnings
   aged : agedBeside? f.ages done = none
   made : ∀ e ∈ done, ∃ n ∈ d.nodes, n.name = e.raw.name ∧ n.source = e.source ∧ n.reads = e.reads ∧ n.versions = e.versions ∧ n.calls = e.calls
@@ -1221,8 +1219,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           fun e he hm => List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)),
                           fun e he => views_apart (x := none) (by simpa using (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).1) he,
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩))))),
-                          fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)))))),
-                          fun e he w hw => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hw⟩)))))), haged,
+                          fun e he w hw => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hw⟩))))), haged,
                           fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn

@@ -192,7 +192,7 @@ theorem step_told_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T →
               KeepsTold (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)) ∧
               KeepsJobsTold (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_written_run h hc p hl
@@ -200,8 +200,8 @@ theorem step_told_run (h : step sha i = .done format toFile d) {cs : List Contra
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
-  obtain ⟨-, k6, k7⟩ := k5 con E U H g1 g2 g3 its hits T g4 g5
+  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 => ?_⟩
+  obtain ⟨-, k6, k7⟩ := k5 con E U H g1 g2 g3 its hits T g4
   exact ⟨k6.told (case_limiting d cs p) fun w m => case_makes d cs p w m, k7.told (case_limiting d cs p) fun w m => case_makes d cs p w m⟩
 
 end

@@ -55,7 +55,7 @@ theorem verified_written (i : Input) (L : Project)
 | 関数の意味が、文の始まりの時刻の順に並ぶ | `Chosen.ordered`、`hA` | 定理（`MomentsFit` から。`E` は、実行の時刻から選ぶ） | 残る |
 | 読むだけの入力の内容が、文の間で変わらない | 仮定ではなくなった | 済み：`step_said_run`、`step_branches_run`、`verified_branches` は、時点ごとの内容 `T` で述べる | 済 |
 | 前後の文が書くほかのテーブルを、その間にほかの者が変えない | `Delivered.Moments` の `alone` | ほかの者が書かないと分かるものは示す前提（`aloneText`）。ほかは、写しを加える形で定理（3 の 3） | 残る。前提か警告 `written_alone` がテーブルの名前を挙げる（`Translate.step_alone_named`） |
-| 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | `splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j` | 定理（そのような文を `Says` の形に加え、時点を共有させる） | 残る。警告 `statement_in_parts` がノードの名前を挙げる |
+| 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | （仮定は無い） | 定理 `names_apart`。文の前の計算は、読んだ文の並びに入らず、後ろの文と同じ番号を持つので、その文の時点を読む | 済み。警告 `statement_in_parts` は無くした |
 | 期限で消える行のために加えた文が、書かれたスクリプトの結果を失わせない | 仮定ではなくなった | 済み：`WearPlan.conveys`。期限つきの依存先の内容の形は、変換が `wearsKnown` を計算する | 済。形の分からないノードは、警告 `works_on_copy` が名前を挙げる |
 | ほかの者も書くテーブルの写しで働かない | `copyWarning n.name ∉ d.warnings` | 定理（写しを加える形。3 の 3 の残り） | 残る。それまで、警告 `works_on_copy` がノードの名前を挙げる |
 | 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | 仮定ではなくなった | 済み：読むだけのテーブルは `Elapsed`、前から在る対象のテーブルは `Opened`、書かれたスクリプトの側は 2 つを合わせた `Aged`（`step_written_run` から `step_live_run` まで）。行が期限を過ぎていることは `Elapsed` の中と `Overdue` が述べる | 済。写しで働きうるノード（警告 `works_on_copy`）では、行の消えない実行だけを述べる |
