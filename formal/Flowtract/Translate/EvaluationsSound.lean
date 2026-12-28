@@ -145,7 +145,7 @@ private theorem premises_mem {sha : ByteArray → String} {i : StepInput} {forma
   replace hx : x ∈ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)) :=
     (congrArg (fun l => x ∈ evaluationPremises (usedContracts f.contracts p.done) l) hs).mp hx
   exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
-    (List.mem_append_right _ hx)))))
+    (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hx)))))))
 
 /-- 題名: 文に書かれた、計算し直すと値の変わりうる 1 つの行をいくつもの行が読む所は、どれも、1 回だけ計算するという前提が、ノードの名前とともに挙げる
 

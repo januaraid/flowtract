@@ -214,6 +214,7 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · refine forms_ok ?_
       split <;> exact fun _ h => h
     · exact forms_ok fun _ h => h
+    · exact forms_ok fun _ h => h
     · refine forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun s' h => ?_
       obtain ⟨_, _, -, -, -, rfl⟩ := await_ok h
       exact forms_ok fun _ h => h

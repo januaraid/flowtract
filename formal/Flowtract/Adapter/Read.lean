@@ -377,8 +377,8 @@ def completeRunAsks : List Ask :=
       moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" },
     { en := "No statement of the closure fails for a reason that the formal model does not have: a missing right, a quota, a limit or a failure of the service, a cancelled job, or something already in the warehouse that a statement cannot replace or change (such as a materialized view or an external table under the name of a node)."
       ja := "依存閉包のどの文も、形式モデルに無い理由では失敗しない。権限の不足、割り当て、サービスの上限や障害、ジョブの取り消し、文が置き換えることも変えることもできないものが倉庫にすでに在ること（ノードの名前のマテリアライズドビューや外部テーブルなど）である。"
-      more := "Errors of the SQL itself that depend on the data are no part of this premise: that none occurs is proved."
-      moreJa := "データに依存する、SQL そのもののエラーは、この前提に含まれない。それが起きないことは、証明されている。" } ]
+      more := "Errors of the SQL itself that depend on the data are no part of this premise: that none occurs is what a verification has to prove."
+      moreJa := "データに依存する、SQL そのもののエラーは、この前提に含まれない。それが起きないことは、検証が証明しなければならないことである。" } ]
 
 /-- 意味: 閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないことを、外部で確認する前提として述べる文。SQL のエラーが起きないことは、含まない。 -/
 def completeRunPremise : String := Ask.full completeRunAsks

@@ -20,11 +20,17 @@ namespace Flowtract.Whole
 
 open Adapter (Json ReadInput)
 open Translate (StepInput)
+open Proto (Msg)
 open GoogleSql.Tree (Stmt Meaning Tables)
 open GoogleSql.Core (Err)
 
-/-- 意味: 文字列を送ったとき、BigQuery がそれをどの働きの並びと受け取るか。受け取れない文字列では「なし」。 -/
-abbrev Speech := String → Option (List Act)
+/-- 意味: BigQuery が文字列をどう受け取るか。
+
+* `acts` — 送った文字列が、どの働きの並びであるか。受け取れない文字列では「なし」
+* `resolves` — 解析器の形の答えが、BigQuery がその文字列をどう解くかを、正しく述べること。同じことを述べる答えは、いくつあってもよい（番号の付け方など） -/
+structure Speech where
+  acts : String → Option (List Act)
+  resolves : String → Msg → Prop
 
 /-! ## The artifact -/
 
@@ -59,18 +65,25 @@ def Dataform.Alone (j t : Json) : Prop :=
 
 /-! ## The texts -/
 
+/-- 意味: テーブル `T` を、問い合わせ `sql` から作り直す文。 -/
+def Dataform.creating (T sql : String) : String := "create or replace table `" ++ T ++ "` as " ++ sql
+
+/-- 意味: ビュー `T` を、あれば消す文。 -/
+def dropping (T : String) : String := "drop view if exists `" ++ T ++ "`"
+
 /-- **The texts of the job for a plain table**, in their order. The tool looks once, before the run, at what stands under the name; a view there is dropped first, because `CREATE OR REPLACE TABLE` does not replace a view. Whether a full refresh is asked changes
 nothing for such a table.
 
-意味: 通常のテーブル `T` のために送るジョブの文。`object` は、その名前に、ツールが実行の前に見たもの。文は `;` で区切られ、1 つのジョブとして送られる。データセットが無ければ、ツールは、それを作る文も先に送る。テーブルの内容には関わらないので、ここには書かない。 -/
+意味: 通常のテーブル `T` のために送るジョブの文。`object` は、その名前に、ツールが実行の前に見たもの。文は `;` で区切られ、1 つのジョブとして送られる。データセットが無ければ、ツールは、同じジョブの中で、`create schema if not exists` の後のブロックに、文の全体を入れる。その形は、ここにはまだ書いていない。 -/
 def Dataform.texts (T sql : String) (object : Object) : List String :=
-  (if object = .view then ["drop view if exists `" ++ T ++ "`"] else []) ++ ["create or replace table `" ++ T ++ "` as " ++ sql]
+  (if object = .view then [dropping T] else []) ++ [creating T sql]
 
 /-- 意味: 文 `ts` を 1 つのジョブとして送ったときの働き。どれかの文の意味が無ければ「なし」。 -/
-def Speech.job (speech : Speech) (ts : List String) : Option (List Act) := (ts.mapM speech).map List.flatten
+def Speech.job (speech : Speech) (ts : List String) : Option (List Act) := (ts.mapM speech.acts).map List.flatten
 
-/-- 意味: 通常のテーブル `T` を作るノード。待つノードは無い。 -/
-def Dataform.node (speech : Speech) (T sql : String) : Node := ⟨T, [], fun look => (speech.job (texts T sql (look.object T))).map ([·])⟩
+/-- 意味: 通常のテーブル `T` を作るノード。待つノードは無い。設定が無いので、期限の宣言も無い。 -/
+def Dataform.node (speech : Speech) (T sql : String) : Node :=
+  ⟨T, [], false, fun look => (speech.job (texts T sql (look.object T))).map ([·]), fun _ => [(creating T sql, speech.resolves (creating T sql))]⟩
 
 /-- **What the tool runs for the final table `T`.**
 
@@ -82,22 +95,65 @@ def Sent (i : StepInput) (speech : Speech) (T : String) (ns : List Node) : Prop 
 
 /-! ## The meaning of a text -/
 
+/-- 意味: 今回の実行の渡された答えの中に、テーブル `T` のための文 `text` への答え `m` があること。答えは、今回の実行が `T` のために知らせた表 `ts` とともに尋ねたもので、`blind` は、読むときに値の意味を持たないものとする列。どちらも、渡されたものから 1 つに決まる
+（`Translate.Asked.unique`）。 -/
+def Heard (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (T text : String) (blind : String → List Nat) (m : Msg) : Prop :=
+  ∃ ds ts r, Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Translate.Asked sha i T ts blind ∧ (∀ t ∈ ts, ∃ u ∈ i.declared, u.table = t.table ∧ t = { u with expires := t.expires }) ∧
+    Translate.request ds ts cs T text = .ok r ∧ Translate.Answered ds i.responses r m
+
+/-- **Two answers to one text are one answer.** So `Spoken.created` never asks two different things of one text. -/
+theorem Heard.unique {sha : ByteArray → String} {i : StepInput} {cs} {T text : String} {b b' : String → List Nat} {m m' : Msg} (h : Heard sha i cs T text b m) (h' : Heard sha i cs T text b' m') : b = b' ∧ m = m' := by
+  obtain ⟨ds, ts, r, h1, h2, -, h3, resp, p, h4, h5, h6⟩ := h
+  obtain ⟨ds', ts', r', g1, g2, -, g3, resp', p', g4, g5, g6⟩ := h'
+  obtain ⟨rfl, rfl⟩ := h2.unique g2
+  cases h1.symm.trans g1; cases h3.symm.trans g3; cases h4.symm.trans g4; cases h5.symm.trans g5; cases h6.symm.trans g6
+  exact ⟨rfl, rfl⟩
+
+/-- 意味: 文 `text` への答え `m` を、`blind` の列を値の意味を持たないものとして、問い合わせ `q` と読むこと。 -/
+abbrev Saying := (blind : String → List Nat) → (text : String) → (m : Msg) → (q : Stmt) → Prop
+
+/-- 意味: Flowtract の読み取り（`Tree.read`）が、そう読むこと。 -/
+def readAs (cs : List Translate.ContractDecl) : Saying := fun blind text m q =>
+  GoogleSql.Tree.read (Translate.treeDecls [] cs).env text (GoogleSql.Tree.stated blind text false (GoogleSql.Tree.createdQuery m)) = .ok q
+
 /-- **The trust in the official analyzer**, and the only thing that is supposed of `Speech`.
 
-意味: 解析器の答えが、BigQuery の受け取り方と合っていること。`cs` は、プロジェクトの契約。
+意味: 解析器の答えが、BigQuery の受け取り方と合っていること。`cs` は、プロジェクトの契約、`T` は、作り直すテーブル。`Says` は、答えが述べる問い合わせ。
 
-* `created` — 今回の実行の答えの中に、テーブル `T` を作り直す文への答えがあり、それが問い合わせ `q` と読めるなら、BigQuery も、その文を、`q` と同じ問い合わせからテーブル `T` を作り直す文と受け取る。答えは、プロジェクトの宣言した列を持つテーブル `ts` を知らせて得たもの。`q` と読むのは
-  Flowtract の処理だが、答えのうち意味に関わる所を落とさないことは、証明してある（`Tree.read_determines`）
-* `dropped` — ビューを消す決まった形の文は、そのビューを消す文である。解析器には尋ねていない -/
-structure Spoken (i : StepInput) (cs : List Translate.ContractDecl) (speech : Speech) : Prop where
-  created : ∀ ds, Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds → ∀ ts, (∀ t ∈ ts, ∃ u ∈ i.declared, u.table = t.table ∧ t = { u with expires := t.expires }) → ∀ T sql q,
-    Translate.Answers ds i.responses cs (Translate.treeDecls [] cs).env ts T ("create or replace table `" ++ T ++ "` as " ++ sql) q →
-      ∃ q', Same q q' ∧ speech ("create or replace table `" ++ T ++ "` as " ++ sql) = some [.code (.tables [.create T .replace false q'])]
-  dropped : ∀ T, speech ("drop view if exists `" ++ T ++ "`") = some [.drop true T]
+* `resolved` — 今回の実行の答えの中に、`T` のための文への答えがあれば、それは、BigQuery がその文をどう解くかを、正しく述べている
+* `created` — その答えの述べる問い合わせが `q` なら、BigQuery も、その文を、`q` と同じ問い合わせから `T` を作り直す文と受け取る
+* `dropped` — ビューを消す決まった形の文は、そのビューを消す文である。解析器には尋ねていない
+
+**`Says` is a parameter**, because what is trusted has to be readable without the function by which Flowtract reads an answer. `one_table_verified` supposes that this function never says anything that `Says` does not. As long as `Says` is `readAs`, the reading stands in the trust: that it drops nothing that
+bears on the meaning is proved (`Tree.read_determines`), that it gives each part the right meaning is not. -/
+structure Spoken (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (Says : Saying) (speech : Speech) (T : String) : Prop where
+  resolved : ∀ sql blind m, Heard sha i cs T (Dataform.creating T sql) blind m → speech.resolves (Dataform.creating T sql) m
+  created : ∀ sql blind m q, Heard sha i cs T (Dataform.creating T sql) blind m → Says blind (Dataform.creating T sql) m q →
+    ∃ q', Same q q' ∧ speech.acts (Dataform.creating T sql) = some [.code (.tables [.create T .replace false q'])]
+  dropped : speech.acts (dropping T) = some [.drop true T]
+
+theorem creating_apart (T sql : String) : Dataform.creating T sql ≠ dropping T := by
+  intro h
+  have := congrArg (fun s : String => s.toList.head?) h
+  simp [Dataform.creating, dropping, String.toList_append] at this
+
+open Classical in
+/-- **There is a BigQuery of this kind for every hand-over**, whatever the analyzer answered. So the trust contradicts nothing that Flowtract is given. -/
+theorem spoken_some (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (T : String) : ∃ speech, Spoken sha i cs (readAs cs) speech T := by
+  let P : String → Stmt → Prop := fun text q => ∃ blind m, Heard sha i cs T text blind m ∧ readAs cs blind text m q
+  refine ⟨⟨fun text => if text = dropping T then some [.drop true T] else if h : ∃ q, P text q then some [.code (.tables [.create T .replace false h.choose])] else none, fun _ _ => True⟩, fun _ _ _ _ => trivial, fun sql blind m q h1 h2 => ?_, ite_eq_left rfl⟩
+  have hx : ∃ q, P (Dataform.creating T sql) q := ⟨q, blind, m, h1, h2⟩
+  have e : hx.choose = q := by
+    obtain ⟨b', m', h3, h4⟩ := hx.choose_spec
+    obtain ⟨rfl, rfl⟩ := h1.unique h3
+    exact Except.ok.inj (h4.symm.trans h2)
+  refine ⟨q, .refl q, ?_⟩
+  dsimp only
+  rw [ite_eq_right (creating_apart T sql), dite_eq_left hx, e]
 
 /-- What a plain table sends, once the analyzer's answer about its text is known. -/
-theorem Dataform.node_sends {i : StepInput} {cs} {speech : Speech} (h : Spoken i cs speech) {T sql : String} {q : Stmt}
-    (hq : speech ("create or replace table `" ++ T ++ "` as " ++ sql) = some [.code (.tables [.create T .replace false q])]) (look : Look) :
+theorem Dataform.node_sends {sha : ByteArray → String} {i : StepInput} {cs} {Says : Saying} {speech : Speech} {T sql : String} (h : Spoken sha i cs Says speech T) {q : Stmt}
+    (hq : speech.acts (Dataform.creating T sql) = some [.code (.tables [.create T .replace false q])]) (look : Look) :
     (Dataform.node speech T sql).sends look = some [making (decide (look.object T = .view)) T q] := by
   unfold Dataform.node Speech.job Dataform.texts making
   dsimp only

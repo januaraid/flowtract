@@ -21,7 +21,7 @@ def Dml.Fits (M : Meaning) (T : Tables) (t : Target) : Dml → Prop
       ∀ c ∈ cs, c.cond.Fits M (.of T) [] (t.scan.head.ids ++ s.head.ids) ∧ ∀ e ∈ c.values, e.Fits M (.of T) [] (t.scan.head.ids ++ s.head.ids)
 
 /-- 意味: 対象のテーブルに内容かエラーがあり、列のどれにも値があること。 -/
-def Target.Fits (M : Meaning) (T : Tables) (t : Target) : Prop := t.scan.Fits M (.of T) [] ∧ t.ids ⊆ t.scan.head.ids
+def Target.Readable (M : Meaning) (T : Tables) (t : Target) : Prop := t.scan.Fits M (.of T) [] ∧ t.ids ⊆ t.scan.head.ids
 
 variable {M : Meaning} {T : Tables}
 
@@ -154,7 +154,7 @@ private theorem Clash.twice {ι : Type} [DecidableEq ι] {cs : List Clause} {js 
 * `T` — 読めるテーブルの内容
 * `t` — 文が行を変えるテーブル
 * `d` — 文 -/
-theorem Dml.outcome {t : Target} {d : Dml} (ht : t.scan.Meets (.answered M T)) (hm : d.Meets (.answered M T)) (h : t.Fits M T) (hd : d.Fits M T t) : ∃ res, Dml.Ev M (.mk T []) t d res := by
+theorem Dml.outcome {t : Target} {d : Dml} (ht : t.scan.Meets (.answered M T)) (hm : d.Meets (.answered M T)) (h : t.Readable M T) (hd : d.Fits M T t) : ∃ res, Dml.Ev M (.mk T []) t d res := by
   by_cases htr : d = .truncate
   · subst htr; exact ⟨_, .truncate⟩
   obtain ⟨res, h1, h2⟩ := scans ht h.1

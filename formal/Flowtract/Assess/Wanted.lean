@@ -161,6 +161,16 @@ def ofWords (declared : List String) (sql : String) : List Wanted :=
         (if tables = 1 then ["for a function that works row by row, the place of the new columns among those of its table (placement); without it the SQL has to read the result by column names"] else []) ++
         [clauses] }).eraseDups
 
+/-- 意味: 契約の書き出しに、プロジェクトの文が関数を作るなら、その文（`Translate.definitionPart`）を書き足したもの。`defs` は、関数の名前と、作る文。 -/
+def withDefinition (defs : List (String × String)) (w : Wanted) : Wanted :=
+  match defs.find? fun d => GoogleSql.mayName w.function d.1 with
+  | none => w
+  | some d =>
+    let said := "fn := " ++ w.function.quote
+    match w.contract.splitOn said with
+    | a :: b :: rest => { w with contract := a ++ said ++ Translate.definitionPart d.2 ++ said.intercalate (b :: rest) }
+    | _ => w
+
 /-! ## From the answer of the analyzer -/
 
 private def strOf (m : Msg) (f : String) : Option String := match m.get? f with | some [.str s] => some s | _ => none
