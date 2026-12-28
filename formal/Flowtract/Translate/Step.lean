@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Calls
 import Flowtract.Translate.StandIn
 import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
@@ -96,27 +97,6 @@ hands the same answers to every call of a run is trusted (`trustStatements`).
 namespace Flowtract.GoogleSql.Core
 
 /-! ### What a plan calls -/
-
-def AggFn.callees : AggFn → List Callee
-  | .ext f _ => [f]
-  | .of _ a => a.callees
-  | _ => []
-
-def WinFn.callees : WinFn → List Callee
-  | .ext f _ => [f]
-  | .whole a | .frame a .. => a.callees
-  | _ => []
-
-/-- 意味: 実行計画が呼ぶ、外部の処理の並び。 -/
-def Rel.callees : Rel → List Callee
-  | .scan _ | .values .. => []
-  | .filter _ q | .project _ q | .unnest _ _ q | .distinct q | .limit _ _ q => q.callees
-  | .join _ _ _ _ l r | .union l r => l.callees ++ r.callees
-  | .agg _ as q => as.flatMap (·.fn.callees) ++ q.callees
-  | .window _ _ f _ q => f.callees ++ q.callees
-  | .apply _ _ s q => s.callees ++ q.callees
-  | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
-  | .recur _ b st => b.callees ++ st.callees
 
 /-- 題名: ビューをその場所に置いた計画が外部の処理を呼び出すのは、問い合わせ自身か、読むビューが呼び出すときである -/
 theorem Rel.callees_inline : ∀ (q : Rel) (v : String → Option Rel),

@@ -256,17 +256,27 @@ theorem Rel.read_again {q : Rel} {R : Columns} {p : Rel × Columns} (hp : p ∈ 
 
 /-- 題名: 式の中のサブクエリの値は、外側の行ごとに、別々に計算し直した結果のどんな組み合わせも、許される結果に入る
 
-外側の行 `x` ごとに選択 `c x.2` を好きに決めても、サブクエリを、どの行でもその行の選択で計算した結果を、エンジンの 1 つの選択 `ch` が与える。外側の行を読まないサブクエリも同じである。
+外側の行 `x` ごとに選択 `c x.2` を好きに決めても、サブクエリを、どの行でもその行の選択で計算した結果を、エンジンの 1 つの選択 `ch` が、エラー無しで与える。外側の行を読まないサブクエリも同じである。
+ただし、外側の行を作る問い合わせが失敗せず、選んだどの選択のサブクエリも、作られるどの行（あとで落とす行も）についても、行が無いときにも、計画のどの場所でも、失敗しないとする。
 
 変数:
 * `k`、`n`、`sub`、`q` — サブクエリの種類、外側の行の列の数、サブクエリ、外側の行を作る問い合わせ
 * `w`、`db`、`s`、`o` — 外部の答え、テーブルの内容、計画の中の場所、外側の行
 * `c0` — 外側の行を作るときの選択
-* `c` — 外側の行の番号ごとの、サブクエリの選択 -/
-theorem Rel.apply_again {k : SubKind} {n : Nat} {sub q : Rel} {w : World} {db : Database} {s : Site} {o : Row} (c0 : Choice) (c : Nat → Choice) :
-    ∃ ch : Choice, ((Rel.apply k n sub q).den w db ch s o.full).errs = [] → ((Rel.apply k n sub q).den w db ch s o.full).rows =
+* `c` — 外側の行の番号ごとの、サブクエリの選択
+* `x`、`i`、`j` — サブクエリを計算する行と、選択の番号と、場所の番号 -/
+theorem Rel.apply_again {k : SubKind} {n : Nat} {sub q : Rel} {w : World} {db : Database} {s : Site} {o : Row} (c0 : Choice) (c : Nat → Choice)
+    (hq : (q.den w db c0 (s.at 0) o.full).errs = [])
+    (hs : ∀ x, x ∈ (q.den w db c0 (s.at 0) o.full).reach ∨ x = absent n → ∀ i j, (Den.subVal k (sub.den w db (c i) ((s.at 1).at j) x)).errs = []) :
+    ∃ ch : Choice, ((Rel.apply k n sub q).den w db ch s o.full).errs = [] ∧ ((Rel.apply k n sub q).den w db ch s o.full).rows =
       (q.den w db c0 (s.at 0) o.full).rows.zipIdx.map fun x => x.1 ++ [(Den.subVal k (sub.den w db (c x.2) ((s.at 1).at (x.2 + 1)) x.1.full)).val] :=
-  ⟨.node {} fun i => match i with | 0 => c0 | i + 1 => c (i - 1), fun h => (Rel.apply_rows h).2.2⟩
+  let ch : Choice := .node {} fun i => match i with | 0 => c0 | i + 1 => c (i - 1)
+  have h : ((Rel.apply k n sub q).den w db ch s o.full).errs = [] := by
+    simp only [Rel.den, Den.apply, Den.append, Den.settle_errs, List.append_eq_nil_iff, List.flatMap_eq_nil_iff]
+    refine ⟨⟨⟨hq, fun x hx => ?_⟩, fun x hx => ?_⟩, hs _ (.inr rfl) 0 0⟩
+    · exact hs _ (.inl (Den.rows_reach (List.fst_mem_of_mem_zipIdx hx))) x.2 (x.2 + 1)
+    · exact hs _ (.inl (Den.settle_reach_mem (List.fst_mem_of_mem_zipIdx hx))) _ _
+  ⟨ch, h, (Rel.apply_rows h).2.2⟩
 
 /-! ## What has a type reads no row that is not there -/
 
