@@ -198,7 +198,7 @@ def State.content (T0 : String → List Stored) (st : State) (n : String) : List
 def Lasting (S : Meaning → Tables) (T0 : String → List Stored) (n : String) : Prop := ∀ M rows, S M n (.ok rows) → rows = T0 n
 
 /-- 意味: テーブル `n` を、どの文が読んでも、見つかる行が、どれも `T0` にあること。文のあいだに行が消えてもよい。 -/
-def Within (S : Meaning → Tables) (T0 : String → List Stored) (n : String) : Prop := ∀ M rows, S M n (.ok rows) → ∀ r ∈ rows, r ∈ T0 n
+def Drawn (S : Meaning → Tables) (T0 : String → List Stored) (n : String) : Prop := ∀ M rows, S M n (.ok rows) → ∀ r ∈ rows, r ∈ T0 n
 
 variable {S : Meaning → Tables} {T0 : String → List Stored} {E : String → Option Bool} {st st' : State} {s s' : Scope} {t : ScopeTable} {k : TableKey}
 
@@ -470,8 +470,8 @@ theorem Fades.spared {gone : List String} (h : Fades gone st st') (hq : ∀ r, k
 def Offered (S : Meaning → Tables) (T : Tables) : Prop := ∀ n rows, T n (.ok rows) → ∃ M, S M n (.ok rows)
 
 theorem Lasting.found {T : Tables} {n : String} (h : Lasting S T0 n) (hT : Offered S T) : ∀ rows, T n (.ok rows) → rows = T0 n := fun rows hr => let ⟨M, h1⟩ := hT n rows hr; h M rows h1
-theorem Within.found {T : Tables} {n : String} (h : Within S T0 n) (hT : Offered S T) : ∀ rows, T n (.ok rows) → ∀ r ∈ rows, r ∈ T0 n := fun rows hr => let ⟨M, h1⟩ := hT n rows hr; h M rows h1
-theorem Lasting.within {n : String} (h : Lasting S T0 n) : Within S T0 n := fun M rows hr _ hx => h M rows hr ▸ hx
+theorem Drawn.found {T : Tables} {n : String} (h : Drawn S T0 n) (hT : Offered S T) : ∀ rows, T n (.ok rows) → ∀ r ∈ rows, r ∈ T0 n := fun rows hr => let ⟨M, h1⟩ := hT n rows hr; h M rows h1
+theorem Lasting.drawn {n : String} (h : Lasting S T0 n) : Drawn S T0 n := fun M rows hr _ hx => h M rows hr ▸ hx
 
 /-- **A run in which every reading may miss rows and rows go between the statements.**
 
@@ -516,7 +516,7 @@ def Skips (S : Meaning → Tables) (gone still : List String) (M : Meaning) (st 
 variable {gone still : List String}
 
 /-- What the commands do where no condition holds them back, by themselves. -/
-theorem chain_asked {Ms : List Meaning} (hM : ∀ M ∈ Ms, CheckMeant M) (ht : Lasting S T0 t.name) (hr : ∀ r, k.refers = some r → Within S T0 r.1) (hq' : ∀ r, k.refers = some r → r.1 ∉ gone) {ask : Command}
+theorem chain_asked {Ms : List Meaning} (hM : ∀ M ∈ Ms, CheckMeant M) (ht : Lasting S T0 t.name) (hr : ∀ r, k.refers = some r → Drawn S T0 r.1) (hq' : ∀ r, k.refers = some r → r.1 ∉ gone) {ask : Command}
     (ha : s.keyCheck t k = some ask) {xs : List (Meaning × Command)} (h : Chain (Does S gone still) st xs st') (hm : ∀ x ∈ xs, x.1 ∈ Ms)
     (hx : endsAsked ask t k (xs.map (·.2.bare)) = true) : KeepsKey T0 s t k st' := by
   induction h with
@@ -584,7 +584,7 @@ theorem run_plain : ∀ {xs : List (Meaning × Command)} {st st' : State}, Scrip
 
 /-- 意味: キー `k` の指すテーブルについての、`KeysStand` の条件。名前が 3 つの部分から成り、スクリプトの前の行が、どの文が読んでも同じか、またはスクリプトの書かないテーブル（`still`）で、見つかる行がどれも `T0` にあること。スクリプトの書いた行が期限で消えないこと（`gone` に無い）。 -/
 def Firm (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (k : TableKey) : Prop :=
-  ∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true ∧ (Lasting S T0 r.1 ∨ (r.1 ∈ still ∧ Within S T0 r.1)) ∧ r.1 ∉ gone
+  ∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true ∧ (Lasting S T0 r.1 ∨ (r.1 ∈ still ∧ Drawn S T0 r.1)) ∧ r.1 ∉ gone
 
 /-- **Every key that is known here holds of the rows that are here.**
 
@@ -644,7 +644,7 @@ theorem carried (h : KeysStand S T0 gone still s st) (hc : s.carriesKey s' t k =
 theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMeant x.1) (hf : ∀ n ∈ fades, n ∈ gone) (hv : ∀ n, ofVariable n = true → Lasting S T0 n ∧ n ∉ fades) (h : s.keysFollow s' (xs.map (·.2)) = true)
     (hk : KeysStand S T0 gone still s st) (hr : Script.Near S fades still st xs st') : KeysStand S T0 gone still s' st' := by
   intro t ht k hk' hp hq st1 st3
-  have st2 : ∀ r, k.refers = some r → Within S T0 r.1 := fun r e => (st3 r e).2.1.elim (·.within) (·.2)
+  have st2 : ∀ r, k.refers = some r → Drawn S T0 r.1 := fun r e => (st3 r e).2.1.elim (·.drawn) (·.2)
   have h1 := List.all_eq_true.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 t ht) k (List.mem_eraseDups.2 hk')
   obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
   simp only [hp, ha, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, List.map_map, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂, Function.comp] at h1
@@ -770,7 +770,7 @@ theorem asks_quiet {xs : List (Meaning × Command)} (hq : ∀ x ∈ xs, ∃ q, x
     | same h => exact absurd rfl (h _)
     | dropped h => cases h
 
-theorem asks_hold (ht : Lasting S T0 t.name) (hr' : ∀ r, k.refers = some r → Within S T0 r.1) (hq' : ∀ r, k.refers = some r → r.1 ∉ fades) {ask : Command} (ha : s.keyCheck t k = some ask)
+theorem asks_hold (ht : Lasting S T0 t.name) (hr' : ∀ r, k.refers = some r → Drawn S T0 r.1) (hq' : ∀ r, k.refers = some r → r.1 ∉ fades) {ask : Command} (ha : s.keyCheck t k = some ask)
     {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMeant x.1) (hq : ∀ x ∈ xs, ∃ q, x.2 = .assert q) (hr : Script.Near S fades still st xs st') (hx : ask ∈ xs.map (·.2)) : KeepsKey T0 s t k st' := by
   induction hr with
   | done => cases hx
@@ -811,7 +811,7 @@ theorem first_near {others : List String} {read : List (String × TableKey)} {xs
   have hq' : ∀ r, k.refers = some r → r.1 ∉ fades := fun r e h => (st3 r e).2.2 (hf _ h)
   by_cases hc : (k.refers.isSome || others.contains t.name) = true
   · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
-    refine asks_hold st1 (fun r e => (st3 r e).2.1.elim (·.within) (·.2)) hq' ha hM quiet hr ?_
+    refine asks_hold st1 (fun r e => (st3 r e).2.1.elim (·.drawn) (·.2)) hq' ha hM quiet hr ?_
     rw [hx]
     exact List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ht, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, by rw [hc]; exact ha⟩⟩)
   · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none, List.contains_eq_mem, decide_eq_false_iff_not] at hc
@@ -854,7 +854,7 @@ theorem last_near {late : List (String × TableKey)} {xs : List (Meaning × Comm
   by_cases h : (keysOf s.known true n [] [] s.keys).contains k = true
   · exact (spared st3).holds <| hk t (List.mem_of_find?_eq_some ht) k (by rw [hn]; simpa using h) (by unfold Scope.pending; rw [hg]; rfl) hq st1 st3
   · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
-    refine asks_hold st1 (fun r e => (st3 r e).2.1.elim (·.within) (·.2)) (fun r e h => (st3 r e).2.2 (hf _ h)) ha hM quiet hr ?_
+    refine asks_hold st1 (fun r e => (st3 r e).2.1.elim (·.drawn) (·.2)) (fun r e h => (st3 r e).2.2 (hf _ h)) ha hM quiet hr ?_
     rw [hx]
     refine List.mem_filterMap.2 ⟨(n, k), hl, ?_⟩
     rw [Bool.eq_false_iff.2 h, ht]

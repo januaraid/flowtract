@@ -15,9 +15,9 @@ open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting 
 /-- 意味: テーブル `t` を作る、パイプラインのどのノードも、契約の述べるプログラムであること。パイプラインが読むだけのテーブルなら、作るノードは無い。 -/
 def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.makes t = true → e.raw.external.isSome = true
 
-theorem outside_or {done : List Done} (h : keyFault? done = none) : strayKey? done = none ∧ lateKey? done = none ∧ referredKey? done = none := by
+theorem outside_or {done : List Done} (h : keyFault? done = none) : strayKey? done = none ∧ lateKey? done = none ∧ referredKey? done = none ∧ looseKey? done = none := by
   simp only [keyFault?, Option.or_eq_none_iff] at h
-  exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩
+  exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
 
 /-- 題名: ほかの要素が宣言するキーのうち、確かめずに前提として挙げるものは、パイプラインの SQL が書かないテーブルのもので、パイプラインが作るテーブルを指さない
 
@@ -77,7 +77,7 @@ theorem outsideKeys_asked {done : List Done} (h : keyFault? done = none) {x} (hx
 * `x` — 宣言するもの、指すテーブル、参照先の列 -/
 theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {x} (hx : x ∈ d.refersTo) :
     keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1 := by
-  have h1 := List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (outside_or h).2.2 d hd)).2 x hx
+  have h1 := List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (outside_or h).2.2.1 d hd)).2 x hx
   obtain ⟨w, to, cols⟩ := x
   dsimp only at h1 ⊢
   split at h1
@@ -215,6 +215,7 @@ SQL が書くテーブルのキーは、モデルの中で確かめる（`step_k
 * ほかの要素が、読むだけのテーブルに宣言する、パイプラインの作るテーブルへの外部キーは、両方を読むどのノードも、最初の文の前に確かめる
 * 実行の前から在りうるテーブルに文が残すキーは、最初の文の前から在りうるものとして数えてある。数えていないものでは、ノードのどの文もそのテーブルの行を読まず、どの実行も最後に確かめる
 * ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている（`KeptAtEnd`）
+* キーに頼りうるのに、読む前に確かめたと言えない読み取りは無い（`looseKey?`）
 
 述べていないこと: 実行の前から在る行を、このプロジェクトの文が書いたこと。パイプラインが書くテーブルについての、外で確認する前提である（`GoogleSql.earlierText`）。Flowtract が見つけたもののほかにキーが無いこと。これも前提として挙げる。プロジェクトの文から宣言を漏れなく見つけること（`Adapter.Writer.keysFound`）。
 
@@ -230,22 +231,23 @@ theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.For
       (∀ x ∈ outsideKeys done, OnlyOutside done x.2.1 → keyCovered done x.2.1 x.2.2 = false → ∀ r, x.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = true →
         ∀ e' ∈ done, x.2.1 ∈ e'.meets done → r.1 ∈ e'.meets done → (x.2.1, x.2.2) ∈ e'.raw.readKeys) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
-      (∀ e ∈ done, ∀ t k, e.asks t k = true → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
-        KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw t k) ∧
-      ∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known ∨ (e.asks t k = true ∧ e.leavesUnread done t = true) := by
+      (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
+        KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧
+      (∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known ∨ (e.asks t k = true ∧ e.leavesUnread done t = true)) ∧
+      looseKey? done = none := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2
   refine ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',
-    fun _ hx ho hc _ hr _ he hm _ he' h1 h2 => outsideKeys_read hk hx ho hc hr he hm he' h1 h2, fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk'⟩
+    fun _ hx ho hc _ hr _ he hm _ he' h1 h2 => outsideKeys_read hk hx ho hc hr he hm he' h1 h2, fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk', (outside_or hk).2.2.2⟩
   cases hq : queryOnly e.raw with
   | true =>
     obtain ⟨_, _, hr, -⟩ := hd.read e he
     obtain ⟨_, _, _, _, _, _, _, hn⟩ := hr.1 hq
     simp [Done.asks, hn] at ha
   | false =>
-    obtain ⟨tables, h1, -, h2⟩ := hd.free e he hq
-    exact ⟨tables, h1.1, asked_kept h1 h2 ha⟩
+    obtain ⟨h1, -, h2⟩ := hd.free e he hq
+    exact ⟨h1.1, asked_kept h1 h2 ha⟩
 
 end Flowtract.Translate

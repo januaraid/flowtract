@@ -24,10 +24,11 @@ def EveryNode (sha : ByteArray → String) (i : StepInput) (d : Delivered) (P : 
   ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ P ds cs raw
 
-/-- 意味: ノード `raw` がクエリのほかにも SQL を送るなら、作成のスクリプト（増分更新のノードでは更新のスクリプトも）を送り、作成、更新、全件更新で送るどのスクリプトについても `P` が成り立つこと。
+/-- 意味: ノード `raw` がクエリのほかにも SQL を送るなら、作成のスクリプト（増分更新のノードでは更新のスクリプトも）を送り、作成、更新、全件更新で送るどのスクリプトも、最後まで読んであり、`P` を満たすこと。
+読むときに宣言した表 `tables` は、渡された変換のそのノードを読んだときのものである（`Scripted`）。
 `P` には、読み取りに渡すもの、最初の文の前に見えるもの、ジョブの文字列の並びが渡される。 -/
 def OfScripts (i : StepInput) (d : Delivered) (P : Desk → Scope → List String → Prop) (ds : Descriptors) (cs : List ContractDecl) (raw : RawNode) : Prop :=
-  queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+  queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
     ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
       P (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) before texts
 
@@ -70,8 +71,8 @@ theorem step_every_branched {format : Cli.Format} {toFile : Bool} {d : Delivered
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, hq, -, h2⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
-  obtain ⟨tables, hs, ha⟩ := hq.2 h
-  refine ⟨tables, hs, fun path before texts hp => ?_⟩
+  obtain ⟨hs, -, ha⟩ := hd.scripted hf hed h
+  refine ⟨e.tables, hs, fun path before texts hp => ?_⟩
   obtain ⟨cs, s, hj, hk, hb⟩ := ha path before texts hp
   exact hP _ _ _ cs s hj (fun x hx => h2 x (hk.notes hx)) hb
 
@@ -215,7 +216,7 @@ theorem Sent.around {desk : String → Desk} {there : GoogleSql.Tree.Surrounding
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_around {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts → SentAround (aroundTables raw tables) raw path before texts ∧
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_passed h
@@ -376,7 +377,7 @@ settings (`Adapter.creation_stored`), so that what is known of the table is what
 * `d` — 渡された変換
 -/
 theorem step_forms {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         (∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
           ∀ y ∈ z.before.forms, FormStated (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts y) ∧
@@ -626,12 +627,12 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **Without the premise, every statement that reads or changes an input table is recognised as filtered.**
 
-題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、それまでに同じスクリプトが作ったものでない、読むか変えるどのテーブルとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、分割の列でありうる同じ 1 つの列を絞っている
+題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、それまでに同じスクリプトが作ったものでない、読むか変えるどのテーブルとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、テーブルの同じ 1 つのありうる分割を表す列を絞っている。その列が分割の列だと宣言から分からなければ、列の名前が前提に挙がっている
 
 入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。前提は、入力テーブルが絞り込みを要求しないことである。ビューは、要求を読み手に残す。テーブルは、文に書かれた名前で見分けるので、スクリプトが行を変えた後の読み取りも、作り直す前の読み取りも、過去の版の読み取りも、同じテーブルについてのものである。
-絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
+絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。取り込みの時刻の分割は、`_PARTITIONTIME` と `_PARTITIONDATE` のどちらで絞ってもよい。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
 
-述べていないこと: 絞られている列が、実際のテーブルの分割の列であること。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
+述べていないこと: 絞られている列が、実際のテーブルの分割の列であること（宣言から分からないときの前提は、`columnPremises` が作る）。分割の列が宣言から分かるとき（分割の期限か、取り込みの時刻の疑似列）は、その列についての前提は、いつも挙がらない。宣言どおりに分割されていることは、スキーマの前提の一部である。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -643,7 +644,6 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `done` — 読み終えたノードの並び
 * `x` — 読むノード。例: `SELECT * FROM p.raw.orders` のビュー
 * `t` — パイプラインの作らないテーブルの宣言。例: `p.raw.orders` のもの
-* `tables` — 解析のときに宣言した表
 * `path` — 実行の種類
 * `before` — 最初の文の前に見えるもの
 * `texts` — ジョブの文字列
@@ -655,15 +655,16 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
       (∀ t ∈ outerTables f.static.files done,
         (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
           (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true) ∨
-          ∃ c ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ a.2.sure (viewColumns done) a.1 (some c) = true) ∧
-      (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw ∧
-        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw path before texts →
-          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw path) 0 before texts z →
+          ∃ cs ∈ splitColumns t, (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ ∃ c ∈ cs, a.2.sure (viewColumns done) a.1 (some c) = true) ∧
+            (splitStated t = true ∨ ∃ ts bs, (∀ c ∈ cs, c ∈ bs) ∧ GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) bs ∈ ts ∧ (x.raw.name, GoogleSql.Tree.columnInputNote ts) ∈ d.statementPremises)) ∧
+      (queryOnly x.raw = false → Scripted i d ds f.contracts x.raw x.tables ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env x.tables x.raw) (aroundTables x.raw x.tables) x.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env x.tables x.raw path) 0 before texts z →
             ∀ c ∈ z.does.1, c.isBeside = false → ∀ n ∈ c.mentions, (∀ u, z.before.table? n = some u → u.made = false) → (n, c) ∈ x.visits) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun x hx => ⟨fun t ht => ?_, fun hq => ?_⟩⟩
   · by_cases hm : GoogleSql.Tree.current t.table ∈ openInputs (openTables f.static.files done) done x
-    · refine .inl ⟨_, hm, hd.opened (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ite_eq_right ?_⟩)⟩
+    · refine .inl ⟨_, hm, hd.opened (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ite_eq_right ?_⟩))⟩
       intro he
       have he : openInputs (openTables f.static.files done) done x = [] := List.isEmpty_iff.1 he
       rw [he] at hm
@@ -671,18 +672,24 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     · refine .inr ((open_inputs_sound hx ht hm).imp id fun h => ?_)
       have free : ∀ {a}, a ∈ x.visitsTo done (GoogleSql.Tree.current t.table) → a.2.sure (viewColumns done) a.1 none = false →
           a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none := fun ha hn => List.mem_filter.2 ⟨ha, by rw [hn]; rfl⟩
+      by_cases h0 : ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true
+      · exact .inl h0
+      have ⟨a₀, h1⟩ := Classical.not_forall.1 h0
+      have ⟨ha₀, h1⟩ := Classical.not_imp.1 h1
+      have h1 := free ha₀ (Bool.eq_false_iff.2 h1)
       rcases Bool.or_eq_true_iff.1 h with h | h
-      · refine .inl fun a ha => ?_
-        cases hn : a.2.sure (viewColumns done) a.1 none with
-        | true => rfl
-        | false => rw [List.isEmpty_iff.1 h] at free; cases free ha hn
+      · rw [List.isEmpty_iff.1 h] at h1; cases h1
       · obtain ⟨c, hc, h⟩ := List.any_eq_true.1 h
-        refine .inr ⟨c, hc, fun a ha => ?_⟩
+        refine .inr ⟨c, hc, fun a ha => ?_, ?_⟩
+        case refine_2 =>
+          cases hs : splitStated t with
+          | true => exact .inl rfl
+          | false => obtain ⟨ts, bs, h2, h3, h4⟩ := taken_columns_named hx ht hs hc h1 h; exact .inr ⟨ts, bs, h2, h3, hd.opened h4⟩
         cases hn : a.2.sure (viewColumns done) a.1 none with
         | true => exact .inl rfl
-        | false => exact .inr (List.all_eq_true.1 h a (free ha hn))
-  · obtain ⟨tables, h1, h2⟩ := hd.scripts hx hq
-    refine ⟨tables, h1, fun path before texts hp z hz c hc hb n hn hm => ?_⟩
+        | false => exact .inr (List.any_eq_true.1 (List.all_eq_true.1 h a (free ha hn)))
+  · obtain ⟨h1, -, h2⟩ := hd.scripted hf hx hq
+    refine ⟨h1, fun path before texts hp z hz c hc hb n hn hm => ?_⟩
     obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
     refine hs.visits (hz.carry (p := (·.visits)) (fun h _ hv => GoogleSql.Tree.item_visits h ▸ List.mem_append_left _ hv) (fun _ => rfl) hj ?_)
     rw [GoogleSql.Tree.item_visits hz.does]
@@ -693,6 +700,81 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     cases ht : z.before.table? n with
     | none => rfl
     | some u => simp [hm u ht]
+
+/-- **Which MERGE into an input table goes without the premise.** The case behind a verification that was established wrongly: an INSERT beside WHEN NOT MATCHED BY SOURCE, with filters in ON and in the clause.
+
+題名: パイプラインの作らないテーブルを、`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句がある MERGE で変えるノードについては、そのテーブルが、絞り込みの要求についての前提に挙がっている。挙がらないのは、`ON FALSE` で、`WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、分割の列でありうる同じ 1 つの列を絞るときと、ノードがほかのノードの読むビューであるときだけである
+
+述べていないこと: `ON FALSE` のその形を、BigQuery が受け付けること。1 度の観測による（`GoogleSql.Tree.filterForms`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `x` — MERGE を送るノード
+* `t` — 変えられるテーブルの宣言。例: `p.raw.stock` のもの
+* `a` — 文と、文に書かれたテーブルの名前。文は、一部の道でだけ実行するものでもよい
+* `u` — 変えるテーブルと、その列
+* `s` — ソース
+* `on` — `ON` の条件
+* `cs` — 句の並び -/
+theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧ ∀ x ∈ done,
+      ∀ t ∈ outerTables f.static.files done, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), ∀ u s on cs, a.2.ungated = .dml u (.merge s on cs) → u.name = a.1 →
+        (∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) →
+        (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
+          (on.isNever = true ∧ (∀ c ∈ cs, c.side ≠ .both) ∧ ∃ ks ∈ splitColumns t, ∃ k ∈ ks, ∀ c ∈ cs, c.side = .target → ∃ v ∈ u.cols, v.id ∈ c.cond.prunes ∧ v.name.toLower = k.toLower) := by
+  obtain ⟨f, ds, done, h1, h2, h3, h4⟩ := step_open_inputs h
+  refine ⟨f, ds, done, h1, h2, h3, fun x hx t ht a ha u s on cs hu hn hs hg => ((h4 x hx).1 t ht).imp id fun h5 => h5.imp id fun h5 => ?_⟩
+  have key : ∀ k, a.2.sure (viewColumns done) a.1 k = true → GoogleSql.Tree.Dml.filters (viewColumns done) u k (.merge s on cs) = true := fun k hk => by
+    rw [← GoogleSql.Tree.Command.sure_ungated, hu] at hk
+    simpa [GoogleSql.Tree.Command.sure, hn] using (Bool.and_eq_true_iff.1 hk).2
+  have none_ : a.2.sure (viewColumns done) a.1 none = true → False := fun hk => by
+    obtain ⟨c, hc, hc'⟩ := hg
+    obtain ⟨_, -, -, e⟩ := (GoogleSql.Tree.Dml.filters_clauses (key _ hk)).1 c hc hc'
+    cases e
+  rcases h5 with h5 | ⟨ks, hks, h5, -⟩
+  · exact (none_ (h5 a ha)).elim
+  · rcases h5 a ha with h5 | ⟨k, hk, h5⟩
+    · exact (none_ h5).elim
+    · obtain ⟨h6, h7, -⟩ := GoogleSql.Tree.Dml.filters_clauses (key _ h5)
+      refine ⟨(h7 hs hg).1, (h7 hs hg).2, ks, hks, k, hk, fun c hc hc' => ?_⟩
+      obtain ⟨v, hv, h8, h9⟩ := h6 c hc hc'
+      exact ⟨v, hv, h8, Option.some.inj h9⟩
+
+/-- 題名: 渡された変換では、設定が絞り込みを要求するノードのテーブルを、BigQuery が断るとみなす MERGE（`GoogleSql.Tree.Command.unfiltered`）で変える文は無い
+
+`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句がある MERGE では、`ON FALSE` で、`WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も分割の列に関わるものだけが残る。
+
+述べていないこと: スクリプトの CREATE TABLE か ALTER TABLE が要求を付けたテーブル。それを変える MERGE は、文を読むときに同じ規則で断る（`GoogleSql.Tree.RawStmt.demandReasons`）。一部の道でだけ実行する文。残った文を BigQuery が受け付けること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 絞り込みを要求するテーブルのノード。例: `p.mart.events` のもの
+* `x` — 文を送るノード
+* `a` — 文と、文に書かれたテーブルの名前 -/
+theorem step_merge_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, e.raw.filterOn.isSome = true → ∀ x ∈ done, ∀ a ∈ x.visits, a.1 = e.raw.name → a.2.unfiltered e.raw.name e.raw.filterOn = false := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq x hx a ha hn => Bool.eq_false_iff.2 fun hu => ?_⟩
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).1
+  have hc := List.findSome?_eq_none_iff.1 hc e he
+  rw [ite_eq_right (by simp [Option.isSome_iff_ne_none.1 hq])] at hc
+  have hc := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1) x hx
+  exact hc (List.any_eq_true.2 ⟨a, ha, by simp [hn, hu]⟩)
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 
@@ -739,7 +821,6 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
 * `e` — その 1 つ
-* `tables` — 解析のときに宣言した表
 * `path` — 実行の種類。例: `create`
 * `before` — 最初の文の前に見えるもの
 * `texts` — ジョブの文字列
@@ -750,15 +831,15 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `t` — 文の後の、そのテーブル -/
 theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
-        ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
+      ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
+        ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.create c, joined) → z.before.Meets c →
           ∃ t, z.does.2.table? c.name = some t ∧ (c.name, t.form) ∈ e.replaced := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
-  obtain ⟨sql, -, ha, -⟩ := hd.read e he
-  obtain ⟨tables, -, ha⟩ := ha.2 hq
-  refine ⟨tables, fun path before texts hp z hz ddl c joined hk hr hc => ?_⟩
+  obtain ⟨h1, -, ha⟩ := hd.scripted hf he hq
+  refine ⟨h1, fun path before texts hp z hz ddl c joined hk hr hc => ?_⟩
   obtain ⟨cs, s, hj, hkept, -⟩ := ha path before texts hp
   obtain ⟨t, h1, h2⟩ := GoogleSql.Tree.item_asked hz.does hk hr hc
   exact ⟨t, h1, hkept.replaced (hz.carry (p := (·.replaced)) GoogleSql.Tree.item_kept (fun _ => rfl) hj h2)⟩
@@ -783,21 +864,20 @@ def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z 
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
 * `e` — その 1 つ。例: `GRANT …` を送るノード
-* `tables` — 解析のときに宣言した表
 * `path` — 実行の種類
 * `before` — 最初の文の前に見えるもの
 * `texts` — ジョブの文字列
 * `z` — 読んだ文の 1 つ。例: `GRANT …` -/
 theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
-        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
-          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z →
+      ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z →
             NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.content.nodes done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
-  obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
-  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx k hk' => ?_⟩
+  obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq
+  refine ⟨h1, fun path before texts hp z hz ddl st joined hk hr x hx k hk' => ?_⟩
   obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
   have hx := GoogleSql.Tree.item_object hz.does hk hr hx
   obtain ⟨_, hc, -⟩ := hd.fits
@@ -1001,7 +1081,7 @@ that it is there, with its columns, whatever the statements do with it: also whe
 theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+        ∃ tables, Scripted i d ds cs raw tables ∧
           (∀ t ∈ besideTables raw tables, ∀ x ∈ t.thereNotes, (n.name, x) ∈ d.statementPremises) ∧
           ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
             ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ (path = "incremental" ∧ t.name = raw.name)) := by
@@ -1010,8 +1090,8 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨e, hed, he⟩ := hd.named n hn'
   obtain ⟨sql, hm, hq, h2, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
-  obtain ⟨tables, h1, h3⟩ := hq.2 h
-  refine ⟨tables, h1, fun t ht x hx => ?_, fun path before texts hs t ht => ?_⟩
+  obtain ⟨h0, h1, h3⟩ := hd.scripted hf hed h
+  refine ⟨e.tables, h0, fun t ht x hx => ?_, fun path before texts hs t ht => ?_⟩
   · obtain ⟨⟨before, texts, hs⟩, -⟩ := h1
     obtain ⟨cs, s, hj, hk, -⟩ := h3 _ _ _ hs
     have h4 : x ∈ before.notes := by
@@ -1041,13 +1121,21 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
-* `w` — そのテーブル。例: `p.log.audit` -/
+* `w` — そのテーブル。例: `p.log.audit`
+* `rep` — 成果物の読み取りの報告
+* `n` — それを書く、変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `us` — 実行するもののすべては成果物から分からない、ほかの要素の名前。例: 無し -/
 theorem step_steady {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) {w : String} (hw : w ∈ d.steady) :
-    ∃ n us, (n, aloneText us w) ∈ d.statementPremises := by
-  obtain ⟨f, ds, done, -, -, hd⟩ := run_noted (step_done h)
+    ∃ rep, i.reading.report = some rep ∧ ∃ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ w ∈ raw.beside ∧
+      relies n.name n.source w = true ∧ ∃ us, (n.name, aloneText us w) ∈ d.statementPremises := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨e, he, h1, h2, h3, h4⟩ := hd.steady w hw
-  obtain ⟨_, _, _, hp, _⟩ := hd.read e he
-  exact ⟨_, _, hp _ ((hd.said e he h2 h3 w h1).1 h4) (alone_toConfirm _ w)⟩
+  obtain ⟨sql, hm, _, hp, _⟩ := hd.read e he
+  obtain ⟨n, hn, e1, e2, -⟩ := (hd.made e he).1
+  refine ⟨_, hf.report, n, hn, e.raw, (hf.nodes (e.raw, sql) hm).1, e1.symm, h1, by rw [e1, e2]; exact h4, ?_⟩
+  rw [e1]
+  exact ⟨_, hp _ ((hd.said e he h2 h3 w h1).1 h4) (alone_toConfirm _ w)⟩
 
 /-- 題名: 渡された変換では、依存閉包のどのノードも、成果物の要素から読み取ったもので、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない
 

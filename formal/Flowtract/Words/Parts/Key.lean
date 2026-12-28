@@ -125,7 +125,11 @@ reading_phrase kyEndsMeanwhile (D : Tree.Decls) (desk : String → Translate.Des
 reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノード{done}の読むか作るテーブルに在りうるキーの、テーブルの名前との一覧" := Translate.keysMet done
 reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
-reading_phrase kyNearBoth (done : List Translate.Done) (d : Translate.Done) (t p : String) : "{done}の 1 つである{d}が、テーブル{t}と{p}の両方を、ビューを通すものも含めて、読むか書くかどうか" := d.nearBoth done t p
+reading_phrase kyNears (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、読むか書くテーブル" := d.nears done
+reading_phrase kyLeansOn (done : List Translate.Done) (d : Translate.Done) (near : List String) (t : String) (k : TableKey) : "{done}の 1 つで、テーブル{near}を読むか書く{d}の文が、テーブル{t}のキー{k}に頼りうるかどうか" := d.leansOn done near t k
+reading_phrase kyPipelined (done : List Translate.Done) (t : String) (k : TableKey) : "テーブル{t}を{done}のどれかの SQL が書くか、キー{k}の指すテーブルをどれかが作るかどうか" := Translate.pipelined done t k
+reading_phrase kyReadsMeanwhile (D : Tree.Decls) (w : Translate.Script) (t : String) (k : TableKey) :
+    "スクリプト{w}が最初の確認を越えて進むなら、行が期限でどこで消えても、書かないテーブル{t}の行が、消える前の行について、キー{k}を守る（宣言は{D}）" := Translate.ReadsMeanwhile D w t k
 reading_phrase kyAgedText (t : String) (k : TableKey) (p : String) : "テーブル{t}のキー{k}の指すテーブル{p}の行が、期限で消えうるときの前提の文" := GoogleSql.agedText t k p
 
 /-! ## Names -/
@@ -145,9 +149,9 @@ reading_names Flowtract.Translate.step_keys_hold : "sha" => "SHA-256の計算", 
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
 reading_names Flowtract.Translate.step_keys_meanwhile : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "p" => "前からあるかの場合"
-reading_names Flowtract.Translate.step_keys_aged : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
-  "t" => "テーブル", "k" => "キー", "r" => "参照先の列", "before" => "前のノード", "e" => "読むか書くノード", "after" => "後のノード", "earlier" => "確認より前のノード", "a" => "最後の確認のノード", "later" => "確認より後のノード",
-  "tables" => "依存先のテーブル", "x" => "ノード", "p" => "前からあるかの場合", "n" => "ノードの名前"
+reading_names Flowtract.Translate.step_keys_read : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "t" => "テーブル", "k" => "キー", "r" => "参照先の列", "before" => "前のノード", "e" => "見ているノード", "after" => "後のノード", "earlier" => "確認より前のノード", "a" => "最後の確認のノード", "later" => "確認より後のノード",
+  "x" => "ノード", "p" => "前からあるかの場合", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"
 

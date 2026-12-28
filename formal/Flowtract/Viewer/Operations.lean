@@ -440,7 +440,7 @@ theorem rows_whole (c : Ctx) (k : String) (rows : List Json) (old new : String) 
     (J.ats r 0 = "=" ∧ Has (c.diffTable k rows old new) (sameRow c.ui.split (old.splitOn "\n").toArray (new.splitOn "\n").toArray r)) ∨
     (J.ats r 0 ≠ "=" ∧ ∃ as, ∀ n ∈ changedRow c.ui.split (old.splitOn "\n").toArray (new.splitOn "\n").toArray r as, Has (c.diffTable k rows old new) n) ∨
     (J.ats r 0 = "=" ∧ ∃ s n, s ≤ i ∧ i < s + n ∧ (∀ j, s ≤ j → j < s + n → ∃ q, rows[j]? = some q ∧ J.ats q 0 = "=") ∧
-      Offers (c.diffTable k rows old new) (.put [sameKey k s] true) ∧ Says (c.diffTable k rows old new) s!"変更のない {n} 行を表示") := by
+      Has (c.diffTable k rows old new) (foldRow k s n) ∧ Offers (foldRow k s n) (.put [sameKey k s] true) ∧ Says (foldRow k s n) s!"変更のない {n} 行を表示") := by
   by_cases hx : ∃ x ∈ c.shutRuns k rows, x.1 ≤ i ∧ i < x.1 + x.2
   · obtain ⟨⟨s, n⟩, hx, h1, h2⟩ := hx
     have hu := (List.mem_filter.mp hx).1
@@ -458,8 +458,8 @@ theorem rows_whole (c : Ctx) (k : String) (rows : List Json) (old new : String) 
         rw [(unchanged_spec rows).2 y (List.mem_filter.mp hy).1 (s, n) hu (by simpa using he)]
     have ht : Has (c.diffTable k rows old new) (foldRow k s n) :=
       table_row c k rows old new s q hq3 _ (by unfold diffRow; rw [hf]; exact .head _) rfl
-    refine .inr (.inr ⟨hq2, s, n, h1, h2, hq, .of ht ⟨_, has_el (.head _) (has_el (.head _) has_self), by simp [el, Node.on]⟩,
-      ht.trans (has_el (.head _) (has_el (.head _) (has_el (.head _) (has_text _))))⟩)
+    refine .inr (.inr ⟨hq2, s, n, h1, h2, hq, ht, ⟨_, has_el (.head _) (has_el (.head _) has_self), by simp [el, Node.on]⟩,
+      has_el (.head _) (has_el (.head _) (has_el (.head _) (has_text _)))⟩)
   · have ho := row_open c k rows r i c.ui.split (old.splitOn "\n").toArray (new.splitOn "\n").toArray (changeStarts rows)
       (fun x hx' hc => hx ⟨x, hx', hc⟩)
     by_cases he : J.ats r 0 = "="

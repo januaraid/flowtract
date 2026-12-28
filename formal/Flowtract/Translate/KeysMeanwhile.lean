@@ -107,56 +107,148 @@ theorem step_keys_meanwhile {sha : ByteArray → String} {i : StepInput} {format
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_keys_hold h
   exact ⟨rep, ds, cs, h1, h2, h3, fun raw hr tables moved b w p hc => (h4 raw hr tables moved b w hc).meanwhile rfl⟩
 
-/-! ## Which readings the last check covers -/
+/-! ## The check before a reading -/
 
-theorem askedLast_ok {t : String} {k : TableKey} {p : String} : ∀ {ds : List Done}, askedLast t k p ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.asks t k = true ∧ t ∉ a.raw.rewritten ∧
-    (∀ x ∈ a :: later, x.writesTo p = false) ∧ ∀ x ∈ later, x.writesTo t = false
+theorem Fades.absent {gone : List String} {st st' : State} (h : GoogleSql.Tree.Fades gone st st') {n : String} (h0 : st.lookup n = none) : st'.lookup n = none :=
+  ((h n).resolve_right fun ⟨_, _, _, _, h, _⟩ => by rw [h0] at h; cases h).trans h0
+
+/-- A check that a run passes tells of the rows of the tables that the script does not hold. -/
+theorem near_asked {S : GoogleSql.Tree.Meaning → Tables} {T0 : String → List Stored} {gone still : List String} {s : Scope} {n : String} {cols : List (String × Option GoogleSql.Tree.Ty)} {k : TableKey} {ask : Command}
+    (ha : s.checkOf n cols k = some ask) (h1 : Lasting S T0 n) (h2 : ∀ r, k.refers = some r → GoogleSql.Tree.Drawn S T0 r.1) {st st' : State} {xs : List (GoogleSql.Tree.Meaning × Command)}
+    (hr : GoogleSql.Tree.Script.Near S gone still st xs st') (hM : ∀ x ∈ xs, CheckMeant x.1) (hq : ∀ x ∈ xs, ∃ q, x.2 = .assert q) (hx : ask ∈ xs.map (·.2)) (o1 : st.lookup n = none)
+    (o2 : ∀ r, k.refers = some r → st.lookup r.1 = none) : GoogleSql.Tree.KeyKept k cols (T0 n) fun p pcols prows => s.columns? p = some pcols ∧ prows = T0 p := by
+  induction hr with
+  | done => cases hx
+  | @next T M c xs st st1 st2 st' hT _ went h0 _ ih =>
+    have quiet : c.writes = [] ∧ c.dropped = [] := by obtain ⟨q, rfl⟩ := hq _ List.mem_cons_self; exact ⟨rfl, rfl⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · obtain ⟨q, e⟩ := hq _ List.mem_cons_self
+      cases e
+      cases went with
+      | same h => exact absurd rfl (h _)
+      | dropped h => cases h
+      | wrote _ _ _ h =>
+        obtain ⟨rs, h⟩ := h ⟨_, _, _, _, ha⟩
+        refine GoogleSql.Tree.check_within (hM _ List.mem_cons_self) ha (content := T0) (fun rows hr => ?_) (fun r e rows hr => ?_) h
+        · unfold State.tables at hr; rw [o1] at hr; exact h1.found hT rows hr
+        · unfold State.tables at hr; rw [o2 r e] at hr; exact (h2 r e).found hT rows hr
+    · have out : ∀ n, st.lookup n = none → st2.lookup n = none := fun n h =>
+        Fades.absent h0 ((went.untouched (by rw [quiet.1]; exact List.not_mem_nil) (by rw [quiet.2]; exact List.not_mem_nil)).trans h)
+      exact ih (fun x h => hM x (List.mem_cons_of_mem _ h)) (fun x h => hq x (List.mem_cons_of_mem _ h)) hx (out _ o1) fun r e => out _ (o2 r e)
+
+/-- 意味: スクリプト `w` の実行が、最初の確認 `w.first` を越えて進むなら、行が期限でどこで消えても（`Expiring`）、スクリプトの書かないテーブル `t` の消える前の行が、やはり書かないテーブルを指すキー `k` を、消える前の行について守ること。 -/
+def ReadsMeanwhile (D : Decls) (w : Script) (t : String) (k : TableKey) : Prop :=
+  ∀ W E S A T0 gone still st C xs ys st', xs.map (·.read) = w.first ++ ys → Expiring D W E S A T0 gone still st C xs st' →
+    st.lookup t = none → (∀ r, k.refers = some r → st.lookup r.1 = none) →
+    Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t → (∀ r, k.refers = some r → GoogleSql.Tree.Drawn (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 r.1) →
+      ∃ cols, w.before.columns? t = some cols ∧ GoogleSql.Tree.KeyKept k cols (T0 t) fun p pcols prows => w.before.columns? p = some pcols ∧ prows = T0 p
+
+theorem reads_meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option GoogleSql.Tree.ScopeTable} {w : Script}
+    (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h5 : n.readKeys = raw.readKeys)
+    {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) : ReadsMeanwhile D w t k := by
+  intro W E S A T0 gone still st C xs ys st' hx hr o1 o2 l1 l2
+  obtain ⟨cols, hcols⟩ := columns_seen (n := raw) (existing := existing) ht
+  rw [← h1] at hcols
+  have hq : ∃ ask, w.before.checkOf t cols k = some ask := by
+    unfold Scope.checkOf
+    cases e : k.refers with
+    | none => exact ⟨_, rfl⟩
+    | some r =>
+      obtain ⟨pcols, hpc⟩ := columns_seen (n := raw) (existing := existing) (hp r e)
+      rw [← h1] at hpc
+      exact ⟨_, by dsimp only; rw [hpc]; rfl⟩
+  obtain ⟨ask, hask⟩ := hq
+  have hin : ask ∈ w.first := by
+    rw [h2]
+    unfold Start.first
+    rw [h3, h5]
+    refine List.mem_append_right _ (List.mem_filterMap.2 ⟨(t, k), List.mem_eraseDups.2 hk, ?_⟩)
+    show ((Scope.start raw.name existing (aroundTables raw tables)).columns? t).bind (fun cols => (Scope.start raw.name existing (aroundTables raw tables)).checkOf t cols k) = _
+    rw [← h1, hcols]; exact hask
+  refine ⟨cols, hcols, ?_⟩
+  obtain ⟨x1, x2, rfl, e1, -⟩ := List.map_eq_append_iff.1 hx
+  have near := hr.near hD
+  obtain ⟨st1, r1, -⟩ := GoogleSql.Tree.Script.Near.split (ws := x1.map fun x => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read)) (us := x2.map fun x => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read))
+    (by rw [← List.map_append]; exact near)
+  refine near_asked hask l1 l2 r1 (fun x hx => ?_) (fun x hx => ?_) ?_ o1 o2
+  · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
+    exact checks_declared hD
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+    exact first_asserts y.read (h2 ▸ e1 ▸ List.mem_map_of_mem hy)
+  · rw [List.map_map, show ((·.2) ∘ fun x : Timed => (GoogleSql.Tree.meaning D (W x.node) x.node, x.read)) = (·.read) from rfl, e1]
+    exact hin
+
+theorem chosen_reads {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script}
+    (hc : Chosen desk tables moved raw b w) {t : String} {k : TableKey} (hk : (t, k) ∈ raw.readKeys) (ht : ∃ v ∈ tables, v.table = t) (hp : ∀ r, k.refers = some r → ∃ v ∈ tables, v.table = r.1) : ReadsMeanwhile D w t k := by
+  cases hc with
+  | table | create | update | refresh => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
+  | first | again => exact reads_meanwhile hD rfl rfl rfl rfl hk ht hp
+
+/-! ## Every reading -/
+
+theorem askedLast_ok {ages : String → Bool} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast ages t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
+    (a.barsKey t k = true ∨ (a.asks t k = true ∧ (t ∈ a.raw.beside → t ∉ a.raw.rewritten) ∧ ∀ r, k.refers = some r → ages r.1 = true → a.writesTo r.1 = false)) ∧
+    ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
   | [], h => by cases h
   | a :: ds, h => by
-    simp only [askedLast, Bool.and_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨h1, h2⟩ := h
-    split at h2
-    · simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h2
-      exact ⟨[], a, ds, rfl, h2.1, h2.2, fun x hx => by rw [List.mem_singleton.1 hx]; exact h1, fun _ hx => absurd hx List.not_mem_nil⟩
-    · rename_i h3
-      obtain ⟨later, b, earlier, rfl, h4, h5, h6, h7⟩ := askedLast_ok h2
-      refine ⟨a :: later, b, earlier, rfl, h4, h5, fun x hx => ?_, fun x hx => ?_⟩
-      · rcases List.mem_cons.1 hx with rfl | hx
-        · exact h6 _ List.mem_cons_self
-        · rcases List.mem_cons.1 hx with rfl | hx
-          · exact h1
-          · exact h6 x (List.mem_cons_of_mem _ hx)
-      · rcases List.mem_cons.1 hx with rfl | hx
-        · simpa using h3
-        · exact h7 x hx
+    unfold askedLast at h
+    split at h
+    · rename_i hw
+      refine ⟨[], a, ds, rfl, hw, ?_, fun _ hx => absurd hx List.not_mem_nil⟩
+      rcases Bool.or_eq_true_iff.1 h with h | h
+      · exact .inl h
+      · simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
+        exact .inr ⟨h.1.1, fun hb => h.1.2.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
+    · rename_i hw
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨later, b, earlier, rfl, h3, h4, h5⟩ := askedLast_ok h2
+      refine ⟨a :: later, b, earlier, rfl, h3, h4, fun x hx => ?_⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact ⟨by simpa using hw, fun r hr => by simpa using (Option.all_eq_true _ _).1 h1 r hr⟩
+      · exact h5 x hx
 
-/-- **A foreign key to a table whose rows expire is checked against all rows a later reading can still find, or it is told.**
+/-- **No key of what the pipeline writes is left to a premise: where a statement can rely on it, it was checked, or the translation is refused.**
 
-題名: 指すテーブルの行が期限で消えうる外部キーは、読む前に、消える前の行について確かめてあるか、前提に挙げてある
+題名: パイプラインの書くテーブルに関わるキーは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
 
-在りうるどの外部キーについても、また、両方のテーブルを読むか書くどのノード `e` についても、次のどちらかである。
-* `e` までで、テーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてある（`EndsMeanwhile`）。`a` も、その後のノードも、指すテーブルを書かない。だから、確認が見つけた、指される行は、モデルの後の走査のどれもが、欠いても、見つけてもよい行である
-* そのキーと、指すテーブルを名指す前提が、渡された前提に載っている
+在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`Done.leansOn`）についても、次のどれかである。前提に挙げるだけ、という場合は無い。
+* `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
+* `e` までで、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてある（`EndsMeanwhile`）。その後のノードは、キーのテーブルも、指すテーブルも書かない。`a` が `e` であるとき、途中のどの文の前でもキーが守られていることは、`step_keys_meanwhile` が述べる
+* そのノード `a` の残すテーブルには、そのキーが在りえない（`Done.barsKey`）
 
-述べていないこと: BigQuery がキーに頼って返す結果が、指される行が在るときの結果であること。信頼の境界である。
+述べていないこと: BigQuery がキーに頼って返す結果が、キーが守られているときの、頼らない結果と同じであること。外部の入力だけについてのキー。パイプラインの外の誰かが、実行の間に書くこと。どのノードがどのテーブルを読み書きするかは、変換の記録（`Done`）による。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
-theorem step_keys_aged {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
-      ∀ t k r, (t, k) ∈ keysMet done → k.refers = some r → agesIn done r.1 = true → ∀ before e after, done = before ++ e :: after → e.nearBoth done t r.1 = true →
-        (∃ earlier a later tables, before ++ [e] = earlier ++ a :: later ∧ (∀ x ∈ a :: later, x.writesTo r.1 = false) ∧ (∀ x ∈ later, x.writesTo t = false) ∧ t ∉ a.raw.rewritten ∧
-          Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw ∧
-          ∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw t k) ∨
-        ∃ n, (n, GoogleSql.agedText t k r.1) ∈ d.statementPremises := by
-  obtain ⟨f, ds, done, h1, h2, -, -, -, -, h3, -⟩ := step_told h
-  refine ⟨f, ds, done, h1, h2, fun t k r hk hr ha before e after hd hn => ?_⟩
-  cases hc : askedLast t k r.1 (before ++ [e]).reverse with
+      ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → e.leansOn done (e.nears done) t k = true →
+        (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
+          ∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
+        ∃ earlier a later, before ++ [e] = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
+          (a.barsKey t k = true ∨ ((∀ r, k.refers = some r → agesIn done r.1 = true → a.writesTo r.1 = false) ∧
+            Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
+            ∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw t k)) := by
+  obtain ⟨f, ds, done, h1, h2, -, -, -, -, h3, -, h4⟩ := step_told h
+  refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
+  have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
+  dsimp only at h5
+  rw [hw, ite_eq_right (by decide)] at h5
+  have hx : ((e, e.nears done), before.length) ∈ (done.map fun d => (d, d.nears done)).zipIdx := List.mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_map, show done[before.length]? = some e by rw [hd]; simp]; rfl)
+  have ht : (done.take (before.length + 1)).reverse = (before ++ [e]).reverse := by
+    rw [hd, List.append_cons, List.take_left' (by simp)]
+  have h6 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h5) _ hx
+  rw [ht, hn] at h6
+  simp only [Bool.and_true, Bool.and_eq_true, Bool.not_eq_true', not_and, Bool.not_eq_false] at h6
+  cases hf : e.asksFirst t k with
   | true =>
-    obtain ⟨later, a, earlier, e1, h4, h5, h6, h7⟩ := askedLast_ok hc
+    simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at hf
+    exact .inl ⟨hf.1.1.2, fun r hr => (hf.2 r hr).1, fun p moved b w hc => chosen_reads rfl hc hf.1.1.1 hf.1.2 fun r hr => (hf.2 r hr).2⟩
+  | false =>
+    obtain ⟨later, a, earlier, e1, h7, h8, h9⟩ := askedLast_ok (h6 hf)
     have e2 : before ++ [e] = earlier.reverse ++ a :: later.reverse := by
       rw [← List.reverse_reverse (before ++ [e]), e1]; simp
     have hm : a ∈ done := by
@@ -165,20 +257,8 @@ theorem step_keys_aged {sha : ByteArray → String} {i : StepInput} {format : Cl
       rcases List.mem_append.1 this with h | h
       · exact List.mem_append_left _ h
       · rw [List.mem_singleton.1 h]; simp
-    obtain ⟨tables, h8, h9⟩ := h3 a hm t k h4
-    exact .inl ⟨_, a, _, tables, e2, fun x hx => h6 x (by simpa using hx), fun x hx => h7 x (by simpa using hx), h5, h8, fun p => h9.meanwhile rfl⟩
-  | false =>
-    refine .inr ?_
-    have hx : (e, before.length) ∈ done.zipIdx := List.mem_zipIdx_iff_getElem?.2 (by rw [hd]; simp)
-    have ht : (done.take (before.length + 1)).reverse = (before ++ [e]).reverse := by
-      rw [hd, List.append_cons, List.take_left' (by simp)]
-    obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun x : Done × Nat => x.1.nearBoth done t r.1 && !askedLast t k r.1 (done.take (x.2 + 1)).reverse) |>.2 ⟨_, hx, by
-      simp only [ht, hn, hc]; rfl⟩)
-    refine ⟨y.1.raw.name, h2.keyed ?_⟩
-    unfold keyPremises
-    have : (y.1.raw.name, GoogleSql.agedText t k r.1) ∈ agedPremises done := by
-      refine List.mem_filterMap.2 ⟨(t, k), hk, ?_⟩
-      simp only [hr, Option.bind_some, ha, Bool.not_true, Bool.false_eq_true, ↓reduceIte, agedReader?, hy, Option.map_some]
-    exact List.mem_append_left _ (List.mem_append_right _ this)
+    refine .inr ⟨_, a, _, e2, h7, fun x hx => h9 x (by simpa using hx), h8.imp id fun h8 => ?_⟩
+    obtain ⟨s1, s2⟩ := h3 a hm t k h8.1
+    exact ⟨h8.2.2, s1, fun p => s2.meanwhile rfl⟩
 
 end Flowtract.Translate

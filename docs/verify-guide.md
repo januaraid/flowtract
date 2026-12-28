@@ -299,8 +299,10 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
   外部で確かめる前提にする。結果が依るなら `inputs` に加え、分からなければ `same` を外す。
 - 失敗しうる呼び出しがあると、正常実行は証明できない。SQL が失敗の条件（たとえば NULL の入力）を避けているなら、`fails` にその条件だけを書けばよい。避けるとは、渡す値がその条件に当たらないことである。呼び出しを `IF` や `CASE` で囲んでも、避けたことにはならない。
 - **形**（`form`）は 6 つある。式の中の関数は `.scalar`、集約は `.aggregate`、ウィンドウ関数は `.window`、行ごとに呼ぶ表関数は `.rowwise`、1 つの表を受け取る表関数は `.table`、2 つ以上の表を受け取るか、表を受け取らない表関数は `.tables`。
-- **名前のある引数**は、`AI.GENERATE` のような式の中の関数では `inputs` に、表関数の定数の引数では `options` に、名前を並べる（型は `consts`）。契約は、ちょうどその引数を渡す呼び出しだけに使える。呼び方が 2 通りあれば契約を 2 つ書き、`callee` の `variant` に別々の語を付ける。
-- **表関数の契約には、関数が返す列をすべて挙げる。使わない列も挙げる**（`rowwise` では、足される列のすべて）。挙げていない列があると、SQL がその名前を書いていなくても、`PIVOT` などの結果が変わりうる。どの列が返るかは、`flatten_json_output` のような定数の引数の値にもよる。契約は値を見ないので、SQL が書いた値について契約が成り立つことを確かめる。
+- **名前のある引数**は、`AI.GENERATE` のような式の中の関数では `inputs` に、表関数の定数の引数では `options` に、名前を並べる（型は `consts`）。契約は、ちょうどその引数を渡す呼び出しだけに使える。呼び方が 2 通りあれば契約を 2 つ書き、`callee` の `variant` に別々の語を付ける。表関数では、どちらの契約を使うかは、渡す列と、定数の引数の型と値から決まる。
+- **表関数の契約には、関数が返す列をすべて挙げる。使わない列も挙げる**（`rowwise` では、足される列のすべて）。挙げていない列があると、SQL がその名前を書いていなくても、`PIVOT` などの結果が変わりうる。どの列が返るかは、`flatten_json_output` のような定数の引数の値にもよる。そのような値は、`fixed` に、引数の位置、項目の名前、値を書く。例: `fixed := [⟨0, "flatten_json_output", .bool true⟩]`。違う値の呼び出しは、その契約では扱わない。
+  `ML.GENERATE_TEXT` と `ML.GENERATE_EMBEDDING` に `flatten_json_output` を渡すとき、`ML.GENERATE_TEXT` に `ground_with_google_search` を渡すとき、`VECTOR_SEARCH` の行数を約束するのに `top_k` を渡すときは、値を書かないと、使えない宣言として断る。
+- 値を `fixed` に書かなかった定数の引数については、SQL が書いた値について契約が成り立つことを、外部で確かめる。
 - 行ごとに呼ぶ表関数（`rowwise`）の結果の列は、名前で読む。`SELECT *` のように列の順序に左右されうる文は、対応範囲外になる。参照文書が、新しい列の置き場所を定めていないからである。
   持ち主が順序を確かめたときだけ、`placement := some .before`（入力の表の列の前。`.after` なら後）と書けば、そのような文も扱う。書いた順序は、外部で確かめる前提になる。
 - スクリプトが呼び出す手続きと、計算できない `EXECUTE IMMEDIATE` は、`effect` を書いた契約で宣言する（`docs/external-contracts.md` 2.1 節）。
@@ -697,7 +699,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`。増分更新のテーブルや、複数の文で作るテーブルがあれば `program`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、読み取りが外での確認を求めること（`warnings`）、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、文について外で確認する前提（`model` の `statementPremises`。`verify` の報告と同じもの）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、読み取りが外での確認を求めること（`warnings`）、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。最初に、行番号の付いた目次がある。第 1 部が作業に要るもの、第 2 部が引くための参照。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**
@@ -791,7 +793,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
-- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。外部キーの参照先の行が、確認の後に期限で消えうるときは、キーが、確認が見つけた行について守られていることまでを証明している。最後の確認の後か、確認をするノードの中で参照先が書かれるときなどは、証明していない。そのキーは、外部で確認する前提に挙げるので、終了コード 0 でも確かめる。
+- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。外部キーの参照先の行が、確認の後に期限で消えうるときは、キーが、確認が見つけた行について守られていることまでを証明している。読む前に確かめたと言えないキーがあれば、変換を断る（4）。BigQuery が、消えた行がまだ在るとみなして返す結果が、モデルの許す結果に入ることは、まだ証明していない。
   主キーは `Closure.Steps.primaryKey <テーブル> <列の数> <キーの列の位置>`、外部キーは `Closure.Steps.foreignKey <テーブル> <参照先> <列の数> <列> <参照先の列>` が、この 2 つを 1 度に進める。示すのは、行がキーを守ること（`KeyHolds`、`RefHolds`）である。
   `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。エラーの有無を問わず、結果の行のキーが入力の行のものであることは `Rel.agg_source`。契約の NOT NULL の検査は `Rel.checked_risks` と `Rel.checked_rows` で通す。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。

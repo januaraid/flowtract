@@ -57,7 +57,7 @@ theorem package_texts {sha : ByteArray → String} {si : StepInput} {format : Cl
     simp only [contextOf, Option.isSome_map]
     exact List.find?_isSome.2 ⟨g, hg, by simp [e]⟩
 
-/-- 題名: 作業パッケージの文書には、仕様が述べる出力の列、どの証明目標もその Lean の文、欠けているものがあるかどうかが、そのまま書かれる
+/-- 題名: 作業パッケージの文書には、仕様が述べる出力の列、どの証明目標もその Lean の文、文について外部で確認するどの前提も検証の報告が書くのと同じ形で、欠けているものがあるかどうかが、そのまま書かれる
 
 欠けているものがあれば、文書は、使えないと示し、欠けているものの一覧を挙げる。
 
@@ -67,13 +67,17 @@ theorem package_texts {sha : ByteArray → String} {si : StepInput} {format : Cl
 * `ns`、`file`、`source` — 生成するモジュールの名前空間、ファイル、内容
 * `outside` — 含めていない定義
 * `g` — 証明目標
-* `l` — 文書の中の証明目標の一覧 -/
+* `l` — 文書の中の証明目標の一覧
+* `m` — 文書の中の、文についての前提の一覧
+* `x` — 前提の 1 つ。ノードの名前と文。例: 入力テーブルが絞り込みを要求しないこと -/
 theorem package_printed (i : Input) (p : Assist.Package) (ns : Lean.Name) (file source : String) (outside : List OutsideDefinition) :
     ((workPackageJson i p ns file source outside).get? "outputColumns").bind (·.get? "stated") = some (columnListJson (i.system.outputColumns i.consts)) ∧
       (workPackageJson i p ns file source outside).get? "usable" = some (.bool p.usable) ∧
       (workPackageJson i p ns file source outside).get? "unavailable" = some (.arr (p.unavailable.map unavailableJson)) ∧
       ∃ l, (workPackageJson i p ns file source outside).get? "goals" = some (.arr l) ∧
-        ∀ g ∈ p.goals, .obj [("id", .str g.key.1), ("kind", .str (kindName g.key.2)), ("lean", optStr g.lean)] ∈ l :=
-  ⟨rfl, rfl, rfl, _, rfl, fun _ hg => List.mem_map.2 ⟨_, hg, rfl⟩⟩
+        (∀ g ∈ p.goals, .obj [("id", .str g.key.1), ("kind", .str (kindName g.key.2)), ("lean", optStr g.lean)] ∈ l) ∧
+      ∃ m, ((workPackageJson i p ns file source outside).get? "model").bind (·.get? "statementPremises") = some (.arr m) ∧
+        ∀ x ∈ i.translation.statementPremises, (PrintedPremise.statementSuccess x.1 x.2).toJson ∈ m :=
+  ⟨rfl, rfl, rfl, _, rfl, fun _ hg => List.mem_map.2 ⟨_, hg, rfl⟩, _, rfl, fun _ hx => List.mem_map.2 ⟨_, hx, rfl⟩⟩
 
 end Flowtract.Verify

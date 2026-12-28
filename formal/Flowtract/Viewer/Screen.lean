@@ -293,10 +293,10 @@ theorem list_whole (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (re
 * `y` — 条件の文の一部
 * `s` — 条件の証明状況 -/
 theorem conditions_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
-    ∃ n, Has (c.reqPage r chosen) n ∧ (∀ y ∈ tx (J.s x "title"), Has n y) ∧ (formal? x = false → Has n (factMark true)) ∧
-      ∀ s, formal? x = true → condStatus c.P r i = some s → Has n (stWord (signOf s) (ofCond r.item i)) := by
-  obtain ⟨common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
-  exact ⟨_, hp, condition_shown c r i x _ chosen common sr ts⟩
+    let n := c.conditionAt r chosen i x
+    Has (c.reqPage r chosen) n ∧ (∀ y ∈ tx (J.s x "title"), Has n y) ∧ (formal? x = false → Has n (factMark true)) ∧
+      ∀ s, formal? x = true → condStatus c.P r i = some s → Has n (stWord (signOf s) (ofCond r.item i)) :=
+  ⟨condition_part c r chosen i x h, condition_shown c r i x _ chosen _ _ _⟩
 
 /-- 題名: 命題の無い条件について、その理由が書かれていれば、要件のページの、開いているその条件の中に理由がある
 
@@ -312,9 +312,8 @@ theorem conditions_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x 
 theorem reasons_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x)
     (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description") (hr : J.s s "role" = "notFormal")
     (ho : (parts r).length ≤ MANY ∨ c.isOpen (condKey i) (chosen == some (i + 1)) = true) :
-    Has (c.reqPage r chosen) (section' c.P s) := by
-  obtain ⟨common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
-  exact hp.trans (reason_shown c r i x _ chosen common sr ts hf s hs hr (ho.imp (by simp) id))
+    Has (c.reqPage r chosen) (c.conditionAt r chosen i x) ∧ Has (c.conditionAt r chosen i x) (section' c.P s) :=
+  ⟨condition_part c r chosen i x h, reason_shown c r i x _ chosen _ _ _ hf s hs hr (ho.imp (by simp) id)⟩
 
 /-- 題名: 条件の多い要件のページでは、「すべて開く」を 1 回選ぶと、命題の無いどの条件についても、書かれた理由が見える
 
@@ -332,7 +331,8 @@ theorem reasons_a_step_away (a : App) (f : From) (c c' : Ctx) (r : Req) (chosen 
     (hu : c'.ui.opens = (a.act f (.put ((List.range (parts r).length).map condKey) true)).1.ui.opens)
     (i : Nat) (x : Json) (h : (parts r)[i]? = some x) (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description")
     (hr : J.s s "role" = "notFormal") :
-    Offers (c.reqPage r chosen) (.put ((List.range (parts r).length).map condKey) true) ∧ Has (c'.reqPage r chosen) (section' c'.P s) := by
+    Offers (c.reqPage r chosen) (.put ((List.range (parts r).length).map condKey) true) ∧
+      Has (c'.reqPage r chosen) (c'.conditionAt r chosen i x) ∧ Has (c'.conditionAt r chosen i x) (section' c'.P s) := by
   refine ⟨all_open c r chosen hm, reasons_there c' r chosen i x h hf s hs hr (.inr ?_)⟩
   have hk : condKey i ∈ (List.range (parts r).length).map condKey :=
     List.mem_map_of_mem (List.mem_range.mpr (List.getElem?_eq_some_iff.mp h).1)
