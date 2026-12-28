@@ -181,8 +181,9 @@ theorem Target.all_held {M : Meaning} {T : Tables} {t : Target} {rows : List (Li
 
 /-! ## The run in which others change the table -/
 
-/-- 意味: SQL の文 1 つを、時点とともに置いたもの。`before` は、その前に消える行、`parts` は、文の一部である計算（`Command.isBeside`）、`main` は、文そのもの。`main.after` は、その後に消える行。 -/
+/-- 意味: SQL の文 1 つを、時点とともに置いたもの。`moment` は、文がほかの者も書くテーブルを見つける時点の名前。`before` は、その前に消える行、`parts` は、文の一部である計算（`Command.isBeside`）、`main` は、文そのもの。`main.after` は、その後に消える行。 -/
 structure Turn where
+  moment : String
   before : List Loss
   parts : List Block
   main : Block
@@ -190,9 +191,9 @@ structure Turn where
 /-- 意味: 文が、`ws` のテーブルの行を変えるなら、その対象。 -/
 def Turn.shared (ws : List String) (t : Turn) : Option Target := t.main.read.target?.filter fun u => ws.contains u.name
 
-/-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、分割の列に日付か時刻の値を持つ（`Fading.Full`）。 -/
-def Turn.Finds (D : Decls) (S : Meaning → Tables) (ws : List String) (t : Turn) (st : State) : Prop :=
-  ∀ u, t.shared ws = some u → ∃ rows, (∀ b ∈ t.parts ++ [t.main], Held u.types (st.tables (S (meaning D b.world b.node)) u.name) rows) ∧
+/-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容（`t.moment` の内容）を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、分割の列に日付か時刻の値を持つ（`Fading.Full`）。 -/
+def Turn.Finds (S : String → Tables) (ws : List String) (t : Turn) (st : State) : Prop :=
+  ∀ u, t.shared ws = some u → ∃ rows, Held u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, S b.node u.name r ↔ S t.moment u.name r) ∧
     ∀ f ∈ t.main.within.flatten, f.table = u.name → f.Full (rows.map store)
 
 /-- **A run of the statements as they were read, where others change the tables `ws` meanwhile and rows go by age.** What a statement does to such a
@@ -200,12 +201,12 @@ table is not in the state: the next statement finds the table as it is outside t
 
 意味: 読んだ文を順に行う実行。`ws` のテーブルの行を変える文の結果は、状態に残さない。次の文は、その時点に外に在る内容（`S`）を見つけるので、この文のしたことも、ほかの者のしたことも、その内容の側に入る。`tail` は、最後の文の後に
 残る計算で、書かれたスクリプトには無い。 -/
-inductive Script.Among (D : Decls) (E : String → Option Bool) (S : Meaning → Tables) (ws : List String) (tail : List Block) : State → List Turn → State × Option Err → Prop
+inductive Script.Among (D : Decls) (E : String → Option Bool) (S : String → Tables) (ws : List String) (tail : List Block) : State → List Turn → State × Option Err → Prop
   | done {st res} : Script.Worn D E S st tail res → Script.Among D E S ws tail st [] res
-  | next {st : State} {t ts st0 st1 st2 st3 res} : Losses D S st t.before st0 → t.Finds D S ws st0 → Script.Worn D E S st0 t.parts (st1, none) → Step.Worn D E S st1 t.main (.ok st2) →
+  | next {st : State} {t ts st0 st1 st2 st3 res} : Losses D S st t.before st0 → t.Finds S ws st0 → Script.Worn D E S st0 t.parts (st1, none) → Step.Worn D E S st1 t.main (.ok st2) →
       Losses D S (if (t.shared ws).isSome then st1 else st2) t.main.after st3 → Script.Among D E S ws tail st3 ts res → Script.Among D E S ws tail st (t :: ts) res
-  | part {st : State} {t ts st0 st1 e} : Losses D S st t.before st0 → t.Finds D S ws st0 → Script.Worn D E S st0 t.parts (st1, some e) → Script.Among D E S ws tail st (t :: ts) (st1, some e)
-  | stop {st : State} {t ts st0 st1 e} : Losses D S st t.before st0 → t.Finds D S ws st0 → Script.Worn D E S st0 t.parts (st1, none) → Step.Worn D E S st1 t.main (.error e) →
+  | part {st : State} {t ts st0 st1 e} : Losses D S st t.before st0 → t.Finds S ws st0 → Script.Worn D E S st0 t.parts (st1, some e) → Script.Among D E S ws tail st (t :: ts) (st1, some e)
+  | stop {st : State} {t ts st0 st1 e} : Losses D S st t.before st0 → t.Finds S ws st0 → Script.Worn D E S st0 t.parts (st1, none) → Step.Worn D E S st1 t.main (.error e) →
       Script.Among D E S ws tail st (t :: ts) (st1, some e)
 
 /-! ## What is written for it -/
@@ -224,26 +225,26 @@ structure Block.Plain (ws : List String) (b : Block) : Prop where
 /-- 意味: 文の読むテーブルの名前だけを替えたもの。 -/
 def Block.renamed (σ : String → String) (b : Block) : Block := { b with read := b.read.rename σ }
 
-/-- 意味: SQL の文 1 つ `t` の代わりに書いたものが、並び `bs` であること。`S` は、文ごとの、スクリプトの前のテーブルの内容。
+/-- 意味: SQL の文 1 つ `t` の代わりに書いたものが、並び `bs` であること。
 * `plain` — `ws` のテーブルの行を変えない文は、そのままである。その前に消える行は、前の文の後に置く。
-* `copy` — `ws` のテーブルの行を変える文では、まず写しを作り（`k`）、その後に消える行 `t.before` を挟んで、文と、その一部である計算を、写しについて行う。写しを作る計算は、文と同じ内容を見つける。 -/
-inductive Turn.Written (D : Decls) (S : Meaning → Tables) (ws : List String) (t : Turn) : List Block → Prop
-  | plain : t.shared ws = none → t.before = [] → Turn.Written D S ws t (t.parts ++ [t.main])
-  | copy {u k} : t.shared ws = some u → u.Sound → (∀ f ∈ t.main.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before → k.within = t.main.within → (∀ x ∈ t.before, x.table.name ≠ u.name) →
-      (∀ r, S (meaning D k.world k.node) u.name r ↔ S (meaning D t.main.world t.main.node) u.name r) → (∀ b ∈ t.parts ++ [t.main], Mirrors b.within u.name) →
-      Turn.Written D S ws t (k :: (t.parts ++ [t.main]).map (·.renamed (toCopy u.name)))
+* `copy` — `ws` のテーブルの行を変える文では、まず写しを作り（`k`）、その後に消える行 `t.before` を挟んで、文と、その一部である計算を、写しについて行う。写しを作る計算は、文の見つける内容を見つける。 -/
+inductive Turn.Written (ws : List String) (t : Turn) : List Block → Prop
+  | plain : t.shared ws = none → t.before = [] → Turn.Written ws t (t.parts ++ [t.main])
+  | copy {u k} : t.shared ws = some u → u.Sound → (∀ f ∈ k.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before → (∀ f ∈ k.within.flatten, f.table = u.name → f ∈ t.main.within.flatten) → (∀ x ∈ t.before, x.table.name ≠ u.name) →
+      k.node = t.moment → (∀ b ∈ t.parts ++ [t.main], Mirrors b.within u.name) →
+      Turn.Written ws t (k :: (t.parts ++ [t.main]).map (·.renamed (toCopy u.name)))
 
 /-- 意味: 文の並びの、どの文も、写しの名前を使わず（`Block.Plain`）、文の一部である計算は、何も書かず、後に行を消さず、代わりに書いたものが、並び `bs` をなすこと。 -/
-inductive Turns.Written (D : Decls) (S : Meaning → Tables) (ws : List String) : List Turn → List Block → Prop
-  | nil : Turns.Written D S ws [] []
-  | cons {t ts bs cs} : t.Written D S ws bs → (∀ b ∈ t.parts ++ [t.main], b.Plain ws) → (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) →
-      (∀ x ∈ t.before, noCopy ws x.table.name = true) → Turns.Written D S ws ts cs → Turns.Written D S ws (t :: ts) (bs ++ cs)
+inductive Turns.Written (ws : List String) : List Turn → List Block → Prop
+  | nil : Turns.Written ws [] []
+  | cons {t ts bs cs} : t.Written ws bs → (∀ b ∈ t.parts ++ [t.main], b.Plain ws) → (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) →
+      (∀ x ∈ t.before, noCopy ws x.table.name = true) → Turns.Written ws ts cs → Turns.Written ws (t :: ts) (bs ++ cs)
 
 /-- 意味: 2 つの状態が、写しのほかでは同じであること。 -/
 def SameBut (ws : List String) (st st' : State) : Prop := ∀ n, noCopy ws n = true → st'.lookup n = st.lookup n
 
 section
-variable {D : Decls} {E : String → Option Bool} {S : Meaning → Tables} {ws : List String} {st st' : State}
+variable {D : Decls} {E : String → Option Bool} {S : String → Tables} {ws : List String} {st st' : State}
 
 theorem SameBut.tables (h : SameBut ws st st') {T : Tables} {n : String} (hn : noCopy ws n = true) (r) : st.tables T n r ↔ st'.tables T n r := by
   simp only [State.tables, h n hn]
@@ -306,8 +307,8 @@ theorem Step.Worn.alike {b : Block} {res} (h : Step.Worn D E S st b res) (ha : S
         refine forall_congr' fun n => forall_congr' fun m => forall_congr' fun p => forall_congr' fun e => ?_
         rw [ha.has (hc n m p e)]
     exact this _ hb.makes
-  have worn : ∀ {r}, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) r →
-      b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st'.tables (S (meaning D b.world b.node))) r :=
+  have worn : ∀ {r}, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) r →
+      b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st'.tables (S b.node)) r :=
     fun h => h.alike hk (fun n hn r => ha.tables hn r) hb.reads
   cases h with
   | run h1 h2 => exact ⟨_, .run (runs.2 h1) (worn h2), ha.append _⟩
@@ -355,8 +356,8 @@ theorem Command.runs_plain {c : Command} (h : c.creates = none) (hd : ∀ n q, c
 
 /-- A statement that makes no table is carried out, and leaves what it wrote. -/
 theorem Step.Worn.ran {b : Block} {res} (h : Step.Worn D E S st b res) (hr : b.read.runs E st) :
-    (∃ rs, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) (.ok rs) ∧ res = .ok (b.read.writes.zip (rs.map some) ++ st)) ∨
-      ∃ e, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) (.error e) ∧ res = .error e := by
+    (∃ rs, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.ok rs) ∧ res = .ok (b.read.writes.zip (rs.map some) ++ st)) ∨
+      ∃ e, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.error e) ∧ res = .error e := by
   cases h with
   | run _ h2 => exact .inl ⟨_, h2, rfl⟩
   | fail _ h2 => exact .inr ⟨_, h2, rfl⟩
@@ -371,14 +372,14 @@ structure Copied (ws : List String) (w : String) (rows : List (List Value)) (st 
   copy : st'.lookup (copyName w) = some (some rows)
 
 /-- One command of a statement that changes a shared table, done on the copy. -/
-theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D E S st b res) (hc : Copied ws w rows st st') (hh : Held ts (st.tables (S (meaning D b.world b.node)) w) rows)
+theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D E S st b res) (hc : Copied ws w rows st st') (hh : Held ts (st.tables (S b.node) w) rows)
     (hm : Mirrors b.within w) (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hb : b.Plain ws) (hk : noCopy ws Core.workName = true)
     (hr : b.read.creates = none) (hd : ∀ n q, b.read ≠ .drop n q) :
     match res with
     | .ok st1 => ∃ rs : List (List (List Value)), st1 = b.read.writes.zip (rs.map some) ++ st ∧ Step.Worn D E S st' (b.renamed (toCopy w)) (.ok ((b.read.rename (toCopy w)).writes.zip (rs.map some) ++ st'))
     | .error e => Step.Worn D E S st' (b.renamed (toCopy w)) (.error e) := by
-  have key : ∀ {r}, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) r →
-      (b.read.rename (toCopy w)).Worn (meaning D b.world b.node) b.world.env.now b.within (st'.tables (S (meaning D b.world b.node))) r := fun h =>
+  have key : ∀ {r}, b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) r →
+      (b.read.rename (toCopy w)).Worn (meaning D b.world b.node) b.world.env.now b.within (st'.tables (S b.node)) r := fun h =>
     h.copied hw hn hm (fun r => (hh.only r).trans (by simp only [State.tables, hc.copy])) hk (fun n _ hn r => hc.same.tables hn r) hb.reads
   have run : (b.read.rename (toCopy w)).runs E st' := by
     refine Command.runs_plain ?_ ?_
@@ -393,7 +394,7 @@ theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D 
 
 /-- The queries that belong to a statement find the copy, and leave the state as it is. -/
 theorem parts_onCopy {ps : List Block} (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hk : noCopy ws Core.workName = true) (hc : Copied ws w rows st st') :
-    ∀ {res : State × Option Err}, (∀ b ∈ ps, Held u.types (st.tables (S (meaning D b.world b.node)) w) rows) → (∀ b ∈ ps, Mirrors b.within w) → (∀ b ∈ ps, b.Plain ws) →
+    ∀ {res : State × Option Err}, (∀ b ∈ ps, Held u.types (st.tables (S b.node) w) rows) → (∀ b ∈ ps, Mirrors b.within w) → (∀ b ∈ ps, b.Plain ws) →
       (∀ b ∈ ps, b.read.isBeside = true ∧ b.after = []) → Script.Worn D E S st ps res → res.1 = st ∧ ∀ {rest res'}, (res.2 = none → Script.Worn D E S st' rest res') →
         (∀ e, res.2 = some e → res' = (st', some e)) → Script.Worn D E S st' (ps.map (·.renamed (toCopy w)) ++ rest) res' := by
   induction ps with
@@ -442,7 +443,7 @@ end
 * `st`、`st'` — 最初の文の前の状態。写しのほかでは同じ
 * `res` — 後の状態と、エラーで終わったときはそのエラー -/
 theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = true) (hw : ∀ w ∈ ws, w ≠ Core.workName) (ht : ∀ b ∈ tail, b.Plain ws) {ts : List Turn} {res : State × Option Err}
-    (h : Script.Among D E S ws tail st ts res) : ∀ {bs : List Block} {st' : State}, Turns.Written D S ws ts bs → SameBut ws st st' →
+    (h : Script.Among D E S ws tail st ts res) : ∀ {bs : List Block} {st' : State}, Turns.Written ws ts bs → SameBut ws st st' →
       ∃ st1', Script.Worn D E S st' (bs ++ tail) (st1', res.2) ∧ SameBut ws res.1 st1' := by
   have split : ∀ {st st1 : State} {as bs : List Block} {res}, Script.Worn D E S st as (st1, none) → Script.Worn D E S st1 bs res → Script.Worn D E S st (as ++ bs) res := by
     intro st st1 as bs res h
@@ -459,28 +460,25 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
     | next h1 h2 _ ih => exact .next h1 h2 (ih hr)
     | stop h1 => cases hr; exact .stop h1
   -- making the copy
-  have make : ∀ {t : Turn} {u : Target} {k : Block} {st st0 st' : State}, t.shared ws = some u → u.Sound → (∀ f ∈ t.main.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before →
-      k.within = t.main.within → (∀ x ∈ t.before, x.table.name ≠ u.name) → (∀ r, S (meaning D k.world k.node) u.name r ↔ S (meaning D t.main.world t.main.node) u.name r) →
-      (∀ x ∈ t.before, noCopy ws x.table.name = true) → noCopy ws u.name = true → SameBut ws st st' → Losses D S st t.before st0 → t.Finds D S ws st0 →
-      ∃ rows st0', (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S (meaning D b.world b.node)) u.name) rows) ∧ Copied ws u.name rows st0 st0' ∧
+  have make : ∀ {t : Turn} {u : Target} {k : Block} {st st0 st' : State}, t.shared ws = some u → u.Sound → (∀ f ∈ k.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before →
+      (∀ f ∈ k.within.flatten, f.table = u.name → f ∈ t.main.within.flatten) → (∀ x ∈ t.before, x.table.name ≠ u.name) → k.node = t.moment →
+      (∀ x ∈ t.before, noCopy ws x.table.name = true) → noCopy ws u.name = true → SameBut ws st st' → Losses D S st t.before st0 → t.Finds S ws st0 →
+      ∃ rows st0', (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows) ∧ Copied ws u.name rows st0 st0' ∧
         ∀ {rest res}, Script.Worn D E S st0' rest res → Script.Worn D E S st' (k :: rest) res := by
     intro t u k st st0 st' h1 h2 h9 h3 h4 h5 h6 h7 h8 hu ha hl hf
-    obtain ⟨rows, f1, f2⟩ := hf u h1
+    obtain ⟨rows, f0, f3, f2⟩ := hf u h1
+    have f1 : ∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows := fun b hb =>
+      ⟨fun r => .trans (by simp only [State.tables]; split; exact .rfl; exact .rfl; exact f3 b hb r) (f0.only r), f0.typed⟩
     have huw : u.name ∈ ws := List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h1).2
     obtain ⟨st0', l1, l2, l3⟩ := hl.alike (ha.copy huw (some rows)) h8
-    have hheld : Held u.types (st'.tables (S (meaning D k.world k.node)) u.name) rows := by
-      have g := f1 t.main (List.mem_append_right _ (.head _))
-      refine ⟨fun r => .trans ?_ (g.only r), g.typed⟩
-      simp only [State.tables, ha u.name hu, hl.apart h6]
-      split
-      · exact .rfl
-      · exact .rfl
-      · exact h7 r
+    have hheld : Held u.types (st'.tables (S k.node) u.name) rows := by
+      refine ⟨fun r => .trans ?_ (f0.only r), f0.typed⟩
+      simp only [State.tables, ha u.name hu, hl.apart h6, h7]
     refine ⟨rows, st0', f1, ⟨l2, (l3 _ huw).trans (by rw [List.lookup_cons, beq_self_eq_true])⟩, fun hrest => .next (st1 := (copyName u.name, some rows) :: st') ?_ (h4 ▸ l1) hrest⟩
     have hrun : k.read.runs E st' := by rw [h3]; exact .inl rfl
     have : k.read.writes.zip ([rows].map some) ++ st' = (copyName u.name, some rows) :: st' := by rw [h3]; rfl
     rw [← this]
-    refine .run hrun ⟨(· == u.name), id, k.read, st'.tables (S (meaning D k.world k.node)), ?_, ?_, ⟨fun n hn r hr => ?_, fun n hn f hf e t' ht => ?_, fun _ h => h, fun _ _ => .rfl, ?_⟩, fun _ _ _ h => h, ?_⟩
+    refine .run hrun ⟨(· == u.name), id, k.read, st'.tables (S k.node), ?_, ?_, ⟨fun n hn r hr => ?_, fun n hn f hf e t' ht => ?_, fun _ h => h, fun _ _ => .rfl, ?_⟩, fun _ _ _ h => h, ?_⟩
     · rw [h3]; exact (congrArg (Command.create _ _ _) (by simp only [Stmt.rename, Scan.rename_id])).symm
     · rw [h3]; exact beq_self_eq_true _
     · cases hff : k.within.flatten.find? (·.table = id n) with
@@ -493,16 +491,16 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
           have hn : n = u.name := by simpa using hn
           subst hn
           cases (hheld.only _).1 hr
-          exact f2 g (h5 ▸ hg) e
+          exact f2 g (h5 g hg e) e
     · have hn : n = u.name := by simpa using hn
       subst hn
       cases (hheld.only _).1 ht
-      exact f2 f (h5 ▸ hf) e
-    · rw [h5]; exact h9
+      exact f2 f (h5 f hf e) e
+    · exact h9
     · rw [h3]; exact .create (Target.all_held h2 hheld)
   -- the statement and its queries, on the copy
   have moved : ∀ {t : Turn} {u : Target} {rows} {st0 st0' : State}, t.shared ws = some u → (∀ b ∈ t.parts ++ [t.main], Mirrors b.within u.name) → (∀ b ∈ t.parts ++ [t.main], b.Plain ws) →
-      (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) → (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S (meaning D b.world b.node)) u.name) rows) →
+      (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) → (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows) →
       Copied ws u.name rows st0 st0' → ∀ {res : State × Option Err}, Script.Worn D E S st0 t.parts res → res.1 = st0 ∧
         (∀ e, res.2 = some e → ∀ rest, Script.Worn D E S st0' ((t.parts ++ [t.main]).map (·.renamed (toCopy u.name)) ++ rest) (st0', some e)) ∧
         (res.2 = none → ∀ {r}, Step.Worn D E S st0 t.main r →
@@ -613,5 +611,120 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
         rw [List.cons_append, List.cons_append, List.append_assoc]
         exact m3 ((g2 rfl h4).1 _ rfl _)
 end
+
+/-! ## `onCopies` writes this -/
+
+/-- 意味: 書き加えるもののうち、`ws` のテーブルについて求めること。どの文でも同じに挙がり、写しにも同じ期限があり、後に消える行は、`ws` のテーブルのものでも、写しのものでもなく、次の文の一部である計算の後には無い。 -/
+structure Placings (ws : List String) (all : List (List (List Fading))) (b : Block) : Prop where
+  mirrors : ∀ w ∈ ws, Mirrors b.within w
+  whole : ∀ f ∈ b.within.flatten, f.table ≠ Core.workName
+  alike : ∀ f ∈ b.within.flatten, f.table ∈ ws → ∀ ess ∈ all, f ∈ ess.flatten
+  listed : b.within ∈ all
+  own : ∀ x ∈ b.after, noCopy ws x.table.name = true ∧ x.table.name ∉ ws
+  beside : b.read.isBeside = true → b.after = []
+
+/-- 意味: 文が、写しの名前を使わず、行を変える対象は、列の重ならないテーブルであること。 -/
+structure Command.Plain (ws : List String) (c : Command) : Prop where
+  reads : c.only (noCopy ws) = true
+  writes : ∀ n ∈ c.writes, noCopy ws n = true
+  makes : ∀ n m p, c.creates = some (n, m, p) → noCopy ws n = true
+  drops : ∀ n ∈ c.dropped, noCopy ws n = true
+  target : ∀ u, c.target? = some u → u.Sound
+
+theorem Command.rename_beside (σ : String → String) (c : Command) : (c.rename σ).isBeside = c.isBeside := by
+  induction c with
+  | gated f c ih => exact ih
+  | _ => rfl
+
+/-- Blocks whose statements were renamed, with the statements as they were. -/
+theorem Block.unrenamed {σ : String → String} {bs : List Block} {cs : List Command} (h : bs.map (·.read) = cs.map (·.rename σ)) :
+    ∃ as : List Block, as.map (·.read) = cs ∧ as.map (·.renamed σ) = bs ∧ ∀ a ∈ as, a.renamed σ ∈ bs := by
+  induction bs generalizing cs with
+  | nil =>
+    cases cs with
+    | nil => exact ⟨[], rfl, rfl, fun _ h => (by cases h)⟩
+    | cons => cases h
+  | cons b bs ih =>
+    cases cs with
+    | nil => cases h
+    | cons c cs =>
+      rw [List.map_cons, List.map_cons, List.cons.injEq] at h
+      obtain ⟨as, h1, h2, h3⟩ := ih h.2
+      have e : ({ b with read := c } : Block).renamed σ = b := by
+        have h0 := h.1
+        cases b
+        simp only [Block.renamed] at h0 ⊢
+        rw [← h0]
+      refine ⟨{ b with read := c } :: as, by rw [List.map_cons, h1], by rw [List.map_cons, h2, e], fun a ha => ?_⟩
+      rcases List.mem_cons.1 ha with ha | ha
+      · rw [ha, e]; exact .head _
+      · exact .tail _ (h3 a ha)
+
+/-- 意味: 文の並び `ts` と、その後に残る計算 `tail` の、読んだ文。 -/
+def Turn.reads (ts : List Turn) (tail : List Block) : List Command := (ts.flatMap fun t => t.parts ++ [t.main]).map (·.read) ++ tail.map (·.read)
+
+/-- **The list that `onCopies` writes is made of such statements**, whatever the moments are.
+
+題名: ほかの者も書くテーブルを変える文を、写しに替えた並びは、読んだ文のそれぞれの代わりに書いたものの並びである
+
+変数:
+* `ws` — ほかの者も書くテーブル
+* `all` — 文ごとの、走査で行が欠けていてもよいとするもの
+* `cs` — 読んだ文。`part`: 次の文の一部である計算のうち、すでに見たもの
+* `bs` — 時点の付いた、書いた文 -/
+theorem onCopies_turns {ws : List String} {all : List (List (List Fading))} : ∀ {cs part : List Command} {bs : List Block}, bs.map (·.read) = onCopies ws part cs →
+    (∀ c ∈ part, c.isBeside = true) → (∀ c ∈ part ++ cs, c.Plain ws) → (∀ b ∈ bs, Placings ws all b) →
+    ∃ ts tail as, Turns.Written ws ts as ∧ bs = as ++ tail ∧ (∀ b ∈ tail, b.Plain ws) ∧ Turn.reads ts tail = part ++ cs
+  | [], part, bs, h, _, hc, hb => by
+    rw [List.append_nil] at hc
+    refine ⟨[], bs, [], .nil, rfl, fun b hm => ?_, by rw [List.append_nil]; exact h⟩
+    have := hc b.read (by have := List.mem_map_of_mem (f := (·.read)) hm; rw [h] at this; exact this)
+    exact ⟨this.reads, this.writes, this.makes, this.drops, fun x hx => ((hb b hm).own x hx).1⟩
+  | c :: cs, part, bs, h, hp, hc, hb => by
+    have plain : ∀ {b : Block}, b.read ∈ part ++ c :: cs → (∀ x ∈ b.after, noCopy ws x.table.name = true) → b.Plain ws := fun hm h =>
+      let k := hc _ hm; ⟨k.reads, k.writes, k.makes, k.drops, h⟩
+    have mid : ∀ {x}, x ∈ part ++ [c] → x ∈ part ++ c :: cs := fun h => (List.mem_append.1 h).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_singleton.1 h ▸ .head _)
+    rw [onCopies] at h
+    split at h
+    · rename_i hbs
+      obtain ⟨ts, tail, as, h1, h2, h3, h4⟩ := onCopies_turns h (fun x hx => (List.mem_append.1 hx).elim (hp x) fun h => List.mem_singleton.1 h ▸ hbs)
+        (by rw [List.append_assoc]; exact hc) hb
+      exact ⟨ts, tail, as, h1, h2, h3, by rw [h4, List.append_assoc]; rfl⟩
+    · rename_i hbs
+      split at h
+      · rename_i u hu
+        obtain ⟨k, bs, rfl, hk, h⟩ := List.map_eq_cons_iff.1 h
+        obtain ⟨b1, b2, rfl, h1, h2⟩ := List.map_eq_append_iff.1 h
+        obtain ⟨a1, e1, e2, e3⟩ := Block.unrenamed h1
+        obtain ⟨parts, l, rfl, e4, e5⟩ := List.map_eq_append_iff.1 e1
+        obtain ⟨main, l, rfl, e6, e7⟩ := List.map_eq_cons_iff.1 e5
+        cases List.map_eq_nil_iff.1 e7
+        obtain ⟨ts, tail, as, i1, i2, i3, i4⟩ := onCopies_turns h2 nofun (fun x hx => hc x (List.mem_append_right _ (.tail _ hx))) fun b hm => hb b (.tail _ (List.mem_append_right _ hm))
+        have hk1 := hb k (.head _)
+        have old := fun {a} (ha : a ∈ parts ++ [main]) => hb _ (.tail _ (List.mem_append_left b2 (e3 a ha)))
+        obtain ⟨t1, t2⟩ := Option.filter_eq_some_iff.1 hu
+        have huw : u.name ∈ ws := List.contains_iff_mem.1 t2
+        have hmem : ∀ b ∈ parts ++ [main], b.read ∈ part ++ [c] := fun b hm => by rw [← e1]; exact List.mem_map_of_mem hm
+        have written : Turn.Written ws ⟨k.node, k.after, parts, main⟩ (k :: (parts ++ [main]).map (·.renamed (toCopy u.name))) :=
+          .copy (by unfold Turn.shared; rw [e6]; exact hu) ((hc c (List.mem_append_right _ (.head _))).target u t1) hk1.whole hk rfl
+            (fun f hf e => hk1.alike f hf (e ▸ huw) _ (old (List.mem_append_right _ (.head _))).listed) (fun x hx e => (hk1.own x hx).2 (e ▸ huw)) rfl fun b hm => (old hm).mirrors _ huw
+        refine ⟨⟨k.node, k.after, parts, main⟩ :: ts, tail, _, .cons written (fun b hm => plain (mid (hmem b hm)) fun x hx => ((old hm).own x hx).1) (fun b hm => ?_) (fun x hx => (hk1.own x hx).1) i1, ?_, i3, ?_⟩
+        · have h5 : b.read.isBeside = true := hp _ (by rw [← e4]; exact List.mem_map_of_mem hm)
+          exact ⟨h5, (old (List.mem_append_left _ hm)).beside ((Command.rename_beside _ _).trans h5)⟩
+        · rw [e2, i2]; simp
+        · unfold Turn.reads at i4 ⊢
+          rw [List.flatMap_cons, List.map_append, List.append_assoc, i4, e1]; simp
+      · rename_i hu
+        obtain ⟨parts, bs, rfl, h1, h⟩ := List.map_eq_append_iff.1 h
+        obtain ⟨main, b2, rfl, h3, h2⟩ := List.map_eq_cons_iff.1 h
+        obtain ⟨ts, tail, as, i1, i2, i3, i4⟩ := onCopies_turns h2 nofun (fun x hx => hc x (List.mem_append_right _ (.tail _ hx))) fun b hm => hb b (List.mem_append_right _ (.tail _ hm))
+        have old := fun {a} (ha : a ∈ parts ++ [main]) => hb a ((List.mem_append.1 ha).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_singleton.1 h ▸ .head _))
+        have hmem : ∀ b ∈ parts ++ [main], b.read ∈ part ++ [c] := fun b hm => by rw [← h1, ← h3, ← List.map_singleton, ← List.map_append]; exact List.mem_map_of_mem hm
+        refine ⟨⟨main.node, [], parts, main⟩ :: ts, tail, _, .cons (.plain (by unfold Turn.shared; rw [h3]; exact hu) rfl) (fun b hm => plain (mid (hmem b hm)) fun x hx => ((old hm).own x hx).1) (fun b hm => ?_) (fun _ h => (by cases h)) i1, ?_, i3, ?_⟩
+        · have h5 : b.read.isBeside = true := hp _ (by rw [← h1]; exact List.mem_map_of_mem hm)
+          exact ⟨h5, (old (List.mem_append_left _ hm)).beside h5⟩
+        · rw [i2]; simp
+        · unfold Turn.reads at i4 ⊢
+          rw [List.flatMap_cons, List.map_append, List.append_assoc, i4]; simp [h1, h3]
 
 end Flowtract.GoogleSql.Tree

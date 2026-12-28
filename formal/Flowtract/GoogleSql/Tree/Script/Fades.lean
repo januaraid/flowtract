@@ -428,9 +428,6 @@ structure Loss where
   table : Target
   fading : Fading
 
-/-- 意味: 消えることを書いた DELETE の文と、その使う関数の意味。 -/
-def Loss.written (D : Decls) (x : Loss) : Meaning × Command := (meaning D x.world x.node, x.table.loseRows x.fading)
-
 /-- 意味: テーブルの内容が `T` のとき、行が消えて、`rows` が残ること。どの行も、分割の列に日付か時刻の値を持ち（`Fading.Shown`）、消える行は、`x.world` の時点に始まる文から見て消えていてよいものだけで
 （`Fading.Gone`）、残る行は、テーブルの列の値のとおりに残る。1 行も消えないことも、すべて消えることもある。残る行の値は、もう一度書き込んでも変わらない（書き込んだ行はどれもそうである。`Core.Row.write_again`）。 -/
 def Loss.Leaves (D : Decls) (x : Loss) (T : Tables) (rows : List (List Value)) : Prop :=
@@ -438,12 +435,41 @@ def Loss.Leaves (D : Decls) (x : Loss) (T : Tables) (rows : List (List Value)) :
     Lost (x.fading.Gone x.table.cols x.world.env.now) ts ks ∧ Each (fun r v => r.vals x.table.ids = some v) ks rows ∧ ∀ r ∈ rows, Core.Row.write r x.table.types = some r
 
 theorem Loss.ev (hD : Aging.Free D) {x : Loss} {rows : List (List Value)} (h : x.Leaves D T rows) :
-    Command.Ev (x.written D).1 T (x.written D).2 (.ok [rows]) := by
+    Command.Ev (meaning D x.world x.node) T (x.table.loseRows x.fading) (.ok [rows]) := by
   obtain ⟨ts, ks, h1, h2, h3, h4, h5⟩ := h
   refine .dml (put_ok.2 ⟨rows, Target.lose_some hD h1 h2 h3 h4 (.refl _), ?_⟩)
   exact (mapM_back (g := id) (f := (Core.Row.write · x.table.types)) h5 : _) |> fun h => by rwa [List.map_id] at h
 
 /-! ## The whole script -/
+
+/-- **A script whose statements find contents of their own.** `Script.Ev`, with the tables of the outside given for every statement.
+
+意味: スクリプトの結果として許されるもの。文ごとに、その時点の、スクリプトの外のテーブルの内容と、使う関数の意味を持つ。エラーになった文は何も変えず、その前の文がしたことは残る。 -/
+inductive Script.EvAt (E : String → Option Bool) : State → List (Tables × Meaning × Command) → State × Option Err → Prop
+  | done {st} : Script.EvAt E st [] (st, none)
+  | next {st T M c st' cs res} : Step.Ev M E T st c (.ok st') → Script.EvAt E st' cs res → Script.EvAt E st ((T, M, c) :: cs) res
+  | stop {st T M c cs e} : Step.Ev M E T st c (.error e) → Script.EvAt E st ((T, M, c) :: cs) (st, some e)
+
+/-- 意味: 名前 `ms` に、文 `cs` を順に割り当て、その名前の、外の内容 `S` と関数の意味 `M` を付けたもの。 -/
+def withMoment (S : String → Tables) (M : String → Meaning) (ms : List String) (cs : List Command) : List (Tables × Meaning × Command) := (ms.zip cs).map fun x => (S x.1, M x.1, x.2)
+
+/-- 題名: 外の内容が文ごとに違わなければ、`Script.EvAt` は `Script.Ev` である -/
+theorem Script.evAt_const {E : String → Option Bool} {S : Meaning → Tables} {M : String → Meaning} : ∀ {ms : List String} {cs : List Command} {st : State} {res},
+    Script.EvAt E st (withMoment (fun n => S (M n)) M ms cs) res ↔ Script.Ev E S st (withMeaning M ms cs) res
+  | [], _, _, _ => by
+    simp only [withMoment, withMeaning, List.zip_nil_left, List.map_nil]
+    exact ⟨fun h => by cases h; exact .done, fun h => by cases h; exact .done⟩
+  | _ :: _, [], _, _ => by
+    simp only [withMoment, withMeaning, List.zip_nil_right, List.map_nil]
+    exact ⟨fun h => by cases h; exact .done, fun h => by cases h; exact .done⟩
+  | m :: ms, c :: cs, st, res => by
+    have ih := fun {st res} => Script.evAt_const (E := E) (S := S) (M := M) (ms := ms) (cs := cs) (st := st) (res := res)
+    simp only [withMoment, withMeaning, List.map_cons, List.zip_cons_cons] at ih ⊢
+    exact ⟨fun h => by cases h with | next h1 h2 => exact .next h1 (ih.1 h2) | stop h1 => exact .stop h1,
+      fun h => by cases h with | next h1 h2 => exact .next h1 (ih.2 h2) | stop h1 => exact .stop h1⟩
+
+/-- 意味: 消えることを書いた DELETE の文と、その見つける外の内容と、使う関数の意味。 -/
+def Loss.written (D : Decls) (S : String → Tables) (x : Loss) : Tables × Meaning × Command := (S x.node, meaning D x.world x.node, x.table.loseRows x.fading)
 
 /-- 意味: 読んだ文 1 つと、それに書き加えたもの。`world` と `node` は、文を行う時点と名前、`within` は、走査で行が欠けていてもよいとするテーブルを、書き加えた順に並べたもの、`after` は、その文の後で、次の文までに、行が消えること。 -/
 structure Block where
@@ -454,31 +480,31 @@ structure Block where
   after : List Loss
 
 /-- 意味: 書き加えた後の文の並び。 -/
-def Block.written (D : Decls) (b : Block) : List (Meaning × Command) := (meaning D b.world b.node, b.read.lossyAll b.within) :: b.after.map (·.written D)
+def Block.written (D : Decls) (S : String → Tables) (b : Block) : List (Tables × Meaning × Command) := (S b.node, meaning D b.world b.node, b.read.lossyAll b.within) :: b.after.map (·.written D S)
 
 /-- 意味: 行が消えることだけが、順に起きて、状態が `st` から `st'` になること。`S` は、その意味で読んだ、スクリプトの前のテーブルの内容。 -/
-inductive Losses (D : Decls) (S : Meaning → Tables) : State → List Loss → State → Prop
+inductive Losses (D : Decls) (S : String → Tables) : State → List Loss → State → Prop
   | nil {st : State} : Losses D S st [] st
-  | cons {st : State} {x xs rows st'} : x.Leaves D (st.tables (S (x.written D).1)) rows → Losses D S ((x.table.name, some rows) :: st) xs st' → Losses D S st (x :: xs) st'
+  | cons {st : State} {x xs rows st'} : x.Leaves D (st.tables (S x.node)) rows → Losses D S ((x.table.name, some rows) :: st) xs st' → Losses D S st (x :: xs) st'
 
 /-- 意味: 走査で行が欠けていてもよい、読んだ文 1 つの後の状態か、エラー。文を行わないとき（在るテーブルへの IF NOT EXISTS の CREATE など）と、DROP とは、`Step.Ev` のとおり。 -/
-inductive Step.Worn (D : Decls) (E : String → Option Bool) (S : Meaning → Tables) (st : State) (b : Block) : Except Err State → Prop
-  | run {rs} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) (.ok rs) →
+inductive Step.Worn (D : Decls) (E : String → Option Bool) (S : String → Tables) (st : State) (b : Block) : Except Err State → Prop
+  | run {rs} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.ok rs) →
       Step.Worn D E S st b (.ok (b.read.writes.zip (rs.map some) ++ st))
-  | fail {e} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S (meaning D b.world b.node))) (.error e) → Step.Worn D E S st b (.error e)
-  | idle {res} : ¬ b.read.runs E st → Step.Ev (meaning D b.world b.node) E (S (meaning D b.world b.node)) st b.read res → Step.Worn D E S st b res
+  | fail {e} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.error e) → Step.Worn D E S st b (.error e)
+  | idle {res} : ¬ b.read.runs E st → Step.Ev (meaning D b.world b.node) E (S b.node) st b.read res → Step.Worn D E S st b res
 
 /-- **A run of the statements as they were read, while rows go.** The state is what the tables hold; nothing written by Flowtract is in it.
 
 意味: 読んだ文を順に行い、文の中では、走査のそれぞれが、消えうる行のいくつかを欠いた内容を読み（`Command.Worn`）、文と文の間と最後の文の後では、消えうる行のいくつかがテーブルから消える（`Losses`）実行の、後の状態と、
 エラーで終わったときはそのエラー。 -/
-inductive Script.Worn (D : Decls) (E : String → Option Bool) (S : Meaning → Tables) : State → List Block → State × Option Err → Prop
+inductive Script.Worn (D : Decls) (E : String → Option Bool) (S : String → Tables) : State → List Block → State × Option Err → Prop
   | done {st} : Script.Worn D E S st [] (st, none)
   | next {st b bs st1 st2 res} : Step.Worn D E S st b (.ok st1) → Losses D S st1 b.after st2 → Script.Worn D E S st2 bs res → Script.Worn D E S st (b :: bs) res
   | stop {st b bs e} : Step.Worn D E S st b (.error e) → Script.Worn D E S st (b :: bs) (st, some e)
 
 section
-variable {E : String → Option Bool} {S : Meaning → Tables}
+variable {E : String → Option Bool} {S : String → Tables}
 
 theorem Command.lossyAll_ind {α : Type} {f : Command → α} (h : ∀ es c, f (c.lossy es) = f c) (c : Command) : f (c.lossyAll ess) = f c := by
   unfold Command.lossyAll
@@ -503,7 +529,7 @@ theorem Command.lossyAll_drop (n : String) (q : Bool) : (Command.drop n q).lossy
   | cons es ess ih => rw [List.foldl_cons]; exact ih
 
 theorem Step.worn_ev (hD : Aging.Free D) {st : State} {b : Block} {res} (h : Step.Worn D E S st b res) :
-    Step.Ev (meaning D b.world b.node) E (S (meaning D b.world b.node)) st (b.read.lossyAll b.within) res := by
+    Step.Ev (meaning D b.world b.node) E (S b.node) st (b.read.lossyAll b.within) res := by
   obtain ⟨bw, bn, read, within, after⟩ := b
   cases h with
   | run h1 h2 =>
@@ -519,8 +545,8 @@ theorem Step.worn_ev (hD : Aging.Free D) {st : State} {b : Block} {res} (h : Ste
     | drop h3 => simp only [Command.lossyAll_drop]; exact .drop h3
     | dropErr h3 => simp only [Command.lossyAll_drop]; exact .dropErr h3
 
-theorem Losses.ev (hD : Aging.Free D) {st st1 : State} {xs : List Loss} (h : Losses D S st xs st1) {l : List (Meaning × Command)} {res} (h1 : Script.Ev E S st1 l res) :
-    Script.Ev E S st (xs.map (·.written D) ++ l) res := by
+theorem Losses.ev (hD : Aging.Free D) {st st1 : State} {xs : List Loss} (h : Losses D S st xs st1) {l : List (Tables × Meaning × Command)} {res} (h1 : Script.EvAt E st1 l res) :
+    Script.EvAt E st (xs.map (·.written D S) ++ l) res := by
   induction h with
   | nil => exact h1
   | cons h2 _ ih => exact .next (.run trivial (Loss.ev hD h2)) (ih h1)
@@ -531,7 +557,7 @@ theorem Losses.ev (hD : Aging.Free D) {st st1 : State} {xs : List Loss} (h : Los
 
 `before` は、最初の文の前に消えるもの。条件の付いた文、ROLLBACK のために行を取っておく文、外部の契約で答えられる文も、`bs` に在ってよい。
 
-述べていないこと: 書き加えた並びにしか許されない結果が無いこと。書き加えることが、必要なところのすべてに在ること（`withLoss_blocks` と `Script.Tracked`）。
+述べていないこと: 書き加えた並びにしか許されない結果が無いこと。書き加えることが、必要なところのすべてに在ること（`withLoss_frames` と `placed_complete`）。
 
 変数:
 * `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
@@ -543,7 +569,7 @@ theorem Losses.ev (hD : Aging.Free D) {st st1 : State} {xs : List Loss} (h : Los
 * `res` — 後の状態と、エラーで終わったときはそのエラー -/
 theorem Script.worn_ev (hD : Aging.Free D) {st st1 : State} {before : List Loss} {bs : List Block} {res : State × Option Err}
     (h0 : Losses D S st before st1) (h : Script.Worn D E S st1 bs res) :
-    Script.Ev E S st (before.map (·.written D) ++ bs.flatMap (·.written D)) res := by
+    Script.EvAt E st (before.map (·.written D S) ++ bs.flatMap (·.written D S)) res := by
   refine h0.ev hD ?_
   clear h0
   induction h with
@@ -568,7 +594,7 @@ theorem Script.worn_ev (hD : Aging.Free D) {st st1 : State} {before : List Loss}
 * `res` — 後の状態と、エラーで終わったときはそのエラー -/
 theorem Script.Worn.carry {I : State → Prop} {st st1 : State} {before : List Loss} {bs : List Block} {res : State × Option Err}
     (hs : ∀ st b st', b ∈ bs → I st → Step.Worn D E S st b (.ok st') → I st')
-    (hl : ∀ (st : State) x rows, (x ∈ before ∨ ∃ b ∈ bs, x ∈ b.after) → I st → x.Leaves D (st.tables (S (x.written D).1)) rows → I ((x.table.name, some rows) :: st))
+    (hl : ∀ (st : State) x rows, (x ∈ before ∨ ∃ b ∈ bs, x ∈ b.after) → I st → x.Leaves D (st.tables (S x.node)) rows → I ((x.table.name, some rows) :: st))
     (h0 : Losses D S st before st1) (h : Script.Worn D E S st1 bs res) (hi : I st) : I res.1 := by
   have loses : ∀ {st st1 : State} {xs}, Losses D S st xs st1 → (∀ x ∈ xs, x ∈ before ∨ ∃ b ∈ bs, x ∈ b.after) → I st → I st1 := by
     intro st st1 xs h

@@ -137,25 +137,25 @@ theorem withLoss_again {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) 
 /-! ## The moments -/
 
 section
-variable {D : Decls} {W : String → World}
+variable {D : Decls} {W : String → World} {S : String → Tables}
 
 /-- 意味: 名前 `ms` に、時点 `W` の消えることを割り当てたもの。 -/
 def timedLosses (W : String → World) (ms : List String) (xs : List (Target × Fading)) : List Loss := (ms.zip xs).map fun p => ⟨W p.1, p.1, p.2.1, p.2.2⟩
 
 theorem timedLosses_written : ∀ {ms : List String} {xs : List (Target × Fading)}, ms.length = xs.length →
-    (timedLosses W ms xs).map (·.written D) = withMeaning (fun n => meaning D (W n) n) ms (xs.map fun x => x.1.loseRows x.2) ∧
+    (timedLosses W ms xs).map (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (xs.map fun x => x.1.loseRows x.2) ∧
       (timedLosses W ms xs).map (fun x => (x.table, x.fading)) = xs
   | [], [], _ => ⟨rfl, rfl⟩
   | m :: ms, x :: xs, h => by
     obtain ⟨h1, h2⟩ := timedLosses_written (ms := ms) (xs := xs) (Nat.succ.inj h)
-    simp only [timedLosses, withMeaning, List.zip_cons_cons, List.map_cons] at h1 h2 ⊢
+    simp only [timedLosses, withMoment, List.zip_cons_cons, List.map_cons] at h1 h2 ⊢
     exact ⟨by rw [h1]; rfl, by rw [h2]⟩
 
-theorem withMeaning_append {M : String → Meaning} {a b : List Command} : ∀ {ms : List String}, ms.length = (a ++ b).length →
-    withMeaning M ms (a ++ b) = withMeaning M (ms.take a.length) a ++ withMeaning M (ms.drop a.length) b := by
+theorem withMoment_append {M : String → Meaning} {a b : List Command} : ∀ {ms : List String}, ms.length = (a ++ b).length →
+    withMoment S M ms (a ++ b) = withMoment S M (ms.take a.length) a ++ withMoment S M (ms.drop a.length) b := by
   intro ms h
-  unfold withMeaning
-  rw [← List.zip_append (by simp at h ⊢; omega), ← List.map_append, List.take_append_drop]
+  unfold withMoment
+  rw [← List.map_append, ← List.zip_append (by simp at h ⊢; omega), List.take_append_drop]
 
 /-- **The moments of the written statements are moments of a run in which rows go.**
 
@@ -164,21 +164,22 @@ theorem withMeaning_append {M : String → Meaning} {a b : List Command} : ∀ {
 変数:
 * `D` — 解析木の宣言
 * `W` — 名前ごとの、実行の間に決まる値。時点を含む
+* `S` — 名前ごとの、スクリプトの外の内容
 * `fs` — 読んだ文と、書き加えるもの
 * `ms` — 書き加えた後の文のそれぞれの名前 -/
 theorem Frame.timed : ∀ {fs : List Frame} {ms : List String}, ms.length = (fs.flatMap Frame.written).length →
-    ∃ bs : List Block, bs.map Block.frame = fs ∧ bs.flatMap (·.written D) = withMeaning (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
-  | [], ms, _ => ⟨[], rfl, by unfold withMeaning; simp⟩
+    ∃ bs : List Block, bs.map Block.frame = fs ∧ bs.flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
+  | [], ms, _ => ⟨[], rfl, by unfold withMoment; simp⟩
   | f :: fs, ms, h => by
     rw [List.flatMap_cons] at h ⊢
     obtain ⟨bs, h1, h2⟩ := Frame.timed (fs := fs) (ms := ms.drop f.written.length) (by simp at h ⊢; omega)
-    rw [withMeaning_append h, ← h2]
+    rw [withMoment_append h, ← h2]
     have h3 : (ms.take f.written.length).length = f.written.length := by simp at h ⊢; omega
     cases h4 : ms.take f.written.length with
     | nil => rw [h4] at h3; cases h3
     | cons m ms1 =>
       rw [h4] at h3
-      have h5 := timedLosses_written (D := D) (W := W) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
+      have h5 := timedLosses_written (D := D) (W := W) (S := S) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
       refine ⟨⟨W m, m, f.read, f.within, timedLosses W ms1 f.after⟩ :: bs, by rw [List.map_cons, h1]; simp only [Block.frame, h5.2], ?_⟩
       rw [List.flatMap_cons, Block.written]
       simp only [h5.1]
@@ -473,7 +474,7 @@ theorem Command.leaves_tracks {c : Command} (hc : c.sound = true) (ha : c.assign
 end
 
 section
-variable {D : Decls} {E : String → Option Bool} {S : Meaning → Tables} {st st1 : State} {n : String} {e : Schema.Expiry}
+variable {D : Decls} {E : String → Option Bool} {S : String → Tables} {st st1 : State} {n : String} {e : Schema.Expiry}
 
 theorem Losses.tracks {xs : List Loss} (h : Losses D S st xs st1) : ∀ {now : Option Target}, Tracks E n now st →
     Tracks E n ((xs.map fun x => (x.table, x.fading)).foldl (goesOn n) now) st1 := by
