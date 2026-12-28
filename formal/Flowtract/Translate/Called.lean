@@ -87,14 +87,15 @@ theorem origin_holds {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.
       some (.fn (.builtin (.time .timestampIn))) := origin_op
   rw [show [some (GoogleSql.Core.Datum.str GoogleSql.Tree.originText), some (GoogleSql.Core.Datum.str z)].length = 2 from rfl, h3] at h1
   cases h1
+  have hf : (GoogleSql.Core.BuiltinFn.time .timestampIn).entry.fails [some (.str GoogleSql.Tree.originText), some (.str z)] = false := by
+    show ((!(GoogleSql.Core.isZone z && _)) && _) = false
+    rw [hz]
+    have hs := origin_sure
+    split at hs
+    · rename_i l hl; simp only [hl, hs, Bool.and_self, Bool.not_true, Bool.false_and]
+    · cases hs
   obtain ⟨v, hv⟩ := w.env.fns.value_succeeds (f := .time .timestampIn) (ts := [.string, .string]) (u := .timestamp) (vs := [some (.str GoogleSql.Tree.originText), some (.str z)])
-    (by decide +kernel) (by simp [GoogleSql.Core.Row.Typed, GoogleSql.Core.Value.HasType, GoogleSql.Core.Datum.HasType]) (.inr (by
-      have hs := origin_sure
-      show (!(GoogleSql.Core.isZone z && _)) = false
-      rw [hz]
-      split at hs
-      · rename_i l hl; simp only [hl, hs, Bool.and_self, Bool.not_true]
-      · cases hs))
+    (by decide +kernel) ⟨trivial, trivial, trivial⟩ (.inr hf)
   have h4 : GoogleSql.Tree.Op.value w.env (.fn (.builtin (.time .timestampIn))) [some (.str GoogleSql.Tree.originText), some (.str z)] = .ok v := hv
   rw [h4] at h2; cases h2
 
