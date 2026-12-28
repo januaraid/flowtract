@@ -193,7 +193,7 @@ def Turn.shared (ws : List String) (t : Turn) : Option Target := t.main.read.tar
 
 /-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容（`t.moment` の内容）を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、分割の列に日付か時刻の値を持つ（`Fading.Full`）。 -/
 def Turn.Finds (S : String → Tables) (ws : List String) (t : Turn) (st : State) : Prop :=
-  ∀ u, t.shared ws = some u → ∃ rows, HeldBy u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, S b.node u.name r ↔ S t.moment u.name r) ∧
+  ∀ u, t.shared ws = some u → ∃ rows, HeldBy u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, st.tables (S b.node) u.name r ↔ st.tables (S t.moment) u.name r) ∧
     ∀ f ∈ t.main.within.flatten, f.table = u.name → f.Full (rows.map store)
 
 /-- **A run of the statements as they were read, where others change the tables `ws` meanwhile and rows go by age.** What a statement does to such a
@@ -465,7 +465,7 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
     intro t u k st st0 st' h1 h2 h9 h3 h4 h5 h6 h7 h8 hu ha hl hf
     obtain ⟨rows, f0, f3, f2⟩ := hf u h1
     have f1 : ∀ b ∈ t.parts ++ [t.main], HeldBy u.types (st0.tables (S b.node) u.name) rows := fun b hb =>
-      ⟨fun r => .trans (by simp only [State.tables]; split; exact .rfl; exact .rfl; exact f3 b hb r) (f0.only r), f0.typed⟩
+      ⟨fun r => (f3 b hb r).trans (f0.only r), f0.typed⟩
     have huw : u.name ∈ ws := List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h1).2
     obtain ⟨st0', l1, l2, l3⟩ := hl.alike (ha.copy huw (some rows)) h8
     have hheld : HeldBy u.types (st'.tables (S k.node) u.name) rows := by

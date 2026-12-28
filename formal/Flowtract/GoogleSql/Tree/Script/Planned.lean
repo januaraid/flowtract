@@ -56,7 +56,7 @@ structure EnoughAt (A : Wear) (E : String → Option Bool) (k : Known) (b : Bloc
   assigns : ∀ n, A.age n ≠ .never → b.read.assigns n = false
   known : ∀ n p, b.read.creates = some (n, .keep, p) → A.minds n → n ∉ A.shared → (k.has n).or (if p then some false else none) ≠ none
   outer : ∀ n, A.out n ≠ none → n ∉ A.shared → b.read.touches n = true → E n ≠ some true
-  shared : ∀ n ∈ A.shared, b.read.touches n = true → (∃ u, b.read.target? = some u ∧ u.name = n) ∨ ∃ p, b.read.creates = some (n, .keep, p) ∧ E n = some true
+  shared : ∀ n ∈ A.shared, A.out n ≠ none → b.read.touches n = true → (∃ u, b.read.target? = some u ∧ u.name = n) ∨ ∃ p, b.read.creates = some (n, .keep, p) ∧ E n = some true
 
 /-- 意味: 読んだ文のどれについても、書き加えるものが、足りていて、余計でないこと。 -/
 def Enough (A : Wear) (E : String → Option Bool) : Known → List Block → Prop
@@ -74,7 +74,7 @@ structure Knows (A : Wear) (E : String → Option Bool) (k : Known) (C : Shapes)
   start : ∀ n, A.age n ≠ .never → E n = some true → st.lookup n = none → k.table n ≠ none
   has : ∀ n, A.minds n → n ∉ A.shared → ((st.lookup n).map (·.isSome)).or (E n) = k.has n
   used : ∀ n, A.out n ≠ none → (k.used n = false ↔ st.lookup n = none)
-  shared : ∀ n ∈ A.shared, st.lookup n = none
+  shared : ∀ n ∈ A.shared, A.out n ≠ none → st.lookup n = none
 
 section
 variable {A : Wear} {E : String → Option Bool} {k : Known} {C : Shapes} {st : State} {b : Block}
@@ -377,13 +377,13 @@ theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .nev
       | some v => cases v with | true => rfl | false => exact absurd h2 hf
     have aged : ∀ {n}, A.age n ≠ .never → n ∉ A.shared := fun ha h => ha (hs _ h)
     -- the shared tables are only skipped
-    have shared : ∀ n ∈ A.shared, s.lookup n = st.lookup n := by
-      intro n hn
+    have shared : ∀ n ∈ A.shared, A.out n ≠ none → s.lookup n = st.lookup n := by
+      intro n hn ho
       have skip : b.read.touches n = true → ∃ p, b.read.creates = some (n, .keep, p) ∧ E n = some true := fun ht =>
-        (hb.shared n hn ht).resolve_left fun ⟨u, hu, e⟩ => by
+        (hb.shared n hn ho ht).resolve_left fun ⟨u, hu, e⟩ => by
           have : A.shares b.read = true := by unfold Wear.shares; rw [hu, Option.filter_some, ite_eq_left (by simpa [e] using hn)]; rfl
           rw [hsh] at this; cases this
-      have hl := h.shared n hn
+      have hl := h.shared n hn ho
       cases ch n with
       | wrote a1 a2 a3 a4 =>
         obtain ⟨p, c1, c2⟩ := skip (by simp [Command.touches, a1])
@@ -416,7 +416,7 @@ theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .nev
       refine ⟨t, h2, ?_⟩
       rw [(hC.resolve_right fun e => e.1 hr).2]
       simp only [Shapes.after, h3, ite_true]
-    refine ⟨fun n ha => ?_, calls, fun n rows t ha hl ht => ?_, fun n t hl ht => ?_, fun n ha hE hl => ?_, fun n hm hn => ?_, fun n ho => ?_, fun n hn => (shared n hn).trans (h.shared n hn)⟩
+    refine ⟨fun n ha => ?_, calls, fun n rows t ha hl ht => ?_, fun n t hl ht => ?_, fun n ha hE hl => ?_, fun n hm hn => ?_, fun n ho => ?_, fun n hn ho => (shared n hn ho).trans (h.shared n hn ho)⟩
     · have h2' : (b.read.lossyAll b.within).assigns n = false := by
         rw [Command.lossyAll_assigns]; exact hb.assigns n ha
       have := Command.leaves_tracks hb.sound h2' (fun p hp => by
@@ -483,7 +483,7 @@ theorem Knows.after (hD : Aging.Free D) (hs : ∀ n ∈ A.shared, A.age n = .nev
           | some v => rw [h4] at h2; exact h2
     · by_cases hn : n ∈ A.shared
       · have : (k.after A.shared b.read).used n = k.used n := by simp [Known.after, hn]
-        rw [this, shared n hn]; exact h.used n ho
+        rw [this, shared n hn ho]; exact h.used n ho
       cases ch n with
       | wrote a1 a2 a3 a4 => simp [Known.after, hn, Command.touches, a1, a4]
       | left a1 a2 a3 => rw [(k.left a1 a2).2.1, a3]; exact h.used n ho
@@ -635,7 +635,7 @@ theorem Knows.lost (h : Knows A E k C st) (hl : ∀ n, st'.lookup n = st.lookup 
     · rw [h]
     · rw [h1, h2]; rfl
   refine ⟨fun n ha => ?_, h.calls, fun n rows t ha h1 h2 => ?_, fun n t h1 => h.still n t (none_ h1), fun n ha hE h1 => h.start n ha hE (none_ h1), fun n hm hn => by rw [some_]; exact h.has n hm hn,
-    fun n ho => (h.used n ho).trans ⟨fun e => ?_, none_⟩, fun n hn => ?_⟩
+    fun n ho => (h.used n ho).trans ⟨fun e => ?_, none_⟩, fun n hn ho => ?_⟩
   · have ht := h.tracks n ha
     rcases hl n with e | ⟨r, r', e1, e2, e3⟩
     · exact ⟨fun rows hr => ht.made rows (e ▸ hr), fun hr => ht.gone (e ▸ hr), fun t h p => by have := ht.there t h p; simp only [State.has, e] at this ⊢; exact this⟩
@@ -650,16 +650,16 @@ theorem Knows.lost (h : Knows A E k C st) (hl : ∀ n, st'.lookup n = st.lookup 
     · exact h1.trans e
     · rw [e] at h1; cases h1
   · rcases hl n with h1 | ⟨_, _, h1, _⟩
-    · exact h1.trans (h.shared n hn)
-    · rw [h.shared n hn] at h1; cases h1
+    · exact h1.trans (h.shared n hn ho)
+    · rw [h.shared n hn ho] at h1; cases h1
 
 theorem Knows.same (h : Knows A E k C st) (hs : SameState st st') : Knows A E k C st' := h.lost fun n => .inl (hs n)
 
 /-- 意味: 書き加えた並びの時点が、名前ごとの時点 `W` のとおりであること。 -/
 def Block.On (W : String → World) (b : Block) : Prop := b.world = W b.node ∧ ∀ l ∈ b.after, l.world = W l.node
 
-/-- 意味: 文 `b` を、読んだとおりの文としたもの。後にテーブルの行が消える時点は、そのテーブルについて最初に書いた DELETE の時点である。`also` は、同じ SQL の文のほかの計算の名前。 -/
-def Block.timed (also : List String) (b : Block) : Timed := ⟨b.read, b.node, fun n => (b.after.find? (·.table.name = n)).map (·.node), also⟩
+/-- 意味: 文 `b` を、読んだとおりの文としたもの。後にテーブルの行が消える時点は、そのテーブルについて最初に書いた DELETE の時点である。`changes` と `also` は、`Timed` のもの。 -/
+def Block.timed (changes : Option Target) (also : List String) (b : Block) : Timed := ⟨b.read, b.node, fun n => (b.after.find? (·.table.name = n)).map (·.node), changes, also⟩
 
 /-- 意味: `Wear` の、テーブルごとの消えうる行と、ほかの者も書くテーブルが、矛盾なく書かれ、中身を求めないテーブルの内容（`A.given`）が、期限の規則に使える形をしていること。 -/
 structure Wear.Fair (A : Wear) (S : String → Tables) : Prop where
@@ -668,8 +668,8 @@ structure Wear.Fair (A : Wear) (S : String → Tables) : Prop where
   given : ∀ m n f t, A.given n → A.out n = some f → S m n (.ok t) → f.Full t
 
 /-- One statement, wherever rows go, is one of the plan. -/
-theorem Knows.step (hD : Aging.Free D) (hA : A.Fair S) (h : Knows A E k C st) (hb : EnoughAt A E k b) (hW : b.On W) (ho : b.read.only (noCopy A.shared) = true) {also} (hd : A.Dated C st (S b.node)) {res}
-    (h1 : Step.Free D W E S A st C (b.timed also) res) :
+theorem Knows.step (hD : Aging.Free D) (hA : A.Fair S) (h : Knows A E k C st) (hb : EnoughAt A E k b) (hW : b.On W) (ho : b.read.only (noCopy A.shared) = true) {to also} (hd : A.Dated C st (S b.node)) {res}
+    (h1 : Step.Free D W E S A st C (b.timed to also) res) :
     match res with
     | .ok (st1, C1) => ∃ s, Step.Worn D E S st b (.ok s) ∧ st1 = (if A.shares b.read then st else s) ∧ Knows A E (k.after A.shared b.read) C1 st1 ∧ (b.read.isBeside = true → st1 = st ∧ C1 = C)
     | .error e => Step.Worn D E S st b (.error e) := by
@@ -728,8 +728,8 @@ theorem Knows.meets (h : Knows A E k C st) {T : Tables} (hd : A.Dated C st T) {l
       exact ⟨rows, rfl, ⟨h3, ⟨_, h2⟩, h5, hd _ _ _ (fun e => by rw [hl] at e; cases e) h6 (by simp only [State.tables, hl])⟩, h6⟩
 
 /-- The gap after a statement, wherever rows go, is one of the plan. -/
-theorem Knows.gap {k' : Known} (h : Knows A E k' C st) (hb : EnoughAt A E k b) (hk : ∀ n, k'.table n = b.read.leaves n (k.table n)) (hW : b.On W) {T : Tables} (hd : A.Dated C st T) {also}
-    (h1 : A.Gap W C (b.timed also) st st') : ∃ s, Losses D S st b.after s ∧ SameState st' s ∧ Knows A E k' C s := by
+theorem Knows.gap {k' : Known} (h : Knows A E k' C st) (hb : EnoughAt A E k b) (hk : ∀ n, k'.table n = b.read.leaves n (k.table n)) (hW : b.On W) {T : Tables} (hd : A.Dated C st T) {to also}
+    (h1 : A.Gap W C (b.timed to also) st st') : ∃ s, Losses D S st b.after s ∧ SameState st' s ∧ Knows A E k' C s := by
   unfold Wear.Gap at h1
   split at h1
   · rename_i hs
@@ -779,13 +779,13 @@ theorem Knows.gap {k' : Known} (h : Knows A E k' C st) (hb : EnoughAt A E k b) (
 * `bs` — 読んだ文と、書き加えたもの
 * `k`、`C`、`st` — 最初の文の前に分かっていることと、テーブルの列と、状態 -/
 theorem Script.free_worn (hD : Aging.Free D) (hA : A.Fair S) : ∀ {bs : List Block} {k : Known} {C : Shapes} {st : State} {res}, Knows A E k C st → Enough A E k bs →
-    (∀ b ∈ bs, b.On W ∧ b.read.only (noCopy A.shared) = true ∧ A.shares b.read = false) → Script.Free D W E S A st C (bs.map (·.timed [])) res →
+    (∀ b ∈ bs, b.On W ∧ b.read.only (noCopy A.shared) = true ∧ A.shares b.read = false) → Script.Free D W E S A st C (bs.map (·.timed none [])) res →
     ∃ s, Script.Worn D E S st bs (s, res.2) ∧ SameState res.1 s
   | [], _, _, st, _, _, _, _, h => by cases h; exact ⟨st, .done, fun _ => rfl⟩
   | b :: bs, k, C, st, res, h, ⟨hb, he⟩, hp, h1 => by
     obtain ⟨hW, ho, hs⟩ := hp b (.head _)
     cases h1 with
-    | next d1 h2 d2 h3 h4 =>
+    | next d1 _ h2 d2 h3 h4 =>
       obtain ⟨s, a1, a2, a3, -⟩ := h.step hD hA hb hW ho d1 h2
       rw [hs] at a2
       cases a2
@@ -793,7 +793,7 @@ theorem Script.free_worn (hD : Aging.Free D) (hA : A.Fair S) : ∀ {bs : List Bl
       obtain ⟨r, c1, c2⟩ := b2.run h4
       obtain ⟨r2, e1, e2⟩ := Script.free_worn hD hA b3 he (fun b h => hp b (.tail _ h)) c1
       exact ⟨r2, .next a1 b1 e1, fun n => (e2 n).trans (c2 n)⟩
-    | stop d1 h2 => exact ⟨st, .stop (h.step hD hA hb hW ho d1 h2), fun _ => rfl⟩
+    | stop d1 _ h2 => exact ⟨st, .stop (h.step hD hA hb hW ho d1 h2), fun _ => rfl⟩
 end
 
 end Flowtract.GoogleSql.Tree

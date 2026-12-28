@@ -77,11 +77,13 @@ def Command.Free (M : Meaning) (now : Int) (L : String → Option Fading) (T : T
 /-- 意味: 読んだ文 1 つと、それを行う時点の名前。
 * `node` — 文の名前。時点と、その時点の、スクリプトの外のテーブルの内容を決める
 * `gap` — 文の後にテーブルの行が消えるなら、その時点の名前。「なし」なら、いつ消えてもよい
-* `also` — 同じ SQL の文の一部である計算の名前。ほかの者も書くテーブルの、同じ内容を見つける -/
+* `changes` — この計算が属する SQL の文が行を変えるなら、その対象
+* `also` — その SQL の文のすべての計算の名前。ほかの者も書くテーブルの、同じ内容を見つける -/
 structure Timed where
   read : Command
   node : String
   gap : String → Option String
+  changes : Option Target
   also : List String
 
 section
@@ -99,9 +101,9 @@ inductive Step.Free (st : State) (C : Shapes) (x : Timed) : Except Err (State ×
 def Wear.Dated (C : Shapes) (st : State) (T : Tables) : Prop :=
   ∀ n f t, (st.lookup n = none → ¬ A.given n) → A.now C st n = some f → st.tables T n (.ok t) → f.Full t
 
-/-- 意味: 文が、ほかの者も書くテーブルの行を変えるなら、その文のどの計算も、対象の、1 つの同じ内容を見つけること。行は、対象の列の型の値を持つ。 -/
-def Wear.Meets (x : Timed) : Prop :=
-  ∀ u, x.read.target? = some u → u.name ∈ A.shared → ∃ rows, HeldBy u.types (S x.node u.name) rows ∧ ∀ k ∈ x.also, ∀ r, S k u.name r ↔ S x.node u.name r
+/-- 意味: SQL の文が、ほかの者も書くテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容を見つけること。行は、対象の列の型の値を持つ。 -/
+def Wear.Meets (st : State) (x : Timed) : Prop :=
+  ∀ u, x.changes = some u → u.name ∈ A.shared → ∃ rows, HeldBy u.types (st.tables (S x.node) u.name) rows ∧ ∀ k ∈ x.also, ∀ r, st.tables (S k) u.name r ↔ st.tables (S x.node) u.name r
 
 /-- 意味: 文の後に、消えうる行のいくつかが、在るテーブルのどれからも消えてよいこと。次の文の一部である計算（`Command.isBeside`）の後では、何も変わらない。1 つの文だからである。
 まだスクリプトが作っていないテーブルの行が消えることは、文ごとの外の内容 `S` と、走査のそれぞれが欠く行に含まれる。 -/
@@ -113,12 +115,13 @@ def Wear.Gap (C : Shapes) (x : Timed) (st st' : State) : Prop :=
 /-- **A run of the statements as they were read, in which rows go wherever they can and others write.** Nothing in it says where Flowtract expects rows to go.
 
 意味: 読んだ文を順に行い、走査のそれぞれが、消えうる行のいくつかを欠いた自分だけの内容を読み、文の後のどれでも、在るテーブルのどれからも、消えうる行のいくつかが消え、
-ほかの者も書くテーブルは、文ごとに、そのときに外に在る内容を持つ実行の、後の状態と、エラーで終わったときはそのエラー。その内容 `S` に求めることは、`Wear.Meets` が別に述べる。 -/
+ほかの者も書くテーブルは、文ごとに、そのときに外に在る内容を持つ実行の、後の状態と、エラーで終わったときはそのエラー。
+ほかの者も書くテーブルを、スクリプトが自分で作り直したときだけは、作ったままの内容が状態に残る。後の文がそれを読むことは、変換が断る（`Translate.besideText?`）。 -/
 inductive Script.Free : State → Shapes → List Timed → State × Option Err → Prop
   | done {st C} : Script.Free st C [] (st, none)
-  | next {st C x xs st1 C1 st2 res} : A.Dated C st (S x.node) → Step.Free D W E S A st C x (.ok (st1, C1)) → A.Dated C1 st1 (S x.node) → A.Gap W C1 x st1 st2 →
+  | next {st C x xs st1 C1 st2 res} : A.Dated C st (S x.node) → A.Meets S st x → Step.Free D W E S A st C x (.ok (st1, C1)) → A.Dated C1 st1 (S x.node) → A.Gap W C1 x st1 st2 →
       Script.Free st2 C1 xs res → Script.Free st C (x :: xs) res
-  | stop {st C x xs e} : A.Dated C st (S x.node) → Step.Free D W E S A st C x (.error e) → Script.Free st C (x :: xs) (st, some e)
+  | stop {st C x xs e} : A.Dated C st (S x.node) → A.Meets S st x → Step.Free D W E S A st C x (.error e) → Script.Free st C (x :: xs) (st, some e)
 end
 
 /-! ## Two states with the same tables -/
@@ -176,12 +179,17 @@ theorem SameState.dated (h : SameState st st') {T : Tables} (h1 : A.Dated C st T
   rw [h.now] at b; rw [h.tables] at c; rw [h n] at a
   exact h1 n f t a b c
 
+theorem SameState.meets (h : SameState st st') {x : Timed} (h1 : A.Meets S st x) : A.Meets S st' x := by
+  intro u a b
+  obtain ⟨rows, c, d⟩ := h1 u a b
+  exact ⟨rows, by rw [h.tables]; exact c, by simp only [h.tables]; exact d⟩
+
 /-- What a run can do depends on the tables only. -/
 theorem SameState.run {xs : List Timed} {res} (h1 : Script.Free D W E S A st C xs res) : ∀ {st' : State}, SameState st st' →
     ∃ st1', Script.Free D W E S A st' C xs (st1', res.2) ∧ SameState res.1 st1' := by
   induction h1 with
   | done => intro st' h; exact ⟨st', .done, h⟩
-  | @next st C x xs st1 C1 st2 res a c d e _ ih =>
+  | @next st C x xs st1 C1 st2 res a b c d e _ ih =>
     intro st' h
     obtain ⟨s1, c1, c2⟩ := h.free c
     unfold Wear.Gap at e
@@ -189,16 +197,16 @@ theorem SameState.run {xs : List Timed} {res} (h1 : Script.Free D W E S A st C x
     · rename_i hb
       subst e
       obtain ⟨s2, i1, i2⟩ := ih c2
-      exact ⟨s2, .next (h.dated a) c1 (c2.dated d) (by unfold Wear.Gap; rw [ite_eq_left hb]) i1, i2⟩
+      exact ⟨s2, .next (h.dated a) (h.meets b) c1 (c2.dated d) (by unfold Wear.Gap; rw [ite_eq_left hb]) i1, i2⟩
     · rename_i hb
       obtain ⟨s2, i1, i2⟩ := ih (st' := st2) fun _ => rfl
-      refine ⟨s2, .next (h.dated a) c1 (c2.dated d) ?_ i1, i2⟩
+      refine ⟨s2, .next (h.dated a) (h.meets b) c1 (c2.dated d) ?_ i1, i2⟩
       unfold Wear.Gap
       rw [ite_eq_right hb]
       intro n
       rw [c2 n, c2.now]
       exact e n
-  | stop a c => intro st' h; exact ⟨st', .stop (h.dated a) (h.free c), h⟩
+  | stop a b c => intro st' h; exact ⟨st', .stop (h.dated a) (h.meets b) (h.free c), h⟩
 end
 
 end Flowtract.GoogleSql.Tree
