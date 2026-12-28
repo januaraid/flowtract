@@ -235,10 +235,13 @@ def everDeclared : Control.Prog Part → List String
 /-- 意味: 1 つのブロックの文の並びの後に、そこで宣言した変数の終わりを加えたもの。 -/
 def blockEnd (p : Control.Prog Part) : Control.Prog Part := p.append (onePart (.close (declaredBy p)) (0, 0))
 
+/-- 意味: 外に書き出す文。条件の下でも、トランザクションの中でも、扱わない。元に戻せないからで、その点では、テーブルを作る文と同じに断る。 -/
+def exportStatements : List String := ["ast_export_data_statement_node", "ast_export_model_statement_node"]
+
 /-- The kinds of statements that are given to the analyzer. -/
 def plainStatements : List String :=
   ["ast_query_statement_node", "ast_ddl_statement_node", "ast_assert_statement_node", "ast_delete_statement_node", "ast_insert_statement_node",
-    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"]
+    "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"] ++ exportStatements
 
 /-- 意味: `plainStatements` のうち、行だけを変える文と、何も変えない問い合わせ。条件が付いていれば、文ごと行わないことにできる（`Command.gated`）。 -/
 def changingStatements : List String :=
@@ -803,7 +806,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         match w.procedures.find? (·.start == p.1) with
         | some q => .ok (onePart (.defined q.name) p w.away)
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
-      else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
+      else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node" || exportStatements.contains a) else .other a) p w.away)
 
 /-- 意味: 文の並びの 1 つが、`DECLARE` であること。 -/
 def isDeclare : Val → Bool
@@ -964,7 +967,7 @@ def Cut.allowed (c : Cut) : V Unit :=
   let needsChoice (what : String) : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") statementsBehind)
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
-  | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
+  | .plain (.statement true), some _ => needsChoice "CREATE, DROP, ALTER or EXPORT"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
@@ -1003,7 +1006,7 @@ structure Held where
   width : Nat
   deriving DecidableEq, Repr
 
-/-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
+/-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルなどを作るか消すか、外に書き出す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
 モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）、`gives` は、その処理が書くテーブルで、代わりの CREATE が後に続く。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
@@ -2083,7 +2086,7 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
   match c.duty with
   | .plain (.statement ddl) =>
     let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
-    if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
+    if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays, or EXPORT")
     else match ts.head? with
       | none => some "a statement whose text cannot be read"
       | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
