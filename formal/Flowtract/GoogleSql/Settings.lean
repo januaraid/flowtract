@@ -92,9 +92,9 @@ def looseText (t : String) (k : TableKey) : String :=
   "this node reads the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
     ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read" ++
     (if parent.isEmpty then ": the last node that writes " ++ t ++ " before does not check the key at its end, or another entry of the project writes this table too"
-      else ". One of these holds: the last node that writes " ++ t ++ " before does not check the key at its end; it writes " ++ parent ++ " too, whose rows expire; " ++ parent ++ " is written after it; no node has written " ++ t ++ " yet; another entry of the project writes this table too. A check before the reading is made only in a table or an operation that reads both tables by their names and writes neither") ++
+      else ". One of these holds: the last node that writes " ++ t ++ " before does not check the key at its end; it writes " ++ parent ++ " too, whose rows expire; " ++ parent ++ " is written after it; no node has written " ++ t ++ " yet; another entry of the project writes this table too.") ++
     ". To go on, drop the declared key (BigQuery does not enforce it)" ++ (if parent.isEmpty then "" else ", or the expiration of " ++ parent) ++ ", or write " ++ (if parent.isEmpty then t else "the two tables") ++
-    " in a node of " ++ (if parent.isEmpty then "its" else "their") ++ " own before this one. This is a limit of Flowtract for now"
+    " in " ++ (if parent.isEmpty then "a node of its own" else "nodes of their own, one for each,") ++ " before this one. This is a limit of Flowtract for now"
 
 /-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
 key was declared again. The documentation says only that a foreign key refers to a primary key.
