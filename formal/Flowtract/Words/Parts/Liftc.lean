@@ -10,6 +10,7 @@ import Flowtract.Verify.End
 import Flowtract.Verify.ProgramFacts
 import Flowtract.Verify.ContractRuns
 import Flowtract.Translate.Claimed
+import Flowtract.Translate.ContractsWritten
 
 /-!
 # Flowtract.Words.Parts.Liftc — words for the programs an operation starts, the end of a run and the notes
@@ -46,5 +47,6 @@ reading_phrase lcPassedAsWritten (sp : GoogleSql.Tree.Spellings) (m : Proto.Msg)
 reading_names Flowtract.Verify.postGoal_partial : "P" => "パイプライン", "all" => "契約の全体", "rd" => "要件の文", "as" => "前提の一覧"
 reading_names Flowtract.Verify.headline_names : "cs" => "契約の名前の一覧", "c" => "契約の名前", "pre" => "前の部分", "post" => "後の部分"
 reading_names Flowtract.Verify.contracts_sentence : "i" => "検証の入力", "g" => "出どころ", "r" => "報告", "c" => "契約の名前", "x" => "契約の項目", "l" => "報告の行", "pre" => "前の部分", "post" => "後の部分"
+reading_names Flowtract.Translate.contracts_text_injective : "cs" => "契約の宣言の一覧", "ds" => "比べる契約の宣言の一覧"
 
 end Flowtract.Words

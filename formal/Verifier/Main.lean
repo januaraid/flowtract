@@ -1409,7 +1409,7 @@ def main (args : List String) : IO UInt32 := do
       let j ← Translator.parseStrict "the input" input
       Reader.onlyKeys "the document" ["options", "kind", "message", "cause", "path"] j
       let options ← (← Reader.arrField j "options").mapM Reader.optionIn
-      Verifier.shellEnd (Verifier.Shape.of operation options) (← Reader.strField j "kind")
+      Verifier.shellEnd (Flowtract.Verify.Shape.of operation options) (← Reader.strField j "kind")
         (← Reader.strField j "message") (← Reader.strField j "cause")
         (← Reader.strField j "path")
     match parsed with

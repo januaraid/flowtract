@@ -69,6 +69,8 @@ import Flowtract.Verify.StatusWhole
 import Flowtract.Catalog.Named
 import Flowtract.Verify.ContractRuns
 import Flowtract.Translate.Claimed
+import Flowtract.Translate.ContractsWritten
+import Flowtract.GoogleSql.Tree.Script.Borrowed
 import Flowtract.SelfDescription.Notes
 import Flowtract.Translate.Refusal
 import Flowtract.Adapter.DbtVersion
@@ -1113,9 +1115,9 @@ def requirements : List Entry := [
             situation := "元のテーブルは、同じプロジェクトの別のノードが作る"
             wants := "プロジェクトから分かることを、実際の環境で確かめさせられずに済む" }
           technical := "スクリプトの読み取りは、元が見えないとき、引き継ぐものが無いとして読み、元の名前を残す（Scope.inherited、Done.assumed）。すべてのノードを読んだ後に、作るノードの設定と、そのスクリプトが残したテーブル（Done.leaves）とを調べ、引き継ぐものがあれば断る（takenFault?）。ALTER が変える列と、分割を求める設定も残す（altered_taken、created_needs、optioned_needs）。作るノードがそれを別のテーブルから引き継いでいれば、そのテーブルにも同じことを求め、文か設定に書かれたところまでたどって比べる（needsOf、needs_sound）。渡された変換は、この検査を通っており、パイプラインの外の元についての前提は、すべて載っている（step_taken、step_needs）。外の元の、行を読まないものの列も、前提に挙がる（taken_columns）。外の入力テーブルの宣言に NOT NULL、長さ、桁数、分割の期限があれば、先に断る（checkScopes）。文に書かれた元は、文を読んだ後に、調べるテーブルに入り（item_source）、スクリプトの最後まで残るので、渡された変換のどの文の元も、そのような宣言を持たない（step_copied）。"
-          limits := "文に書かれた元が調べられることは、宣言については step_copied が述べる。スクリプトから見えない元の名前を、ノードどうしの検査のために残すこと（Scope.assumed）は、読み取りの定義のとおりであり、定理では述べない。残した名前がすべて調べられることは、step_taken と step_needs が述べる。たどった先が外のテーブルで、ALTER が列を変えるとき、その列が使われていないことは、その ALTER の前提が言う。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
+          limits := "文に書かれた元が調べられることは、宣言については step_copied が述べる。スクリプトから見えない元の名前は、ノードどうしの検査のために残す（item_borrows）。残した名前がすべて調べられることは、step_taken と step_needs が述べる。たどった先が外のテーブルで、ALTER が列を変えるとき、その列が使われていないことは、その ALTER の前提が言う。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
           trust := "引き継がれるものの一覧が、公式文書のとおりであること。" },
-        statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_needs, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.Translate.taken_sound, ``Flowtract.Translate.taken_columns, ``Flowtract.Translate.taken_filter, ``Flowtract.Translate.needs_sound,
+        statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_needs, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.GoogleSql.Tree.item_borrows, ``Flowtract.Translate.taken_sound, ``Flowtract.Translate.taken_columns, ``Flowtract.Translate.taken_filter, ``Flowtract.Translate.needs_sound,
           ``Flowtract.GoogleSql.Tree.altered_taken, ``Flowtract.GoogleSql.Tree.created_needs, ``Flowtract.GoogleSql.Tree.optioned_needs] },
       { title := "GRANT と ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
         description := {
@@ -5621,9 +5623,9 @@ def requirements : List Entry := [
             situation := "以前の検証結果が、リポジトリに保存されている"
             wants := "前の契約についての結果が、新しい契約のもとでも成り立つと読まれるのを防ぐ" }
           technical := "一致するのは、契約を含むどの種類の識別も、両方にあって等しいとき、ちょうどそのときである。"
-          limits := "識別値は、契約の宣言を JSON に書いた文字列の SHA-256 である。違う宣言が違う文字列になることは、例についてだけ確かめてあり、一般には証明していない。許す値などの条項の違いは、宣言の定数を読むプログラムが、条項の識別値として書く。"
+          limits := "識別値は、契約の宣言を JSON に書いた文字列の SHA-256 である。宣言のデータが違えば、その文字列も違う（contracts_text_injective）。許す値などの条項は、宣言の定数を読むプログラムが、条項の識別値として書き、違う条項が違う識別値になることは、命題の外にある。"
           trust := "内容の違う 2 つの契約の要約値（SHA-256）が、等しくならないこと。" },
-        statements := [``Flowtract.Verify.Saved.corresponds_iff] },
+        statements := [``Flowtract.Translate.contracts_text_injective, ``Flowtract.Verify.Saved.corresponds_iff] },
       { title := "実行環境について Flowtract が自分から加える前提は、使っている操作に必要な、容量と実行の時点についての、決まった種類のものだけである",
         description := {
           summary := "行数を数えた結果や行の番号や配列の長さが INT64 に収まることと、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
