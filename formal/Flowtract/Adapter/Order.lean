@@ -192,7 +192,7 @@ def namedIn (known : String → Bool) (s : String) : List String :=
 
 意味: ノードの SQL に名前があり、依存先に宣言されていないテーブルのうち、それを作るノードが必ず先に終わっているものと、宣言されたソース。ソースのうち、ノードの文が書くかもしれないものは除く。 -/
 def RawNode.impliedBy (o : Order) (n : RawNode) : List String :=
-  let known (t : String) := t != n.name && (o.names.contains t || o.sources.contains t) && !n.declaredDeps.contains t && !n.helpers.contains t
+  let known (t : String) := t.toList.contains '.' && t != n.name && !n.declaredDeps.contains t && !n.helpers.contains t && (o.names.contains t || o.sources.contains t)
   let found := (n.callers.flatMap (namedIn known)).eraseDups
   if found.isEmpty then [] else
   let mine := o.before n.name
@@ -237,7 +237,7 @@ theorem implied_sound {sources : List String} {nodes : List RawNode} {n : RawNod
       rcases h2 with h2 | h2
       · exact .inl (Order.before_sound h2)
       · refine .inr ?_
-        have := hk.1.1.2.resolve_left (by rw [h2.1]; decide)
+        have := hk.2.resolve_left (by rw [h2.1]; decide)
         simpa [Order.of] using this
     · cases h5
 
