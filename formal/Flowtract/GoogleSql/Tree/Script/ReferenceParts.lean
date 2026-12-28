@@ -116,9 +116,28 @@ theorem value_args {as : List Expr} (h : Exprs.Meets ask as) : Exprs.Meets ask (
 
 /-! ### Two meanings that differ on some functions -/
 
-/-- 意味: 値の並びが、書かれた引数の並びに合うこと。種類が順に同じで、表の行の長さが、渡す列の数であること。 -/
+mutual
+/-- A constant has one value. -/
+theorem const_only {M : Meaning} {x : Ctx} {o r : Asn} : ∀ {e : Expr} {v w : Value}, constOf e = some w → Expr.Ev M x o r e (.ok v) → v = w
+  | .lit .., _, _, h, he => by cases he with | lit h1 => exact Option.some.inj (h1.symm.trans h)
+  | .makeStruct _ as, _, _, h, he => by
+    simp only [constOf, Option.map_eq_some_iff] at h
+    obtain ⟨ws, h, rfl⟩ := h
+    cases he with | makeStruct h1 => rw [consts_only h h1]
+  | .col .., _, _, h, _ | .call .., _, _, h, _ | .cast .., _, _, h, _ | .getField .., _, _, h, _ | .subquery .., _, _, h, _ | .withExpr .., _, _, h, _ => by simp [constOf] at h
+theorem consts_only {M : Meaning} {x : Ctx} {o r : Asn} : ∀ {as : List Expr} {vs ws : List Value}, constsOf as = some ws → Exprs.Ev M x o r as (.ok vs) → vs = ws
+  | [], _, _, h, he => by cases h; cases he; rfl
+  | _ :: _, _, _, h, he => by
+    simp only [constsOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨w, h1, ws, h2, rfl⟩ := h
+    cases he with | cons h3 h4 => rw [const_only h1 h3, consts_only h2 h4]
+end
+
+/-- A constant argument has its own value only: a list with another one is not of the call. That matters for an argument the call leaves out, which stands in the answer as the constant `omitted`.
+
+意味: 値の並びが、書かれた引数の並びに合うこと。種類が順に同じで、定数の引数ではその値であり、表の行の長さが、渡す列の数であること。 -/
 def ArgVal.Of : TvfArg → ArgVal → Prop
-  | .scalar _, .scalar _ => True
+  | .scalar e, .scalar v => ∀ w, constOf e = some w → v = w
   | .relation _ cs, .relation rows => ∀ r ∈ rows, r.length = cs.length
   | .model n i, .model m j => n = m ∧ i = j
   | _, _ => False
@@ -127,7 +146,7 @@ theorem TvfArgs.Ev.of {M : Meaning} {x : Ctx} {o : Asn} : ∀ {as : List TvfArg}
   | [], _, h => by cases h; trivial
   | _ :: _, _, h => by
     cases h with
-    | scalar _ h => exact ⟨trivial, h.of⟩
+    | scalar he h => exact ⟨fun _ hc => const_only hc he, h.of⟩
     | model h => exact ⟨⟨rfl, rfl⟩, h.of⟩
     | relation _ h1 h2 h =>
       refine ⟨fun r hr => ?_, h.of⟩
