@@ -937,6 +937,13 @@ def NodeTurns.at (t : NodeTurns) (n : RawNode) : Around :=
 def turnOf (a : Around) (x : Writer) : Turn :=
   if x.first then .first else if a.before.contains x.name then .ordered else if x.last || a.after.contains x.name then .after else .unknown
 
+/-- 意味: 要素 `x` が、`a` のノードよりも必ず先に終わること。どのモデルよりも先に動くか、ノードがそれを待つ。 -/
+def leads (a : Around) (x : Writer) : Bool := x.first || a.before.contains x.name
+
+/-- 意味: 要素 `x` が、ノード `n` よりも必ず先に終わること。`x` がどのモデルよりも先に動く（dbt の `on-run-start`）か、`n` が、宣言された依存（順序だけのものを含む）をたどって、`x` のノードを待つこと。 -/
+def Leads (nodes : List RawNode) (n : RawNode) (x : Writer) : Prop :=
+  x.first = true ∨ Reached (nodes.map fun m => (m.name, m.behind)) n.behind x.name
+
 /-- 意味: 要素 `x` が、ノード `n` よりも必ず後に動くこと。`x` がどのモデルよりも後に動く（dbt の `on-run-end`）か、`x` のどのノードも、宣言された依存（順序だけのものを含む）をたどって `n` を待つこと。 -/
 def After (nodes : List RawNode) (n : RawNode) (x : Writer) : Prop :=
   x.last = true ∨ (∃ m ∈ nodes, m.origin = x.name) ∧ ∀ m ∈ nodes, m.origin = x.name → WaitsOn nodes m.name n.name
@@ -982,6 +989,9 @@ theorem turn_after {nodes : List RawNode} {n : RawNode} {x : Writer} (h : turnOf
     simpa [NodeTurns.of] using hc
   exact waitedBy_waits (reached_sound _ _ _ (fun a ha => .inl (List.mem_singleton.1 ha)) (by simp) _ h3)
 
+theorem leads_sound {nodes : List RawNode} {n : RawNode} {x : Writer} (h : leads ((NodeTurns.of nodes).at n) x = true) : Leads nodes n x :=
+  (Bool.or_eq_true_iff.1 h).imp id fun h => from_reached (Std.HashSet.contains_iff_mem.1 h)
+
 /-- 意味: 使うものを、`n` の依存閉包に入らない要素が作ることについて、外で確認する事実。 -/
 def makerPremise (t : Turn) : String :=
   "This node uses the object, itself or through a view it reads or a function it calls, and the named entry of the project, which is not among the nodes that this node depends on, makes, changes or drops an object of this name (compared without regard to letter case). " ++
@@ -991,13 +1001,16 @@ def makerPremise (t : Turn) : String :=
     | .after => "The entry runs after this node: in a first run the object is not there yet, and in a later run the node uses the one that the run before left. A target whose closure uses the object in this way is refused; make the object before the node and declare the dependency."
     | .unknown => "No declared dependency says which of the two runs first: in a first run the object may not be there, and in a later run it may be the one of an earlier run. A target whose closure uses the object in this way is refused; declare the entry as a dependency of the node."
 
+/-- 意味: 先に動く要素が、無ければ作るだけのときに、最初の実行で見つかるものの説明。 -/
+def emptyFirst : String := "Where it only makes the table if it is missing (CREATE TABLE IF NOT EXISTS), the node finds a table without rows in a first run. "
+
 /-- 意味: ノードの読むか作るテーブルを、プロジェクトの別の要素も書くことについて、外で確認する事実。`input` は、外部の入力テーブルであること。`live` は、その要素が、この名前を、ビューか外部テーブルにしうること（`Writer.shows`）。
 後に動く要素についてだけ、文が変わる。 -/
 def writtenPremise (input : Bool) (t : Turn) (live : Bool := false) : String :=
-  "The node reads or makes this table, and the named entry of the project, which is not among the nodes that this node depends on, names it in a way that can write, replace or drop it. " ++
+  "The node reads or makes this table, and the named entry of the project, which is not among the nodes that this node depends on, names it, or a table that this wildcard name covers, in a way that can write, make, replace or drop it. " ++
     (match t with
-    | .first => "The entry runs before every node. "
-    | .ordered => "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. "
+    | .first => "The entry runs before every node. " ++ emptyFirst
+    | .ordered => emptyFirst ++ "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. "
     | .after => if live then "The entry runs after this node, but it can make a view or an external table of this name. From the second run on the node then reads through what the run before made, and finds what that shows at this moment: also rows that this run has already written elsewhere. In a first run there may be nothing of this name, and that run fails. "
       else "The entry runs after this node: the node meets what the run before left, and in a first run what was there without the entry. If only the entry makes the table or view, there is none in a first run, and that run fails. " ++
         "The order holds in a run that executes every element between the two (named with the entry, if there are any); a run of selected elements that leaves one of them out can lose it. "
@@ -1017,17 +1030,68 @@ def casePremise : String :=
 /-- 意味: 語の並びが、どの名前でもありうる語か、データセットを変える文を含むこと。 -/
 def anyName (ws : List Word) : Bool := ws.any fun w => w.hides || w.is "schema"
 
-/-- 意味: 名前の最後の部分（小文字）から、それを語の終わりに持つ、要素と語の並びへの表。`anyName` のものは、もう一方の一覧に入る。 -/
-def mentions (writers : List Writer) : Std.HashMap (List Char) (List (Writer × List Word)) × List (Writer × List Word) :=
+/-- 意味: テーブルに書く要素を探す表。`ending` は、名前の最後の部分（小文字）から、それを語の終わりに持つ、要素と語の並びへの表。`hidden` は、`anyName` のもの。`all` は、すべて。 -/
+structure Mentions where
+  ending : Std.HashMap (List Char) (List (Writer × List Word))
+  hidden : List (Writer × List Word)
+  all : List (Writer × List Word)
+
+/-- 意味: 要素 `writers` の文から作る `Mentions`。 -/
+def mentions (writers : List Writer) : Mentions :=
   let all := writers.flatMap fun x => x.runs.map fun t => (x, wordsOf t)
-  ((all.filter fun x => !anyName x.2).foldl (fun m x => (Std.HashSet.ofList (x.2.filterMap (·.parts.getLast?))).toList.foldl (fun m k => m.insert k (x :: m.getD k [])) m) {}, all.filter fun x => anyName x.2)
+  ⟨(all.filter fun x => !anyName x.2).foldl (fun m x => (Std.HashSet.ofList (x.2.filterMap (·.parts.getLast?))).toList.foldl (fun m k => m.insert k (x :: m.getD k [])) m) {}, all.filter fun x => anyName x.2, all⟩
 
-/-- **The one search for who writes a table.**
+/-- **The one search for who writes a table**, or makes it without rows where it is missing. A wildcard table has no single last part, so every text is looked at.
 
-意味: テーブル `t` に書きうる要素。`index` は、`mentions`。 -/
-def writersOf (index : Std.HashMap (List Char) (List (Writer × List Word)) × List (Writer × List Word)) (t : String) : List Writer :=
+意味: テーブル `t` に書きうるか、行の無いものとして作りうる要素（`Writer.touches`）。`index` は、`mentions`。 -/
+def writersOf (index : Mentions) (t : String) : List Writer :=
   let last := (Word.name t).parts.getLast?.getD []
-  ((index.1.getD last [] ++ (if last.contains '-' then index.1.getD (last.takeWhile (· != '-')) [] else []) ++ index.2).filter fun x => writesIn t x.2).map (·.1)
+  ((if anyShard last then index.all else index.ending.getD last [] ++ (if last.contains '-' then index.ending.getD (last.takeWhile (· != '-')) [] else []) ++ index.hidden).filter fun x => touchesIn t x.2).map (·.1)
+
+/-- The search answers only entries that were asked about. -/
+theorem writersOf_mem {writers : List Writer} {x : Writer} {t : String} (h : x ∈ writersOf (mentions writers) t) : x ∈ writers := by
+  obtain ⟨⟨y, ws⟩, hy, rfl⟩ := List.mem_map.1 h
+  have all : ∀ {p : Writer × List Word}, p ∈ (mentions writers).all → p.1 ∈ writers := fun hp => by
+    obtain ⟨z, hz, hp⟩ := List.mem_flatMap.1 hp
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp
+    exact hz
+  have inner : ∀ {p : Writer × List Word} (x : Writer × List Word) (ks : List (List Char)) (m : Std.HashMap (List Char) (List (Writer × List Word))) (k : List Char),
+      p ∈ (ks.foldl (fun m k => m.insert k (x :: m.getD k [])) m).getD k [] → p = x ∨ ∃ k, p ∈ m.getD k [] := by
+    intro p x ks
+    induction ks with
+    | nil => intro m k h; exact .inr ⟨k, h⟩
+    | cons c ks ih =>
+      intro m k h
+      rcases ih _ _ h with h | ⟨k, h⟩
+      · exact .inl h
+      · rw [Std.HashMap.getD_insert] at h
+        split at h
+        · exact (List.mem_cons.1 h).imp id fun h => ⟨_, h⟩
+        · exact .inr ⟨_, h⟩
+  have ending : ∀ {p : Writer × List Word} (l : List (Writer × List Word)) (m : Std.HashMap (List Char) (List (Writer × List Word))) (k : List Char),
+      p ∈ (l.foldl (fun m x => (Std.HashSet.ofList (x.2.filterMap (·.parts.getLast?))).toList.foldl (fun m k => m.insert k (x :: m.getD k [])) m) m).getD k [] → p ∈ l ∨ ∃ k, p ∈ m.getD k [] := by
+    intro p l
+    induction l with
+    | nil => intro m k h; exact .inr ⟨k, h⟩
+    | cons c l ih =>
+      intro m k h
+      rcases ih _ _ h with h | ⟨k, h⟩
+      · exact .inl (List.mem_cons_of_mem _ h)
+      · exact (inner _ _ _ _ h).imp (fun (e : _ = _) => List.mem_cons.2 (.inl e)) id
+  have look : ∀ {p : Writer × List Word} {k}, p ∈ (mentions writers).ending.getD k [] → p.1 ∈ writers := fun h => by
+    rcases ending _ _ _ h with h | ⟨_, h⟩
+    · exact all (List.mem_filter.1 h).1
+    · simp at h
+  have hy := (List.mem_filter.1 hy).1
+  split at hy
+  · exact all hy
+  rcases List.mem_append.1 hy with hy | hy
+  · rcases List.mem_append.1 hy with hy | hy
+    · exact look hy
+    · split at hy
+      · exact look hy
+      · cases hy
+  · exact all (List.mem_filter.1 hy).1
 
 private theorem keys_kept {x y : Writer × List Word} {k : List Char} : ∀ {ks : List (List Char)} {m : Std.HashMap (List Char) (List (Writer × List Word))},
     (y ∈ m.getD k [] ∨ (y = x ∧ k ∈ ks)) → y ∈ (ks.foldl (fun m k => m.insert k (x :: m.getD k [])) m).getD k []
@@ -1057,30 +1121,45 @@ private theorem index_kept {y : Writer × List Word} {k : List Char} : ∀ {l : 
 
 /-- **The table of the search loses nobody.**
 
-題名: 要素の送る文のどこかに、テーブルに書きうる所があれば、書く要素を探す表は、その要素を答える
+題名: 要素の送る文のどこかに、テーブルに書きうるか、行の無いものとして作りうる所があれば、書く要素を探す表は、その要素を答える
 
 変数:
 * `writers` — 成果物のすべての要素が送る SQL
 * `x` — 要素
 * `t` — テーブル。例: `p.raw.log` -/
-theorem writersOf_all {writers : List Writer} {x : Writer} (hx : x ∈ writers) {t : String} (h : x.writes t = true) : x ∈ writersOf (mentions writers) t := by
+theorem writersOf_all {writers : List Writer} {x : Writer} (hx : x ∈ writers) {t : String} (h : x.touches t = true) : x ∈ writersOf (mentions writers) t := by
   obtain ⟨s, hs, hw⟩ := List.any_eq_true.1 h
   have ha : (x, wordsOf s) ∈ writers.flatMap fun x => x.runs.map fun t => (x, wordsOf t) := List.mem_flatMap.2 ⟨x, hx, List.mem_map_of_mem hs⟩
   refine List.mem_map.2 ⟨(x, wordsOf s), List.mem_filter.2 ⟨?_, hw⟩, rfl⟩
+  split
+  · exact ha
+  rename_i hsh
   cases hn : anyName (wordsOf s) with
   | true => exact List.mem_append_right _ (List.mem_filter.2 ⟨ha, hn⟩)
   | false =>
     refine List.mem_append_left _ ?_
-    have look : ∀ {k}, k ∈ (wordsOf s).filterMap (·.parts.getLast?) → (x, wordsOf s) ∈ (mentions writers).1.getD k [] := fun hk =>
+    have look : ∀ {k}, k ∈ (wordsOf s).filterMap (·.parts.getLast?) → (x, wordsOf s) ∈ (mentions writers).ending.getD k [] := fun hk =>
       index_kept (.inr ⟨List.mem_filter.2 ⟨ha, by simp [hn]⟩, hk⟩)
-    obtain ⟨a, w, hm, c, hp⟩ := anyPlace_some hw
-    have hf := List.any_eq_false.1 hn w hm
-    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hf
-    simp only [mayChange, mayChangeAll, Word.mayEnd, hf.1, hf.2, Bool.false_or, Bool.false_and, Bool.or_false, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
-    rw [show (Word.name t).parts.reverse.headD [] = (Word.name t).parts.getLast?.getD [] by rw [List.headD_eq_head?_getD, List.head?_reverse]] at hp
-    generalize (Word.name t).parts.getLast?.getD [] = last at hp ⊢
-    rcases hp.1.1 with e | e
-    · exact List.mem_append_left _ (look (List.mem_filterMap.2 ⟨w, hm, e⟩))
+    have hlast : (Word.name t).parts.reverse.headD [] = (Word.name t).parts.getLast?.getD [] := by rw [List.headD_eq_head?_getD, List.head?_reverse]
+    -- Whichever of the two it is, some word ends as the name does.
+    have hp : ∃ w ∈ wordsOf s, w.mayEnd ((Word.name t).parts.getLast?.getD []) = true ∧ w.hides = false := by
+      rw [← hlast]
+      rcases Bool.or_eq_true_iff.1 hw with hw | hw
+      · obtain ⟨a, w, hm, c, hp⟩ := anyPlace_some hw
+        have hf := List.any_eq_false.1 hn w hm
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hf
+        simp only [mayChange, mayChangeAll, hf.2, Bool.false_and, Bool.or_false, Bool.and_eq_true] at hp
+        exact ⟨w, hm, hp.1.1, hf.1⟩
+      · obtain ⟨a, w, hm, c, hp⟩ := anyPlace_some hw
+        have hf := List.any_eq_false.1 hn w hm
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hf
+        simp only [Bool.and_eq_true] at hp
+        exact ⟨w, hm, hp.1.1, hf.1⟩
+    obtain ⟨w, hm, hp, hf⟩ := hp
+    generalize (Word.name t).parts.getLast?.getD [] = last at hp hsh ⊢
+    simp only [Word.mayEnd, hf, Bool.false_or, Bool.or_eq_true, Option.any_eq_true, sameEnd, hsh, Bool.false_and, Bool.or_false, beq_iff_eq] at hp
+    rcases hp with ⟨u, hu, e⟩ | e
+    · exact List.mem_append_left _ (look (List.mem_filterMap.2 ⟨w, hm, e ▸ hu⟩))
     · cases w with
       | word v =>
         have e : v.toList.map Char.toLower = last.takeWhile (· != '-') := by simpa using e
@@ -1107,20 +1186,35 @@ theorem writersOf_all {writers : List Writer} {x : Writer} (hx : x ∈ writers) 
 def turning (a : Around) (n : RawNode) (seen : Std.HashSet String) (turns : List Turn) (ws : List Writer) : List String :=
   namesOnce (ws.filter fun x => x.name != n.origin && !seen.contains x.name && turns.contains (turnOf a x))
 
+/-- **What the tool itself makes under a name that a wildcard table covers.** The statement that makes a model is in no text of the artifact, so it is counted by its name. A seed is loaded by `dbt build`, in no declared
+order with a node that reads it by a wildcard only. A disabled table is written by no run: its rows are from before every run, and a warning names it (`wildcard_covers_input`).
+
+意味: 名前 `t` がワイルドカードテーブルのものなら、`t` に覆われるテーブルかビューを、文が成果物に無いまま作る、閉包 `closure` の外の要素。ノード、dbt のシード、ツールがノードのほかに書くビュー（`Reading.pointers`）。
+2 つ目は、作るものがビューであること。無効にされたテーブルは、どの実行も書かないので、入らない。
+
+例: `raw.events_*` について、ノード `raw.events_new`。 -/
+def Reading.shards (r : Reading) (closure : List String) (t : String) : List (Writer × Bool) :=
+  let w : Schema.Table := { table := t, columns := [] }
+  if !w.wildcard then [] else
+    ((r.extraction.content.nodes.filter fun n => !closure.contains n.name && w.covers n.name).map fun n => ({ name := n.origin, texts := [] }, n.kind.computed)) ++
+    ((r.fileTables.filter fun f => w.covers f.name).map fun f => ({ name := f.name, texts := [] }, false)) ++
+    (r.pointers.filter fun p => w.covers p.1).map fun p => ({ name := p.1, texts := [] }, true)
+
 /-- **Who else writes what a node reads or keeps, and when.** One list for every table: the inputs of the pipeline, the tables that statements write beside their own, and what a node finds in its own table. The
 nodes of the closure are left out, because the conversion sees their statements, and so are the entries that run after the node, unless they can make a view or an external table of the name: a later run then
 reads through it what it has itself written (`Writer.shows`).
 
 意味: `closure` にある、ノード `nodes` のそれぞれと、外部の入力 `inputs`、その `beside` のテーブル、自分のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、この実行の行を見せるかもしれないもの（先に書くかもしれないものと、後に動くが、名前をビューか外部テーブルにしうるもの）。`writers` は、
-成果物のすべての要素が送る SQL。`unseen`（実行するもののすべては見えないもの）は、`beside` のテーブルでだけ挙げる。ほかのテーブルでは、警告（`hiddenWarning`）が挙げる。`reader`（対象のビューを実行の後に読む者）には、どの要素も先である。
+成果物のすべての要素が送る SQL。「書く」には、無いときに、行の無いものとして作ることも数える（`Writer.touches`）。`unseen`（実行するもののすべては見えないもの）は、`beside` のテーブルでだけ挙げる。ほかのテーブルでは、警告（`hiddenWarning`）が挙げる。`reader`（対象のビューを実行の後に読む者）には、どの要素も先である。
+`shards` は、ワイルドカードテーブルの名前から、その名前に覆われるテーブルを作る要素（`Reading.shards`）への対応。
 シードはノードではないので、ノードが読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。例は `audited`。 -/
-def writersBeside (writers : List Writer) (nodes : List RawNode) (closure inputs : List String) (reader : String) : List (String × BesideWriters) :=
+def writersBeside (writers : List Writer) (nodes : List RawNode) (closure inputs : List String) (reader : String) (shards : String → List (Writer × Bool) := fun _ => []) : List (String × BesideWriters) :=
   let mine := nodes.filter fun n => closure.contains n.name
   let seen := Std.HashSet.ofList (mine.map (·.origin))
   let some := Std.HashSet.ofList (nodes.map (·.origin))
   let index := mentions (senders writers)
   let turns := NodeTurns.of nodes
-  let who := ((Std.HashSet.ofList (inputs ++ mine.flatMap fun n => n.name :: n.beside)).toList.map fun t => (t, (writersOf index t).reverse)).filter (!·.2.isEmpty)
+  let who := ((Std.HashSet.ofList (inputs ++ mine.flatMap fun n => n.name :: n.beside)).toList.map fun t => (t, (writersOf index t ++ (shards t).map (·.1)).reverse)).filter (!·.2.isEmpty)
   let table := Std.HashMap.ofList who
   let ins := inputs.filter table.contains
   let unclear := writers.filter fun x => x.hidden || (!seen.contains x.name && x.unclear)
@@ -1135,7 +1229,7 @@ def writersBeside (writers : List Writer) (nodes : List RawNode) (closure inputs
       -- An entry that is no node (a seed) is not part of every run, also where the node depends on it.
       let known := (turning a n seen [.unknown, .ordered] ws).filter fun x => !(a.before.contains x && some.contains x)
       (n.name, ⟨t, if own && n.shared.contains t then ((n.sharedBy.lookup t).getD []).filter (· != n.name) else [], (turning a n seen [.first, .ordered] ws).filter fun x => !known.contains x,
-        known ++ turning a n seen [.after] (ws.filter (·.shows t)),
+        known ++ turning a n seen [.after] (ws.filter fun x => x.shows t || (shards t).any fun y => y.2 && y.1.name == x.name),
         if own then (turning a n {} [.unknown] unclear).filter (!known.contains ·) else []⟩)
 
 theorem namesOnce_mem {ws : List Writer} {x : Writer} (h : x ∈ ws) : x.name ∈ namesOnce ws := by
@@ -1159,33 +1253,34 @@ theorem namesOnce_mem {ws : List Writer} {x : Writer} (h : x ∈ ws) : x.name �
         · exact List.mem_cons_of_mem _ (hs y (Std.HashSet.contains_iff_mem.2 hy))
   exact List.mem_reverse.2 (key ws _ (by simp) (.inr h))
 
-/-- **Nobody who writes what a node reads is left out, unless it runs after the node and leaves stored rows there.**
+/-- **Nobody who writes what a node reads, or makes it without rows, is left out, unless it runs after the node and leaves stored rows there.**
 
-題名: 閉包のノードが読む入力か、そのノード自身のテーブルに書く、閉包の外の要素は、宣言された依存からそのノードより必ず後に動き、その名前をビューにも外部テーブルにもしないか、先に書くものか、この実行の行を見せるかもしれないものとして挙げられ、対象を実行の後に読む者には、どれも先に書くものとして挙げられる
+題名: 閉包のノードが読む入力か、そのノード自身のテーブルに書くか、それを行の無いものとして作る、閉包の外の要素は、宣言された依存からそのノードより必ず後に動き、その名前をビューにも外部テーブルにもしないか、先に書くものか、この実行の行を見せるかもしれないものとして挙げられ、対象を実行の後に読む者には、どれも先に書くものとして挙げられる
 
 変数:
 * `writers` — 成果物のすべての要素が送る SQL
 * `nodes` — プロジェクトのノード
 * `closure`、`inputs`、`reader` — 閉包のノードの名前、外部の入力の名前、対象を実行の後に読む者の名前
-* `x` — 要素か、要素の作る手続きを呼ぶもの（`senders`）。例: `INSERT INTO p.raw.log` を送る操作
+* `shards` — ワイルドカードテーブルの名前から、覆われるテーブルを作る要素への対応。2 つ目は、作るものがビューであること
+* `x` — 要素か、要素の作る手続きを呼ぶもの（`senders`）か、`shards` の要素。例: `INSERT INTO p.raw.log` を送る操作
 * `t` — それが書くテーブル。例: `p.raw.log` -/
-theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closure inputs : List String} {reader : String} {x : Writer} (hx : x ∈ senders writers) {t : String} (hw : x.writes t = true)
-    (hc : ∀ m ∈ nodes, m.name ∈ closure → m.origin ≠ x.name) :
-    (t ∈ inputs → ∃ b, (reader, b) ∈ writersBeside writers nodes closure inputs reader ∧ b.table = t ∧ x.name ∈ b.before) ∧
-    ∀ n ∈ nodes, n.name ∈ closure → t ∈ inputs ∨ t = n.name → (After nodes n x ∧ x.shows t = false) ∨ ∃ b, (n.name, b) ∈ writersBeside writers nodes closure inputs reader ∧ b.table = t ∧ x.name ∈ b.before ++ b.perhaps := by
+theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closure inputs : List String} {reader : String} {shards : String → List (Writer × Bool)} {x : Writer} {t : String}
+    (hx : x ∈ senders writers ∧ x.touches t = true ∨ ∃ v, (x, v) ∈ shards t) (hc : ∀ m ∈ nodes, m.name ∈ closure → m.origin ≠ x.name) :
+    (t ∈ inputs → ∃ b, (reader, b) ∈ writersBeside writers nodes closure inputs reader shards ∧ b.table = t ∧ x.name ∈ b.before) ∧
+    ∀ n ∈ nodes, n.name ∈ closure → t ∈ inputs ∨ t = n.name → (After nodes n x ∧ x.shows t = false ∧ (x, true) ∉ shards t) ∨ ∃ b, (n.name, b) ∈ writersBeside writers nodes closure inputs reader shards ∧ b.table = t ∧ x.name ∈ b.before ++ b.perhaps := by
   have hseen : (Std.HashSet.ofList ((nodes.filter fun n => closure.contains n.name).map (·.origin))).contains x.name = false := by
     rw [Std.HashSet.contains_ofList, Bool.eq_false_iff, ne_eq, List.contains_iff_mem]
     intro h
     obtain ⟨m, hm, e⟩ := List.mem_map.1 h
     obtain ⟨h1, h2⟩ := List.mem_filter.1 hm
     exact hc m h1 (by simpa using h2) e
-  have found : ∀ {ts : List String}, t ∈ ts → ∃ l, (Std.HashMap.ofList (((Std.HashSet.ofList ts).toList.map fun t => (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty)))[t]? = some l ∧ x ∈ l := by
+  have found : ∀ {ts : List String}, t ∈ ts → ∃ l, (Std.HashMap.ofList (((Std.HashSet.ofList ts).toList.map fun t => (t, (writersOf (mentions (senders writers)) t ++ (shards t).map (·.1)).reverse)).filter (!·.2.isEmpty)))[t]? = some l ∧ x ∈ l := by
     intro ts ht
-    have hl : x ∈ (writersOf (mentions (senders writers)) t).reverse := List.mem_reverse.2 (writersOf_all hx hw)
+    have hl : x ∈ (writersOf (mentions (senders writers)) t ++ (shards t).map (·.1)).reverse := List.mem_reverse.2 (List.mem_append.2 (hx.imp (fun h => writersOf_all h.1 h.2) fun ⟨v, h⟩ => List.mem_map_of_mem h))
     refine ⟨_, Std.HashMap.getElem?_ofList_of_mem (beq_self_eq_true t) ?_ (List.mem_filter.2 ⟨List.mem_map_of_mem (by simpa using ht), ?_⟩), hl⟩
     · refine List.Pairwise.filter _ (List.pairwise_map.2 ?_)
       exact Std.HashSet.distinct_toList.imp fun h => h
-    · cases e : (writersOf (mentions (senders writers)) t).reverse with
+    · cases e : (writersOf (mentions (senders writers)) t ++ (shards t).map (·.1)).reverse with
       | nil => rw [e] at hl; cases hl
       | cons => rfl
   constructor
@@ -1203,13 +1298,14 @@ theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closur
       rcases ht with ht | rfl
       · exact List.mem_append_left _ ht
       · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨n, hmine, List.mem_cons_self⟩))
-    by_cases ha : turnOf ((NodeTurns.of nodes).at n) x = .after ∧ x.shows t = false
-    · exact .inl ⟨turn_after ha.1, ha.2⟩
+    by_cases ha : turnOf ((NodeTurns.of nodes).at n) x = .after ∧ (x.shows t || (shards t).any fun y => y.2 && y.1.name == x.name) = false
+    · obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 ha.2
+      exact .inl ⟨turn_after ha.1, h1, fun h => List.any_eq_false.1 h2 _ h (by simp)⟩
     right
     have hts : t ∈ ((inputs.filter (Std.HashMap.ofList (((Std.HashSet.ofList (inputs ++ (nodes.filter fun n => closure.contains n.name).flatMap fun n => n.name :: n.beside)).toList.map fun t =>
-        (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty))).contains) ++ n.beside ++
+        (t, (writersOf (mentions (senders writers)) t ++ (shards t).map (·.1)).reverse)).filter (!·.2.isEmpty))).contains) ++ n.beside ++
         if (Std.HashMap.ofList (((Std.HashSet.ofList (inputs ++ (nodes.filter fun n => closure.contains n.name).flatMap fun n => n.name :: n.beside)).toList.map fun t =>
-        (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty))).contains n.name then [n.name] else []).eraseDups := by
+        (t, (writersOf (mentions (senders writers)) t ++ (shards t).map (·.1)).reverse)).filter (!·.2.isEmpty))).contains n.name then [n.name] else []).eraseDups := by
       refine List.mem_eraseDups.2 ?_
       rcases ht with ht | rfl
       · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, by rw [Std.HashMap.contains_eq_isSome_getElem?, hl]; rfl⟩))
@@ -1235,7 +1331,7 @@ theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closur
       · cases hq : turnOf ((NodeTurns.of nodes).at n) x with
         | first | ordered => exact .inl (List.mem_filter.2 ⟨hturn hxl (by rw [hq]; decide), by simpa using hm⟩)
         | after =>
-          cases hs : x.shows t with
+          cases hs : (x.shows t || (shards t).any fun y => y.2 && y.1.name == x.name) with
           | false => exact absurd ⟨hq, hs⟩ ha
           | true => exact .inr (List.mem_append_right _ (hturn (List.mem_filter.2 ⟨hxl, hs⟩) (by rw [hq]; decide)))
         | unknown =>
@@ -1402,10 +1498,10 @@ theorem makers_told (writers : List Writer) (sources : List String) {nodes : Lis
     unfold makerWarnings
     exact ⟨_, _, _, List.mem_flatMap.2 ⟨_, hu, List.mem_append_left _ (note he _ _)⟩, he, rfl, fun o hs => mem_usedOf _ makers_lists hs⟩
 
-/-- **Whoever writes a table that a node reads or makes is named, unless it is verified with the node.** Left out are the tables that the node writes beside its own: there the names of the readings say it
+/-- **Whoever writes a table that a node reads or makes, or makes it without rows, is named, unless it is verified with the node.** Left out are the tables that the node writes beside its own: there the names of the readings say it
 (`writersBeside_all`).
 
-題名: ノードの読むか作るテーブルに書きうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、警告がテーブルと要素を挙げる
+題名: ノードの読むか作るテーブルに書きうるか、それを行の無いものとして作りうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、警告がテーブルと要素を挙げる
 
 述べていないこと: 文からは書くと分からない要素（`makers_told` が挙げる）。
 
@@ -1417,7 +1513,7 @@ theorem makers_told (writers : List Writer) (sources : List String) {nodes : Lis
 * `x` — 書く要素。例: `INSERT INTO p.raw.log` を送る操作
 * `t` — テーブル。例: `p.raw.log`。`hm`: `x` は、`t` という名前のノードの要素ではない -/
 theorem written_told {writers : List Writer} {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) {x : Writer} (hx : x ∈ senders writers) {t : String}
-    (ht : t ∈ n.name :: n.declaredDeps) (hs : n.beside.contains t = false) (hw : x.writes t = true) (hm : ∀ m ∈ nodes, m.name = t → m.origin ≠ x.name) (ho : x.name ≠ n.origin) (hb : ¬Reads nodes n x.name) :
+    (ht : t ∈ n.name :: n.declaredDeps) (hs : n.beside.contains t = false) (hw : x.touches t = true) (hm : ∀ m ∈ nodes, m.name = t → m.origin ≠ x.name) (ho : x.name ≠ n.origin) (hb : ¬Reads nodes n x.name) :
     ∃ turn live mid, writtenWarning n t x.name (sources.contains t) turn live mid ∈ makerWarnings writers sources nodes := by
   have hu := List.mem_map_of_mem (f := fun n : RawNode => (n, n.usesShown writers nodes)) hn
   have hb : ((readLinks nodes).from n.waitsFor).contains x.name = false := by

@@ -138,7 +138,7 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
 
 /-- **Whoever writes a table of the pipeline is named.** The tables that a node writes beside its own are left out here; of these the names of the readings say who writes them, and when (`step_written_later`).
 
-題名: 渡された変換では、依存閉包のノードの読むか作るテーブルに書きうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、変換の警告がテーブルと要素を挙げる
+題名: 渡された変換では、依存閉包のノードの読むか作るテーブルに書きうるか、それを行の無いものとして作りうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、変換の警告がテーブルと要素を挙げる
 
 述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。
 
@@ -154,7 +154,7 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
 * `t` — テーブル。例: `p.raw.log` -/
 theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
-      ∀ x ∈ Adapter.senders rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.writes t = true →
+      ∀ x ∈ Adapter.senders rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.touches t = true →
         (∀ m ∈ rep.reading.extraction.content.nodes, m.name = t → m.origin ≠ x.name) →
         ∃ input turn live mid, Adapter.writtenWarning n t x.name input turn live mid ∈ d.warnings := by
   obtain ⟨rep, ss, hrep, hk⟩ := step_makers_named h
@@ -180,19 +180,21 @@ def Delivered.Outside (d : Delivered) (r : Adapter.Reading) (x : Adapter.Writer)
 /-- **A later run is no help where a view stands.** An entry that makes the name a view after the reading lets the next run read, through it, rows that this next run has already written elsewhere. A node of the closure
 cannot do so: CREATE VIEW among its statements is refused.
 
-意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に、行を書くこと。読むノードについて、3 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
-`t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動き、`t` をビューにも外部テーブルにもしない（`Adapter.Writer.shows`）。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/
+意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に、行を書くこと。書くことには、無いときに、行の無いものとして作ることも数える（`Adapter.Writer.touches`）。読むノードについて、4 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
+`t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動き、`t` をビューにも外部テーブルにもしない（`Adapter.Writer.shows`）。`t` がワイルドカードテーブルなら、それに覆われるテーブルを作る、閉包の外のノードなど（`Adapter.Reading.shards`）も、読むノードより後に動き、作るのはビューでない。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/
 def Delivered.WrittenLater (d : Delivered) (r : Adapter.Reading) (t : String) (p : ReadPlace) : Prop :=
   ∃ e ∈ d.trees.withReader d.target, p.node = wordOf (d.trees.withReader d.target) d.target e.1 ∧
     (varies d.steady (d.inputs.map (·.table)) t = true → p.statement.written.own = false) ∧
     (∀ c ∈ d.trees.withReader d.target, c.1 ≠ e.1 → changesTable c.1 c.2 t = true → e.1 ≠ GoogleSql.Tree.readerName ∧ e.1 ∈ d.waits c.1) ∧
-    ∀ x, d.Outside r x → x.writes (GoogleSql.Tree.current t) = true → ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x ∧ x.shows (GoogleSql.Tree.current t) = false
+    (∀ x, d.Outside r x → x.touches (GoogleSql.Tree.current t) = true → ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x ∧ x.shows (GoogleSql.Tree.current t) = false) ∧
+    ∀ x, (∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.1.name) → x ∈ r.shards (d.nodes.map (·.name)) (GoogleSql.Tree.current t) →
+      ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x.1 ∧ x.2 = false
 
 /-- Of the nodes of the closure this says nothing: a node that writes the table of another one is refused (`besideFault?`, `elsewhereFault?`).
 
 意味: `n` が閉包のノード自身のテーブルなら、閉包の外の要素で、`n` に書きうるものは、どれも、そのノードより後に動き、`n` をビューにも外部テーブルにもしないこと。閉包のほかのノードについては、何も言わない。 -/
 def Delivered.KeptLater (d : Delivered) (r : Adapter.Reading) (n : String) : Prop :=
-  ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.writes n = true → Adapter.After r.extraction.content.nodes m x ∧ x.shows n = false
+  ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.touches n = true → Adapter.After r.extraction.content.nodes m x ∧ x.shows n = false
 
 /-- More texts, more statements that are run. -/
 theorem _root_.Flowtract.Adapter.withImmediate_mono : ∀ {d : Nat} {a b : List String}, a ⊆ b → Adapter.withImmediate d a ⊆ Adapter.withImmediate d b
@@ -245,7 +247,7 @@ theorem senders_declared {cs : List ContractDecl} {ws : List Adapter.Writer} {x 
       | nil => rw [h2, h3] at hs; exact absurd (hs List.mem_cons_self) List.not_mem_nil
       | cons => rfl
 
-theorem _root_.Flowtract.Adapter.Writer.writes_mono {x y : Adapter.Writer} (h : x.texts ⊆ y.texts) {t : String} (hw : x.writes t = true) : y.writes t = true := by
+theorem _root_.Flowtract.Adapter.Writer.touches_mono {x y : Adapter.Writer} (h : x.texts ⊆ y.texts) {t : String} (hw : x.touches t = true) : y.touches t = true := by
   obtain ⟨a, ha, hw⟩ := List.any_eq_true.1 hw
   exact List.any_eq_true.2 ⟨a, Adapter.withImmediate_mono h ha, hw⟩
 
@@ -261,7 +263,7 @@ private theorem after_as {nodes : List Adapter.RawNode} {n : Adapter.RawNode} {x
 /-- **An assumption that is accepted is about rows from before the run.** The hypothesis on the name is what `verify`, `instruct` and `check` ask of every name an assumption declares
 (`Verify.fault_none_given`; joined in `Verify.accepted_before`).
 
-題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、そのテーブルに見える形で書きうるものは、どれも、その読み取りより後に、行を書く
+題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、そのテーブルに見える形で書きうるか、それを行の無いものとして作りうるものは、どれも、その読み取りより後に、行を書く
 
 「行を書く」とは、その名前をビューにも外部テーブルにもしないことである。後に動く要素がビューを作れば、次の実行は、それを通して、その実行の行を読みうるからである。
 ノードが実行をまたいで持つ自身のテーブルについては、閉包の外の要素についてだけ述べる。閉包のほかのノードがそれを書く変換は、渡されない。
@@ -287,7 +289,7 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
   have hcl : d.nodes.map (·.name) = f.static.tr.closure := by rw [← et]; exact hcl
   have hshared : d.sharedBy = Adapter.writersBeside (f.static.report.reading.writers.map (withDeclaredWrites f.contracts)) f.static.report.reading.extraction.content.nodes f.static.tr.closure
-      ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName := by rw [hd]; rfl
+      ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName (f.static.report.reading.shards f.static.tr.closure) := by rw [hd]; rfl
   have hin : ∀ t ∈ d.inputs.map (·.table), GoogleSql.Tree.current t ∈ (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups := by
     intro t ht
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
@@ -315,21 +317,13 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
       split at h1
       · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (h)⟩
       · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (List.mem_eraseDups.2 (List.mem_append_right _ h))⟩
-    refine ⟨e, he, e1, h2, fun c hc hne hch => ?_, fun x ⟨hx, hc⟩ hw => ?_⟩
-    · have hm : c.1 ∈ ((d.trees.withReader d.target).filter fun k => k.1 != e.1 && changesTable k.1 k.2 t).map (·.1) := List.mem_map_of_mem (List.mem_filter.2 ⟨hc, by simp [hne, hch]⟩)
-      unfold writtenByOthers at h1
-      dsimp only at h1
-      split at h1
-      · exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ hm))).elim
-      · rename_i hr
-        refine ⟨fun e => hr (beq_iff_eq.2 e), ?_⟩
-        cases ha : (d.around.waits e.1).contains c.1 with
-        | true => exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, ha⟩)))).elim
-        | false => cases hb : (d.around.waits c.1).contains e.1 with
-          | true => exact List.contains_iff_mem.1 hb
-          | false => exact (gone h1.2 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, by simp only [ha, hb]; rfl⟩)))).elim
-    · obtain ⟨y, hy1, hy2, hy3, hy4⟩ := senders_declared (cs := f.contracts) hx
-      obtain ⟨k1, k2⟩ := Adapter.writersBeside_all (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hy1 (Adapter.Writer.writes_mono hy4 hw) (fun m hm hmc => hy2 ▸ hc m hm (hcl ▸ hmc))
+    have later : ∀ {x : Adapter.Writer}, (x ∈ Adapter.senders (f.static.report.reading.writers.map (withDeclaredWrites f.contracts)) ∧ x.touches (GoogleSql.Tree.current t) = true ∨
+          ∃ v, (x, v) ∈ f.static.report.reading.shards f.static.tr.closure (GoogleSql.Tree.current t)) →
+        (∀ m ∈ f.static.report.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name) →
+        ∃ m ∈ f.static.report.reading.extraction.content.nodes, m.name = e.1 ∧ Adapter.After f.static.report.reading.extraction.content.nodes m x ∧ x.shows (GoogleSql.Tree.current t) = false ∧
+          (x, true) ∉ f.static.report.reading.shards f.static.tr.closure (GoogleSql.Tree.current t) := by
+      intro x hx hc
+      obtain ⟨k1, k2⟩ := Adapter.writersBeside_all (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hx (fun m hm hmc => hc m hm (hcl ▸ hmc))
       have hread : e.1 = GoogleSql.Tree.readerName ∨ e.1 ∈ d.nodes.map (·.name) := by
         have hnm : ∀ {z}, z ∈ d.trees → z.1 ∈ d.nodes.map (·.name) := fun hz => by
           obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hz; exact List.mem_map_of_mem hq
@@ -347,12 +341,31 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
           rw [hcl, ← hf.names] at hr
           obtain ⟨q, hq, e⟩ := List.mem_map.1 hr
           exact ⟨q.1, (hf.nodes q hq).1, e⟩
-        refine ⟨m, hm, hme, (((k2 m hm (by rw [hme, ← hcl]; exact hr) (.inl (hin t ht))).resolve_right ?_).imp (after_as hy2 hy3) (Adapter.Writer.shows_mono hy4))⟩
+        refine ⟨m, hm, hme, (k2 m hm (by rw [hme, ← hcl]; exact hr) (.inl (hin t ht))).resolve_right ?_⟩
         rintro ⟨b, hb, e4, h5⟩
         rw [← hshared, hme] at hb
         exact (out hb e4 h5).elim (hout _).1 (hout _).2
+    refine ⟨e, he, e1, h2, fun c hc hne hch => ?_, fun x ⟨hx, hc⟩ hw => ?_, fun x hc hx => ?_⟩
+    · have hm : c.1 ∈ ((d.trees.withReader d.target).filter fun k => k.1 != e.1 && changesTable k.1 k.2 t).map (·.1) := List.mem_map_of_mem (List.mem_filter.2 ⟨hc, by simp [hne, hch]⟩)
+      unfold writtenByOthers at h1
+      dsimp only at h1
+      split at h1
+      · exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ hm))).elim
+      · rename_i hr
+        refine ⟨fun e => hr (beq_iff_eq.2 e), ?_⟩
+        cases ha : (d.around.waits e.1).contains c.1 with
+        | true => exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, ha⟩)))).elim
+        | false => cases hb : (d.around.waits c.1).contains e.1 with
+          | true => exact List.contains_iff_mem.1 hb
+          | false => exact (gone h1.2 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, by simp only [ha, hb]; rfl⟩)))).elim
+    · obtain ⟨y, hy1, hy2, hy3, hy4⟩ := senders_declared (cs := f.contracts) hx
+      obtain ⟨m, h1, h2, h3, h4, -⟩ := later (.inl ⟨hy1, Adapter.Writer.touches_mono hy4 hw⟩) fun m hm hmc => hy2 ▸ hc m hm hmc
+      exact ⟨m, h1, h2, after_as hy2 hy3 h3, Adapter.Writer.shows_mono hy4 h4⟩
+    · obtain ⟨m, h1, h2, h3, -, h5⟩ := later (x := x.1) (.inr ⟨x.2, hcl ▸ hx⟩) hc
+      refine ⟨m, h1, h2, h3, Bool.eq_false_iff.2 fun e => h5 ?_⟩
+      rw [← e, ← hcl]; exact hx
   · obtain ⟨y, hy1, hy2, hy3, hy4⟩ := senders_declared (cs := f.contracts) hx
-    refine And.imp (after_as hy2 hy3) (Adapter.Writer.shows_mono hy4) <| ((Adapter.writersBeside_all (inputs := (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hy1 (Adapter.Writer.writes_mono hy4 hw)
+    refine And.imp (after_as hy2 hy3) (fun h => Adapter.Writer.shows_mono hy4 h.1) <| ((Adapter.writersBeside_all (inputs := (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) (shards := f.static.report.reading.shards f.static.tr.closure) (.inl ⟨hy1, Adapter.Writer.touches_mono hy4 hw⟩)
       (fun m hm hmc => hy2 ▸ hc m hm (hcl ▸ hmc))).2 m hm (hcl ▸ hmc) (.inr hmn.symm)).resolve_right ?_
     rintro ⟨b, hb, e4, h5⟩
     rw [← hshared, hmn] at hb
@@ -392,10 +405,45 @@ theorem step_made_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨k1, k2⟩ := Prod.mk.inj hkc
   unfold crossFault? at hx
   simp only [Option.or_eq_none_iff] at hx
-  obtain ⟨-, -, -, -, -, -, -, ⟨-, -, -, hx⟩, -⟩ := hx
+  obtain ⟨-, -, -, -, -, -, -, ⟨-, -, -, hx, -⟩, -⟩ := hx
   refine ⟨e.raw, (hf.nodes _ hs).1, hen, fun x ⟨hxm, ho⟩ hw => aheadFault?_none hx he hk (k1.trans hen.symm) (k2.trans hu) hxm (fun e' he' => ?_) hw⟩
   obtain ⟨n, hn, h1, -⟩ := hd.made e' he'
   obtain ⟨_, hs', -⟩ := hd.read e' he'
   exact ho e'.raw (hf.nodes _ hs').1 (h1 ▸ List.mem_map_of_mem hn)
+
+/-- **No input of the project is assumed to be there in a first run.** That a table made outside the project is there stays a premise (`Adapter.noInterferenceAsks` and the declared inputs).
+
+題名: 渡された変換で、ノードの読む入力を、プロジェクトの要素が、無ければ作りうるなら、作りうるもののどれかは、読むノード自身の要素か、必ず先に終わるものである
+
+「作りうる」（`Adapter.Writer.mayMake`）は、`CREATE TABLE IF NOT EXISTS` も、行を入れて作る文も、名前を変えて作る文も数える。
+
+述べていないこと: 先に終わるものが、どの実行でも必ず作ること（文が IF の中にあることもある）と、ノード自身が、読むより前に作ること。どちらも、入力が在るという前提として残る。文からは作ると分からない要素。
+ワイルドカードテーブル。プロジェクトの外で作るテーブルが、最初の実行の前から在ること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `c` — 渡された変換のノード
+* `n` — それを読み取った、成果物のノード
+* `t` — 入力のテーブル。例: `p.raw.log`
+* `x` — 作りうる要素。例: `CREATE TABLE IF NOT EXISTS p.raw.log (id INT64)` を送る操作
+* `y` — 作りうる要素のうち、読むより先に作れるもの -/
+theorem step_input_made {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
+      ∀ t ∈ n.declaredDeps, (∀ m ∈ rep.reading.extraction.content.nodes, m.name ≠ t) → Adapter.anyShard t.toList = false →
+        ∀ x ∈ Adapter.senders rep.reading.writers, x.mayMake t = true →
+          ∃ y ∈ Adapter.senders rep.reading.writers, y.mayMake t = true ∧ (y.name = n.origin ∨ Adapter.Leads rep.reading.extraction.content.nodes n y) := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  refine ⟨_, hf.report, fun c hc => ?_⟩
+  obtain ⟨e, he, hen⟩ := hd.named c hc
+  obtain ⟨sql, hs, -⟩ := hd.read e he
+  obtain ⟨cs, hx, -, -⟩ := hd.fits
+  unfold crossFault? at hx
+  simp only [Option.or_eq_none_iff] at hx
+  obtain ⟨-, -, -, -, -, -, -, ⟨-, -, -, -, hx⟩, -⟩ := hx
+  exact ⟨e.raw, (hf.nodes _ hs).1, hen, fun t ht hn hw x hxm hm => absentFault?_none hx he ht hn hw hxm hm⟩
 
 end Flowtract.Translate

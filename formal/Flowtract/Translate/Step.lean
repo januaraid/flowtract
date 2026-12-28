@@ -3154,7 +3154,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       | ns => [(droppedPremise, ns)]
 
     notAnalysed := f.static.tr.outside
-    sharedBy := Adapter.writersBeside (f.static.report.reading.writers.map (withDeclaredWrites f.contracts)) f.static.content.nodes f.static.tr.closure ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName
+    sharedBy := Adapter.writersBeside (f.static.report.reading.writers.map (withDeclaredWrites f.contracts)) f.static.content.nodes f.static.tr.closure ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName (f.static.report.reading.shards f.static.tr.closure)
     fading := p.done.flatMap (·.fading)
     steady := p.done.flatMap fun d => d.raw.beside.filter fun w => d.raw.kind != .operation && (ofStatements d.source && relies d.raw.name d.source w) }
 
@@ -4202,7 +4202,8 @@ def aheadFault? (ws : List Adapter.Writer) (nodes : List RawNode) (done : List D
   kept.findSome? fun d => (all.find? fun x => !mine.contains x.1.name && Adapter.mayMakeIn d.raw.name x.2 && Adapter.turnOf (turns.at d.raw) x.1 != .after).map fun x =>
     (d.raw.name, "a table that another element makes first", x.1.name ++ " of the project can make this table where it is missing, and nothing says that it runs after the node. The table keeps its rows between runs, and the node creates it " ++
       "in a first run. With the table of " ++ x.1.name ++ " there, the first run updates it instead, with columns that need not be those of the query, and no part of this verification is about such a run. Remove the statement from " ++ x.1.name ++
-      " (the node makes its table itself), or let it run after the node")
+      " (the node makes its table itself), or " ++ ((all.find? fun y => y.1.name == Adapter.callerOf x.1.name && Adapter.mayMakeIn d.raw.name y.2).elim (Adapter.orderWay x.1.name "let it run after the node")
+        fun y => Adapter.orderWay y.1.name ""))
 
 theorem aheadFault?_none {ws : List Adapter.Writer} {nodes : List RawNode} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : aheadFault? ws nodes done cs = none) {d : Done} (hd : d ∈ done)
     {c : GoogleSql.Tree.Converted} (hc : c ∈ cs) (hn : c.name = d.raw.name) {u : GoogleSql.Core.Update} (hu : c.stage = .update u) {x : Adapter.Writer} (hx : x ∈ Adapter.senders ws) (ho : ∀ e ∈ done, e.raw.origin ≠ x.name)
@@ -4217,10 +4218,45 @@ theorem aheadFault?_none {ws : List Adapter.Writer} {nodes : List RawNode} {done
   rw [show (!(done.map (·.raw.origin)).contains x.spread.1.name) = true by simpa [Adapter.Writer.spread] using ho, h3, Bool.true_and, Bool.true_and] at h2
   simpa [Adapter.Writer.spread] using h2
 
+/-- **No table of the project is taken to be there in a first run.** Where an entry of the project can make an input, and none that can make it surely runs before the node, the first run may find no table at all.
+A wildcard table is left out: which of its tables are there from outside is not known, and one that is missing takes only its own rows away.
+
+意味: 閉包のノードが読み、どのノードのものでもないテーブルを、プロジェクトの要素が、無ければ作りうる（`Adapter.Writer.mayMake`）のに、作りうるもののどれも、読むノード自身でも、必ず先に動く（`Adapter.Leads`）ものでもないために、断る理由。
+
+例: `p.raw.log` を読むノードがあり、`CREATE TABLE IF NOT EXISTS p.raw.log (id INT64)` を送るのは、`on-run-end` のフックだけであるとき。 -/
+def absentFault? (ws : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  let index := Adapter.mentions (Adapter.senders ws)
+  let made := Std.HashSet.ofList (nodes.map (·.name))
+  let turns := Adapter.NodeTurns.of nodes
+  done.findSome? fun d => (d.raw.declaredDeps.filter fun t => !made.contains t && !({ table := t, columns := [] } : Schema.Table).wildcard).findSome? fun t =>
+    match (Adapter.writersOf index t).filter (·.mayMake t) with
+    | [] => none
+    | x :: xs => if (x :: xs).any fun y => y.name == d.raw.origin || Adapter.leads (turns.at d.raw) y then none else
+        some (d.raw.name, "an input that may not be there", t ++ ", which this node reads, can be made by " ++ Translate.shownNames ((x :: xs).map (·.name)).eraseDups ++ " of the project where it is missing, and nothing says that any of these runs before the node. " ++
+          "In a first run the table then need not be there, and the node fails; no part of this verification is about such a run. Ways out: let an entry that runs before the node make the table where it is missing " ++
+          "(CREATE TABLE IF NOT EXISTS; Dataform: pre_operations of the node; dbt: a pre-hook of the node, or on-run-start); " ++
+          "or take the statements that make it out of the project, and make the table outside it before the first run")
+
+theorem absentFault?_none {ws : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : absentFault? ws nodes done = none) {d : Done} (hd : d ∈ done) {t : String} (ht : t ∈ d.raw.declaredDeps)
+    (hn : ∀ n ∈ nodes, n.name ≠ t) (hs : Adapter.anyShard t.toList = false) {x : Adapter.Writer} (hx : x ∈ Adapter.senders ws) (hw : x.mayMake t = true) :
+    ∃ y ∈ Adapter.senders ws, y.mayMake t = true ∧ (y.name = d.raw.origin ∨ Adapter.Leads nodes d.raw y) := by
+  unfold absentFault? at h
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) t (List.mem_filter.2 ⟨ht, by simpa [Schema.Table.wildcard, show ¬ t.toList.getLast? = some '*' by simpa [Adapter.anyShard] using hs] using hn⟩)
+  have hm : x ∈ (Adapter.writersOf (Adapter.mentions (Adapter.senders ws)) t).filter (·.mayMake t) := List.mem_filter.2 ⟨Adapter.writersOf_all hx (Adapter.Writer.mayMake_touches hw), hw⟩
+  split at h1
+  · rename_i e; rw [e] at hm; cases hm
+  · rename_i y ys e
+    split at h1
+    · rename_i ha
+      obtain ⟨z, hz, ha⟩ := List.any_eq_true.1 ha
+      obtain ⟨h2, h3⟩ := List.mem_filter.1 (e ▸ hz)
+      exact ⟨z, Adapter.writersOf_mem h2, h3, (Bool.or_eq_true_iff.1 ha).imp (beq_iff_eq.1 ·) Adapter.leads_sound⟩
+    · cases h1
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`ws` は、成果物の要素が送る SQL、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (target : String) (drops : Bool) (files : List String) (ws : List Adapter.Writer) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (((earlierFault? done cs).or (((shownFault? target done).or (seenFault? done)).or ((begunFault? done).or (aheadFault? ws nodes done cs)))).or ((viewsFault? done).or (calledFault? ws contracts done)))))))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (((earlierFault? done cs).or (((shownFault? target done).or (seenFault? done)).or ((begunFault? done).or ((aheadFault? ws nodes done cs).or (absentFault? ws nodes done))))).or ((viewsFault? done).or (calledFault? ws contracts done)))))))))
 
 /-! ### What a node uses is made before it -/
 

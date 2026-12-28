@@ -1,5 +1,6 @@
 import Flowtract.Obligation
 import Flowtract.Translate.ReadNames
+import Flowtract.Adapter.Logs
 
 /-!
 # Flowtract.Verify.ReadNames — the names of the readings, where an author writes them
@@ -184,12 +185,13 @@ def NameFault.text : NameFault → String
   | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
   | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
   | .unread n ns => "the assumption is about " ++ n ++ ", which no statement of the pipeline reads and which is no table with rows from before the run. An assumption can only be about what the pipeline is given. If the SQL read this table before, check whether a join was lost; if the name is misspelt, correct it. The names an assumption can be about here: " ++ listed ns
-  | .written n bs ps fs => "the assumption is about " ++ n ++ (if bs.isEmpty then "" else ", which this run writes before it is read, by " ++ Translate.shownNames bs) ++
-      (if ps.isEmpty then "" else (if bs.isEmpty then ", which " else ", and which ") ++ Translate.shownNames ps ++ " of the project can write or make too, so that the reading may find rows of this run: no declared order makes the writer run after the reading, or the writer makes a view or an external table there, through which a later run reads what it has itself just written") ++
-      ". An assumption can only be about rows from before the run, and these may be rows of this run. What they are like follows from the statements that write them. " ++
+  | .written n bs ps fs => "the assumption is about " ++ n ++ (if bs.isEmpty then "" else ", which this run writes before it is read, or makes as an empty table where it is missing, by " ++ Translate.shownNames bs) ++
+      (if ps.isEmpty then "" else (if bs.isEmpty then ", which " else ", and which ") ++ Translate.shownNames ps ++ " of the project can write or make too, so that the reading may find rows of this run, or an empty table: no declared order makes the writer run after the reading, or the writer makes a view or an external table there, through which a later run reads what it has itself just written") ++
+      ". An assumption can only be about rows from before the run, and these may be rows of this run. What they are like follows from the statements that write them; and where a statement only makes the table if it is missing (CREATE TABLE IF NOT EXISTS), a first run finds no rows, whatever the assumption says. " ++
       (if fs.isEmpty then "" else "The readings of the table that no statement of the run writes before, about which an assumption can be: " ++ listed fs ++ ". ") ++
-      "Ways out: make the table or view a node of the project (a model), so that its rows are derived from its SQL; or state the requirement so that it holds for any rows there; or, if the writer stores rows (no view, no external table) that are meant for the next run, make it run after the reader by a declared dependency (Dataform: dependencies; dbt: a hook after all models, on-run-end). " ++
-      "The last way does not exist where the target itself is a view: it is read after the run, at any time, so that every write of the run comes first. Store the rows of the view in a table then"
+      "Ways out: make the table or view a node of the project (a model), so that its rows are derived from its SQL; or state the requirement so that it holds for any rows there; or, if the writer stores rows (no view, no external table) that are meant for the next run, make it run after the reader by a declared dependency (Dataform: dependencies; dbt: a hook after all models, on-run-end); or, if it only makes the table, take that statement out of the project and make the table outside it" ++
+      (if (bs ++ ps).any fun x => Adapter.orderWay x "" != "" then "; or, for a statement in a procedure, whose calls have no declared place in the order, " ++ Adapter.orderWay (Adapter.callerOf "") "" else "") ++ ". " ++
+      "Running after the reader is no way where the target itself is a view: it is read after the run, at any time, so that every write of the run comes first. Store the rows of the view in a table then"
 
 /-! ## Examples -/
 

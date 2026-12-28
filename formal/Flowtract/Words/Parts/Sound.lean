@@ -66,6 +66,12 @@ reading_phrase soAfter (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Ad
 reading_phrase soWrittenWarning (n : Adapter.RawNode) (t x : String) (i : Bool) (u : Adapter.Turn) (l : Bool) (b : List String) : "{n}の読むか作るテーブル{t}に、要素{x}が書きうるという警告（入力かどうかは{i}、動く順は{u}、ビューか外部テーブルにしうるかは{l}、間に入る要素は{b}）" := Adapter.writtenWarning n t x i u l b
 reading_phrase soShows (x : Adapter.Writer) (w : String) : "{x}が、名前{w}を、ビューか外部テーブルにしうるかどうか" note "そこを読む文は、保存された行ではなく、読む時点で見えるものを見つける。" := x.shows w
 reading_phrase soMayMake (x : Adapter.Writer) (w : String) : "{x}が、名前{w}のテーブルかビューを、無ければ作りうるかどうか" note "CREATE TABLE IF NOT EXISTS も、行を入れて作る文も数える。" := x.mayMake w
+reading_phrase soTouches (x : Adapter.Writer) (w : String) : "{x}の SQL に、テーブル{w}に書きうるか、それを行の無いものとして作りうる所があるかどうか" note "ワイルドカードテーブルの名前では、覆われるテーブルについても見る。" := x.touches w
+reading_phrase soAnyShard (t : List Char) : "文字の並び{t}が、ワイルドカードテーブルの名前の形（* で終わる）かどうか" := Adapter.anyShard t
+reading_phrase soShards (r : Adapter.Reading) (c : List String) (t : String) : "{r}で、ワイルドカードテーブル{t}に覆われるテーブルかビューを作る、閉包{c}の外の要素の一覧（作るものがビューかどうかとともに）"
+  note "ノード、dbt のシード、ツールがノードのほかに書くビュー。ワイルドカードテーブルの名前でなければ、空。" := r.shards c t
+reading_phrase soLeads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Writer) : "ノード{ns}の宣言された依存から、{x}が、{n}よりも必ず先に終わると決まること"
+  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。" := Adapter.Leads ns n x
 reading_phrase soNames (d : Translate.Delivered) (n t : String) (y : String × Translate.ReadPlace) : "{d}で、名前{n}が、入力{t}の読み取り{y}を指しうること"
   note "入力の名前そのものは、そのどの読み取りも指す。版の決まった過去の内容は、入力に数えない。" := d.PointsTo n t y
 reading_phrase soOutside (d : Translate.Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : "{r}の要素か、要素の作る手続きを呼ぶもの{x}が、{d}のどのノードのものでもないこと" := d.Outside r x
@@ -160,6 +166,7 @@ reading_names Flowtract.GoogleSql.Tree.Stmt.placed_ev : "M" => "関数の意味"
 reading_names Flowtract.Translate.step_written_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "読むノード", "x" => "書く要素", "t" => "書かれるテーブル",
   "m" => "ほかのノード", "input" => "入力かどうか", "live" => "ビュー化の可能性", "mid" => "途中の要素"
 reading_names Flowtract.Translate.step_written_later : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "前提の挙げる名前", "t" => "入力", "y" => "読み取り"
+reading_names Flowtract.Translate.step_input_made : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "c" => "変換済みのノード", "n" => "読むノード", "t" => "入力", "m" => "ほかのノード", "x" => "作りうる要素", "y" => "作るもう1つの要素"
 reading_names Flowtract.Translate.step_made_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "c" => "変換済みのノード", "u" => "更新", "n" => "持ち越すノード", "x" => "閉包の外の要素"
 
 end Flowtract.Words

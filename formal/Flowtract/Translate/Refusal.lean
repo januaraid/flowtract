@@ -1146,8 +1146,16 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
           · split at h
             · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
             · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_or (of_find hd) (of_find hd)) y h
-        · unfold aheadFault?
-          exact of_findSome fun d hm => of_map fun _ => hd d (List.mem_filter.1 hm).1
+        · refine of_or ?_ ?_
+          · unfold aheadFault?
+            exact of_findSome fun d hm => of_map fun _ => hd d (List.mem_filter.1 hm).1
+          · unfold absentFault?
+            refine of_findSome fun d hm => of_findSome fun t _ y h => ?_
+            split at h
+            · cases h
+            · split at h
+              · cases h
+              · cases h; exact hd d hm
       · unfold viewsFault? calledFault?
         exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
 

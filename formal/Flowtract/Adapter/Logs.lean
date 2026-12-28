@@ -71,9 +71,19 @@ def Word.hides : Word → Bool
   | .name s => s.toList.contains '\\'
   | _ => false
 
-/-- 意味: 語が、名前 `t`（小文字）の最後の部分でありうること。逆引用符の無い名前では、`-` の前までが 1 語になるので、そこまでを比べる。 -/
+/-- 意味: 名前の最後の部分 `t` が、ワイルドカードテーブルのもの（`*` で終わる）であること。例: `events_*`。 -/
+def anyShard (t : List Char) : Bool := t.getLast? == some '*'
+
+/-- **A wildcard table is every table its name covers.** Whoever writes, makes or shows `events_20240101` does so to `events_*`.
+
+意味: 書かれた名前の最後の部分 `u` が、尋ねる名前の最後の部分 `t` と同じか、`t` が `*` で終わり、`u` がその前の部分で始まること。どちらも小文字。
+
+例: `t` が `events_*` なら、`u` が `events_20240101` で真、`orders` で偽。 -/
+def sameEnd (t u : List Char) : Bool := u == t || (anyShard t && t.dropLast.isPrefixOf u)
+
+/-- 意味: 語が、名前 `t`（小文字）の最後の部分でありうること（`sameEnd`）。逆引用符の無い名前では、`-` の前までが 1 語になるので、そこまでを比べる。 -/
 def Word.mayEnd (t : List Char) (w : Word) : Bool :=
-  w.hides || w.parts.getLast? == some t || match w with | .word s => s.toList.map Char.toLower == t.takeWhile (· != '-') | _ => false
+  w.hides || w.parts.getLast?.any (sameEnd t) || match w with | .word s => s.toList.map Char.toLower == t.takeWhile (· != '-') | _ => false
 
 /-! ### Keys that some entry of the project declares
 
@@ -376,6 +386,12 @@ def Writer.deferred (w : Writer) : List (List GoogleSql.Lex.Piece × List (List 
 
 /-- 意味: 要素 `entry` の文が作る手続きを、いつか呼ぶものの名前。どの要素が呼ぶかは、調べない。成果物のどの要素の名前でもないので、順序は、いつも分からない（`Precedes`）。 -/
 def callerOf (entry : String) : String := "whatever calls a procedure made by " ++ entry
+
+/-- **A call has no place in the order.** So "let it run after the node" helps for an entry, and not for whoever calls a procedure (`callerOf`).
+
+意味: 要素 `name` の動く順を決めれば済むときの、直し方の文 `way`。手続きを呼ぶものなら、その文を手続きから出すこと。 -/
+def orderWay (name way : String) : String :=
+  if (callerOf "").toList.isPrefixOf name.toList then "take the statement out of the procedure into an entry of its own, whose place in the order can be declared" else way
 
 /-- 意味: 要素の文のうちの `ss` が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
 def Writer.keysFound (names : List String) (w : Writer) (ss : List (List GoogleSql.Lex.Piece × List (List Word)) := w.statements) : List (String × GoogleSql.TableKey) :=
@@ -793,7 +809,7 @@ def Writer.split (x : Writer) : Split where
   texts := x.runs.map fun t => let ws := wordsOf t; (ws, Std.HashSet.ofList (ws.filterMap (·.parts.getLast?)), ws.any fun w => w.hides || w.is "schema")
 
 /-- 意味: 要素の分けてある語が、テーブル `w` に書きうること。`t` は、`w` の最後の部分、`short` は、その `-` より前。 -/
-def Split.writesTo (w : String) (t short : List Char) (x : Split) : Bool := x.texts.any fun s => (s.2.2 || s.2.1.contains t || s.2.1.contains short) && writesIn w s.1
+def Split.writesTo (w : String) (t short : List Char) (x : Split) : Bool := x.texts.any fun s => (s.2.2 || anyShard t || s.2.1.contains t || s.2.1.contains short) && writesIn w s.1
 
 /-- 意味: 名前の最後の部分。 -/
 def lastPart (w : String) : List Char := (Word.name w).parts.reverse.headD []
@@ -815,13 +831,17 @@ theorem split_writes (x : Writer) (w : String) : x.split.writes w = x.writes w :
   · have h := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).1
     rcases Bool.or_eq_true_iff.1 h with h | h
     · rcases Bool.or_eq_true_iff.1 h with h | h
-      · simp only [Bool.or_eq_true]; exact .inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩))
-      · simp only [Bool.or_eq_true]; exact .inl (.inr (ends (beq_iff_eq.1 h)))
+      · simp only [Bool.or_eq_true]; exact .inl (.inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩)))
+      · obtain ⟨u, hu, h⟩ := (Option.any_eq_true _ _).1 h
+        simp only [Bool.or_eq_true]
+        rcases Bool.or_eq_true_iff.1 h with h | h
+        · exact .inl (.inr (ends (hu.trans (congrArg some (beq_iff_eq.1 h)))))
+        · exact .inl (.inl (.inr (Bool.and_eq_true_iff.1 h).1))
     · cases v with
       | word s => simp only [Bool.or_eq_true]; exact .inr (ends (by simpa [Word.parts] using h))
       | _ => cases h
   · have h := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).1
-    simp only [Bool.or_eq_true]; exact .inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩))
+    simp only [Bool.or_eq_true]; exact .inl (.inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩)))
 
 /-- 意味: 名前が `a` の要素が在って、そのすべてについて `p` が成り立つこと。 -/
 def everyNamed (writers : List Writer) (p : Writer → Bool) (a : String) : Bool := writers.any (·.name == a) && writers.all fun x => x.name != a || p x
@@ -877,13 +897,32 @@ def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (
     gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry turns remade n)
     anytime := ((byEntry.filter fun x => !(x.1 == n.origin || turns.before x.1 n.origin || turns.before n.origin x.1)).map (·.2)) }
 
-/-- 意味: 要素の SQL の文字列のどこかに、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
-def Writer.fills (x : Writer) (w : String) : Bool :=
-  let t := (Word.name w).parts.getLast?.getD []
-  x.runs.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
+/-- 意味: 語の並び `ws` のどこかに、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。 -/
+def fillsIn (w : String) (ws : List Word) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  anyPlace (fun before v after => v.mayEnd t && (v.hides || (datasetAt before v).all (· == d)) && keepsRows before after) [] ws
 
-/-- 意味: 近い順に並べた前の語 `before` のうち、同じ文にあるもの。文の終わりと、文の並びを始める語（`BEGIN`、`THEN` など）で止まる。 -/
-def sameStatement (before : List Word) : List Word := before.takeWhile fun w => w != .sign ';' && !["begin", "then", "else", "do", "loop", "repeat"].any (w.is ·)
+/-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` を、無ければ行の無いものとして作りうる文があること（`fillsIn`）。`w` が在る間は、何もしない。 -/
+def Writer.fills (x : Writer) (w : String) : Bool := x.runs.any fun text => fillsIn w (wordsOf text)
+
+/-- **A first run finds what the entry made.** `CREATE TABLE IF NOT EXISTS` brings no row and takes none, but where the table was missing, the reader finds an empty one: a premise that says that rows are there is
+wrong then.
+
+意味: 語の並び `ws` のどこかで、テーブル `w` に書きうるか、`w` を行の無いものとして作りうること。 -/
+def touchesIn (w : String) (ws : List Word) : Bool := writesIn w ws || fillsIn w ws
+
+/-- 意味: 要素の SQL の文字列のどこかで、テーブル `w` に書きうるか、`w` を行の無いものとして作りうること（`Writer.writes`、`Writer.fills`）。 -/
+def Writer.touches (x : Writer) (w : String) : Bool := x.runs.any fun text => touchesIn w (wordsOf text)
+
+theorem Writer.touches_iff {x : Writer} {w : String} : x.touches w = true ↔ x.writes w = true ∨ x.fills w = true := by
+  simp only [Writer.touches, Writer.writes, Writer.fills, touchesIn, List.any_eq_true, Bool.or_eq_true]
+  exact ⟨fun ⟨a, h, e⟩ => e.imp (⟨a, h, ·⟩) (⟨a, h, ·⟩), fun h => h.elim (fun ⟨a, h, e⟩ => ⟨a, h, .inl e⟩) fun ⟨a, h, e⟩ => ⟨a, h, .inr e⟩⟩
+
+/-- 意味: 近い順に並べた前の語 `before` のうち、同じ文にあり、名前の前のほうの部分（`beforePath`）でないもの。文の終わりと、文の並びを始める語（`BEGIN`、`THEN` など）で止まる。
+名前の部分は、どんな語でもありうる（プロジェクト `acme-loop`、データセット `temp`）ので、先に除く。 -/
+def sameStatement (before : List Word) : List Word := (beforePath before).takeWhile fun w => w != .sign ';' && !["begin", "then", "else", "do", "loop", "repeat"].any (w.is ·)
 
 /-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうり、その文が、ビュー（マテリアライズドビューを含む）か外部のもの（外部テーブル、外部のデータセット）のものか、消したデータセットを戻すものでありうること。
 前の語に `VIEW`、`EXTERNAL`、`UNDROP` のどれかがあれば、数える。 -/
@@ -904,18 +943,51 @@ def Writer.shows (x : Writer) (w : String) : Bool := x.runs.any fun text => show
 /-- 意味: 要素 `x` と、その送る SQL の文字列のそれぞれの、語の並び。 -/
 def Writer.spread (x : Writer) : Writer × List (List Word) := (x, x.runs.map wordsOf)
 
-/-- 意味: 語の並び `ts` のどれかで、名前 `w` のテーブルかビューを、無ければ作りうること。`CREATE TABLE` と `CREATE VIEW`（`IF NOT EXISTS` の付くものも、列の一覧だけのものも）と、`LOAD DATA`。一時テーブルと、
-`ON` の後のもの（行アクセスポリシー、索引）は、数えない。 -/
+/-- 意味: ある語が、`ALTER TABLE … RENAME TO` の新しい名前で、変えるテーブルの名前にデータセットが書かれていれば、それが `d` であること。`before` は、その前の語を、近い順に並べたもの。
+
+例: `ALTER TABLE raw.next RENAME TO log` の `log` は、データセット `raw` で真。 -/
+def renamesTo (d : List Char) (before : List Word) : Bool := match before with
+  | a :: b :: v :: r => a.is "to" && b.is "rename" && (v.hides || (datasetAt r v).all (· == d))
+  | _ => false
+
+/-- 意味: 語の並び `ts` のどれかで、名前 `w` のテーブルかビューを、無ければ作りうること。`CREATE TABLE` と `CREATE VIEW`（`IF NOT EXISTS` の付くものも、列の一覧だけのものも）、`LOAD DATA`、`UNDROP`（テーブルも、データセットごとも）、
+`ALTER TABLE … RENAME TO w`。最後のものの新しい名前には、データセットを書かないので、変えるテーブルのデータセットを比べる。一時テーブルと、`ON` の後のもの（行アクセスポリシー、索引）は、数えない。 -/
 def mayMakeIn (w : String) (ts : List (List Word)) : Bool :=
   let ps := (Word.name w).parts.reverse
   let t := ps.headD []
   let d := (ps.drop 1).headD []
-  ts.any fun ws => anyPlace (fun before v after => v.mayEnd t && (v.hides || (datasetAt before v).all (· == d)) && (keepsRows before after || !onlyRead before after) &&
+  ts.any fun ws => anyPlace (fun before v after => (mayChangeAll d before v after && (sameStatement before).any (·.is "undrop")) || v.mayEnd t && (v.hides || (datasetAt before v).all (· == d)) && (keepsRows before after || !onlyRead before after) &&
     let s := sameStatement before
-    (s.any (·.is "load") || (s.any (·.is "create") && s.any fun u => u.is "table" || u.is "view")) && !s.any fun u => u.is "temp" || u.is "temporary" || u.is "on") [] ws
+    (renamesTo d before || s.any (·.is "load") || s.any (·.is "undrop") || (s.any (·.is "create") && s.any fun u => u.is "table" || u.is "view")) && !s.any fun u => u.is "temp" || u.is "temporary" || u.is "on") [] ws
 
 /-- 意味: 要素の SQL の文字列のどこかで、名前 `w` のテーブルかビューを、無ければ作りうること（`mayMakeIn`）。 -/
 def Writer.mayMake (x : Writer) (w : String) : Bool := mayMakeIn w x.spread.2
+
+theorem anyPlace_imp {f g : List Word → Word → List Word → Bool} (h : ∀ b w a, f b w a = true → g b w a = true) : ∀ {ws before : List Word}, anyPlace f before ws = true → anyPlace g before ws = true
+  | [], _, h1 => by cases h1
+  | _ :: _, _, h1 => by
+    simp only [anyPlace, Bool.or_eq_true] at h1 ⊢
+    exact h1.imp (h _ _ _) (anyPlace_imp h)
+
+theorem anyPlace_or {f g : List Word → Word → List Word → Bool} : ∀ {ws before : List Word}, anyPlace (fun b w a => f b w a || g b w a) before ws = true → anyPlace f before ws = true ∨ anyPlace g before ws = true
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    simp only [anyPlace, Bool.or_eq_true] at h ⊢
+    rcases h with (h | h) | h
+    · exact .inl (.inl h)
+    · exact .inr (.inl h)
+    · exact (anyPlace_or h).imp .inr .inr
+
+/-- Whoever may make a table is found by the search for who touches it. -/
+theorem Writer.mayMake_touches {x : Writer} {w : String} (h : x.mayMake w = true) : x.touches w = true := by
+  obtain ⟨ws, hw, h⟩ := List.any_eq_true.1 h
+  obtain ⟨text, ht, rfl⟩ := List.mem_map.1 hw
+  refine List.any_eq_true.2 ⟨text, ht, Bool.or_eq_true_iff.2 (anyPlace_or (anyPlace_imp (fun b v a h => ?_) h))⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+  rcases h with h | ⟨⟨h1, h2 | h2⟩, -⟩
+  · exact .inl (.inr h.1)
+  · exact .inr ⟨h1, h2⟩
+  · exact .inl (.inl (by simp only [mayChange, Bool.and_eq_true, Bool.or_eq_true]; exact ⟨h1, h2⟩))
 
 #guard
   let x (text : String) : Writer := { name := "x", texts := [text] }
@@ -924,6 +996,21 @@ def Writer.mayMake (x : Writer) (w : String) : Bool := mayMakeIn w x.spread.2
   same "create table if not exists `p.l.t` like p.m.a as select 1" = (true, false, false, true) ∧ same "create external table if not exists p.l.t (a int64) options (x = 1)" = (true, false, true, true) ∧
   same "insert into l.t select 1; create view p.m.v as select 1" = (true, false, false, false) ∧ same "begin create or replace materialized view my-1.l.t as select 1; end" = (true, false, true, true) ∧
   same "create view p.m.v as select * from l.t" = (false, false, false, false) ∧ same "create temp table t (a int64)" = (true, false, false, false)
+-- The parts of a name can be any word; a new name comes into the dataset of the old one; what was dropped comes back.
+#guard
+  let x (text : String) : Writer := { name := "x", texts := [text] }
+  let same (text : String) := let y := x text; (y.writes "p.l.t", y.fills "p.l.t", y.shows "p.l.t", y.mayMake "p.l.t")
+  same "create view acme-loop.l.t as select 1" = (true, false, true, true) ∧ same "create view `p`.temp.t as select 1" = (false, false, false, false) ∧
+  same "alter table p.l.u rename to t" = (true, false, false, true) ∧ same "alter table p.m.u rename to t" = (true, false, false, false) ∧ same "undrop table l.t" = (true, false, true, true) ∧ same "undrop schema l" = (true, false, true, true)
+
+-- A wildcard table is every table it covers, for every question.
+#guard
+  let x (text : String) : Writer := { name := "x", texts := [text] }
+  let all (text : String) := let y := x text; (y.writes "p.l.ev_*", y.fills "p.l.ev_*", y.shows "p.l.ev_*", y.split.writes "p.l.ev_*")
+  all "insert into p.l.ev_20240101 select 1" = (true, false, false, true) ∧ all "create view l.ev_x as select 1" = (true, false, true, true) ∧ all "create table if not exists l.ev_x (a int64)" = (false, true, false, false) ∧
+  all "insert into p.l.events select 1; insert into p.m.ev_1 select 1" = (false, false, false, false)
+-- The dataset can have the name of any word.
+#guard { name := "x", texts := ["create view temp.t as select 1"] : Writer }.mayMake "p.temp.t"
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
 def Writer.drops (x : Writer) : Bool := x.runs.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
@@ -976,7 +1063,7 @@ theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.runs) 
     rw [h, e, show a ++ (pre ++ [v]) ++ b = (a ++ pre) ++ v :: b by simp]
     refine anyPlace_at ?_
     have h4 : onlyRead (pre.reverse ++ a.reverse) b = false := by unfold onlyRead keepsRows at hr ⊢; rw [h3]; exact hr
-    simp [mayChange, Word.mayEnd, h1, h2, h4]
+    simp [mayChange, Word.mayEnd, sameEnd, h1, h2, h4]
   have skip : ∀ (u : Word) (r : List Word), u.parts ≠ [] → beforePath (.sign '.' :: u :: r) = beforePath r := by
     intro u r hu
     cases u with
