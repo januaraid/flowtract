@@ -63,6 +63,7 @@ import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
 import Flowtract.Translate.Called
@@ -1170,9 +1171,9 @@ def requirements : List Entry := [
           limits := "題名の「決まることは、前提にしない」という一般のことには、命題が無い。どの設定についても、公式文書から決まるかどうかを書いた定義が無いからである。命題は、ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧が公式文書のとおりであることと、分割の列で絞っているとする条件の形を BigQuery が受け付けることは、信頼する。入力テーブルの宣言から分割の列が分かるときは、その列についての前提は挙がらない。宣言どおりに分割されていることは、スキーマの前提が述べる。その形の一部は、文書に例が無く、有限回の観察だけによる。文書が挙げるのは、読むパーティションを減らせる関数で、要求を満たすとは書いていない。そのとおりの関数でも、時間帯を加えると BigQuery が拒むものがあったので、関数、列の型、引数の数と順、単位は、受け付けるのを 1 度は観察したものだけを認める。列の形と比較の組み合わせ、比べる値、OR の両側、条件を書く場所（WHERE と、MERGE の ON など）は、組ごとには試していない。入力テーブルの宣言から分割の列が分からなければ、日付か時刻の列についての業務の条件も、絞り込みに見える。そのときは、絞っている列の名前を挙げて、それが分割の列であることの確認を求める。入力テーブルを絞っていると分からない形では、確認を求める。" },
         statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.step_merge_named, ``Flowtract.GoogleSql.Tree.Dml.filters_clauses, ``Flowtract.Translate.step_merge_filtered, ``Flowtract.Translate.open_through_view, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
-      { title := "絞り込みを要求すると分かっているテーブルを、分割の列で絞らずに読む文は、読むところがどこにあっても断る",
+      { title := "絞り込みを要求すると分かっているテーブルを、分割の列で絞らずに読む文は、読むところがどこにあっても、ビューを通すものも、断る",
         description := {
-          summary := "`ASSERT` や `IF` の条件の中の `EXISTS`、件数を数えるだけの問い合わせ、`CROSS JOIN` の相手、`WITH` の 1 つの名前の中で絞ったものと並ぶ読み取りなど、式の中でも、行を数えるだけでも、認める絞り込みが上に無ければ断る。定数のために計算しない所（`FALSE AND …`、`TRUE OR …`、`IF(TRUE, …)` が選ばない側、`WHERE FALSE` と `LIMIT 0` の下）は、断らない。絞り込みはあるが、`WITH` や `GROUP BY` の外など、確かめていない所にあれば、その文を名指して、確認を求める。ビューは、絞り込みを読み手に任せられるので、断らない。"
+          summary := "`ASSERT` や `IF` の条件の中の `EXISTS`、件数を数えるだけの問い合わせ、`CROSS JOIN` の相手、`WITH` の 1 つの名前の中で絞ったものと並ぶ読み取りなど、式の中でも、行を数えるだけでも、認める絞り込みが上に無ければ断る。定数のために計算しない所（`FALSE AND …`、`TRUE OR …`、`IF(TRUE, …)` が選ばない側、`WHERE FALSE` と `LIMIT 0` の下）は、断らない。絞り込みはあるが、`WITH` や `GROUP BY` の外など、確かめていない所にあれば、その文を名指して、確認を求める。分割の列から計算したもの（行の番号、異なる日付の数など）についての条件と、外部結合で行が無いことがある側の列についての条件は、絞り込みではない。ビューは、絞り込みを読み手に任せられるので、それ自身は断らない。ビューを読む文は、ビューの問い合わせをそこに書いたのと同じに調べ、足りなければ、文とビューを名指して断る。Flowtract が確かめのために加え、BigQuery に送らない計算は、調べない。"
           scene := some {
             who := "絞り込みを要求するテーブルを使う処理を、導入の前に検証するデータ開発者"
             situation := "処理の途中に、テーブルに行があるかだけを確かめる `ASSERT EXISTS(SELECT 1 FROM t)` を置いた"
@@ -1180,9 +1181,17 @@ def requirements : List Entry := [
           confirm := [
             { what := "前提に残った文が、分割の列で絞っていて、BigQuery が受け付けること"
               how := "`translate` の警告が名指す文を、開発用の環境で 1 度実行する" }]
-          limits := "ビューを通して読む文は、断らずに、文とビューを名指して確認を求める。断る形は、有限回の観察と、確かめていない形を断る判断による。"
-          notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
+          limits := "マテリアライズドビューを通して読む文は断るが、マテリアライズドビュー自身の問い合わせは、断らずに確認を求める。更新に絞り込みが要るかどうかを、確かめていないからである。断る形は、有限回の観察と、確かめていない形を断る判断による。"
+          notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered、Translate.breaksDemand）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
         statements := [] },
+      { title := "宣言されたキーを確かめるために Flowtract が加えた文だけを、絞り込みの検査から除き、著者の文は、列にどんな名前を付けても除かない",
+        description := {
+          summary := "加えた文は、BigQuery に送られないので、絞り込みが要らない。加えた文かどうかは、列の名前ではなく、それを確かめるノードがその文のために作られたかで見分ける。"
+          scene := some {
+            who := "絞り込みを要求するテーブルを使う処理を検証するデータ開発者"
+            situation := "`SELECT x AS `$key` FROM …` のように、Flowtract が内部で使うのと同じ名前を、たまたま列に付けた"
+            wants := "名前のために、必要な前提が報告から抜け落ちない" } },
+        statements := [``Flowtract.GoogleSql.Tree.steps_keyed, ``Flowtract.GoogleSql.Tree.commands_unkeyed] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
         description := {
           summary := "引き継ぐものは、NOT NULL、長さ、桁数、既定の値、既定の丸め方、パーティションの条件を求める設定、期限である。パイプラインのどれかのノードが作るテーブルがそのどれかを持てば、理由を述べて断る。ただし、パーティションの条件を求める設定は、引き継いだテーブルがスクリプトの後に残るなら、そのテーブルがそれを求めることを前提に挙げる。どれも持たなければ、前提も挙げない。分割とクラスタ化は引き継いでよいが、使われている列を後の ALTER が変えるとき、分割を求める設定を付けるのに元が分割されていないときは、引き継ぎを何度重ねていても、もともと書いたところまでたどって断る。"

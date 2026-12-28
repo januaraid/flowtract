@@ -48,7 +48,7 @@
 | テーブルを読む問い合わせ | dbt が加える `(c IS NULL OR c IS NOT NULL)` を DATE、TIMESTAMP、DATETIME の列で。TIMESTAMP の列では、`ts >=`、`DATE(ts) >=`、`TIMESTAMP_TRUNC(ts, DAY) >=`、`IS NULL`、`IS NOT NULL`、`=` か `IS NULL` も | どれも受け付けた |
 | 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
 
-dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、試していない。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。`INSERT` の無い MERGE で前提を残すのは、拒まれたからではなく、確かめていないからである。
+dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、このときには試していない（2026-12-28 の V の部の終わりにある）。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`INSERT` のある MERGE では、`ON` の絞り込みを、ソースの行がどれもテーブルから来ると分かるときだけ数える。`INSERT` の無い MERGE では、2026-12-28 の V の部の後、ソースが何でも、`ON` の絞り込みを数える。どちらでも、`ON FALSE` は、ソースがテーブルを読むときだけ数える。数えないときは、前提を残す。
 
 **MERGE の `WHEN NOT MATCHED BY SOURCE`。** DATE の列 `d` で分割したテーブルと、ふつうのテーブルのソースで、1 回ずつ試した（形は partition-forms.sql の S の部）。
 
@@ -122,8 +122,45 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 
 `DELETE FROM t WHERE b` は、変数の値が FALSE のとき受け付けられ、TRUE のとき断られた。受け付けるかどうかが値によるので、変数だけの条件は、絞り込みに数えない。
 
-そのため、要求すると分かっているテーブルについては、認める絞り込み（`Expr.prunes`）があるときと、何も読まないと分かる形のときだけ通し、ほかは断る（`Dml.unfiltered`、`Scan.openReads`）。何も読まない形とは、定数 FALSE だけの条件か、FALSE を `AND` でつないだもの（`Expr.isNever`）、`LIMIT 0`、`FALSE AND …`、`TRUE OR …`、`IF` の選ばれない側（`Expr.reached`）である。`WHERE FALSE AND …`、`IF(FALSE, open, …)` は、試した形と同じに扱う。`CASE`、`COALESCE`、`IFNULL` の、定数の後ろの読み取りは試しておらず、断る。`SET`・`DECLARE`・`WHERE` の中の `EXISTS`・`IN`・`ARRAY`、外側の行の列を使う副問い合わせも試していない。試した形と同じに扱う。
-絞り込みはあるが、試していない所（`WITH`、`GROUP BY`、集合演算、窓関数の外側、`JOIN` の `ON`、ビューの外側）にあるときと、`BY SOURCE` だけに絞り込みがあるときは、前提を残し、その文を名指す（`Translate.unsettledText`）。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）も、FALSE の条件と、`INSERT` の無い `MERGE` のどの句にも絞り込みがある形を数えるようにした。
+そのため、要求すると分かっているテーブルについては、認める絞り込み（`Expr.prunes`）があるときと、何も読まないと分かる形のときだけ通し、ほかは断る（`Dml.unfiltered`、`Scan.openReads`）。何も読まない形とは、定数 FALSE だけの条件か、FALSE を `AND` でつないだもの（`Expr.isNever`）、`LIMIT 0`、`FALSE AND …`、`TRUE OR …`、`IF` の選ばれない側（`Expr.reached`）である。`CASE`、`COALESCE`、`IFNULL` の、定数の後ろの読み取りは試しておらず、断る。`SET`・`DECLARE`・`WHERE` の中の `EXISTS`・`IN`・`ARRAY`、外側の行の列を使う副問い合わせも試していない。試した形と同じに扱う。
+絞り込みはあるが、試していない所（`WITH`、`GROUP BY`、集合演算、窓関数の外側、`JOIN` の `ON`）にあるときと、`BY SOURCE` だけに絞り込みがあるときは、前提を残し、その文を名指す（`Translate.unsettledText`）。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）も、FALSE の条件と、`INSERT` の無い `MERGE` のどの句にも絞り込みがある形を数えるようにした。
+
+同じ独立のレビューが、同じ日に、さらに 19 の文を 1 回ずつ試した。文ごとに、`d` で分割し、絞り込みを要求する表 `t` を作った。`w` は `SELECT k, v, d FROM t` のビュー、`MERGE` のソース `s` は、定数だけの 1 行で、`INSERT` の句は無い。
+
+| 文 | 答え |
+|---|---|
+| `SELECT … FROM t WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY d DESC) = 1` | 断られた |
+| `SELECT k FROM t GROUP BY k HAVING COUNT(DISTINCT d) > 1` | 断られた |
+| `SELECT … FROM (SELECT ROW_NUMBER() OVER (ORDER BY d) AS r … FROM t) WHERE r = 1` | 断られた |
+| `SELECT … FROM t WHERE IF(d IS NULL, 1, 0) = 1` | 断られた |
+| `SELECT … FROM (SELECT EXTRACT(DAY FROM d) AS x … FROM t) WHERE x = 5` | 断られた |
+| `SELECT … FROM s LEFT JOIN t ON t.k = s.k WHERE t.d IS NULL` | 断られた |
+| `SELECT 1 FROM w` | 断られた |
+| `SELECT … FROM w WHERE k = 1` | 断られた |
+| `SELECT … FROM w WHERE d = '2026-12-05'` | 受け付けた |
+| `MERGE … ON t.k = s.k WHEN MATCHED AND t.d = … THEN UPDATE` | 受け付けた |
+| `MERGE … ON t.k = s.k WHEN NOT MATCHED BY SOURCE AND t.d = … THEN DELETE` | 受け付けた |
+| `MERGE … ON t.k = s.k AND t.d = … WHEN MATCHED THEN UPDATE` | 受け付けた |
+| `SELECT k FROM t LIMIT 0` | 受け付けた |
+| `SELECT MAX(k) FROM t LIMIT 0` | 受け付けた |
+| `open AND FALSE` | 受け付けた |
+| `open OR TRUE` | 受け付けた |
+| `DELETE FROM t WHERE k = 1 AND FALSE` | 受け付けた |
+| `DELETE FROM t WHERE EXISTS(SELECT 1 FROM t) AND FALSE` | 受け付けた |
+| `IF(FALSE, open, TRUE)` | 受け付けた |
+
+そのため、上の段の条件が絞り込みになるのは、分割の列をそのままか、認める関数で変えただけの列（`columnForms`）についてのときだけで、外部結合の行が無いことがある側の列では、ならない（`OpenRead.through`、`OpenRead.joined`）。ビューを読む文は、ビューの問い合わせをそこに書いたのと同じに調べる（`Translate.viewReads`、`Translate.breaksDemand`）。`INSERT` の無い `MERGE` では、`ON` の絞り込みが、ソースによらず足りる（`Dml.filters`）。`GROUPING SETS`、テーブル関数の外側の条件、行が無いことがある側についてのほかの条件は、試していない。断る。
+
+**マテリアライズドビューと、列の名前（2026-12-28、1 回ずつ）。** 実行したのは別の作業者で、ここには、その報告を書き写した。`t` は、`d` での絞り込みを要求する表である。
+
+| 文 | 答え |
+|---|---|
+| ``SELECT x AS `$key` FROM (SELECT 1 AS x)`` | 受け付けた |
+| `CREATE MATERIALIZED VIEW mv AS SELECT d, k, v FROM t` | 受け付けた |
+| `SELECT k FROM mv` | 断られた（"Cannot query over table … without a filter over column(s) 'd' that can be used for partition elimination"） |
+| `SELECT k FROM mv WHERE d = DATE '2026-12-05'` | 受け付けた |
+
+そのため、列の名前だけでは、Flowtract が加えた文かどうかは分からない（`Node.keyedIn`）。マテリアライズドビューを読む文は、ビューを読む文と同じに調べる（`Translate.viewReads`）。マテリアライズドビューの更新に絞り込みが要るかどうかは試していないので、マテリアライズドビューそのものについての前提は残す。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 
