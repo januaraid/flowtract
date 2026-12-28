@@ -213,19 +213,23 @@ inductive Operation where
   /-- Prepare a new Lean project for Flowtract in the output directory: `flowtract.toml`,
   `lakefile.toml`, `lean-toolchain`, `.gitignore` and empty modules of the requirement systems,
   the declared schemas and the evidence (`Flowtract.Setup.initFiles`). It writes nothing when one
-  of these files exists already, reads nothing else, starts nothing and fetches nothing.
+  of these files exists already. It also places the compiled modules of the formal package that the release carries
+  (`Flowtract.Setup.initPlace`). It reads nothing else, starts nothing and fetches nothing.
 
   意味: 出力先に、Flowtract のための新しい Lean プロジェクトを用意する操作。書くファイルの一つでも
-  既にあれば、何も書かない。ほかに読むものも、起動するものも、取得するものも無い。 -/
+  既にあれば、何も書かない。リリースに入っている形式パッケージのコンパイル済みのモジュールも置く。
+  ほかに読むものも、起動するものも、取得するものも無い。 -/
   | init
   /-- Report how the Lean project of a release of Flowtract is brought to the release of this
   executable: the revision of the formal package in `lakefile.toml`, the `lean-toolchain`, and
   the steps of migration of the specification. Only with `--apply yes` it changes, in the project,
   exactly the line of the revision (and the line `subDir` of the earlier form) of the requirement of
-  the formal package and the file `lean-toolchain`, and nothing else (`Flowtract.Setup.upgrade`).
+  the formal package and the file `lean-toolchain`, and places the compiled modules of the formal package that the release
+  carries (`Flowtract.Setup.upgradePlace`), and nothing else (`Flowtract.Setup.upgradeAnswer`).
 
   意味: プロジェクトを、この実行ファイルのリリースに合わせる方法を報告する操作。`--apply yes` のときだけ、
-  形式パッケージの要求の `rev` の行（以前の形の `subDir` の行）と `lean-toolchain` を書き換え、ほかは変えない。 -/
+  形式パッケージの要求の `rev` の行（以前の形の `subDir` の行）と `lean-toolchain` を書き換え、リリースに入っている形式パッケージの
+  コンパイル済みのモジュールを置き、ほかは変えない。 -/
   | upgrade
   /-- Make the Lean toolchain of this release available on the computer (`Flowtract.Provision`), once,
   after Flowtract was unpacked. The only operation that is there to fetch something: it starts `elan` or
@@ -1973,7 +1977,7 @@ the tables do not say. Fixed sentences.
 コードが行うことの違い）と、資源の上限の既定値が暫定であることを含む。 -/
 def usageNotes : List String :=
   ["--out names a directory, not a file (in `translate` too), and so does --save-result of `verify`.",
-   "Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
+   "Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project, and for `init` and `upgrade --apply yes` the compiled modules of the Flowtract Lean package, placed in `.lake/packages/flowtract-formal` of the project where nothing is), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
    "`setup` is the operation that has something fetched: it starts elan or curl for the one Lean toolchain of this release, and writes into Flowtract's own directory for the user (the environment variable FLOWTRACT_HOME, otherwise `.local/share/flowtract` in the home directory of the user), or lets elan write that toolchain. It reads and changes no project, and `--plan yes` only shows what it would do.",
    "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
