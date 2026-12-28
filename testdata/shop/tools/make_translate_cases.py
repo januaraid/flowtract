@@ -342,6 +342,27 @@ def create(columns, clauses, query):
     return change
 
 
+def makes_own(columns, clauses="", creation=None, name="valid_orders", **settings):
+    """A Dataform table or incremental table: a statement before the query makes the table of the node if it is missing."""
+    def change(graph):
+        t = next(t for t in graph["tables"] if t["target"]["name"] == name)
+        own = ".".join(t["target"][k] for k in ("database", "schema", "name"))
+        t["preOps"] = [f"CREATE TABLE IF NOT EXISTS `{own}` ({columns}) {clauses}"]
+        if creation:
+            t["query"] = creation
+        if t["type"] == "incremental":
+            t["incrementalPreOps"] = t["preOps"]
+        if settings:
+            t["bigquery"] = settings
+    return change
+
+
+OWN_COLUMNS = "order_id INT64, customer_id INT64, amount_cents INT64"
+OWN_QUERY = f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} UNION ALL SELECT order_id, customer_id, amount_cents FROM `{VALID_ORDERS}` WHERE order_id < 10"
+OWN_EVENTS = "event_id, order_id, event_type, occurred_at"
+OWN_LOG = f"SELECT {OWN_EVENTS} FROM `{P}raw.order_events` UNION ALL SELECT {OWN_EVENTS} FROM `{P}staging.order_events_log` WHERE event_id < 10"
+DAYS = f"SELECT order_id, ordered_at FROM {ORDERS}"
+DAY_COLUMNS = "order_id INT64, ordered_at TIMESTAMP"
 FOUR = "customer_id, country, customer_id AS c3, country AS c4"
 # (file name, change of the compile result, target, what was changed, outcome)
 SETTING_CASES = [
@@ -397,6 +418,14 @@ SETTING_CASES = [
      SNAPSHOT, "The query of the operation has a column without a name.", UNSUPPORTED),
     ("create-key-on-array.json", create("(ids ARRAY<INT64>, PRIMARY KEY (ids) NOT ENFORCED)", "", f"SELECT [customer_id] AS ids FROM {CUSTOMERS}"),
      SNAPSHOT, "The operation creates a table whose primary key is an ARRAY column.", UNSUPPORTED),
+    ("own-table-made-if-missing.json", makes_own(OWN_COLUMNS, creation=OWN_QUERY), VALID_ORDERS,
+     "A statement before the query of mart.valid_orders makes the table if it is missing, and the query reads its old rows: runs with and without the table are told apart.", DELIVERED),
+    ("own-incremental-table-made-if-missing.json", makes_own("event_id INT64, order_id INT64, event_type STRING, occurred_at TIMESTAMP", creation=OWN_LOG, name="order_events_log"), P + "staging.order_events_log",
+     "The same in an incremental table whose full refresh is allowed: the full refresh of a table that is there has statements of its own.", DELIVERED),
+    ("own-table-made-with-the-same-days.json", makes_own(DAY_COLUMNS, "PARTITION BY DATE(ordered_at)", DAYS, partitionBy="TIMESTAMP_TRUNC(ordered_at, DAY)"), VALID_ORDERS,
+     "The statement before the query partitions by DATE(ordered_at), the setting by TIMESTAMP_TRUNC(ordered_at, DAY): the same partitions.", DELIVERED),
+    ("own-table-made-with-other-partitions.json", makes_own(DAY_COLUMNS, "PARTITION BY DATE(ordered_at)", DAYS, partitionBy="TIMESTAMP_TRUNC(ordered_at, MONTH)"), VALID_ORDERS,
+     "The same with the month in the setting: the first run fails.", UNSUPPORTED),
 ]
 
 
@@ -485,6 +514,8 @@ DBT_CASES = [
     ("view-contract-struct-with-another-field", model(("struct<b int64>",), STG_SELECTED % "STRUCT(order_id AS a) AS order_id", name="stg_orders"), STG, "A field of a STRUCT has another name in the contract.", UNSUPPORTED),
     ("description-with-emoji", model(enforced=False, persist_docs={"relation": True}, description="orders \U0001F4E6"), VALID_ORDERS, "The description of mart.valid_orders has an emoji, and persist_docs writes it.", UNSUPPORTED),
     ("description-written", model(enforced=False, persist_docs={"relation": True}, description="orders \u6ce8\u6587"), VALID_ORDERS, "The same with other characters.", DELIVERED),
+    ("own-table-made-by-a-hook", model(enforced=False, code=OWN_QUERY, **{"pre-hook": [{"sql": f"CREATE TABLE IF NOT EXISTS `{VALID_ORDERS}` ({OWN_COLUMNS})", "transaction": True, "index": None}]}), VALID_ORDERS,
+     "A pre-hook of mart.valid_orders makes its table if it is missing, and the query reads its old rows.", DELIVERED),
     ("cluster-by-reserved-word", model(enforced=False, cluster_by=["group"]), VALID_ORDERS, "The model is clustered by `group`, written without backquotes.", UNSUPPORTED),
     ("partition-field-in-backquotes", model(enforced=False, code=f"SELECT DATE(ordered_at) AS day, order_id FROM {ORDERS}", partition_by={"field": "`day`", "data_type": "date"}), VALID_ORDERS, "The field of partition_by is written in backquotes.", DELIVERED),
 ]

@@ -32,7 +32,8 @@ reading_phrase srdScopeTableForm (t : Tree.ScopeTable) : "{t}のテーブルの�
 reading_phrase srdScopeTableSplit (t : Tree.ScopeTable) : "{t}のテーブルの、分割の式とクラスタ化の列" note "分からないか、スクリプトの外のテーブルから引き継いだなら、値なし。" := t.split
 reading_phrase srdSteady (c : Tree.RawTable) : "{c}に書かれた分割とクラスタ化が、変数も現在の時刻も使わないかどうか" := c.steady
 reading_phrase srdOptioned (t : Tree.ScopeTable) (os : List Tree.RawOption) (sp : Tree.SplitForm × Bool) : "{t}に、文に書かれた設定{os}と、分割とクラスタ化{sp}（どの実行でも同じかの印とともに）を合わせたもの" := t.optioned os sp
-reading_phrase srdSplitOf (c : Tree.RawTable) : "{c}に書かれた、分割の式とクラスタ化の列" := Tree.splitOf c
+reading_phrase srdSplitOf (c : Tree.RawTable) : "{c}に書かれた、分割の式とクラスタ化の列" note "同じ分割を表す式は、同じ形にしたもの。" := Tree.splitOf c
+reading_phrase srdPartitionMeant (m : Proto.Msg) : "分割の式{m}を、同じ分割を表す式なら同じになる形にしたもの" := Tree.partitionMeant m
 reading_phrase srdRawTableName (c : Tree.RawTable) : "{c}が作るテーブルの名前" := c.name
 reading_phrase srdRawTableMode (c : Tree.RawTable) : "{c}の、OR REPLACE と IF NOT EXISTS の有無を表す語" := c.mode
 reading_phrase srdRawTableCopies (c : Tree.RawTable) : "{c}に、LIKE、COPY、CLONE の元が書かれているか" := c.copies

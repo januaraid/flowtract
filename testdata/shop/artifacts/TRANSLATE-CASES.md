@@ -175,6 +175,10 @@ mart.op_customer_snapshot, which creates its table itself.
 | `dataform/create-duplicate-column.json` | The query of the operation has two columns whose names differ in letter case only. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-unnamed-column.json` | The query of the operation has a column without a name. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
 | `dataform/create-key-on-array.json` | The operation creates a table whose primary key is an ARRAY column. | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `dataform/own-table-made-if-missing.json` | A statement before the query of mart.valid_orders makes the table if it is missing, and the query reads its old rows: runs with and without the table are told apart. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/own-incremental-table-made-if-missing.json` | The same in an incremental table whose full refresh is allowed: the full refresh of a table that is there has statements of its own. | `flowtract-fixture.staging.order_events_log` | delivered (0) |
+| `dataform/own-table-made-with-the-same-days.json` | The statement before the query partitions by DATE(ordered_at), the setting by TIMESTAMP_TRUNC(ordered_at, DAY): the same partitions. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/own-table-made-with-other-partitions.json` | The same with the month in the setting: the first run fails. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 
 ## dbt compile results with other settings
 
@@ -221,6 +225,7 @@ need no other compile result.
 | `dbt/view-contract-struct-with-another-field/` | A field of a STRUCT has another name in the contract. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `dbt/description-with-emoji/` | The description of mart.valid_orders has an emoji, and persist_docs writes it. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dbt/description-written/` | The same with other characters. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dbt/own-table-made-by-a-hook/` | A pre-hook of mart.valid_orders makes its table if it is missing, and the query reads its old rows. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dbt/cluster-by-reserved-word/` | The model is clustered by `group`, written without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dbt/partition-field-in-backquotes/` | The field of partition_by is written in backquotes. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 

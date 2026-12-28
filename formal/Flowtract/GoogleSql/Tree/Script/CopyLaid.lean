@@ -18,15 +18,14 @@ def namedColumn? (m : Msg) : Option String := do
   | some [.str n] => some n
   | _ => none
 
-/-- 意味: 分割の句の式 `m` が、列の値を日付や時刻の単位に切り捨てるもの（DATE の列をそのまま書いた、日ごとの分割も）なら、その列の名前と、切り捨てる関数。
+/-- 意味: 分割の句の式 `m` が、列の値を日付や時刻の単位に切り捨てるもの（列だけの、日ごとの分割も。`partitionMeant`）なら、その列の名前と、切り捨てる関数。
 時刻を切り捨てるタイムゾーンは、分割では UTC で、読むときに `partitionZone` が式に書き加える。ほかのタイムゾーンが書かれていれば「なし」。 -/
 def partitionCut? (m : Msg) : Option (String × Core.TimeFn) :=
   match namedType? m with
-  | some t => if t = .simple "DATE" then (namedColumn? m).map (·, .trunc .day) else none
+  | some t => if [Ty.simple "DATE", .simple "DATETIME", .simple "TIMESTAMP"].contains t then (namedColumn? m).map (·, .trunc .day) else none
   | none => match hoursFromNow.call? m with
     | some (g, c :: p :: zone) =>
-      if zone.all (fun z => match hoursFromNow.literal? z >>= (·.get? "string_value") with | some [.str u] => u == partitionZone | _ => false) &&
-          ["GoogleSQL:date_trunc", "GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc"].contains g then
+      if onlyPartitionZone zone && ["GoogleSQL:date_trunc", "GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc"].contains g then
         match hoursFromNow.literal? p >>= (·.get? "enum_value") with
         | some [.int i] => (Core.TimePart.all.find? fun q => i == q.num).bind fun q => (namedColumn? c).map (·, .trunc q)
         | _ => none

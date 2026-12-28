@@ -115,7 +115,7 @@ def Default.keptBy : (a b : Default) → Bool
   | .expr a _, .expr b _ => decide (a = b)
   | _, _ => false
 
-/-- 意味: テーブルの分割とクラスタ化。初めは、テーブルを作る文に書かれた分割の式とクラスタ化の列（`unnumbered`）。次は、書かれていないものを引き継いだ、スクリプトの外の
+/-- 意味: テーブルの分割とクラスタ化。初めは、テーブルを作る文に書かれた分割の式とクラスタ化の列（`splitOf`）。次は、書かれていないものを引き継いだ、スクリプトの外の
 テーブルの名前で、無ければ「なし」。どちらも同じテーブルは、分割もクラスタ化も同じである。 -/
 abbrev SplitForm := (List Kept × List Kept) × Option String
 
@@ -2061,8 +2061,45 @@ def unnumberedV : List Val → List Val
   | v :: vs => v :: unnumberedV vs
 end
 
-/-- 意味: CREATE TABLE の文に書かれた、分割の式とクラスタ化の列。 -/
-def splitOf (c : RawTable) : List Kept × List Kept := (c.2.2.1.map fun k => ⟨unnumbered k.msg⟩, c.2.2.2.1.map fun k => ⟨unnumbered k.msg⟩)
+/-- 意味: 式が整数の定数なら、その値。 -/
+def writtenNumber? (m : Msg) : Option Int := match hoursFromNow.literal? m >>= (·.get? "int64_value") with | some [.int i] => some i | _ => none
+
+/-- 意味: 境目の式 `GENERATE_ARRAY(始まり, 終わり, 幅)` に数で書かれた、始まり、終わり、幅（書かれていなければ 1）。数で書かれていなければ「なし」。 -/
+def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
+  match hoursFromNow.call? a with
+  | some ("GoogleSQL:generate_array", args) => match args.map writtenNumber? with
+    | [some x, some y] => some (x, y, 1)
+    | [some x, some y, some i] => some (x, y, i)
+    | _ => none
+  | _ => none
+
+/-- 意味: 式 `p` が、時刻の単位 `us` のどれかの名前であること。 -/
+def isUnit (p : Msg) (us : List Schema.PartitionUnit) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with
+  | some [.int i] => us.any fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name
+  | _ => false
+
+/-- 意味: 関数の残りの引数 `zone` が、無いか、`partitionZone` だけであること。読むときに書き加えたもので、作者が書いたタイムゾーンは、別に断る（`partitionReasons`）。 -/
+def onlyPartitionZone (zone : List Msg) : Bool :=
+  zone.all fun z => match hoursFromNow.literal? z >>= (·.get? "string_value") with | some [.str u] => u == partitionZone | _ => false
+
+/-- **Clauses that say the same partitions are one here.** The page of the partition expressions calls `DATE(c)` "daily partitions" of a TIMESTAMP or DATETIME column and gives `TIMESTAMP_TRUNC` and
+`DATETIME_TRUNC` the unit DAY for the same type of partitioning; it gives the interval of `GENERATE_ARRAY` the default 1 (`data-definition-language#partition_expression`, read 2026-12-28). A table made with
+`DATE(t)` was seen to be replaced by one with `TIMESTAMP_TRUNC(t, DAY)` (one run, 2026-12-28).
+
+意味: 分割の式 `m` を、同じ分割を表す式なら同じものになるようにしたもの。日ごとの分割は、列だけにする。整数の範囲での分割で、境目が数で書かれているものは、列と、始まり、終わり、幅にする。ほかの式は、そのまま。
+
+例: TIMESTAMP の列 `t` では、`DATE(t)` と `TIMESTAMP_TRUNC(t, DAY)` は、どちらも `t` になる。`TIMESTAMP_TRUNC(t, HOUR)` は、そのまま。 -/
+def partitionMeant (m : Msg) : Msg :=
+  match hoursFromNow.call? m with
+  | some ("GoogleSQL:date", c :: zone) => if onlyPartitionZone zone then c else m
+  | some ("GoogleSQL:range_bucket", [c, a]) => match boundNumbers? a with
+    | some (x, y, i) => .mk "partitions" [("name", [.str "GoogleSQL:range_bucket"]), ("column", [.msg c]), ("bounds", [.int x, .int y, .int i])]
+    | none => m
+  | some (f, c :: p :: zone) => if ["GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc"].contains f && isUnit p [.day] && onlyPartitionZone zone then c else m
+  | _ => m
+
+/-- 意味: CREATE TABLE の文に書かれた、分割の式（`partitionMeant` で、同じ分割を同じ形にしたもの）とクラスタ化の列。 -/
+def splitOf (c : RawTable) : List Kept × List Kept := (c.2.2.1.map fun k => ⟨unnumbered (partitionMeant k.msg)⟩, c.2.2.2.1.map fun k => ⟨unnumbered k.msg⟩)
 
 /-- BigQuery accepts a variable in the bounds of `RANGE_BUCKET` (observed 2026-12-26), and another value makes another partitioning. A variable is read by a
 subquery here (`Scope.withoutConstants`).
@@ -2073,10 +2110,13 @@ def RawTable.steady (c : RawTable) : Bool := (c.2.2.1 ++ c.2.2.2.1).all fun k =>
 /-- The page of CREATE TABLE: OR REPLACE cannot replace a table with one of a different kind of partitioning; drop the table first. dbt drops it when
 the clustering differs as well (dbt-bigquery 1.12.5, `is_replaceable`), so both are compared.
 
-意味: `t` は、いまあるテーブルについて分かっていること、`new` は、それを CREATE OR REPLACE で置き換えるテーブルの、分割とクラスタ化。違うか、違わないと分からないとき、断る理由。 -/
+意味: `t` は、いまあるテーブルについて分かっていること、`new` は、それを CREATE OR REPLACE で置き換えるテーブルの、分割とクラスタ化。違うか、違わないと分からないとき、断る理由。`t` を同じ実行の前の文が作ったのなら、
+そのことと、初回の実行から失敗しうることを述べる。2 回目からの実行がどうなるかは、ツールによって違うので述べない（dbt は、実行の初めに在った、分割の違うテーブルを消す）。 -/
 def splitReason (t : ScopeTable) (new : Option SplitForm) : Option String :=
   if t.split.isSome && decide (t.form = new) then none
-  else some (t.name ++ ", which is there with another partitioning or clustering, or with one that is not known: BigQuery refuses to replace a table by one with another partitioning or clustering, except in some cases of COPY, which Flowtract does not tell apart")
+  else some (t.name ++ (if t.made then ", which an earlier statement of the same run makes" else ", which is there") ++
+    " with another partitioning or clustering, or with one that is not known" ++ (if t.made then ", so that already the first run can fail" else "") ++
+    ": BigQuery refuses to replace a table by one with another partitioning or clustering, except in some cases of COPY, which Flowtract does not tell apart")
 
 /-- 意味: CREATE TABLE の文が作るテーブルの名前。 -/
 def RawTable.name (c : RawTable) : String := pathName c.1.1.2.1
@@ -2123,21 +2163,9 @@ def Kept.bounds? (k : Kept) : Option Msg :=
   | some ("GoogleSQL:range_bucket", [_, a]) => some a
   | _ => none
 
-/-- 意味: 式が整数の定数なら、その値。 -/
-def writtenNumber? (m : Msg) : Option Int := match hoursFromNow.literal? m >>= (·.get? "int64_value") with | some [.int i] => some i | _ => none
-
 /-- 意味: 境目の式 `GENERATE_ARRAY(start, end, interval)` のうち、数で書かれていないものの名前。 -/
 def unseenBounds (a : Msg) : List String :=
   ((["start", "end", "interval"].zip (((hoursFromNow.call? a).map (·.2)).getD [])).filter fun x => (writtenNumber? x.2).isNone).map (·.1)
-
-/-- 意味: 境目の式 `GENERATE_ARRAY(始まり, 終わり, 幅)` に数で書かれた、始まり、終わり、幅（書かれていなければ 1）。数で書かれていなければ「なし」。 -/
-def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
-  match hoursFromNow.call? a with
-  | some ("GoogleSQL:generate_array", args) => match args.map writtenNumber? with
-    | [some x, some y] => some (x, y, 1)
-    | [some x, some y, some i] => some (x, y, i)
-    | _ => none
-  | _ => none
 
 /-- 意味: 式が列の名前一つなら、その列の型。 -/
 def namedType? (m : Msg) : Option Ty := do
@@ -2148,15 +2176,12 @@ def namedType? (m : Msg) : Option Ty := do
 意味: 分割の式が、`partitionForms` の形（BigQuery の文書にある形のうち、取り込みの時刻のものを除いたもの）のどれかで、列の型もそのとおりであること。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
   let typed (x : PartitionForm) (c : Msg) : Bool := x.types.any fun t => namedType? c == some (.simple t)
-  let unit (p : Msg) (us : List Schema.PartitionUnit) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with
-    | some [.int i] => us.any fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name
-    | _ => false
   partitionForms.rule.any fun x => match x.fn with
     | none => typed x m
     | some f => match hoursFromNow.call? m with
       | some (g, c :: rest) => g == "GoogleSQL:" ++ f.toLower && typed x c && (match x.arg, rest with
         | .alone, [] | .range, [_] => true
-        | .unit us, [p] => unit p us
+        | .unit us, [p] => isUnit p us
         | _, _ => false)
       | _ => false
 
@@ -2239,7 +2264,7 @@ def createMode : String → V CreateMode
 /-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
 def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
   match asks, (s.table? name).bind (splitReason · new) with
-  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write the same PARTITION BY and CLUSTER BY in both statements, where the tool writes one of them in the settings of the node, or write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
   | _, _ => .ok ()
 
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
