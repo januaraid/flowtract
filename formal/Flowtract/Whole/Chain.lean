@@ -9,7 +9,8 @@ the other in one world. For jobs of statements only (`Act.code`) the first is an
 
 A job that makes or drops a view in an act of its own, or that is deleted by the API, is not among them; it changes what stands around the next statement.
 
-`Astray` names what is neither a success nor an error of a job: a place without a meaning, a job that never ends, and a statement that writes where a view stands. Whoever claims that a run ends has to exclude it.
+A job that does not succeed fails, breaks off with BREAK or CONTINUE, or never ends (`Code.Breaks`, `ChainFails`): what was read for it answers each of these with a failure of its own (`Reference.jobs_permit`), so none of them happens where the goals are proved.
+`Astray` names what is left: a place without a meaning, and a statement that writes where a view stands. Whoever claims that a run ends has to exclude it. `Whole.Astray` says what is known of the two.
 -/
 
 namespace Flowtract.Whole
@@ -30,9 +31,9 @@ def joined : List Code → Code
 def Clashes (W : World) (f : Nat → Store) (c : Code) (m : Memory) : Prop :=
   ∃ C n, Writes W (bodies m) c n ∧ (((written C m.tables).over (f m.now)).isView n ∨ ((written C m.tables).over (f m.now)) (.table n) = some (some .other))
 
-/-- 意味: 働き `cs` のジョブが、成功とも失敗とも言えないこと。ある働きまで普通に進み、そこで、意味がどの結果も許さないか、終わらないか、ビューの在る名前に書く。 -/
+/-- 意味: 働き `cs` のジョブが、成功とも失敗とも言えないこと。ある働きまで普通に進み、そこで、意味がどの結果も許さないか、ビューの在る名前に書く。 -/
 def Astray (W : World) (f : Nat → Store) (cs : List Code) (m : Memory) : Prop :=
-  ∃ pre c post d u, cs = pre ++ c :: post ∧ (joined pre).Run W d m (.on u) ∧ ((∃ d o, c.Run W d u o ∧ (o = .unknown ∨ ∃ t, o = .broke t ∨ o = .again t)) ∨ c.Forever W u ∨ Clashes W f c u)
+  ∃ pre c post d u, cs = pre ++ c :: post ∧ (joined pre).Run W d m (.on u) ∧ ((∃ d, c.Run W d u .unknown) ∨ Clashes W f c u)
 
 variable {W : World} {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store}
 
@@ -89,7 +90,7 @@ theorem job_ends {f : Store} {j a : Nat} {w : Store} {K : String → Option Colu
       rw [around_none hw] at h1 h4
       exact ⟨_, _, _, _, .inr (run_seq.2 (.inr ⟨h1, trivial⟩)), h4, rfl, rfl⟩
 
-/-- 題名: 文だけからなるジョブが普通に終わらなかったなら、その働きを続けて行うスクリプトが失敗しうるか、成功とも失敗とも言えない所に行き着く
+/-- 題名: 文だけからなるジョブが普通に終わらなかったなら、その働きを続けて行うスクリプトが、失敗しうるか、いつまでも終わらないか（`Code.Breaks`）、成功とも失敗とも言えない所に行き着く
 
 変数:
 * `s` — 実行の周り
@@ -103,7 +104,7 @@ theorem job_ends {f : Store} {j a : Nat} {w : Store} {K : String → Option Colu
 * `cs` — ジョブの働き
 * `S` — いつどの文が行われたか -/
 theorem job_stops {f : Store} {j a : Nat} {w : Store} {K : String → Option Columns} {m : Memory} {cs : List Code} {S : Marks} (hw : ∀ n, w (.table n) = none)
-    (h : Job s k clock finds f j a w K m (cs.map .code) none S) : (∃ d t, (joined cs).Run (s.around k clock finds .none) d m (.failed t)) ∨ Astray (s.around k clock finds .none) finds cs m := by
+    (h : Job s k clock finds f j a w K m (cs.map .code) none S) : (joined cs).Breaks (s.around k clock finds .none) m ∨ Astray (s.around k clock finds .none) finds cs m := by
   induction cs generalizing a K m S with
   | nil => cases h
   | cons c cs ih =>
@@ -111,27 +112,26 @@ theorem job_stops {f : Store} {j a : Nat} {w : Store} {K : String → Option Col
     | next h1 _ h3 =>
       have h1 := walk_run.1 ⟨_, h1⟩
       rw [around_none hw] at h1
-      exact (ih h3).imp (fun ⟨_, t, h⟩ => ⟨_, t, run_first h1 h nofun⟩) (Astray.next h1)
+      exact (ih h3).imp (.seq h1) (Astray.next h1)
     | @stops _ _ _ _ _ _ d o _ h1 h2 h3 =>
       have h1 := walk_run.1 ⟨_, h1⟩
       rw [around_none hw] at h1
-      have here : (∃ t, o = .broke t ∨ o = .again t) ∨ o = .unknown → Astray (s.around k clock finds .none) finds (c :: cs) m := fun h => ⟨[], c, cs, 0, m, rfl, run_skip.2 rfl, .inl ⟨d, o, h1, h.symm⟩⟩
       cases o with
       | on t => exact absurd rfl (h2 t).1
       | returned t => exact absurd rfl (h2 t).2
       | going => exact absurd rfl h3
-      | failed t => exact .inl ⟨d, t, run_seq.2 (.inr ⟨h1, trivial⟩)⟩
-      | broke t => exact .inr (here (.inl ⟨t, .inl rfl⟩))
-      | again t => exact .inr (here (.inl ⟨t, .inr rfl⟩))
-      | unknown => exact .inr (here (.inr rfl))
+      | failed t => exact .inl (.first (.inl ⟨d, t, h1⟩))
+      | broke t => exact .inl (.first (.inr (.inl ⟨d, t, .inl h1⟩)))
+      | again t => exact .inl (.first (.inr (.inl ⟨d, t, .inr h1⟩)))
+      | unknown => exact .inr ⟨[], c, cs, 0, m, rfl, run_skip.2 rfl, .inl ⟨d, h1⟩⟩
     | endless h1 =>
-      refine .inr ⟨[], c, cs, 0, m, rfl, run_skip.2 rfl, .inr (.inl fun d => ?_)⟩
+      refine .inl (.first (Reference.Code.Forever.breaks fun d => ?_))
       have := walk_run.1 ⟨_, h1 d⟩
       rwa [around_none hw] at this
     | @clash _ _ _ C _ _ _ n _ h1 h2 =>
       rw [around_none hw] at h1
       have e : ∀ f : Store, (((written C m.tables).over w).over f) (.table n) = ((written C m.tables).over f) (.table n) := fun f => by simp [Store.over, hw]
-      refine .inr ⟨[], c, cs, 0, m, rfl, run_skip.2 rfl, .inr (.inr ⟨C, n, h1, ?_⟩)⟩
+      refine .inr ⟨[], c, cs, 0, m, rfl, run_skip.2 rfl, .inr ⟨C, n, h1, ?_⟩⟩
       unfold Store.isView at h2 ⊢
       simpa only [e] using h2
     | «open» h1 h2 => exact absurd rfl (h2 c)
@@ -202,7 +202,7 @@ def ChainOf (W : World) (finds : Nat → Store) (css : List (List Code)) (legs :
 
 /-- **The jobs of a node in the record of a run are its written jobs, one after the other.**
 
-題名: 文だけからなるジョブを送るノードの、記録の中の実行は、書かれたジョブを順に行う実行である。ノードが普通に終わったなら、残したテーブルは、その終わりのものである。終わらなかったなら、どれかのジョブが失敗しうるか、成功とも失敗とも言えない所に行き着く
+題名: 文だけからなるジョブを送るノードの、記録の中の実行は、書かれたジョブを順に行う実行である。ノードが普通に終わったなら、残したテーブルは、その終わりのものである。終わらなかったなら、どれかのジョブが、失敗しうるか、いつまでも終わらないか、成功とも失敗とも言えない所に行き着く
 
 変数:
 * `s` — 実行の周り

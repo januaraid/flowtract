@@ -179,7 +179,7 @@ theorem sim_committed {Γ' : Scene} {p : Code} {f : Flow α} (hs : Γ.saved = no
       exact ⟨fun _ e => by cases e; exact .inl ⟨u, h3, ⟨w, Worn.later h7.2 h6 .refl, ⟨h5.tables, h5.clean, h5.scope, h5.names, h5.vars, h5.funs, h5.rest, rfl, h5.zone, ⟨h5.wrote.1, nofun⟩, h5.holds⟩⟩,
         ⟨Nat.le_trans h7.1 h7.2, Nat.le_refl _⟩⟩, fun h => h.elim⟩
     · exact .fail h3
-  · exact ⟨fun t e => by subst e; exact h2.elim, fun h => ((hp _).meets hb h1).2 h⟩
+  · exact ⟨fun t e => by subst e; exact h2.elim, fun h => ((hp _).meets hb h1).2 (h.mono fun h => by have := SameDepth.ages ha; have e : m.begun.depth = m.depth := rfl; simp only [deep] at h ⊢; omega)⟩
 
 /-! ## ROLLBACK -/
 
@@ -312,7 +312,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
   rcases run_seq.1 ho with ⟨t, h5, h6⟩ | ⟨h5, h6⟩ <;> replace h5 := hq _ _ _ rfl (congrArg (·.1) hm0.rest) h5
   rotate_left
   · exact ⟨fun t e => by subst e; exact h6.elim, fun h => by
-      obtain ⟨u, h7⟩ := ((hp _).meets hb h5).2 h
+      obtain ⟨u, h7⟩ := ((hp _).meets hb h5).2 (h.mono fun h => by have := SameDepth.ages ha; have e : m.begun.depth = m.depth := rfl; simp only [deep, size_append] at h ⊢; omega)
       exact ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, more h7⟩)⟩⟩
   rcases ((hp _).meets hb h5).1 t rfl with ⟨w, h7, h8⟩ | ⟨w, h7⟩
   rotate_left

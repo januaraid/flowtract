@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.ReferenceDepth
 import Flowtract.GoogleSql.Tree.Script.ReferenceTables
 import Flowtract.GoogleSql.Tree.Script.Followed
 
@@ -116,20 +117,62 @@ variable {L L' L'' : Memory → σ → Prop} {X : Walk α σ}
 
 /-! ## The relation and its composition -/
 
-/-- 意味: 失敗のほか、BREAK、CONTINUE、RETURN で終わったこと。 -/
-def Outcome.halts : Outcome → Prop
+/-- 意味: 失敗のほか、BREAK、CONTINUE、RETURN で終わったこと。まだ終わっていないものも、`z` のときは、数える。 -/
+def Outcome.halts (z : Prop) : Outcome → Prop
   | .failed _ | .returned _ | .broke _ | .again _ => True
+  | .going => z
   | _ => False
 
-theorem halts_map {f : Memory → Memory} {o : Outcome} : (o.map f).halts ↔ o.halts := by cases o <;> rfl
+theorem halts_map {z : Prop} {f : Memory → Memory} {o : Outcome} : (o.map f).halts z ↔ o.halts z := by cases o <;> rfl
+
+theorem Outcome.halts.mono {z z' : Prop} (hz : z → z') {o : Outcome} (h : o.halts z) : o.halts z' := by cases o <;> first | exact h | exact hz h
+
+/-- 意味: 読んだスクリプトの大きさ。文、条件、ブロックの数。 -/
+def _root_.Flowtract.GoogleSql.Tree.Control.Flow.size : Flow α → Nat
+  | .done => 0
+  | .stmt _ r | .raise _ r => r.size + 1
+  | .ifs _ _ _ f g r | .guarded f _ g r => f.size + g.size + r.size + 1
+
+theorem size_append : ∀ f g : Flow α, (f.append g).size = f.size + g.size
+  | .done, _ => (Nat.zero_add _).symm
+  | .stmt _ r, g | .raise _ r, g | .ifs _ _ _ _ _ r, g | .guarded _ _ _ r, g => by simp only [Flow.append, Flow.size, size_append r g]; omega
+
+/-- **How deep a script has to be followed until it has ended**, if the read script `f` belongs to it. Every round of a loop that was read has a condition in `f`, and the calls that stand in one another are fewer than the limit.
+
+意味: 読んだスクリプト `f` に対応するスクリプトを、状態 `m` から追うときの深さ。ここまで追ってもまだ終わっていなければ、`f` は失敗しうる（`Sim`）。 -/
+def deep (f : Flow α) (m : Memory) : Nat := f.size + (depthLimit - m.depth)
 
 /-- **The read script `f` permits what the written script `p` permits**, from states that belong together (`L`), or it permits a failure. A part that ends with BREAK, CONTINUE or RETURN has no counterpart in what was
 read, so there a failure is asked for: the forms with these words are covered as a whole (`sim_leaves`, `Last`).
 
+**A run that does not end** is met by a failure too: a script that is still going at the depth `deep f m` permits a failure of `f`. So where what was read cannot fail, the written script ends (`Sim.ends`).
+
 意味: `L` で対応する状態から始めたとき、書かれたスクリプト `p` が普通に終わるなら、読んだスクリプト `f` も、`L'` で対応する状態で普通に終わりうるか、失敗しうること。`p` が失敗するか、
-BREAK、CONTINUE、RETURN で終わるなら、`f` は失敗しうること。 -/
+BREAK、CONTINUE、RETURN で終わるなら、`f` は失敗しうること。深さ `deep f m` まで追ってもまだ終わっていないときも、`f` は失敗しうること。 -/
 def Sim (W : World) (L L' : Memory → σ → Prop) (X : Walk α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
-  (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts → ∃ u, X.Ends f s (.fail u)
+  (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts (deep f m ≤ n) → ∃ u, X.Ends f s (.fail u)
+
+/-- For a script that always ends the case of a run without an end is no case. -/
+theorem Sim.straight {p : Code} {f : Flow α} (hp : p.straight = true) (h : ∀ n m s, L m s →
+    (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts False → ∃ u, X.Ends f s (.fail u)) : Sim W L L' X p f := fun n m s hm =>
+  ⟨(h n m s hm).1, fun o ho hh => (h n m s hm).2 o ho (by
+    cases o with
+    | going => cases n <;> exact (step_ended p hp m ho).elim
+    | _ => exact hh)⟩
+
+/-- 題名: 読んだスクリプトが失敗しえないなら、対応する状態から始めた書かれたスクリプトに、終わらない実行は無い
+
+変数:
+* `W` — スクリプトの周り
+* `L` — 始まりの状態の対応
+* `L'` — 終わりの状態の対応
+* `X` — 読んだもののすること
+* `p` — 書かれたスクリプト
+* `f` — 読んだスクリプト
+* `m` — 書かれたスクリプトの、始まりの状態
+* `s` — 読んだスクリプトの、始まりの状態 -/
+theorem Sim.ends {p : Code} {f : Flow α} (h : Sim W L L' X p f) {m : Memory} {s : σ} (hm : L m s) (hf : ∀ u, ¬ X.Ends f s (.fail u)) : ¬ p.Forever W m := fun hg =>
+  ((h (deep f m) m s hm).2 _ (hg _) (Nat.le_refl _)).elim hf
 
 /-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。失敗するとは限らず、RETURN や BREAK で終わるものも当たる。 -/
 def Code.Stops (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
@@ -173,10 +216,11 @@ theorem Sim.seq {p q : Code} {f g : Flow α} (hp : Sim W L L' X p f) (hq : Sim W
   · intro t ht ho
     rcases run_seq.1 ht with ⟨v, h1, h2⟩ | ⟨h1, _⟩
     · rcases (hp n m s h).1 v h1 with ⟨u, h3, h4⟩ | h3
-      · obtain ⟨w, h5⟩ := (hq n v u h4).2 t h2 ho
+      · have hv : v.depth = m.depth := run_depth W n p m _ h1
+        obtain ⟨w, h5⟩ := (hq n v u h4).2 t h2 (ho.mono fun h => by unfold deep at h ⊢; rw [size_append] at h; omega)
         exact ⟨w, Walk.ends_append.2 (.inr ⟨u, h3, h5⟩)⟩
       · exact stop h3
-    · exact stop ((hp n m s h).2 t h1 ho)
+    · exact stop ((hp n m s h).2 t h1 (ho.mono fun h => by unfold deep at h ⊢; rw [size_append] at h; omega))
 
 theorem Sim.raise {x : Option Expr} {a : α} : Sim W L L' X (.raise x) (.raise a .done) := by
   intro n m s _
@@ -222,8 +266,8 @@ theorem Sim.ifs {e : Expr} {p q : Code} {c a b : α} {f g : Flow α} (hc : SimTe
     rcases key _ ht with ⟨k, M, hk, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩
     · obtain ⟨v, hv, h3 | h3⟩ := hc m s h k M hk hM b h1
       · match b, h2 with
-        | some true, h2 => exact ((hp n _ v hv).2 t h2 ho).imp fun u h4 => out _ (.inr (.inl ⟨v, h3, h4⟩))
-        | some false, h2 => exact ((hq n _ v hv).2 t h2 ho).imp fun u h4 => out _ (.inr (.inr ⟨v, h3, h4⟩))
+        | some true, h2 => exact ((hp n _ v hv).2 t h2 (ho.mono fun h => by have := SameDepth.ages hk; simp only [deep, Flow.size] at h ⊢; omega)).imp fun u h4 => out _ (.inr (.inl ⟨v, h3, h4⟩))
+        | some false, h2 => exact ((hq n _ v hv).2 t h2 (ho.mono fun h => by have := SameDepth.ages hk; simp only [deep, Flow.size] at h ⊢; omega)).imp fun u h4 => out _ (.inr (.inr ⟨v, h3, h4⟩))
         | none, _ => exact err h3
       · exact err h3
     · subst h2; exact ho.elim
@@ -233,7 +277,7 @@ theorem run_after_on {n : Nat} {f : Memory → Memory} {p : Code} {m t : Memory}
   cases x <;> cases h2
   exact ⟨_, h1, rfl⟩
 
-theorem run_after_halts {n : Nat} {f : Memory → Memory} {p : Code} {m : Memory} {o : Outcome} (h : after f (p.Run W n m) o) (ho : o.halts) : ∃ x, p.Run W n m x ∧ x.halts := by
+theorem run_after_halts {n : Nat} {f : Memory → Memory} {p : Code} {m : Memory} {o : Outcome} {z : Prop} (h : after f (p.Run W n m) o) (ho : o.halts z) : ∃ x, p.Run W n m x ∧ x.halts z := by
   obtain ⟨x, h1, rfl⟩ := h
   exact ⟨x, h1, halts_map.1 ho⟩
 
@@ -290,8 +334,8 @@ theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m
     | _ => cases h2
   · intro t ht ho
     obtain ⟨x, h1, rfl⟩ := key _ ht
-    have stop : ∀ {y}, after (Memory.within m.vars.length) (p.Run W n m) y → y.halts → ∃ u, X.Ends (Flow.guarded f a g .done) s (.fail u) := fun h3 h4 =>
-      (run_after_halts h3 h4).elim fun y h5 => fail ((hp n m s hm).2 y h5.1 h5.2)
+    have stop : ∀ {y}, after (Memory.within m.vars.length) (p.Run W n m) y → y.halts (deep (Flow.guarded f a g .done) m ≤ n) → ∃ u, X.Ends (Flow.guarded f a g .done) s (.fail u) := fun h3 h4 =>
+      (run_after_halts h3 h4).elim fun y h5 => fail ((hp n m s hm).2 y h5.1 (h5.2.mono fun h => by simp only [deep, Flow.size] at h ⊢; omega))
     rcases h1 with ⟨v, h3, _⟩ | ⟨h3, _⟩
     · exact stop h3 trivial
     · exact stop h3 (halts_map.1 ho)

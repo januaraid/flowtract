@@ -40,10 +40,34 @@ def Chained (W : World) (lasts : String → Bool) : List Leg → Memory → Memo
   | [], m, t => t = m
   | c :: cs, m, t => ∃ k u v, c.code.Succeeds W k m u ∧ u.Next W lasts c v ∧ Chained W lasts cs v t
 
-/-- 意味: 書かれたジョブの並びを、`m` から順に行って、どれかのジョブが失敗すること。 -/
+/-- **A job that does not succeed**, for one of the reasons that what was read answers with a failure. A place without a meaning (`unknown`) is not among them.
+
+意味: 状態 `m` から始めたスクリプト `p` が、失敗しうるか、繰り返しの外の BREAK か CONTINUE で終わりうるか、どれだけ深く追っても終わらないことがあること。 -/
+def Code.Breaks (W : World) (p : Code) (m : Memory) : Prop :=
+  (∃ k t, p.Run W k m (.failed t)) ∨ (∃ k t, p.Run W k m (.broke t) ∨ p.Run W k m (.again t)) ∨ ∀ d, ∃ k, d ≤ k ∧ p.Run W k m .going
+
+theorem Code.Forever.breaks {p : Code} {m : Memory} (h : p.Forever W m) : p.Breaks W m := .inr (.inr fun d => ⟨d, Nat.le_refl _, h d⟩)
+
+/-- What breaks off behind a part that ended normally breaks off the whole. -/
+theorem Code.Breaks.seq {c q : Code} {d : Nat} {m u : Memory} (h : c.Run W d m (.on u)) (h' : q.Breaks W u) : (Code.seq c q).Breaks W m := by
+  have one : ∀ {k o}, q.Run W k u o → o ≠ .going → (Code.seq c q).Run W (d + k) m o := fun {k o} hq ho =>
+    run_seq.2 (.inl ⟨u, run_deeper k h nofun, Nat.add_comm k d ▸ run_deeper d hq ho⟩)
+  rcases h' with ⟨k, t, h1⟩ | ⟨k, t, h1⟩ | h1
+  · exact .inl ⟨_, t, one h1 nofun⟩
+  · exact .inr (.inl ⟨_, t, h1.imp (one · nofun) (one · nofun)⟩)
+  · refine .inr (.inr fun e => ?_)
+    obtain ⟨k, hk, h2⟩ := h1 (e + d)
+    exact ⟨k, by omega, run_seq.2 (.inl ⟨u, by have := run_deeper (k - d) h nofun; rwa [show d + (k - d) = k by omega] at this, h2⟩)⟩
+
+/-- What breaks off a part breaks off the whole, whatever stands behind it. -/
+theorem Code.Breaks.first {c q : Code} {m : Memory} (h : c.Breaks W m) : (Code.seq c q).Breaks W m :=
+  h.imp (fun ⟨k, t, h⟩ => ⟨k, t, run_seq.2 (.inr ⟨h, trivial⟩)⟩) fun h => h.imp (fun ⟨k, t, h⟩ => ⟨k, t, h.imp (run_seq.2 <| .inr ⟨·, trivial⟩) (run_seq.2 <| .inr ⟨·, trivial⟩)⟩)
+    fun h d => let ⟨k, hk, h⟩ := h d; ⟨k, hk, run_seq.2 (.inr ⟨h, trivial⟩)⟩
+
+/-- 意味: 書かれたジョブの並びを、`m` から順に行って、どれかのジョブが、成功せずに失敗しうるか、終わらないことがあること（`Code.Breaks`）。 -/
 def ChainFails (W : World) (lasts : String → Bool) : List Leg → Memory → Prop
   | [], _ => False
-  | c :: cs, m => (∃ k t, c.code.Run W k m (.failed t)) ∨ ∃ k u v, c.code.Succeeds W k m u ∧ u.Next W lasts c v ∧ ChainFails W lasts cs v
+  | c :: cs, m => c.code.Breaks W m ∨ ∃ k u v, c.code.Succeeds W k m u ∧ u.Next W lasts c v ∧ ChainFails W lasts cs v
 
 /-! ## From one job to the next -/
 
@@ -266,10 +290,10 @@ theorem JobsMatched.reads {S : Meaning → Tables} {rd wr : String → Prop} {la
     have := h3.joined (n' := (stmtsOf js).length) (κ' := κ') (j := e) (by simpa only [Nat.add_assoc] using h1) (Nat.le_refl _) fun i _ => Nat.le_of_eq (h4 i)
     simpa [stmtsOf] using this
 
-/-- **From the written jobs of a node to the statements that were read for them.** Nothing is said of a written job that has an outcome without a meaning or that does not end.
+/-- **From the written jobs of a node to the statements that were read for them.** Nothing is said of a written job that has an outcome without a meaning.
 
 題名: 書かれたジョブの 1 つずつが、読んだジョブと対応し、ジョブとともに終わるテーブルの名前を後のジョブが使わないなら、書かれたジョブを順に行うどの実行にも、読んだ文ごとに 1 つずつの、ジョブをまたいで後戻りしない時刻と、その時刻に選べる意味があって、
-その意味の下で、読んだジョブを順に行っても、同じテーブルで終わりうるか、失敗しうる。書かれたどれかのジョブが失敗するとき、読んだものも失敗しうる
+その意味の下で、読んだジョブを順に行っても、同じテーブルで終わりうるか、失敗しうる。書かれたどれかのジョブが、失敗するか、いつまでも終わらないとき、読んだものは失敗しうる
 
 変数:
 * `W` — ジョブの周り
@@ -327,8 +351,14 @@ theorem jobs_permit {S : Meaning → Tables} {rd wr : String → Prop} {lasts : 
           · exact .inr ⟨u', .inr ⟨u, h7, g4⟩⟩
       · obtain ⟨κ, h1, rs, h2, h3⟩ := fails h4 h5 h6
         exact ⟨κ, h1, rs, h2, .inr h3⟩
-    · rcases ht with ⟨k, t, ht⟩ | ⟨k, v, w, h1, h2, h3⟩
-      · obtain ⟨κ, h4, r', h5, h6⟩ := (one k).2 t ht
+    · rcases ht with ht | ⟨k, v, w, h1, h2, h3⟩
+      · obtain ⟨k, z, h1, h2, h3⟩ : ∃ k o, c.code.Run W k m o ∧ o.halts (deep r.numbered m ≤ k) ∧ ∀ t, o ≠ .returned t := by
+          rcases ht with ⟨k, t, h⟩ | ⟨k, t, h | h⟩ | h
+          · exact ⟨k, _, h, trivial, nofun⟩
+          · exact ⟨k, _, h, trivial, nofun⟩
+          · exact ⟨k, _, h, trivial, nofun⟩
+          · obtain ⟨k, hk, h⟩ := h (deep r.numbered m); exact ⟨k, _, h, hk, nofun⟩
+        obtain ⟨κ, h4, r', h5, h6⟩ := job_halts (fun i k M hM n r hg => hG _ k M hM n r ⟨Bool.eq_false_iff.2 fun e => (by have := h0 n e; rw [hg.1] at this; cases this), hg.2⟩) (fun i k => hC (o + i) k) hS hP hr hm hl k _ h1 h2 h3
         exact fails h4 h5 h6
       · obtain ⟨κ, h4, r', h5, h6 | h6⟩ := (one k).1 v h1
         · obtain ⟨u, h7, j, h8, h9, h10⟩ := h6

@@ -345,7 +345,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   unfold served
   rw [foldr_append]
   have ends := hands_ends (W := W.frozen S) (s := st) hh (fun a ha => can (hxs a ha)) (by rw [hus1]; exact hr.names) (fun n hn => by rw [hus1] at hn; obtain ⟨h, h6, rfl⟩ := List.mem_map.1 hn; exact hr.fresh h h6) (Like.frozen.1 hm1) hj h4 h5
-  have early : ∀ {f}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) (st, m'.clock) (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) o := fun {f} ⟨u, h⟩ =>
+  have early : ∀ {z : Prop} {f}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) (st, m'.clock) (.fail u)) → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) o := fun {_ _} ⟨u, h⟩ =>
     .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
   rcases ends with ⟨vs, ⟨s1, i⟩, rfl, hl, h6, h7, h8, h9, h10⟩ | h6
   rotate_left

@@ -234,7 +234,7 @@ theorem run_trail {n : Nat} {p : Code} {m : Memory} {o : Outcome} (h : p.Run W n
 /-- 意味: スクリプトが、状態 `t` で成功して終わりうること。最後の文まで行ったか、RETURN で終わった。 -/
 def Code.Succeeds (W : World) (p : Code) (n : Nat) (m t : Memory) : Prop := p.Run W n m (.on t) ∨ p.Run W n m (.returned t)
 
-theorem succeeds_trail {p : Code} {n : Nat} {m t : Memory} (h : p.Succeeds W n m t) : p.trail.Run W n m (.on t) ∨ ∃ o, p.trail.Run W n m o ∧ o.halts := by
+theorem succeeds_trail {p : Code} {n : Nat} {m t : Memory} (h : p.Succeeds W n m t) : p.trail.Run W n m (.on t) ∨ ∃ o, p.trail.Run W n m o ∧ o.halts False := by
   rcases h with h | h <;> rcases run_trail h with h | ⟨u, e, h⟩
   · exact .inl h
   · cases e

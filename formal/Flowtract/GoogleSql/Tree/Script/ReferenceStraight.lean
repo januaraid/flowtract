@@ -484,7 +484,7 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     (hd : f.places.Nodup) {n : Nat} {s : State × Nat} (hm : L m s) :
     (∀ t, p.Run W n m (.on t) → ∃ τ μ, Chosen Can s.2 f.places τ μ ∧
         ((∃ u, f.Ends (losing G (Parts.under R μ) E S) s.1 (.on u.1) ∧ L' t u ∧ s.2 ≤ u.2 ∧ ∀ a ∈ f.places, τ a ≤ u.2) ∨ ∃ u, f.Ends (losing G (Parts.under R μ) E S) s.1 (.fail u))) ∧
-      ∀ o, p.Run W n m o → o.halts → ∃ τ μ, Chosen Can s.2 f.places τ μ ∧ ∃ u, f.Ends (losing G (Parts.under R μ) E S) s.1 (.fail u) := by
+      ∀ o, p.Run W n m o → o.halts (deep f m ≤ n) → ∃ τ μ, Chosen Can s.2 f.places τ μ ∧ ∃ u, f.Ends (losing G (Parts.under R μ) E S) s.1 (.fail u) := by
   obtain ⟨h1, h2⟩ := h n m s hm
   refine ⟨fun t ht => ?_, fun o ht ho => ?_⟩
   · rcases h1 t ht with ⟨u, h3, h4⟩ | ⟨u, h3⟩ <;> obtain ⟨k, x, e, κ, h5, h6, h7⟩ := ends_choice hG hC f hd h3 <;> cases x <;> cases e
@@ -569,7 +569,7 @@ theorem sim_permits {F : List (String × FunDef)} {name : Nat → String} {p : C
   · obtain ⟨τ, μ, hμ, h5⟩ : ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ((∃ u, r.Ends (losing G (Parts.under R μ) W.there S) [] (.on u.1) ∧ L t u) ∨ ∃ u, r.Ends (losing G (Parts.under R μ) W.there S) [] (.fail u)) := by
       rcases succeeds_trail hk with h | ⟨o, h, ho⟩
       · obtain ⟨τ, μ, h1, h2⟩ := h3 t h; exact ⟨τ, μ, h1, h2.imp_left fun ⟨u, a, b, _⟩ => ⟨u, a, b⟩⟩
-      · obtain ⟨τ, μ, h1, h2⟩ := h4 o h ho; exact ⟨τ, μ, h1, .inr h2⟩
+      · obtain ⟨τ, μ, h1, h2⟩ := h4 o h (ho.mono False.elim); exact ⟨τ, μ, h1, .inr h2⟩
     refine ⟨τ, μ, hμ, ?_⟩
     rcases h5 with ⟨u, h5, h6⟩ | ⟨u, h5⟩
     · obtain ⟨u', h7, h8⟩ := (go τ μ hμ).1 u.1 h5
