@@ -91,10 +91,10 @@ theorem Script.carrying {w : Script} {t : Desk} {s : Scope} {cs : List Command} 
     · cases hu
 
 /-- **Every operation**: it works on no copy. -/
-theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fading : List String} {before s : Scope} {start : Names} {cs : List Command} {late : List (String × GoogleSql.TableKey)} {others : List (String × String)} {target : String} {ns ms t}
-    (h5 : GoogleSql.Tree.Script.tables others start target (operationCommands ages n tables fading (cs ++ s.lastChecks late)) = .ok (ns, ms, t))
-    (h6 : operationPlaced ages n tables fading (start.has.lookup ·) (cs ++ s.lastChecks late) = true) :
-    Carrying tables before start cs (operationCommands ages n tables fading (cs ++ s.lastChecks late)) ms fun m => m ∈ cs.flatMap (·.writes) ∧ operationAge ages n fading m ≠ .never := by
+theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {moved : List String} {fading ws : List String} {before s : Scope} {start : Names} {cs : List Command} {others : List (String × String)} {target : String} {ns ms t}
+    (h5 : GoogleSql.Tree.Script.tables others start target (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t))
+    (h6 : operationPlaced ages n tables fading (start.has.lookup ·) (operationAll n (startOf n moved tables) ws s cs) = true) :
+    Carrying tables before start cs (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) ms fun m => m ∈ cs.flatMap (·.writes) ∧ operationAge ages n fading m ≠ .never := by
   simp only [operationPlaced, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true] at h6
   obtain ⟨⟨p1, p2⟩, p3⟩ := h6
   have unseen : ∀ (names : List String) (age : String → Schema.Expiry), GoogleSql.Tree.addedFirst names age (fun _ => none) = [] := fun names age => by
@@ -102,14 +102,14 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fadi
     refine List.flatMap_eq_nil_iff.2 fun n _ => ?_
     unfold GoogleSql.Tree.goes
     cases age n <;> rfl
-  have plan : WearPlan start (operationNames ages n fading (cs ++ s.lastChecks late)) (operationAge ages n fading) (expiring tables) (fun _ => none) [] cs (s.lastChecks late)
-      (operationCommands ages n tables fading (cs ++ s.lastChecks late)) :=
+  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first n none) cs (s.lastChecks (n.lateOn ws))
+      (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) :=
     { is := by
         rw [GoogleSql.Tree.plannedOf, GoogleSql.Tree.onCopies_none]
         show _ = List.map _ (GoogleSql.Tree.addedFirst _ _ fun _ => none) ++ _
         rw [unseen, List.map_nil, List.nil_append, operationCommands, operationFrames]
         exact congrArg _ (GoogleSql.Tree.planOf_has rfl rfl)
-      checks := fun c hc => lastChecks_assert c hc
+      checks := fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)
       fits := p1
       sound := by rw [unseen]; rfl
       nodup := (GoogleSql.Core.nodup_eraseDups _ _ (Nat.le_refl _)).filter _
@@ -123,7 +123,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fadi
       work := fun f hf => (p3 f hf).1 }
   obtain ⟨hsteps, -⟩ := GoogleSql.Tree.tables_spec h5
   obtain ⟨is, h7⟩ := plan.conveys (GoogleSql.Tree.steps_names hsteps) hsteps
-  exact ⟨expiring tables, fun _ => none, fun f hf => hf, (fun _ _ h => nomatch h), _, is, fun m ⟨hm, he⟩ => ⟨List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_append_left _ (by rw [List.flatMap_append]; exact List.mem_append_left _ hm)), by simpa [Schema.Expiry.loses] using he⟩, he⟩, h7⟩
+  exact ⟨expiring tables, fun _ => none, fun f hf => hf, (fun _ _ h => nomatch h), _, is, fun m ⟨hm, he⟩ => ⟨List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_append_left _ (by rw [operationAll, List.flatMap_append, List.flatMap_append]; exact List.mem_append_right _ (List.mem_append_left _ hm))), by simpa [Schema.Expiry.loses] using he⟩, he⟩, h7⟩
 
 /-- **Every script of a node that nobody shares a table with and that touches no declared table whose rows expire.** The table of the node may expire, and so may every table that its statements only read.
 
