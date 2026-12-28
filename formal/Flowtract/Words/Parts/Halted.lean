@@ -1,9 +1,9 @@
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Order
-import Flowtract.Verify.Stopped
+import Flowtract.Verify.Halted
 import Flowtract.ParallelStopped
 
-/-! # Words for runs that stop partway (`Flowtract.Verify.Stopped`, `Flowtract.ParallelStopped`) -/
+/-! # Words for runs that stop partway (`Flowtract.Verify.Halted`, `Flowtract.ParallelStopped`) -/
 
 open Flowtract Flowtract.Parallel Flowtract.GoogleSql Flowtract.GoogleSql.Core
 namespace Flowtract.Words
@@ -18,7 +18,7 @@ reading_phrase stHalts (P : Verify.Program) (all : List Core.Contract) (as : Lis
   note "書いた内容の名前は、テーブルに書く文のそれぞれが作る内容の、モデルの中での名前。初めのいくつかの文を終えたところで止まる。1 つも終えずに止まることも、すべて終えることも含む。" := P.Halts all as n vers db t
 reading_phrase stReached (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (n : String) (vers : List String) (start : Table → Prop) (t : Table) :
     "契約{all}と前提{as}を満たす{P}の、途中で止まってもよい実行を 0 回以上繰り返した後に、テーブル{n}の内容は{t}でありうる（書いた内容の名前：{vers}、最初の実行の前の内容についての条件：{start}）"
-  note "書いた内容の名前は、テーブルに書く文のそれぞれが作る内容の、モデルの中での名前。最初の実行の前には、テーブルがまだ無いか、条件を満たす内容がある。ほかの入力は、実行のたびに変わってよい。" := P.ReachedStopping all as n vers start t
+  note "書いた内容の名前は、テーブルに書く文のそれぞれが作る内容の、モデルの中での名前。最初の実行の前には、テーブルがまだ無いか、条件を満たす内容がある。ほかの入力は、実行のたびに変わってよい。" := P.ReachedHalting all as n vers start t
 reading_phrase stHaltGoal (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (n : String) (vers : List String) (inv : Table → Prop) :
     "契約{all}と前提{as}を満たす{P}のどの実行も、どこで止まっても、テーブル{n}に、条件{inv}を満たす内容を残す（書いた内容の名前：{vers}）" := P.haltGoal all as n vers inv
 reading_phrase stWrittenOnce (P : Verify.Program) : "{P}の対象を、最後の 1 つの文だけが書くかどうか" := P.writtenOnce

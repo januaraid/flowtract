@@ -1,7 +1,7 @@
 import Flowtract.Verify.CaseParts
 
 /-!
-# Flowtract.Verify.Stopped — runs that stop partway
+# Flowtract.Verify.Halted — runs that stop between two statements
 
 `Program.after_every_run` speaks of sequences of runs that succeed. A proof of normal execution excludes the failures of the model, not a missing permission, a quota or an interruption: such a run stops, what its
 finished statements wrote stays, and the next run reads it.
@@ -35,10 +35,10 @@ def Program.Halts (P : Program) (all : List GoogleSql.Core.Contract) (as : List 
 /-- **What a table can hold after some runs, of which any may have stopped.** A run that stops before it makes a missing table leaves none, and the next one creates it.
 
 意味: 何回かの実行の後に、テーブル `n` に入っていうる行。どの実行も、途中で止まってよい。最初の実行の前には、テーブルが無いか、`start` を満たす内容がある。どの実行でも、`n` 以外の入力は変わってよい。どの実行も、前提 `as` を満たす。 -/
-inductive Program.ReachedStopping (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (n : String) (vers : List String) (start : Table → Prop) : Table → Prop
-  | given {t} : start t → P.ReachedStopping all as n vers start t
-  | created {db t} : db n = none → P.Leaves all as db t ∨ P.Halts all as n vers db t → P.ReachedStopping all as n vers start t
-  | updated {db s t} : P.ReachedStopping all as n vers start s → db n = some s → P.Leaves all as db t ∨ P.Halts all as n vers db t → P.ReachedStopping all as n vers start t
+inductive Program.ReachedHalting (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (n : String) (vers : List String) (start : Table → Prop) : Table → Prop
+  | given {t} : start t → P.ReachedHalting all as n vers start t
+  | created {db t} : db n = none → P.Leaves all as db t ∨ P.Halts all as n vers db t → P.ReachedHalting all as n vers start t
+  | updated {db s t} : P.ReachedHalting all as n vers start s → db n = some s → P.Leaves all as db t ∨ P.Halts all as n vers db t → P.ReachedHalting all as n vers start t
 
 /-- 意味: 前提を満たすどの実行も、どこで止まっても、テーブル `n` に、`inv` を満たす内容を残すこと。 -/
 def Program.haltGoal (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (n : String) (vers : List String) (inv : Table → Prop) : Prop :=
@@ -60,7 +60,7 @@ def Program.haltGoal (P : Program) (all : List GoogleSql.Core.Contract) (as : Li
 * `hh` — 同じ仮定のもとで、どこで止まった実行の後の内容も満たすことの証明 -/
 theorem Program.after_every_stop {n : String} {vers : List String} {inv start : Table → Prop} (hs : ∀ t, start t → inv t)
     (hg : P.postGoal all rd (stateSatisfies n inv :: as)) (hi : ∀ [RunMoment] db t, rd.post db t → inv t) (hh : P.haltGoal all (stateSatisfies n inv :: as) n vers inv) :
-    ∀ {t}, P.ReachedStopping all as n vers start t → inv t := by
+    ∀ {t}, P.ReachedHalting all as n vers start t → inv t := by
   have more : ∀ {db : Database} {m : Model} {E : RunWorld} {st : Nat → Step}, (∀ s, db n = some s → inv s) → Runs m all as E db st → Runs m all (stateSatisfies n inv :: as) E db st := by
     intro db m E st hn hr
     refine ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock, hr.named⟩
@@ -183,7 +183,7 @@ theorem Program.halt_of_post {inv : Table → Prop} (h1 : P.writtenOnce = true) 
 * `inv` — テーブルの内容の性質。例: 「注文 ID は重複しない」
 * `start` — 最初の実行の前にある内容についての条件。例: 何も無いなら、常に偽 -/
 theorem Program.after_every_stop_once {inv start : Table → Prop} (h1 : P.writtenOnce = true) (hs : ∀ t, start t → inv t) (hg : P.postGoal all rd (stateSatisfies P.target inv :: as))
-    (hi : ∀ [RunMoment] db t, rd.post db t → inv t) : ∀ {t}, P.ReachedStopping all as P.target [P.nodes.final P.target] start t → inv t :=
+    (hi : ∀ [RunMoment] db t, rd.post db t → inv t) : ∀ {t}, P.ReachedHalting all as P.target [P.nodes.final P.target] start t → inv t :=
   Program.after_every_stop hs hg hi (Program.halt_of_post h1 hg hi)
 
 end

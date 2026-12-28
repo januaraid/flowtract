@@ -72,7 +72,7 @@ import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
 import Flowtract.Verify.CaseParts
-import Flowtract.Verify.Stopped
+import Flowtract.Verify.Halted
 import Flowtract.ParallelStopped
 import Flowtract.Verify.Unheld
 import Flowtract.Verify.ProductRun
