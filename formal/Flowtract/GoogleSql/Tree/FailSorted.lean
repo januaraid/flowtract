@@ -33,7 +33,7 @@ theorem ordered_limit_fail {Q : OrderedPlan} {P P0 : Plan} {c off : Option Expr}
     (h1 : pick Q.cur h.cols (.limit Q.order n Q.rel) = .ok P0) (h2 : checked D O P0 = .ok P) : RSFail M x w G F node O (.limit h i c off) P := fun o ρo hO hr => by
   cases checked_ok h2; exact sorted_limit_fail (h := h) hk hf o ρo hO (picked_fails h1 hr)
 
-theorem sorted_project_fail {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)
+theorem sorted_project_fail [M.Whole] {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)
     (hf : SortedFail M x w G F node O i P) (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo P.cur (cs.map (·.2)) es hs)
     (L' : ∀ {o ρo}, Sees O o ρo → RLFail M x o w G F node ρo P.cur (cs.map (·.2)) hs) {c : Slots} :
     SortedFail M x w G F node O (.project h cs i) ⟨c, .project ((List.range P.cur.length).map .col ++ es) (hoist hs P.cur.length P.rel), P.order⟩ :=

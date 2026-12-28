@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.Sem
 
 `Dml.Reads` relates a statement that reads variables to the one the translation makes of it: the tables of the variables are joined to the
 source, and an UPDATE or DELETE without a source becomes a MERGE with the one row of the variables. `Dml.Ev.reads` says that every
-outcome of the statement as it was written is one of the statement over the tables, except the errors `Dml.Idle` names.
+outcome of the statement as it was written is one of the statement over the tables, or that one can fail.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -65,16 +65,14 @@ inductive Sources.Reads (V : Values) : List (Scan × List Expr) → List (Scan �
   | cons {N s b j es fs as bs} : Scan.Reads V s b → Tower V N b j → Exprs.Reads V N false es fs → Sources.Reads V as bs →
       Sources.Reads V ((s, es) :: as) ((j, fs) :: bs)
 
-/-- 意味: 変数を読めない列の並び。ソースの行を持たない句の式では、結合した列は NULL で、変数を読まない。`Core.workName` は、変数の名前でない。 -/
+/-- 意味: 変数を読めない列の並び。MERGE の句の式では、結合した列は、ソースの行が無いと NULL で、変数を読まない。`Core.workName` は、変数の名前でない。 -/
 def HeldCols.silent (N : HeldCols) : HeldCols := N.map fun c => (c.1, Core.workName)
 
-/-- 意味: 句の種類に応じた、変数の列。 -/
-def HeldCols.at (N : HeldCols) (side : Side) : HeldCols := if side = .target then N.silent else N
-
-/-- One clause of a MERGE. -/
+/-- One clause of a MERGE. Its expressions read a variable by a subquery and never by a joined column (`HeldCols.silent`): an engine may compute a part of them on a row of the table
+that has no row of the source beside it, and there a joined column is NULL. -/
 inductive Clause.Reads (V : Values) (N : HeldCols) : Clause → Clause → Prop
-  | delete {side a b} : Expr.Reads V (N.at side) false a b → Clause.Reads V N ⟨side, a, none⟩ ⟨side, b, none⟩
-  | write {side a b as bs} : Expr.Reads V (N.at side) false a b → Exprs.Reads V (N.at side) false as bs →
+  | delete {side a b} : Expr.Reads V N.silent false a b → Clause.Reads V N ⟨side, a, none⟩ ⟨side, b, none⟩
+  | write {side a b as bs} : Expr.Reads V N.silent false a b → Exprs.Reads V N.silent false as bs →
       Clause.Reads V N ⟨side, a, some as⟩ ⟨side, b, some bs⟩
 
 /-- 意味: 結合した後のソースの列が、元の列と変数の列であること。 -/
@@ -101,21 +99,9 @@ inductive Dml.Reads (V : Values) (t : Target) : Dml → Dml → Prop
   | merge {N s b j on on' cs ds} : Scan.Reads V s b → Tower V N b j → Widens N s.head j.head → (∀ c ∈ t.cols, N.lookup c.id = none) →
       Expr.Reads V N false on on' → Each (Clause.Reads V N) cs ds → Dml.Reads V t (.merge s on cs) (.merge j on' ds)
   | updateJoined {N g j c d ss es} : Tower V N (.singleRow g) j → Widens N ⟨[], false, []⟩ j.head → (∀ c ∈ t.cols, N.lookup c.id = none) →
-      Expr.Reads V N false c d → Row.Reads V N (t.cols.zip ss) es → ss.length = t.cols.length → Dml.Reads V t (.update c ss) (.merge j d [⟨.both, always, some es⟩])
+      Expr.Reads V N false c d → Row.Reads V N (t.cols.zip ss) es → ss.length = t.cols.length → Dml.Reads V t (.update c ss) (.merge j always [⟨.both, d, some es⟩])
   | deleteJoined {N g j c d} : Tower V N (.singleRow g) j → Widens N ⟨[], false, []⟩ j.head → (∀ c ∈ t.cols, N.lookup c.id = none) →
-      Expr.Reads V N false c d → Dml.Reads V t (.delete c) (.merge j d [⟨.both, always, none⟩])
-
-/-- **The errors that the theorem leaves out.** The translation puts a query beside the statement that has the first two
-(`Target.beside`); that is not part of this theorem.
-
-意味: 書き直した文について述べない、元の文のエラー。使わない値の中のサブクエリか外部の呼び出しが、変数の行を持たない行の上で失敗すること、
-条件の値が BOOL でないこと。 -/
-inductive Dml.Idle (M : Meaning) (x : Ctx) : Dml → Err → Prop
-  | update {c ss a p r e} : some a ∈ ss → Apart M a p → Expr.Ev M x .empty r p (.error e) → Dml.Idle M x (.update c ss) e
-  | clause {s on cs c a p r e} : c ∈ cs → c.side ≠ .target → a ∈ c.cond :: c.values → Apart M a p → Expr.Ev M x .empty r p (.error e) →
-      Dml.Idle M x (.merge s on cs) e
-  | condition {c ss r v} : Expr.Ev M x .empty r c (.ok v) → v.isBoolish = false → Dml.Idle M x (.update c ss) .typeMismatch
-  | deleted {c r v} : Expr.Ev M x .empty r c (.ok v) → v.isBoolish = false → Dml.Idle M x (.delete c) .typeMismatch
+      Expr.Reads V N false c d → Dml.Reads V t (.delete c) (.merge j always [⟨.both, d, none⟩])
 
 /-! ## Outcomes -/
 
@@ -133,7 +119,7 @@ theorem Sources.Reads.mem {s es} : ∀ {as bs}, Sources.Reads V as bs → (s, es
     · cases e; exact ⟨_, _, _, _, List.mem_cons_self, h1, h2, h3⟩
     · obtain ⟨N, b, j, fs, h4, h5⟩ := h.mem hm; exact ⟨N, b, j, fs, List.mem_cons_of_mem _ h4, h5⟩
 
-theorem Added.Ev.reads {as res} (h : Added.Ev (M.reading V) x as res) (hc : Ctx.Keeps V x y) : ∀ {bs}, Sources.Reads V as bs → Added.Ev M y bs res := by
+theorem Added.Ev.reads [M.Whole] {as res} (h : Added.Ev (M.reading V) x as res) (hc : Ctx.Keeps V x y) : ∀ {bs}, Sources.Reads V as bs → Added.Ev M y bs res := by
   induction h with
   | nil => intro bs hr; cases hr; exact .nil
   | cons h1 h2 _ ih => intro bs hr; cases hr with | cons r1 r2 r3 r4 =>
@@ -205,25 +191,19 @@ theorem joined_moved {ι : Type} {t : Head} (hw : Widens N s h) {ts : List (Asn 
   · rw [List.zipIdx_map, List.filter_map, List.map_map]
     exact List.map_congr_left fun b _ => by simp only [Function.comp, Joined.moved, Prod.map, reduceCtorEq, ite_false, hb _ _ hnull]
 
+/-- An expression that reads no joined column of a variable has the same columns before it on every row of the join. -/
 theorem agree_moved {ι : Type} {t : Head} (hV : V Core.workName = none) (hw : Widens N s h) {ts : List (Asn × ι)} {ss hits} {j : Joined ι}
-    (hj : j ∈ joined t s ts ss hits) {side : Side} (hs : side = .target ∨ j.side ≠ .target) : RowsAgree V (N.at side) false .empty j.row .empty (j.moved V N h).row := by
-  have h1 (hs : j.side ≠ .target) : (j.moved V N h).row = widened V N j.row := by simp only [Joined.moved, hs, ite_false]
-  by_cases hc : side = .target
-  · subst hc
-    simp only [HeldCols.at, ite_true]
-    refine ⟨fun _ => ⟨rfl, fun i hi => ?_⟩, fun i n x hi hx => ?_⟩
-    · have hl : N.lookup i = none := by rw [HeldCols.lookup_silent] at hi; exact Option.map_eq_none_iff.1 hi
-      by_cases hs : j.side = .target
-      · obtain ⟨a, ha⟩ := joined_target hj hs
-        simp only [Joined.moved, hs, ite_true, Asn.with, nullRow_at, ha, hw.2 i hl]
-        split <;> simp
-      · rw [h1 hs]; simp only [widened, hl]
-    · rw [HeldCols.lookup_silent] at hi
-      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hi
-      rw [hV] at hx; cases hx
-  · simp only [HeldCols.at, hc, ite_false]
-    rw [h1 (hs.resolve_left hc)]
-    exact agree_widened _ _ _
+    (hj : j ∈ joined t s ts ss hits) : RowsAgree V N.silent false .empty j.row .empty (j.moved V N h).row := by
+  refine ⟨fun _ => ⟨rfl, fun i hi => ?_⟩, fun i n x hi hx => ?_⟩
+  · have hl : N.lookup i = none := by rw [HeldCols.lookup_silent] at hi; exact Option.map_eq_none_iff.1 hi
+    by_cases hs : j.side = .target
+    · obtain ⟨a, ha⟩ := joined_target hj hs
+      simp only [Joined.moved, hs, ite_true, Asn.with, nullRow_at, ha, hw.2 i hl]
+      split <;> simp
+    · simp only [Joined.moved, hs, ite_false, widened, hl]
+  · rw [HeldCols.lookup_silent] at hi
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hi
+    rw [hV] at hx; cases hx
 
 end Rows
 
@@ -235,15 +215,15 @@ variable {N : HeldCols} {cs ds : List Clause}
 
 theorem Clause.Reads.side {c d : Clause} (h : Clause.Reads V N c d) : d.side = c.side := by cases h <;> rfl
 
-theorem Clause.Reads.cond {c d : Clause} (h : Clause.Reads V N c d) : Expr.Reads V (N.at c.side) false c.cond d.cond := by cases h <;> assumption
+theorem Clause.Reads.cond {c d : Clause} (h : Clause.Reads V N c d) : Expr.Reads V N.silent false c.cond d.cond := by cases h <;> assumption
 
 theorem Clause.Reads.act {c d : Clause} (h : Clause.Reads V N c d) :
-    (c.act = none ∧ d.act = none) ∨ ∃ as bs, c.act = some as ∧ d.act = some bs ∧ Exprs.Reads V (N.at c.side) false as bs := by
+    (c.act = none ∧ d.act = none) ∨ ∃ as bs, c.act = some as ∧ d.act = some bs ∧ Exprs.Reads V N.silent false as bs := by
   cases h with
   | delete => exact .inl ⟨rfl, rfl⟩
   | write _ h => exact .inr ⟨_, _, rfl, rfl, h⟩
 
-theorem Clause.Reads.values {c d : Clause} (h : Clause.Reads V N c d) : Exprs.Reads V (N.at c.side) false (c.cond :: c.values) (d.cond :: d.values) := by
+theorem Clause.Reads.values {c d : Clause} (h : Clause.Reads V N c d) : Exprs.Reads V N.silent false (c.cond :: c.values) (d.cond :: d.values) := by
   refine .cons h.cond ?_
   rcases h.act with ⟨h1, h2⟩ | ⟨as, bs, h1, h2, h3⟩
   · simp only [Clause.values, h1, h2]; exact .nil
@@ -278,7 +258,7 @@ theorem clauses_each (h : Each (Clause.Reads V N) cs ds) (side : Side) :
 
 theorem written_reads (h : Each (Clause.Reads V N) cs ds) (n : Nat) :
     (written cs n = none ∧ written ds n = none) ∨ ∃ c as bs, c ∈ cs ∧ ((numbered cs).lookup n = some c) ∧ written cs n = some as ∧ written ds n = some bs ∧
-      Exprs.Reads V (N.at c.side) false as bs := by
+      Exprs.Reads V N.silent false as bs := by
   suffices ∀ (cs ds : List Clause) (k : Nat), Each (Clause.Reads V N) cs ds →
       (((cs.zipIdx k).map fun c => (c.2 + 1, c.1)).lookup n = none ∧ ((ds.zipIdx k).map fun c => (c.2 + 1, c.1)).lookup n = none) ∨
       ∃ c d, c ∈ cs ∧ ((cs.zipIdx k).map fun c => (c.2 + 1, c.1)).lookup n = some c ∧ ((ds.zipIdx k).map fun c => (c.2 + 1, c.1)).lookup n = some d ∧ Clause.Reads V N c d by
@@ -335,7 +315,7 @@ theorem chosen_lookup {r : Asn} {side : Side} {n : Nat} {c : Clause} (h : Chosen
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hd
     rw [numbered_lookup h1] at hl; cases hl; simpa using h2
 
-theorem Chosen.Ev.reads {r r' : Asn} {side : Side} (hc : Ctx.Keeps V x y) (ha : RowsAgree V (N.at side) false .empty r .empty r') {res} :
+theorem Chosen.Ev.reads [M.Whole] {r r' : Asn} {side : Side} (hc : Ctx.Keeps V x y) (ha : RowsAgree V N.silent false .empty r .empty r') {res} :
     ∀ {l m : List (Nat × Clause)}, Each (fun a b => a.1 = b.1 ∧ a.2.side = side ∧ Clause.Reads V N a.2 b.2) l m → Chosen.Ev (M.reading V) x r l res → Chosen.Ev M y r' m res := by
   intro l m hr h
   induction h generalizing m with
@@ -372,74 +352,90 @@ private abbrev Line := Asn × Value × List Value
 
 private abbrev yesV : Value := some (.bool true)
 
-private def lineRow (W n : Asn) (q : Line × Nat) : Joined Nat :=
-  if q.1.2.1 = yesV then ⟨some q.2, .both, q.1.1.with W⟩ else ⟨some q.2, .target, q.1.1.with n⟩
+private def lineRow (W : Asn) (q : Line × Nat) : Joined Nat := ⟨some q.2, .both, q.1.1.with W⟩
 
-private def taken (j : Joined Nat) : Nat := if j.side = .both then 1 else 0
+private def applied (q : Line) : Nat := if q.2.1 = yesV then 1 else 0
 
-private theorem lines_zip (f : Line → List Bool) : ∀ (Q : List Line) (k : Nat), ((Q.map (·.1)).zipIdx k).zip (Q.map f) = (Q.zipIdx k).map fun q => ((q.1.1, q.2), f q.1)
+/-- Every row of the join with the number of its clause. `S`: a row of the source without a partner, which there is if the table is empty. -/
+private def lines (W : Asn) (Q : List Line) (S : List (Joined Nat)) : List (Joined Nat × Nat) :=
+  Q.zipIdx.map (fun q => (lineRow W q, applied q.1)) ++ S.map fun j => (j, 0)
+
+private theorem zip_parts {α β : Type} : ∀ l : List (α × β), (l.map (·.1)).zip (l.map (·.2)) = l
+  | [] => rfl
+  | a :: l => by simp only [List.map_cons, List.zip_cons_cons, zip_parts l]
+
+private theorem lines_zip : ∀ (Q : List Line) (k : Nat), ((Q.map (·.1)).zipIdx k).zip (Q.map fun _ => [true]) = (Q.zipIdx k).map fun q => ((q.1.1, q.2), [true])
   | [], _ => rfl
-  | q :: Q, k => by simp only [List.map_cons, List.zipIdx_cons, List.zip_cons_cons, lines_zip f Q (k + 1)]
+  | q :: Q, k => by simp only [List.map_cons, List.zipIdx_cons, List.zip_cons_cons, lines_zip Q (k + 1)]
 
 private theorem lines_joined (t s : Head) (W : Asn) (Q : List Line) : ∃ S : List (Joined Nat), (∀ j ∈ S, j.target = none ∧ j.side = .source) ∧
-    joined t s (Q.map (·.1)).zipIdx [W] (Q.map fun q => [decide (q.2.1 = yesV)]) = Q.zipIdx.map (lineRow W (nullRow s)) ++ S := by
-  refine ⟨_, ?_, congrArg (· ++ _) ?_⟩
-  · intro j hj; obtain ⟨b, _, rfl⟩ := List.mem_map.1 hj; exact ⟨rfl, rfl⟩
-  · rw [lines_zip, List.flatMap_map]
-    have : ∀ l : List (Line × Nat), l.map (lineRow W (nullRow s)) = l.flatMap fun q => [lineRow W (nullRow s) q] := by
+    joined t s (Q.map (·.1)).zipIdx [W] (Q.map fun _ => [true]) = (lines W Q S).map (·.1) := by
+  refine ⟨([W].zipIdx.filter fun b => (Q.map fun _ => [true]).all fun bs => bs[b.2]? != some true).map fun b => ⟨none, .source, (nullRow t).with b.1⟩, ?_, ?_⟩
+  rotate_left
+  · rw [lines, List.map_append, List.map_map, List.map_map, show ((fun x : Joined Nat × Nat => x.1) ∘ fun j => (j, 0)) = id from rfl, List.map_id]
+    refine congrArg (· ++ _) ?_
+    rw [lines_zip, List.flatMap_map]
+    have : ∀ l : List (Line × Nat), l.map (lineRow W) = l.flatMap fun q => [lineRow W q] := by
       intro l; induction l with
       | nil => rfl
       | cons a l ih => rw [List.map_cons, List.flatMap_cons, ih]; rfl
+    show _ = Q.zipIdx.map (lineRow W)
     rw [this]
-    refine flatMapSame fun q _ => ?_
-    by_cases h : q.1.2.1 = yesV <;> simp [lineRow, h]
+    exact flatMapSame fun q _ => by simp [lineRow]
+  · intro j hj; obtain ⟨b, _, rfl⟩ := List.mem_map.1 hj; exact ⟨rfl, rfl⟩
 
-variable {t : Target} {Q : List Line} {W : Asn} {act : Option (List Expr)} {S : List (Joined Nat)} {n : Asn}
+variable {t : Target} {Q : List Line} {W : Asn} {d : Expr} {act : Option (List Expr)} {S : List (Joined Nat)}
 
-private abbrev only (act : Option (List Expr)) : List Clause := [⟨.both, always, act⟩]
+private abbrev only (d : Expr) (act : Option (List Expr)) : List Clause := [⟨.both, d, act⟩]
 
-private theorem line_mem {q : Line} (hq : q ∈ Q) (h : q.2.1 = yesV) :
-    ∃ i, ((⟨some i, .both, q.1.with W⟩ : Joined Nat), 1) ∈ (Q.zipIdx.map (lineRow W n) ++ S).zip ((Q.zipIdx.map (lineRow W n) ++ S).map taken) := by
+private theorem line_mem {q : Line} (hq : q ∈ Q) : ∃ i, ((⟨some i, .both, q.1.with W⟩ : Joined Nat), applied q) ∈ lines W Q S := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hq
-  refine ⟨i, ?_⟩
-  rw [zipSelf]
-  exact List.mem_map.2 ⟨lineRow W n (q, i), List.mem_append_left _ (List.mem_map_of_mem (List.mem_zipIdx_iff_getElem?.2 hi)), by simp [lineRow, h, taken]⟩
+  exact ⟨i, List.mem_append_left _ (List.mem_map.2 ⟨(q, i), List.mem_zipIdx_iff_getElem?.2 hi, rfl⟩)⟩
 
-private theorem lines_chosen :
-    Each (fun j n => Chosen.Ev M y j.row (clausesFor j.side (only act)) (.ok n)) (Q.zipIdx.map (lineRow W n) ++ S) ((Q.zipIdx.map (lineRow W n) ++ S).map taken) := by
-  have : ∀ l : List (Joined Nat), Each (fun j n => Chosen.Ev M y j.row (clausesFor j.side (only act)) (.ok n)) (l.map id) (l.map taken) := fun l =>
-    eachMaps fun j _ => by
-      cases hs : j.side
-      · simp only [taken, hs, ite_true, id]; exact .hit (.lit rfl)
-      · simp only [taken, hs, id]; exact .nil
-      · simp only [taken, hs, id]; exact .nil
-  simpa only [List.map_id] using this _
+private theorem mem_idx {q : Line × Nat} {k : Nat} (h : q ∈ Q.zipIdx k) : q.1 ∈ Q := by
+  have := List.mem_map_of_mem (f := Prod.fst) h
+  rwa [List.zipIdx_map_fst] at this
 
-private theorem lines_wrote (hS : ∀ j ∈ S, j.target = none ∧ j.side = .source)
-    (hw : ∀ q ∈ Q, q.2.1 = yesV → ∀ es, act = some es → Exprs.Ev M y .empty (q.1.with W) es (.ok q.2.2)) :
-    ∃ ws, Each (fun p v => Wrote M y (only act) p.1.row p.2 v) ((Q.zipIdx.map (lineRow W n) ++ S).zip ((Q.zipIdx.map (lineRow W n) ++ S).map taken)) ws ∧
+private theorem app {α β : Type} {R : α → β → Prop} : ∀ {l l' : List α} {m m' : List β}, Each R l m → Each R l' m' → Each R (l ++ l') (m ++ m')
+  | [], _, [], _, _, h => h
+  | [], _, _ :: _, _, h, _ => h.elim
+  | _ :: _, _, [], _, h, _ => h.elim
+  | _ :: _, _, _ :: _, _, h, h' => ⟨h.1, app h.2 h'⟩
+
+private theorem lines_chosen (hS : ∀ j ∈ S, j.target = none ∧ j.side = .source)
+    (hd : ∀ q ∈ Q, Expr.Ev M y .empty (q.1.with W) d (.ok q.2.1)) :
+    Each (fun j n => Chosen.Ev M y j.row (clausesFor j.side (only d act)) (.ok n)) ((lines W Q S).map (·.1)) ((lines W Q S).map (·.2)) := by
+  refine eachMaps fun p hp => ?_
+  rcases List.mem_append.1 hp with hp | hp
+  · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
+    have h2 := hd _ (mem_idx hq)
+    show Chosen.Ev M y (q.1.1.with W) [(1, ⟨.both, d, act⟩)] (.ok (applied q.1))
+    unfold applied
+    split
+    · rename_i h; rw [h] at h2; exact .hit h2
+    · rename_i h; exact .miss h2 h .nil
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hp
+    show Chosen.Ev M y j.row (clausesFor j.side (only d act)) (.ok 0)
+    rw [(hS j hj).2]
+    exact .nil
+
+private theorem lines_wrote (hw : ∀ q ∈ Q, q.2.1 = yesV → ∀ es, act = some es → Exprs.Ev M y .empty (q.1.with W) es (.ok q.2.2)) :
+    ∃ ws, Each (fun p v => Wrote M y (only d act) p.1.row p.2 v) (lines W Q S) ws ∧
       ws.filterMap id = if act.isSome then (Q.filter fun q => q.2.1 = yesV).map (·.2.2) else [] := by
-  have w0 (r : Asn) : Wrote M y (only act) r 0 none := rfl
-  have w1 (r : Asn) (h : act = none) : Wrote M y (only act) r 1 none := by subst h; rfl
-  have app : ∀ {α β : Type} {R : α → β → Prop} {l l' : List α} {m m' : List β}, Each R l m → Each R l' m' → Each R (l ++ l') (m ++ m') := by
-    intro α β R l l' m m' h h'
-    induction l generalizing m with
-    | nil => cases m with | nil => exact h' | cons => exact h.elim
-    | cons a l ih => cases m with | nil => exact h.elim | cons b m => exact ⟨h.1, ih h.2⟩
+  have w0 (r : Asn) : Wrote M y (only d act) r 0 none := rfl
   refine ⟨(Q.zipIdx.map fun q => if q.1.2.1 = yesV ∧ act.isSome then some q.1.2.2 else none) ++ S.map fun _ => none, ?_, ?_⟩
-  · rw [zipSelf, List.map_append, List.map_map]
-    refine app (eachMaps fun q hq => ?_) (eachMaps fun j hj => ?_)
-    · have hm : q.1 ∈ Q := List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hq)
-      by_cases h : q.1.2.1 = yesV
-      · cases ha : act with
-        | none => simpa [lineRow, h, taken] using (ha ▸ w1 _ ha : Wrote M y (only none) (q.1.1.with W) 1 none)
-        | some es =>
-          have e : (if q.1.2.1 = yesV ∧ (some es).isSome = true then some q.1.2.2 else none) = some q.1.2.2 := ite_eq_left ⟨h, rfl⟩
-          have e2 : lineRow W n q = ⟨some q.2, .both, q.1.1.with W⟩ := ite_eq_left h
-          simp only [Function.comp, e, e2]
-          exact ⟨_, rfl, hw _ hm h es ha⟩
-      · simpa [lineRow, h, taken] using w0 _
-    · simpa [taken, (hS j hj).2] using w0 _
+  · refine app (eachMaps fun q hq => ?_) (eachMaps fun j _ => w0 _)
+    by_cases h : q.1.2.1 = yesV
+    · cases ha : act with
+      | none =>
+        have w : Wrote M y (only d none) (lineRow W q).row 1 none := rfl
+        simpa [applied, h] using w
+      | some es =>
+        have e : (if q.1.2.1 = yesV ∧ (some es).isSome = true then some q.1.2.2 else none) = some q.1.2.2 := ite_eq_left ⟨h, rfl⟩
+        have e2 : applied q.1 = 1 := ite_eq_left h
+        simp only [e, e2]
+        exact ⟨_, rfl, hw _ (mem_idx hq) h es ha⟩
+    · simpa [applied, h] using w0 _
   · rw [List.filterMap_append]
     have e1 : ∀ S : List (Joined Nat), (S.map fun _ => (none : Option (List Value))).filterMap id = [] := by
       intro S
@@ -457,10 +453,9 @@ private theorem lines_wrote (hS : ∀ j ∈ S, j.target = none ∧ j.side = .sou
         by_cases h : q.2.1 = yesV <;> cases act.isSome <;> simp [h]
     rw [e1, e2, List.append_nil]
 
-private theorem lines_at_most (hS : ∀ j ∈ S, j.target = none ∧ j.side = .source) (cs : List Clause) :
-    ¬ Clash cs (Q.zipIdx.map (lineRow W n) ++ S) ((Q.zipIdx.map (lineRow W n) ++ S).map taken) := by
+private theorem lines_at_most (cs : List Clause) :
+    ¬ Clash cs ((lines W Q S).map (·.1)) ((lines W Q S).map (·.2)) := by
   rintro ⟨i, _, h⟩
-  have hl (q) : (lineRow W n q).target = some q.2 := by unfold lineRow; split <;> rfl
   have key : ∀ (Q : List Line) (k : Nat), ((Q.zipIdx k).filter fun q => q.2 = i).length ≤ if k ≤ i then 1 else 0 := by
     intro Q
     induction Q with
@@ -476,51 +471,50 @@ private theorem lines_at_most (hS : ∀ j ∈ S, j.target = none ∧ j.side = .s
         omega
       · simp only [hk, decide_false, Bool.false_eq_true, ite_false]
         split <;> split at this <;> omega
-  rw [zipSelf, List.map_append, List.filter_append, List.length_append] at h
-  have h0 : ((S.map fun a => (a, taken a)).filter fun p => decide (p.1.target = some i) && decide (p.2 ≠ 0)) = [] := by
+  rw [zip_parts, lines, List.filter_append, List.length_append] at h
+  have h0 : ((S.map fun j => (j, 0)).filter fun p : Joined Nat × Nat => decide (p.1.target = some i) && decide (p.2 ≠ 0)) = [] := by
     refine List.filter_eq_nil_iff.2 fun p hp => ?_
     obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hp
-    simp [(hS j hj).1]
-  rw [h0, List.map_map, List.filter_map, List.length_map] at h
+    simp
+  rw [h0, List.filter_map, List.length_map] at h
   have h1 := key Q 0
-  have h2 : ((Q.zipIdx.filter ((fun p : Joined Nat × Nat => decide (p.1.target = some i) && decide (p.2 ≠ 0)) ∘ (fun a => (a, taken a)) ∘ lineRow W n))).length ≤
+  have h2 : (Q.zipIdx.filter ((fun p : Joined Nat × Nat => decide (p.1.target = some i) && decide (p.2 ≠ 0)) ∘ fun q => (lineRow W q, applied q.1))).length ≤
       (Q.zipIdx.filter fun q => q.2 = i).length := by
     rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
     refine List.countP_mono_left fun q _ hq => ?_
-    simp only [Function.comp, hl, Bool.and_eq_true, decide_eq_true_eq, Option.some.injEq] at hq ⊢
+    simp only [Function.comp, lineRow, Bool.and_eq_true, decide_eq_true_eq, Option.some.injEq] at hq ⊢
     exact hq.1
   simp only [List.length_nil] at h
   simp only [Nat.zero_le, ite_true] at h1
   omega
 
-private theorem lines_untouched (hS : ∀ j ∈ S, j.target = none ∧ j.side = .source) :
-    untouched (Q.map (·.1)).zipIdx (Q.zipIdx.map (lineRow W n) ++ S) ((Q.zipIdx.map (lineRow W n) ++ S).map taken) = (Q.filter fun q => q.2.1 ≠ yesV).map (·.1) := by
-  have hl (q) : (lineRow W n q).target = some q.2 := by unfold lineRow; split <;> rfl
-  have hp (q) : taken (lineRow W n q) = 0 ↔ q.1.2.1 ≠ yesV := by unfold lineRow taken; split <;> simp_all
+private theorem lines_untouched :
+    untouched (Q.map (·.1)).zipIdx ((lines W Q S).map (·.1)) ((lines W Q S).map (·.2)) = (Q.filter fun q => q.2.1 ≠ yesV).map (·.1) := by
+  have hp (q : Line) : applied q = 0 ↔ q.2.1 ≠ yesV := by unfold applied; split <;> simp_all
   have e : (Q.map (·.1)).zipIdx = Q.zipIdx.map fun q => (q.1.1, q.2) := by rw [List.zipIdx_map]; rfl
   have e2 : ∀ (p : Line → Bool) (Q : List Line) (k : Nat), ((Q.zipIdx k).filter fun q => p q.1).map (·.1) = Q.filter p := by
     intro p Q
     induction Q with
     | nil => intro k; rfl
     | cons q Q ih => intro k; simp only [List.zipIdx_cons, List.filter_cons]; split <;> simp [ih]
-  rw [untouched, e, List.filter_map, List.map_map, ← e2 _ Q 0, List.map_map]
+  rw [untouched, zip_parts, e, List.filter_map, List.map_map, ← e2 _ Q 0, List.map_map]
   refine congrArg _ (List.filter_congr fun q hq => ?_)
   rw [Bool.eq_iff_iff]
-  simp only [Function.comp, List.all_eq_true, decide_eq_true_eq, zipSelf]
+  simp only [Function.comp, List.all_eq_true, decide_eq_true_eq]
   constructor
   · intro h
-    exact (hp q).1 (h _ (List.mem_map.2 ⟨_, List.mem_append_left _ (List.mem_map_of_mem hq), rfl⟩) (hl q))
+    exact (hp q.1).1 (h _ (List.mem_append_left _ (List.mem_map_of_mem hq)) rfl)
   · intro h p hm ht
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hm
-    rcases List.mem_append.1 hj with hj | hj
+    rcases List.mem_append.1 hm with hj | hj
     · obtain ⟨q', hq', rfl⟩ := List.mem_map.1 hj
-      rw [hl] at ht
       have h1 := List.mem_zipIdx_iff_getElem?.1 hq
       have h2 := List.mem_zipIdx_iff_getElem?.1 hq'
-      rw [Option.some.inj ht, h1] at h2
-      refine (hp q').2 ?_
+      have ht : q'.2 = q.2 := Option.some.inj ht
+      rw [ht, h1] at h2
+      refine (hp q'.1).2 ?_
       rw [← Option.some.inj h2]; exact h
-    · rw [(hS j hj).1] at ht; cases ht
+    · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hj
+      rfl
 
 end One
 
@@ -548,7 +542,7 @@ theorem with_widened {a : Asn} (b : Asn) (ha : ∀ i n, N.lookup i = some n → 
   | some n => simp only [ha i n hl, Option.or_none]
   | none => rfl
 
-theorem onEach_moved {on on' : Expr} {a : Asn} {rs : List Asn} {res} (hc : Ctx.Keeps V x y) (hr : Expr.Reads V N false on on')
+theorem onEach_moved [M.Whole] {on on' : Expr} {a : Asn} {rs : List Asn} {res} (hc : Ctx.Keeps V x y) (hr : Expr.Reads V N false on on')
     (ha : ∀ i n, N.lookup i = some n → a i = none) (h : OnEach.Ev (M.reading V) x .empty (some on) a rs res) :
     OnEach.Ev M y .empty (some on') a (rs.map (widened V N)) res := by
   match h with
@@ -556,7 +550,7 @@ theorem onEach_moved {on on' : Expr} {a : Asn} {rs : List Asn} {res} (hc : Ctx.K
   | .cons h1 h2 => exact .cons (by rw [with_widened _ ha]; exact h1.reads hc hr (agree_widened _ _ _)) (onEach_moved hc hr ha h2)
   | .err hm h1 => exact .err (List.mem_map_of_mem hm) (by rw [with_widened _ ha]; exact h1.reads hc hr (agree_widened _ _ _))
 
-theorem source_moved {s b j : Scan} {ss : List Asn} (hc : Ctx.Keeps V x y) (h1 : Scan.Reads V s b) (h2 : Tower V N b j) (hw : Widens N s.head j.head)
+theorem source_moved [M.Whole] {s b j : Scan} {ss : List Asn} (hc : Ctx.Keeps V x y) (h1 : Scan.Reads V s b) (h2 : Tower V N b j) (hw : Widens N s.head j.head)
     (h : Source (M.reading V) x s ss) : Source M y j (ss.map (widened V N)) := by
   obtain ⟨l, h, rfl⟩ := h
   refine ⟨_, h2.ev hc (h.reads hc h1), ?_⟩
@@ -591,11 +585,11 @@ theorem untouched_moved (ts : List (Asn × ι)) : untouched ts (js.map (Joined.m
 end Merge
 
 /-- **A MERGE that reads variables**: the case of `Dml.Ev.reads` that has a source of its own. -/
-theorem Dml.Ev.readsMerge {t : Target} {N : HeldCols} {s b j : Scan} {on on' : Expr} {cs ds : List Clause} {res}
+theorem Dml.Ev.readsMerge [M.Whole] {t : Target} {N : HeldCols} {s b j : Scan} {on on' : Expr} {cs ds : List Clause} {res}
     (he : Dml.Ev (M.reading V) x t (.merge s on cs) res) (hc : Ctx.Keeps V x y) (htn : V t.name = none) (hV : V Core.workName = none)
     (h1 : Scan.Reads V s b) (h2 : Tower V N b j) (hw : Widens N s.head j.head) (ht : ∀ c ∈ t.cols, N.lookup c.id = none)
     (h3 : Expr.Reads V N false on on') (h4 : Each (Clause.Reads V N) cs ds) :
-    Dml.Ev M y t (.merge j on' ds) res ∨ ∃ e, res = .error e ∧ Dml.Idle (M.reading V) x (.merge s on cs) e := by
+    Dml.Ev M y t (.merge j on' ds) res := by
   have scan {res} (h : Scan.Ev (M.reading V) x .empty t.scan res) : Scan.Ev M y .empty t.scan res := h.reads hc (Target.scan_reads htn)
   have hits {ts ss hits} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok ts))
       (h : Each (fun r bs => OnEach.Ev (M.reading V) x .empty (some on) r ss (.ok bs)) ts hits) :
@@ -609,9 +603,7 @@ theorem Dml.Ev.readsMerge {t : Target} {N : HeldCols} {s b j : Scan} {on on' : E
     joined_moved hw (fun a ha => target_none ht hts (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 ha))) hids _ _
   have chosen {ts : List (Asn × Nat)} {ss hits} {a : Joined Nat} (ha : a ∈ joined t.scan.head s.head ts ss hits) {res}
       (h : Chosen.Ev (M.reading V) x a.row (clausesFor a.side cs) res) : Chosen.Ev M y (a.moved V N j.head).row (clausesFor (a.moved V N j.head).side ds) res :=
-    h.reads hc (agree_moved hV hw ha (by by_cases h : a.side = .target <;> simp [h])) (clauses_each h4 a.side)
-  have sided {a : Joined Nat} {side : Side} (h : a.side = side) : side = .target ∨ a.side ≠ .target := by
-    subst h; by_cases h : a.side = .target <;> simp [h]
+    h.reads hc (agree_moved hV hw ha) (clauses_each h4 a.side)
   have wrote {ts : List (Asn × Nat)} {ss hits ns ws} (hn : Each (fun j n => Chosen.Ev (M.reading V) x j.row (clausesFor j.side cs) (.ok n)) (joined t.scan.head s.head ts ss hits) ns)
       (h : Each (fun p v => Wrote (M.reading V) x cs p.1.row p.2 v) ((joined t.scan.head s.head ts ss hits).zip ns) ws) :
       Each (fun p v => Wrote M y ds p.1.row p.2 v) (((joined t.scan.head s.head ts ss hits).map (Joined.moved V N j.head)).zip ns) ws := by
@@ -623,62 +615,47 @@ theorem Dml.Ev.readsMerge {t : Target} {N : HeldCols} {s b j : Scan} {on on' : E
     · rw [e1] at h
       obtain ⟨vs, rfl, h⟩ := h
       simp only [e2]
-      exact ⟨vs, rfl, h.reads hc r1 (agree_moved hV hw (List.of_mem_zip hp).1 (sided (chosen_lookup (eachMem hn hp) hl).symm))⟩
-  have early {ts : List (Asn × Nat)} {ss hits} {a : Joined Nat} (ha : a ∈ joined t.scan.head s.head ts ss hits) {c q p e} (hm : c ∈ cs) (hq : q ∈ c.cond :: c.values)
-      (hp : Apart (M.reading V) q p) (he : Expr.Ev (M.reading V) x .empty a.row p (.error e)) :
-      (∃ d ∈ ds, ∃ q', (q = c.cond → q' = d.cond) ∧ (q ∈ c.values → q' ∈ d.values ∨ q' = d.cond) ∧ q' ∈ d.cond :: d.values ∧
-        ∃ p', Apart M q' p' ∧ Expr.Ev M y .empty (a.moved V N j.head).row p' (.error e)) ∨ Dml.Idle (M.reading V) x (.merge s on cs) e := by
-    by_cases hs : c.side = .target ∨ a.side ≠ .target
-    · left
-      obtain ⟨d, hd, r1⟩ := eachFind h4 hm
-      have fin {q'} (r2 : Expr.Reads V (N.at c.side) false q q') : ∃ p', Apart M q' p' ∧ Expr.Ev M y .empty (a.moved V N j.head).row p' (.error e) := by
-        exact hp.withTables (hc.holding (agree_moved hV hw ha hs)) (fun h6 => he.reads hc h6 (agree_moved hV hw ha hs)) r2
-      by_cases hqc : q = c.cond
-      · subst hqc
-        exact ⟨d, hd, d.cond, fun _ => rfl, fun _ => .inr rfl, List.mem_cons_self, fin r1.cond⟩
-      · have hv := (List.mem_cons.1 hq).resolve_left hqc
-        cases r1.values with
-        | cons _ r3 =>
-          obtain ⟨q', h5, h6⟩ := r3.mem hv
-          exact ⟨d, hd, q', fun h => (hqc h).elim, fun _ => .inl h5, List.mem_cons_of_mem _ h5, fin h6⟩
-    · exact .inr (.clause hm (fun h => hs (.inl h)) hq hp he)
+      exact ⟨vs, rfl, h.reads hc r1 (agree_moved hV hw (List.of_mem_zip hp).1)⟩
+  have early {ts : List (Asn × Nat)} {ss hits} {a : Joined Nat} (ha : a ∈ joined t.scan.head s.head ts ss hits) {q q' p e} (r2 : Expr.Reads V N.silent false q q')
+      (hp : Apart (M.reading V) q p) (he : Expr.Ev (M.reading V) x .empty a.row p (.error e)) : ∃ p', Apart M q' p' ∧ Expr.Ev M y .empty (a.moved V N j.head).row p' (.error e) :=
+    hp.withTables (hc.holding (agree_moved hV hw ha)) (fun h6 => he.reads hc h6 (agree_moved hV hw ha)) (fun _ _ _ _ e => he.readsInside hc rfl e (agree_moved hV hw ha)) r2
   cases he with
   | merge a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 =>
     subst a5
-    refine .inl (.merge (scan a1) a2 (source_moved hc h1 h2 hw a3) (hits a1 a4) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a6) (wrote a6 a7)
+    refine (.merge (scan a1) a2 (source_moved hc h1 h2 hw a3) (hits a1 a4) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a6) (wrote a6 a7)
       (fun h => a8 (clash_moved h4 h)) a9 ?_ a11)
     rw [untouched_moved]; exact a10
-  | mergeMany a1 a2 => exact .inl (.mergeMany (scan a1) a2)
-  | mergeSource a1 a2 => exact .inl (.mergeSource (scan a1) (h2.err (a2.reads hc h1)))
-  | mergeOn a1 a2 a3 a4 => exact .inl (.mergeOn (scan a1) (source_moved hc h1 h2 hw a2) a3 (onEach_moved hc h3 (target_none ht a1 a3) a4))
+  | mergeMany a1 a2 => exact (.mergeMany (scan a1) a2)
+  | mergeSource a1 a2 => exact (.mergeSource (scan a1) (h2.err (a2.reads hc h1)))
+  | mergeOn a1 a2 a3 a4 => exact (.mergeOn (scan a1) (source_moved hc h1 h2 hw a2) a3 (onEach_moved hc h3 (target_none ht a1 a3) a4))
   | mergeCond a1 a2 a3 a4 a5 =>
-    exact .inl (.mergeCond (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (by rw [hj a1]; exact List.mem_map_of_mem a4) (chosen a4 a5))
+    exact (.mergeCond (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (by rw [hj a1]; exact List.mem_map_of_mem a4) (chosen a4 a5))
   | mergeCondEarly a1 a2 a3 a4 a5 a6 a7 =>
-    rcases early a4 a5 List.mem_cons_self a6 a7 with ⟨d, hd, q', h5, _, _, p', h6, h7⟩ | h
-    · cases h5 rfl
-      exact .inl (.mergeCondEarly (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (by rw [hj a1]; exact List.mem_map_of_mem a4) hd h6 h7)
-    · exact .inr ⟨_, rfl, h⟩
+    obtain ⟨d, hd, r1⟩ := eachFind h4 a5
+    obtain ⟨p', h6, h7⟩ := early a4 r1.cond a6 a7
+    exact (.mergeCondEarly (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (by rw [hj a1]; exact List.mem_map_of_mem a4) hd h6 h7)
   | mergeErr a1 a2 a3 a4 a5 a6 a7 a8 =>
     subst a4
     rcases written_reads h4 _ with ⟨e1, _⟩ | ⟨c, as, bs, _, hl, e1, e2, r1⟩
     · rw [e1] at a7; cases a7
     · rw [e1] at a7; cases a7
-      exact .inl (.mergeErr (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5)
+      exact (.mergeErr (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5)
         (by rw [zip_moved]; exact List.mem_map_of_mem a6) e2
-        (a8.reads hc r1 (agree_moved hV hw (List.of_mem_zip a6).1 (sided (chosen_lookup (eachMem a5 a6) hl).symm))))
+        (a8.reads hc r1 (agree_moved hV hw (List.of_mem_zip a6).1)))
   | mergeEarly a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 =>
     subst a4
-    rcases early a6 a7 (List.mem_cons_of_mem _ a8) a9 a10 with ⟨d, hd, q', _, h5, _, p', h6, h7⟩ | h
-    · rcases h5 a8 with h5 | rfl
-      · exact .inl (.mergeEarly (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5)
-          (List.mem_map_of_mem a6) hd h5 h6 h7)
-      · exact .inl (.mergeCondEarly (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (by rw [hj a1]; exact List.mem_map_of_mem a6) hd h6 h7)
-    · exact .inr ⟨_, rfl, h⟩
+    obtain ⟨d, hd, r1⟩ := eachFind h4 a7
+    cases r1.values with
+    | cons _ r3 =>
+      obtain ⟨q', h5, r2⟩ := r3.mem a8
+      obtain ⟨p', h6, h7⟩ := early a6 r2 a9 a10
+      exact (.mergeEarly (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5)
+        (List.mem_map_of_mem a6) hd h5 h6 h7)
   | mergeUnfit a1 a2 a3 a4 a5 a6 a7 =>
     subst a4
-    exact .inl (.mergeUnfit (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5) (wrote a5 a6)
+    exact (.mergeUnfit (scan a1) (source_moved hc h1 h2 hw a2) (hits a1 a3) (hj a1).symm (eachMap (fun a ha n h => chosen ha h) a5) (wrote a5 a6)
       (a7.imp (fun h => ⟨twice_moved h.1, h.2⟩) id))
-  | scanErr _ a1 => exact .inl (.scanErr nofun (scan a1))
+  | scanErr _ a1 => exact (.scanErr nofun (scan a1))
 
 /-! ### UPDATE and DELETE with the one row of the variables -/
 
@@ -727,7 +704,7 @@ private theorem split_perm {α : Type} (p : α → Prop) [DecidablePred p] : ∀
     · simp only [List.filter_cons, h, not_false_eq_true, decide_false, decide_true, Bool.false_eq_true, ite_true, ite_false, List.cons_append]
       exact ih.cons a
 
-theorem row_ok {r : Asn} (hc : Ctx.Keeps V x y) : ∀ {cs : List (Col × Option Expr)} {es vs}, Row.Reads V N cs es → Each (NewValue (M.reading V) x r (some (.bool true))) cs vs →
+theorem row_ok [M.Whole] {r : Asn} (hc : Ctx.Keeps V x y) : ∀ {cs : List (Col × Option Expr)} {es vs}, Row.Reads V N cs es → Each (NewValue (M.reading V) x r (some (.bool true))) cs vs →
     Exprs.Ev M y .empty (widened V N r) es (.ok vs)
   | [], _, vs, .nil, h => by cases vs with | nil => exact .nil | cons => exact h.elim
   | _ :: _, _, [], _, h => h.elim
@@ -768,33 +745,38 @@ theorem alone_source {g : Head} {j : Scan} (hc : Ctx.Keeps V x y) (h : Tower V N
   rw [widens_only hw]
   congr 2
 
-variable {g : Head} {j : Scan} {c d : Expr} {act : Option (List Expr)}
+variable {j : Scan} {d : Expr} {act : Option (List Expr)} {Q : List Line}
 
-/-- What the parts of the MERGE are when the condition has a value for every row. -/
-private theorem alone_parts (hc : Ctx.Keeps V x y) (ht : ∀ c ∈ t.cols, N.lookup c.id = none) (hr : Expr.Reads V N false c d) {Q : List Line}
-    (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok (Q.map (·.1)))) (h : ∀ q ∈ Q, Expr.Ev (M.reading V) x .empty q.1 c (.ok q.2.1)) :
-    Each (fun r bs => OnEach.Ev M y .empty (some d) r [widened V N .empty] (.ok bs)) (Q.map (·.1)) (Q.map fun q => [decide (q.2.1 = yesV)]) :=
-  eachMaps fun q hq => .cons (by
-    rw [alone_with (target_none ht hts (List.mem_map_of_mem hq))]
-    exact (h q hq).reads hc hr (agree_widened _ _ _)) .nil
+/-- Every row of the table is joined to the one row. -/
+private theorem alone_hits (Q : List Line) (W : Asn) : Each (fun r bs => OnEach.Ev M y .empty (some always) r [W] (.ok bs)) (Q.map (·.1)) (Q.map fun _ => [true]) :=
+  eachMaps fun _ _ => .cons (v := yesV) (.lit rfl) .nil
 
-theorem alone_cond (hc : Ctx.Keeps V x y) (htn : V t.name = none) (h1 : Tower V N (.singleRow g) j) (hw : Widens N ⟨[], false, []⟩ j.head)
-    (ht : ∀ c ∈ t.cols, N.lookup c.id = none) (hr : Expr.Reads V N false c d) {ts r e ds} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok ts)) (hm : r ∈ ts)
-    (h : Expr.Ev (M.reading V) x .empty r c (.error e)) : Dml.Ev M y t (.merge j d ds) (.error e) :=
-  .mergeOn (hts.reads hc (Target.scan_reads htn)) (alone_source hc h1 hw) hm (.err List.mem_cons_self (by
-    rw [alone_with (target_none ht hts hm)]
-    exact h.reads hc hr (agree_widened _ _ _)))
+/-- The condition of the clause fails on a row. -/
+private theorem alone_cond (h1 : Scan.Ev M y .empty t.scan (.ok (Q.map (·.1)))) {W : Asn} (h2 : Source M y j [W]) {q : Line} (hq : q ∈ Q) {e : Err}
+    (h : Expr.Ev M y .empty (q.1.with W) d (.error e) ∨ ∃ v, Expr.Ev M y .empty (q.1.with W) d (.ok v) ∧ v.isBoolish = false ∧ e = .typeMismatch) :
+    Dml.Ev M y t (.merge j always [⟨.both, d, act⟩]) (.error e) := by
+  obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head W Q
+  obtain ⟨i, hi⟩ := line_mem (W := W) (S := S) hq
+  refine .mergeCond h1 h2 (alone_hits Q W) (j := ⟨some i, .both, q.1.with W⟩) (by rw [hj]; exact List.mem_map_of_mem (f := Prod.fst) hi) ?_
+  show Chosen.Ev M y (q.1.with W) [(1, ⟨.both, d, act⟩)] (.error e)
+  rcases h with h | ⟨v, h, hv, rfl⟩
+  · exact .err h
+  · exact .bad h hv
 
 end Alone
 
-/-- **An UPDATE without a source that reads variables**, written as a MERGE with their one row. -/
-theorem Dml.Ev.readsUpdate {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c d : Expr} {ss : List (Option Expr)} {es : List Expr} {res}
+/-- **An UPDATE without a source that reads variables**, written as a MERGE with their one row: every row of the table has it beside it, and the condition is that of the clause.
+So nothing the UPDATE computes is computed without the variables. -/
+theorem Dml.Ev.readsUpdate [M.Whole] {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c d : Expr} {ss : List (Option Expr)} {es : List Expr} {res}
     (he : Dml.Ev (M.reading V) x t (.update c ss) res) (hc : Ctx.Keeps V x y) (htn : V t.name = none)
     (h1 : Tower V N (.singleRow g) j) (hw : Widens N ⟨[], false, []⟩ j.head) (ht : ∀ c ∈ t.cols, N.lookup c.id = none)
     (h2 : Expr.Reads V N false c d) (h3 : Row.Reads V N (t.cols.zip ss) es) (hl : ss.length = t.cols.length) :
-    Dml.Ev M y t (.merge j d [⟨.both, always, some es⟩]) res ∨ Dml.Ev M y t (.merge j d [⟨.both, always, some es⟩]) (.error (.size .rowNumber)) ∨
-      ∃ e, res = .error e ∧ Dml.Idle (M.reading V) x (.update c ss) e := by
+    Dml.Ev M y t (.merge j always [⟨.both, d, some es⟩]) res ∨ ∃ e, Dml.Ev M y t (.merge j always [⟨.both, d, some es⟩]) (.error e) := by
   have scan {res} (h : Scan.Ev (M.reading V) x .empty t.scan res) : Scan.Ev M y .empty t.scan res := h.reads hc (Target.scan_reads htn)
+  have hs := alone_source (M := M) hc h1 hw
+  have cond {ts : List Asn} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok ts)) {r} (hr : r ∈ ts) {a b res} (h : Expr.Ev (M.reading V) x .empty r a res)
+      (r1 : Expr.Reads V N false a b) : Expr.Ev M y .empty (r.with (widened V N .empty)) b res := by
+    rw [alone_with (target_none ht hts hr)]; exact h.reads hc r1 (agree_widened _ _ _)
   have wrote {Q : List Line} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok (Q.map (·.1))))
       (h : ∀ q ∈ Q, Each (NewValue (M.reading V) x q.1 q.2.1) (t.cols.zip ss) q.2.2) (q) (hq : q ∈ Q) (hy : q.2.1 = yesV) (fs) (hf : some es = some fs) :
       Exprs.Ev M y .empty (q.1.with (widened V N .empty)) fs (.ok q.2.2) := by
@@ -803,14 +785,17 @@ theorem Dml.Ev.readsUpdate {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c 
     have h4 := h q hq
     rw [hy] at h4
     exact row_ok hc h3 h4
+  have sort {Q : List Line} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok (Q.map (·.1)))) (hQ : ∀ q ∈ Q, Expr.Ev (M.reading V) x .empty q.1 c (.ok q.2.1)) :
+      ∀ q ∈ Q, Expr.Ev M y .empty (q.1.with (widened V N .empty)) d (.ok q.2.1) := fun q hq => cond hts (List.mem_map_of_mem hq) (hQ q hq) h2
   cases he with
   | @update _ _ ts vs new rows a1 a2 a3 a4 a5 =>
     obtain ⟨Q, rfl, rfl, rfl, hQ⟩ := lines_of a2 a3
     by_cases hi : Core.InInt64 (Q.map (·.1)).length
-    · obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
-      obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (act := some es) (n := nullRow j.head) hS (wrote a1 fun q hq => (hQ q hq).2)
-      refine .inl (.merge (scan a1) hi (alone_source hc h1 hw) (alone_parts hc ht h2 a1 fun q hq => (hQ q hq).1) hj.symm (lines_chosen (act := some es)) hw1
-        (lines_at_most hS _) ?_ (old := (Q.filter fun q => ¬ q.2.1 = yesV).map (·.2.2)) ?_ ?_)
+    · have hd := sort a1 fun q hq => (hQ q hq).1
+      obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
+      obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (d := d) (S := S) (act := some es) (wrote a1 fun q hq => (hQ q hq).2)
+      refine .inl (.merge (scan a1) hi hs (alone_hits Q _) hj.symm (lines_chosen hS hd) (by rw [zip_parts]; exact hw1)
+        (lines_at_most _) ?_ (old := (Q.filter fun q => ¬ q.2.1 = yesV).map (·.2.2)) ?_ ?_)
       · rw [hw2]
         intro r hr
         simp only [Option.isSome_some, ite_true] at hr
@@ -819,39 +804,51 @@ theorem Dml.Ev.readsUpdate {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c 
         refine a4 (q.2.1, q.2.2) ?_ (by simpa using hy)
         rw [List.zip_map']
         exact List.mem_map.2 ⟨q, hq, rfl⟩
-      · rw [lines_untouched hS]
+      · rw [lines_untouched]
         refine eachMaps fun q hq => ?_
         obtain ⟨hq, hy⟩ := List.mem_filter.1 hq
         exact row_kept (by simpa using hy) hl (hQ q hq).2
       · rw [hw2]
         simp only [Option.isSome_some, ite_true, ← List.map_append]
         exact a5.trans ((split_perm (fun q : Line => q.2.1 = yesV) Q).map _)
-    · exact .inr (.inl (.mergeMany (scan a1) hi))
-  | updateCond a1 a2 a3 => exact .inl (alone_cond hc htn h1 hw ht h2 a1 a2 a3)
+    · exact .inr ⟨_, .mergeMany (scan a1) hi⟩
+  | @updateCond _ _ ts r e a1 a2 a3 =>
+    have e1 : ts = (ts.map fun r => ((r, none, []) : Line)).map (·.1) := by simp [Function.comp_def]
+    exact .inl (alone_cond (Q := ts.map fun r => (r, none, [])) (e1 ▸ scan a1) hs (List.mem_map_of_mem a2) (.inl (cond a1 a2 a3 h2)))
   | updateErr a1 a2 a3 a4 a5 =>
     obtain ⟨Q, rfl, rfl, hQ⟩ := lines_only a2
+    have hd := sort a1 hQ
     obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
     rw [List.zip_map'] at a3
     obtain ⟨q, hq, e⟩ := List.mem_map.1 a3
     obtain ⟨rfl, hy⟩ := Prod.mk.inj e
-    obtain ⟨i, hi⟩ := line_mem (W := widened V N .empty) (S := S) (n := nullRow j.head) hq hy
+    obtain ⟨i, hi⟩ := line_mem (W := widened V N .empty) (S := S) hq
     obtain ⟨b, hb, r1⟩ := row_mem h3 a4
-    refine .inl (.mergeErr (scan a1) (alone_source hc h1 hw) (alone_parts hc ht h2 a1 hQ) hj.symm (lines_chosen (act := some es)) hi rfl (.err hb ?_))
-    rw [alone_with (target_none ht a1 (List.mem_map_of_mem hq))]
-    exact a5.reads hc r1 (agree_widened _ _ _)
-  | updateEarly _ _ _ a4 a5 a6 => exact .inr (.inr ⟨_, rfl, .update (by
-      obtain ⟨p, hp, e⟩ := List.mem_map.1 a4
-      rw [← e]; exact (List.of_mem_zip hp).2) a5 a6⟩)
+    rw [show applied q = 1 from ite_eq_left hy] at hi
+    exact .inl (.mergeErr (scan a1) hs (alone_hits Q _) hj.symm (lines_chosen hS hd) (by rw [zip_parts]; exact hi) rfl (.err hb (cond a1 (List.mem_map_of_mem hq) a5 r1)))
+  | updateEarly a1 a2 a3 a4 a5 a6 =>
+    obtain ⟨Q, rfl, rfl, hQ⟩ := lines_only a2
+    have hd := sort a1 hQ
+    obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.1 a3
+    obtain ⟨i, hi⟩ := line_mem (W := widened V N .empty) (S := S) hq
+    obtain ⟨b, hb, r1⟩ := row_mem h3 a4
+    have hr : q.1.with (widened V N .empty) = widened V N q.1 := alone_with (target_none ht a1 (List.mem_map_of_mem hq))
+    obtain ⟨p, h5, h6⟩ := a5.withTables (hc.holding (agree_widened (V := V) (N := N) .empty q.1)) (fun h6 => a6.reads hc h6 (agree_widened _ _ _))
+      (fun _ _ _ _ e => a6.readsInside hc rfl e (agree_widened _ _ _)) r1
+    exact .inl (.mergeEarly (scan a1) hs (alone_hits Q _) hj.symm (lines_chosen hS hd) (List.mem_map_of_mem (f := Prod.fst) hi) List.mem_cons_self hb h5 (by
+      show Expr.Ev M y .empty (q.1.with (widened V N .empty)) p _
+      rw [hr]; exact h6))
   | updateBad a1 a2 a3 a4 =>
     obtain ⟨Q, rfl, rfl, hQ⟩ := lines_only a2
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 a3
-    exact .inr (.inr ⟨_, rfl, .condition (hQ q hq) a4⟩)
+    exact .inl (alone_cond (scan a1) hs hq (.inr ⟨_, cond a1 (List.mem_map_of_mem hq) (hQ q hq) h2, a4, rfl⟩))
   | updateUnfit a1 a2 a3 a4 a5 =>
     obtain ⟨Q, rfl, rfl, rfl, hQ⟩ := lines_of a2 a3
+    have hd := sort a1 fun q hq => (hQ q hq).1
     obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
-    obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (act := some es) (n := nullRow j.head) hS (wrote a1 fun q hq => (hQ q hq).2)
-    refine .inl (.mergeUnfit (scan a1) (alone_source hc h1 hw) (alone_parts hc ht h2 a1 fun q hq => (hQ q hq).1) hj.symm (lines_chosen (act := some es)) hw1
-      (.inr ⟨⟨_, ?_, a5⟩, rfl⟩))
+    obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (d := d) (S := S) (act := some es) (wrote a1 fun q hq => (hQ q hq).2)
+    refine .inl (.mergeUnfit (scan a1) hs (alone_hits Q _) hj.symm (lines_chosen hS hd) (by rw [zip_parts]; exact hw1) (.inr ⟨⟨_, ?_, a5⟩, rfl⟩))
     rw [List.zip_map'] at a4
     obtain ⟨q, hq, e⟩ := List.mem_map.1 a4
     obtain ⟨hy, rfl⟩ := Prod.mk.inj e
@@ -861,35 +858,40 @@ theorem Dml.Ev.readsUpdate {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c 
   | scanErr _ a1 => exact .inl (.scanErr nofun (scan a1))
 
 /-- **A DELETE that reads variables**, written as a MERGE with their one row. -/
-theorem Dml.Ev.readsDelete {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c d : Expr} {res}
+theorem Dml.Ev.readsDelete [M.Whole] {t : Target} {N : HeldCols} {g : Head} {j : Scan} {c d : Expr} {res}
     (he : Dml.Ev (M.reading V) x t (.delete c) res) (hc : Ctx.Keeps V x y) (htn : V t.name = none)
     (h1 : Tower V N (.singleRow g) j) (hw : Widens N ⟨[], false, []⟩ j.head) (ht : ∀ c ∈ t.cols, N.lookup c.id = none) (h2 : Expr.Reads V N false c d) :
-    Dml.Ev M y t (.merge j d [⟨.both, always, none⟩]) res ∨ Dml.Ev M y t (.merge j d [⟨.both, always, none⟩]) (.error (.size .rowNumber)) ∨
-      ∃ e, res = .error e ∧ Dml.Idle (M.reading V) x (.delete c) e := by
+    Dml.Ev M y t (.merge j always [⟨.both, d, none⟩]) res ∨ ∃ e, Dml.Ev M y t (.merge j always [⟨.both, d, none⟩]) (.error e) := by
   have scan {res} (h : Scan.Ev (M.reading V) x .empty t.scan res) : Scan.Ev M y .empty t.scan res := h.reads hc (Target.scan_reads htn)
+  have hs := alone_source (M := M) hc h1 hw
+  have cond {ts : List Asn} (hts : Scan.Ev (M.reading V) x .empty t.scan (.ok ts)) {r} (hr : r ∈ ts) {res} (h : Expr.Ev (M.reading V) x .empty r c res) :
+      Expr.Ev M y .empty (r.with (widened V N .empty)) d res := by
+    rw [alone_with (target_none ht hts hr)]; exact h.reads hc h2 (agree_widened _ _ _)
   cases he with
   | @delete _ ts vs kept rows a1 a2 a3 a4 =>
     obtain ⟨Q, rfl, rfl, hQ⟩ := lines_only a2
     by_cases hi : Core.InInt64 (Q.map (·.1)).length
     · obtain ⟨S, hS, hj⟩ := lines_joined t.scan.head j.head (widened V N .empty) Q
-      obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (Q := Q) (W := widened V N .empty) (act := none) (n := nullRow j.head) hS nofun
+      obtain ⟨ws, hw1, hw2⟩ := lines_wrote (M := M) (y := y) (d := d) (S := S) (Q := Q) (W := widened V N .empty) (act := none) nofun
       simp only [Option.isSome_none, Bool.false_eq_true, ite_false] at hw2
-      refine .inl (.merge (scan a1) hi (alone_source hc h1 hw) (alone_parts hc ht h2 a1 hQ) hj.symm (lines_chosen (act := none)) hw1
-        (lines_at_most hS _) (by rw [hw2]; nofun) (old := kept) ?_ (by rw [hw2, List.append_nil]; exact a4))
-      rw [lines_untouched hS]
+      refine .inl (.merge (scan a1) hi hs (alone_hits Q _) hj.symm (lines_chosen hS fun q hq => cond a1 (List.mem_map_of_mem hq) (hQ q hq))
+        (by rw [zip_parts]; exact hw1) (lines_at_most _) (by rw [hw2]; nofun) (old := kept) ?_ (by rw [hw2, List.append_nil]; exact a4))
+      rw [lines_untouched]
       rw [List.zip_map', List.filter_map, List.map_map] at a3
       exact a3
-    · exact .inr (.inl (.mergeMany (scan a1) hi))
-  | deleteCond a1 a2 a3 => exact .inl (alone_cond hc htn h1 hw ht h2 a1 a2 a3)
+    · exact .inr ⟨_, .mergeMany (scan a1) hi⟩
+  | @deleteCond _ ts r e a1 a2 a3 =>
+    have e1 : ts = (ts.map fun r => ((r, none, []) : Line)).map (·.1) := by simp [Function.comp_def]
+    exact .inl (alone_cond (Q := ts.map fun r => (r, none, [])) (e1 ▸ scan a1) hs (List.mem_map_of_mem a2) (.inl (cond a1 a2 a3)))
   | deleteBad a1 a2 a3 a4 =>
     obtain ⟨Q, rfl, rfl, hQ⟩ := lines_only a2
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 a3
-    exact .inr (.inr ⟨_, rfl, .deleted (hQ q hq) a4⟩)
+    exact .inl (alone_cond (scan a1) hs hq (.inr ⟨_, cond a1 (List.mem_map_of_mem hq) (hQ q hq), a4, rfl⟩))
   | scanErr _ a1 => exact .inl (.scanErr nofun (scan a1))
 
 /-! ### Every statement -/
 
-theorem Sets.Reads.values {r : Asn} {v : Value} (hc : Ctx.Keeps V x y) : ∀ {ss ts} {cs : List Col} {vs}, Sets.Reads V ss ts →
+theorem Sets.Reads.values [M.Whole] {r : Asn} {v : Value} (hc : Ctx.Keeps V x y) : ∀ {ss ts} {cs : List Col} {vs}, Sets.Reads V ss ts →
     Each (NewValue (M.reading V) x r v) (cs.zip ss) vs → Each (NewValue M y r v) (cs.zip ts) vs
   | _, _, [], [], _, _ => trivial
   | _, _, [], _ :: _, _, h => h.elim
@@ -917,10 +919,10 @@ theorem Sets.Reads.mem {a : Expr} : ∀ {ss ts} {cs : List Col}, Sets.Reads V ss
     · obtain ⟨b, hb, h⟩ := hr.mem h; exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
 
 /-- **A statement that reads variables, and the statement over their tables.** `Dml.Ev (M.reading V)` is the statement as it is written:
-reading a variable gives its value. Every outcome of it is one of the rewritten statement. There are two exceptions: the rewritten
-statement may fail because the table has more rows than INT64 can count, and the errors of `Dml.Idle` are not claimed.
+reading a variable gives its value. Every outcome of it is one of the rewritten statement. Or the rewritten
+statement can fail: an UPDATE or DELETE written as a MERGE fails where the table has more rows than INT64 can count. For the "or" to be of no use, no outcome of `d'` on `y` may be an error.
 
-題名: 変数を読む、行を変える文に許される結果は、変数のテーブルを読む形に書き直した文にも許される。書き直した文が行の数の上限のエラーを許すときと、使わない式のエラーを除く
+題名: 変数を読む、行を変える文に許される結果は、変数のテーブルを読む形に書き直した文にも許される。書き直した文がエラーで終わりうるときは除く
 
 変数:
 * `M` — 関数の意味
@@ -931,9 +933,9 @@ statement may fail because the table has more rows than INT64 can count, and the
 * `d` — 書かれたままの文
 * `d'` — 書き直した文
 * `res` — 結果 -/
-theorem Dml.Ev.reads {t : Target} {d d' : Dml} {res} (h : Dml.Ev (M.reading V) x t d res) (hc : Ctx.Keeps V x y) (ht : V t.name = none)
+theorem Dml.Ev.reads [M.Whole] {t : Target} {d d' : Dml} {res} (h : Dml.Ev (M.reading V) x t d res) (hc : Ctx.Keeps V x y) (ht : V t.name = none)
     (hw : V Core.workName = none) (hr : Dml.Reads V t d d') :
-    Dml.Ev M y t d' res ∨ Dml.Ev M y t d' (.error (.size .rowNumber)) ∨ ∃ e, res = .error e ∧ Dml.Idle (M.reading V) x d e := by
+    Dml.Ev M y t d' res ∨ ∃ e, Dml.Ev M y t d' (.error e) := by
   have scan {res} (h : Scan.Ev (M.reading V) x .empty t.scan res) : Scan.Ev M y .empty t.scan res := h.reads hc (Target.scan_reads ht)
   cases hr with
   | insert r1 =>
@@ -953,7 +955,7 @@ theorem Dml.Ev.reads {t : Target} {d d' : Dml} {res} (h : Dml.Ev (M.reading V) x
     | updateErr a1 a2 a3 a4 a5 => obtain ⟨b, hb, r3⟩ := r2.mem a4; exact .updateErr (scan a1) (cond a2 r1) a3 hb (a5.reads hc r3 (.refl _ _))
     | updateEarly a1 a2 a3 a4 a5 a6 =>
       obtain ⟨b, hb, r3⟩ := r2.mem a4
-      obtain ⟨q, h5, h6⟩ := a5.withTables (hc.holding (.refl .empty _)) (fun h6 => a6.reads hc h6 (.refl _ _)) r3
+      obtain ⟨q, h5, h6⟩ := a5.withTables (hc.holding (.refl .empty _)) (fun h6 => a6.reads hc h6 (.refl _ _)) (fun _ _ _ _ e => a6.readsInside hc rfl e (.refl _ _)) r3
       exact .updateEarly (scan a1) (cond a2 r1) a3 hb h5 h6
     | updateBad a1 a2 a3 a4 => exact .updateBad (scan a1) (cond a2 r1) a3 a4
     | updateUnfit a1 a2 a3 a4 a5 => exact .updateUnfit (scan a1) (cond a2 r1) (eachImp (fun _ _ _ h => r2.values hc h) a3) a4 a5
@@ -970,7 +972,7 @@ theorem Dml.Ev.reads {t : Target} {d d' : Dml} {res} (h : Dml.Ev (M.reading V) x
     cases h with
     | truncate => exact .truncate
     | scanErr h => exact (h rfl).elim
-  | merge r1 r2 r3 r4 r5 r6 => exact (h.readsMerge hc ht hw r1 r2 r3 r4 r5 r6).imp id .inr
+  | merge r1 r2 r3 r4 r5 r6 => exact .inl (h.readsMerge hc ht hw r1 r2 r3 r4 r5 r6)
   | updateJoined r1 r2 r3 r4 r5 r6 => exact h.readsUpdate hc ht r1 r2 r3 r4 r5 r6
   | deleteJoined r1 r2 r3 r4 => exact h.readsDelete hc ht r1 r2 r3 r4
 

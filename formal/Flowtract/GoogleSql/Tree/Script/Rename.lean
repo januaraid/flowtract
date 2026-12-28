@@ -388,6 +388,12 @@ theorem Apart.only {M : Meaning} {a e : Expr} (h : Apart M a e) : a.only p = tru
   | sub | extern => exact id
   | operand _ _ ih => intro h; simp only [Expr.only, Bool.and_eq_true] at h; exact ih h.1
   | call hm _ ih => intro h; simp only [Expr.only] at h; exact ih (Expr.onlys_iff.1 h _ (List.mem_filter.1 hm).1)
+  | inside _ =>
+    intro h; simp only [insideCall, Expr.only] at h ⊢
+    refine Expr.onlys_iff.2 fun a ha => ?_
+    rcases insideArgs_mem ha with ⟨_, _, rfl⟩ | ha
+    · simp [Expr.only]
+    · exact Expr.onlys_iff.1 h _ (List.mem_filter.1 ha).1
   | makeStruct hm _ ih => intro h; simp only [Expr.only] at h; exact ih (Expr.onlys_iff.1 h _ hm)
   | cast _ ih | getField _ ih => intro h; simp only [Expr.only] at h; exact ih h
   | withExpr _ ih => intro h; simp only [Expr.only, Bool.and_eq_true] at h; exact ih h.2
@@ -506,6 +512,14 @@ theorem Apart.rename {a p : Expr} (h : Apart M a p) : Apart M (a.rename σ) (p.r
   | @sub t k ps i s => cases i <;> simp only [Expr.rename] <;> exact .sub
   | operand hk _ ih => simp only [Expr.rename]; exact .operand hk ih
   | extern hf => simp only [Expr.rename]; exact .extern hf
+  | @inside f t as is hf =>
+    have h : Expr.renames σ (insideArgs is as) = insideArgs is (Expr.renames σ as) := by
+      have h1 : ∀ l : List Expr, List.map (Expr.rename σ) (is.filterMap fun i : Nat => l[i]?) = is.filterMap fun i : Nat => (l.map (Expr.rename σ))[i]? := fun l => by
+        simp only [List.map_filterMap, List.getElem?_map]
+      unfold insideArgs
+      rw [valueArgs_renames, Expr.renames_eq, Expr.renames_eq, List.map_append, h1, List.map_map]
+      rfl
+    simp only [insideCall, Expr.rename, h]; exact .inside hf
   | call hm _ ih =>
     simp only [Expr.rename]
     exact .call (by rw [valueArgs_renames, Expr.renames_eq]; exact List.mem_map_of_mem hm) ih

@@ -51,6 +51,15 @@
 | `l_pre` | 対象のノードの前の文が、自分が書く前に `raw.log` を読む | 3（先に書いたかもしれない行についての前提を断る） |
 | `l_op` | 対象は `raw.log` を読むだけで、別の操作が書く | 0。**この形は、まだ断れていない。** 対象のノードが書かないテーブルについては、ほかに書くものの順序を、変換が前提の検査に渡していない |
 
+ビューと、後から書くノードや、順序の決まらないノードが重なるもの（`views.py`）。BigQuery は、ビューを、読むたびに計算する。
+
+| 入力 | 内容 | `translate` |
+|---|---|---|
+| `w_late`・`w_ve`・`w_ev`・`w_mid`・`w_mid2`・`w_self`・`w_declared` | `raw.log` のビューがあり、ほかのノードの前後の文が `raw.log` に書く。順序は、ビューの後、決まらない、ビューの前など | 4 |
+| `w_past` | ビューが、`mart.a` の前までの内容を読み、それを読むノードは、必ず `mart.a` より先に終わる | 0 |
+| `w_pastno` | 同じビューで、`mart.a` との順序が決まらない | 4 |
+| `w_pastaft`・`w_begin` | `mart.a` が、自分の前までの内容を読むビューを待つか、読む | 4 |
+
 ## もう一度行うとき
 
 `Day/` に `Inputs.lean`、`Requirements.lean`、`Proofs.lean` を置いた Lean のプロジェクトを作り、`flowtract instruct --task prove` で `Day/Goals.lean` を作ってから、`flowtract verify` を動かす。対象は `demo-shop.mart.final`、定数は `Day.inputs`、`Day.systems`、`Day.evidence`。

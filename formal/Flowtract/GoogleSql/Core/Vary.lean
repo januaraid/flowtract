@@ -1,7 +1,7 @@
 import Flowtract.GoogleSql.Core.Permitted
 
 /-!
-# Flowtract.GoogleSql.Tree.Vary — worlds in which a call answers like another call
+# Flowtract.GoogleSql.Core.Vary — worlds in which a call answers like another call
 
 The meaning of a tree says of an external call only that *some* permitted answer comes back; the
 core numbers the calls by their place in the plan. To find a run of the core for an evaluation of
@@ -103,5 +103,65 @@ theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuf
 theorem Rel.den_agree (db : Database) (q : Rel) {w w' : World} (ch : Choice) {s : Site} (h : w.Agree s w') (out : Cells) :
     q.den w' db ch s out = q.den w db ch s out :=
   Rel.den_local h.1 db q ch s out fun t ⟨hn, l, e⟩ => h.2 t ⟨hn, l, e.symm⟩
+
+/-- The same for what a plan gives over no row. -/
+theorem Rel.hollow_agree (q : Rel) {w w' : World} (ch : Choice) {s : Site} (h : w.Agree s w') (out : Cells) : q.hollow w' ch s out = q.hollow w ch s out :=
+  Rel.hollow_local h.1 q ch s out fun t ⟨hn, l, e⟩ => h.2 t ⟨hn, l, e.symm⟩
+
+theorem World.Agree.trans {s : Site} {w w' w'' : World} (h : w.Agree s w') (h' : w'.Agree s w'') : w.Agree s w'' := ⟨h'.1.trans h.1, fun t ht => (h'.2 t ht).trans (h.2 t ht)⟩
+
+/-! ## A plan at another place -/
+
+/-- 意味: 場所 `s'` の演算の呼び出しが、`w` の、場所 `s` での同じ番号の呼び出しと同じ答えをし、演算の入力（枝 0）の中では `f` の答えをする世界。 -/
+def World.call (w : World) (s s' : Site) (f : World) : World := w.glue s' fun i => if i = 0 then f else w.move (s'.at i) fun j => (s.at i).at j
+
+theorem World.call_varies {w : World} {s s' : Site} {f : World} (h : w.Varies f) : w.Varies (w.call s s' f) :=
+  glue_varies fun i => by
+    show w.Varies (if _ then _ else _)
+    split
+    · exact h
+    · exact move_varies
+
+theorem World.call_agree {w : World} {s s' : Site} {f : World} (h : w.Varies f) : f.Agree (s'.at 0) (w.call s s' f) :=
+  glue_agree (f := fun i => if i = 0 then f else w.move (s'.at i) fun j => (s.at i).at j) 0 h.env
+
+/-- Two worlds that answer alike at the places where an operator calls. -/
+def World.Moved (w w' : World) (s s' : Site) : Prop := w'.env = w.env ∧ ∀ m i, w'.ext ((s'.at (1 + m)).at i) = w.ext ((s.at (1 + m)).at i)
+
+theorem World.call_moved {w : World} {s s' : Site} {f : World} (hn : s.node = s'.node) : w.Moved (w.call s s' f) s s' := by
+  refine ⟨rfl, fun m i => ?_⟩
+  have e : (if 1 + m = 0 then f else w.move (s'.at (1 + m)) fun j => (s.at (1 + m)).at j) = w.move (s'.at (1 + m)) fun j => (s.at (1 + m)).at j := ite_eq_right (by omega)
+  have h := (glue_agree (w := w) (s := s') (f := fun i => if i = 0 then f else w.move (s'.at i) fun j => (s.at i).at j) (1 + m) (by simp only [e]; rfl)).2 _ (.of_at (.refl ((s'.at (1 + m)).at i)))
+  refine h.trans ?_
+  simp only [e]
+  exact move_ext (σ := fun j => (s.at (1 + m)).at j) hn
+
+section
+variable {w w' : World} {s s' : Site}
+
+theorem AggFn.run_moved (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) : ∀ f : AggFn, f.run w' s' ord rows = f.run w s ord rows
+  | .ext f consts => by simp only [AggFn.run, h]
+  | .of m a => by simp only [AggFn.run, AggFn.run_moved h _ _ a]
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
+
+theorem aggSpec_moved (h : w.Moved w' s s') (aggs : List AggCall) (ch : Choice) (out : Cells) : aggSpec w' aggs ch s' out = aggSpec w aggs ch s out := by
+  unfold aggSpec
+  rw [h.1]
+  exact List.map_congr_left fun a _ => congrArg _ (funext fun i => funext fun rows => AggFn.run_moved (h.2 a.2 i) _ _ _)
+
+theorem winRun_moved (h : w.Moved w' s s') (f : WinFn) (ch : Choice) : winRun w' f ch s' = winRun w f ch s := by
+  funext j rows i
+  have e : w'.ext ((s'.at 1).at j) = w.ext ((s.at 1).at j) := h.2 0 j
+  unfold winRun
+  cases f with
+  | ext => simp only [WinFn.run, e]
+  | whole | frame => simp only [WinFn.run]; exact AggFn.run_moved e _ _ _
+  | _ => rfl
+
+theorem extRun_moved (h : w.Moved w' s s') (g : Callee) (consts : Row) : extRun w' g consts s' = extRun w g consts s := by
+  funext i rows
+  exact congrFun (congrFun (h.2 0 i) _) _
+
+end
 
 end Flowtract.GoogleSql.Core

@@ -1126,7 +1126,7 @@ def namesApart (d : Delivered) : Bool := (d.trees.names ++ d.inputs.map (·.tabl
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。どのテーブルも、変数の名前を持たない（`namesApart`）。順序の決まっていない読み取りが見る
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。どのノードも、ほかのノードのスクリプトの文に付ける名前を使わない（`signed`）。どのテーブルも、変数の名前を持たない（`namesApart`）。順序の決まっていない読み取りが見る
 内容を表すノードは、そのとおりのものである（`Drawn`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
@@ -1138,6 +1138,7 @@ structure Checked (d : Delivered) : Prop where
   ordered : d.Ordered
   apart : d.trees.apart = true
   reads : d.readsAgree = true
+  signed : d.trees.signed = true
   named : d.namesApart = true
   drawn : d.Drawn
 
@@ -1160,8 +1161,8 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.namesApart = true ∧ d.Drawn :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10⟩, fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ => ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.trees.signed = true ∧ d.namesApart = true ∧ d.Drawn :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10, h.11⟩, fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ => ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

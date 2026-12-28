@@ -650,10 +650,7 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
       rw [h4, limitOf_zip hn (List.of_mem_zip hp).1] at h3
       exact h3
     · cases h
-      refine changed_applied fun hn c hc row hr => ?_
-      cases List.mem_singleton.1 hc
-      cases hr
-      exact newRow_applied hn (setsOf_applied h1) fun _ => .inl ⟨rfl, rfl⟩
+      split <;> refine changed_applied fun hn c hc row hr => ?_ <;> cases List.mem_singleton.1 hc <;> cases hr <;> exact newRow_applied hn (setsOf_applied h1) fun _ => .inl ⟨rfl, rfl⟩
   · obtain ⟨⟨t, y⟩, -, h⟩ := bind_ok.1 h
     dsimp only at h
     split at h

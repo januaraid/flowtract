@@ -93,9 +93,6 @@ def leftDecls (D : GoogleSql.Tree.Decls) (x : String × Stage) : GoogleSql.Tree.
 /-- 意味: ノードの並び `es` の後の文から見える宣言。`D` は、はじめの宣言。後のノードの作るテーブルが、同じ名前の前の宣言に代わる。 -/
 def declsBefore (D : GoogleSql.Tree.Decls) (es : Stages) : GoogleSql.Tree.Decls := es.foldl leftDecls D
 
-/-- 意味: ノードの並び `es` のうち、後のノードがその名前を、書いた後の内容の名前に読み替えるもの。実行の前の内容を持ち越すノードの名前と、操作が自分の名前のほかに残すテーブルの名前。 -/
-def movedBefore (es : Stages) : List String := es.flatMap fun x => if x.2.isUpdate then [x.1] else (x.2.others x.1).map (·.1)
-
 /-- 意味: ノードの並び `es` の後のノードを読むときに、解析器へ宣言できる表。`ts` は、宣言された入力テーブル。操作が残すテーブルは、同じ名前の宣言より前に、ノードの作るテーブルは、後に加わる。期限は、ここでは述べない。
 `es` のノードの名前を持つ宣言（前までの実行が残した内容の宣言）は除き、そのノードの作るテーブルが代わる。 -/
 def shownBefore (ts : List Schema.Table) (es : Stages) : List Schema.Table :=

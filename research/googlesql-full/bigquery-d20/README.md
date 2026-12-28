@@ -59,7 +59,7 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 
 同じ日に、`ON t.d >= 定数 AND s.k = t.k` で、`INSERT` と、`t.d >= 定数` を条件に持つ `BY SOURCE` のある文を、もう 1 度試し、断られた（"Cannot query over table … without a filter over column(s) 'd'"）。
 
-そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、`WHEN MATCHED` が無く、どの `BY SOURCE` の条件も分割の列を読むものだけである。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられたが、認めていない。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
+そのため、`INSERT` と `BY SOURCE` の両方があるときと、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に含むときは、`ON FALSE` でなければ、前提を残す（`Dml.filters`、`Expr.nullTests`）。要求すると分かっているテーブル（設定、`CREATE TABLE … OPTIONS`）を変えるときは、前提にせずに断る。`INSERT` と `BY SOURCE` の両方がある文で断らないのは、`ON FALSE` で、どの `BY SOURCE` の条件も、`FALSE` か分割の列を絞るものだけである（V の部）。`INSERT` の無い文では、`BY SOURCE` の条件が `IS NULL`、`IS NOT NULL`、その `OR` だけのものを断る（`Command.unfiltered`、`Scope.demandFault?`）。`NOT IN` は、そこでは試していない。`BY SOURCE` だけに絞り込みがある形は、受け付けられた。断らずに前提を残す。独立のレビューが、規則が認めるほかの形も試し、どれも受け付けられた（T の部）。
 
 **作ったのと同じスクリプトの中で変える文（U の部）。** 同じ日に、`CREATE OR REPLACE TABLE … PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT …` の後の文を、同じスクリプトで 1 回ずつ試した。
 
@@ -70,7 +70,58 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 | 同じ `MERGE` で `ON s.k = t.k AND t.d > '2000-01-01'` | 受け付けた |
 | `MERGE … ON FALSE WHEN MATCHED THEN UPDATE … WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` | 受け付けた |
 
-そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。最後の形に `INSERT` の句を加えたものは試しておらず、断る。
+そのため、ノードの設定が要求を書くテーブルを、ノード自身が作った後に変える文も、同じ規則で断る（`Dml.unfiltered`、`Translate.openFault?`）。`DELETE` は試しておらず、`UPDATE` と同じとみなす。
+
+**`ON FALSE`、`FALSE` の条件、`ASSERT` の中の読み取り（V の部）。** 同じ日に、`d` での絞り込みを要求する表を文ごとに作り、1 回ずつ試した。
+
+| 文 | 答え |
+|---|---|
+| `DELETE FROM t WHERE FALSE` | 受け付けた |
+| `DELETE FROM t WHERE b`（`b` は、値が FALSE の BOOL の変数） | 受け付けた |
+| `MERGE … ON FALSE WHEN MATCHED THEN UPDATE` | 受け付けた |
+| 上に `WHEN NOT MATCHED THEN INSERT` を加えたもの | 受け付けた |
+| さらに `WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE` を加えたもの | 受け付けた |
+| `MERGE … ON FALSE WHEN NOT MATCHED THEN INSERT` | 受け付けた |
+| 上に `WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE` を加えたもの | 受け付けた |
+| `ASSERT EXISTS(SELECT 1 FROM t)` | 断られた（"Cannot query over table … without a filter"） |
+| `ASSERT (SELECT COUNT(*) FROM t) > 0` | 断られた（同じ文面） |
+| `ASSERT 1 IN (SELECT k FROM t)` | 断られた |
+| `ASSERT ARRAY_LENGTH(ARRAY(SELECT k FROM t)) > 0` | 断られた |
+| `IF EXISTS(SELECT 1 FROM t) THEN …` | 断られた |
+| `INSERT INTO log (k) SELECT COUNT(*) FROM t` | 断られた |
+| `ASSERT EXISTS(SELECT 1 FROM t WHERE d > '2000-01-01')` | 受け付けた |
+
+独立のレビューが、同じ日に、さらに 22 の文を 1 回ずつ試した。`b` は、`DECLARE b BOOL DEFAULT TRUE` の変数、`open` は `EXISTS(SELECT 1 FROM t)` である。
+
+| 文 | 答え |
+|---|---|
+| `DELETE FROM t WHERE 1 = 1` | 断られた |
+| `DELETE FROM t WHERE 1 = 1 AND k = 2` | 断られた |
+| `UPDATE t … WHERE TRUE OR k = 1` | 断られた |
+| `ASSERT EXISTS(SELECT 1 FROM t WHERE 1 = 1)` | 断られた |
+| `DELETE FROM t WHERE b` | 断られた |
+| `DELETE FROM t WHERE b AND k = 2` | 断られた |
+| `ASSERT EXISTS(SELECT 1 FROM t WHERE b)` | 断られた |
+| `ASSERT IF(open, TRUE, FALSE)` | 断られた |
+| `ASSERT CASE WHEN open THEN TRUE ELSE FALSE END` | 断られた |
+| `ASSERT IFNULL(open, TRUE)` | 断られた |
+| `ASSERT COALESCE(open, TRUE)` | 断られた |
+| `SELECT COUNT(*) FROM (SELECT k FROM t)` | 断られた |
+| `SELECT COUNT(*) FROM UNNEST([1]) AS u CROSS JOIN t` | 断られた |
+| `ASSERT (SELECT MAX(d) FROM t) IS NOT NULL` | 断られた |
+| `WITH` の 1 つの名前の中で、`t` を、絞って 1 度、絞らずに 1 度読む問い合わせ | 断られた |
+| `MERGE … ON b WHEN MATCHED THEN …` | 断られた |
+| `ASSERT NOT EXISTS(SELECT 1 FROM t WHERE FALSE)` | 受け付けた |
+| `ASSERT NOT (FALSE AND open)` | 受け付けた |
+| `ASSERT TRUE OR open` | 受け付けた |
+| `ASSERT IF(TRUE, TRUE, open)` | 受け付けた |
+| `MERGE … ON t.k = s.k WHEN MATCHED AND FALSE THEN UPDATE` | 受け付けた |
+| `MERGE … ON t.k = s.k WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE` | 受け付けた |
+
+`DELETE FROM t WHERE b` は、変数の値が FALSE のとき受け付けられ、TRUE のとき断られた。受け付けるかどうかが値によるので、変数だけの条件は、絞り込みに数えない。
+
+そのため、要求すると分かっているテーブルについては、認める絞り込み（`Expr.prunes`）があるときと、何も読まないと分かる形のときだけ通し、ほかは断る（`Dml.unfiltered`、`Scan.openReads`）。何も読まない形とは、定数 FALSE だけの条件か、FALSE を `AND` でつないだもの（`Expr.isNever`）、`LIMIT 0`、`FALSE AND …`、`TRUE OR …`、`IF` の選ばれない側（`Expr.reached`）である。`WHERE FALSE AND …`、`IF(FALSE, open, …)` は、試した形と同じに扱う。`CASE`、`COALESCE`、`IFNULL` の、定数の後ろの読み取りは試しておらず、断る。`SET`・`DECLARE`・`WHERE` の中の `EXISTS`・`IN`・`ARRAY`、外側の行の列を使う副問い合わせも試していない。試した形と同じに扱う。
+絞り込みはあるが、試していない所（`WITH`、`GROUP BY`、集合演算、窓関数の外側、`JOIN` の `ON`、ビューの外側）にあるときと、`BY SOURCE` だけに絞り込みがあるときは、前提を残し、その文を名指す（`Translate.unsettledText`）。要求するかどうかが分からない入力テーブルについての規則（`Dml.filters`）も、FALSE の条件と、`INSERT` の無い `MERGE` のどの句にも絞り込みがある形を数えるようにした。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 
@@ -137,6 +188,24 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 | `CREATE TABLE IF NOT EXISTS a (x STRING, y DATE) PARTITION BY y` | 何も変わらない。`x` は INT64 のまま | 何もしない文 |
 | `a` が論理ビューのとき、同じ文 | 失敗しない。ビューのまま | ビューのときは断っている |
 | 対照：`SELECT DIV(1, 0)` | 失敗した | |
+
+有限回の観測で、証明ではない。
+
+## スクリプトの意味のための観測（2026-12-28）
+
+架空の名前と値だけを使い、1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `script` にある。
+
+| 番号 | 確かめたこと | 答え |
+|---|---|---|
+| V1〜V3 | `DECLARE a, b … DEFAULT` の値が `RAND()`、`GENERATE_UUID()`、`CURRENT_TIMESTAMP()` のとき、2 つの値は同じか | どれも同じだった |
+| V4 | 手続きの中の `RETURN`（`SET o = 1; RETURN; SET o = 2;`）が終わらせるもの | 手続きだけ。呼び出した側は続き、`o` は 1 |
+| V5 | `@@time_zone` を設定した後の CALL の、本体の中の既定の時間帯 | 呼び出した側のもの |
+| V6・V7 | 手続きの中と、`EXECUTE IMMEDIATE` の文字列の中で設定した `@@time_zone` | その後の、呼び出した側の既定の時間帯になった |
+| V8 | `EXECUTE IMMEDIATE … INTO` で、INT64 の列を FLOAT64 の変数に入れる | 変換した（9007199254740993 が 9007199254740992 になる） |
+| V9 | 同じく、FLOAT64 か NUMERIC を INT64 に、INT64 を STRING に、STRING を DATE に入れる | どれも失敗した（`Value returned by Dynamic SQL has type X which is not assignable to variable v of type Y`） |
+
+**Flowtract での扱い。** 公式文書が述べない所では、書かれたスクリプトの意味（`Script.Reference`）は、文書と矛盾しないどの読み方も許す。観測は、読んだ文が必ず許すべきものを示すだけで、意味を狭める根拠にはしない。V1〜V3 でも、名前ごとに値と時刻が違うことを許す。
+手続きの中の `RETURN`（V4）、`SET @@time_zone` の後の CALL（V5）、手続きの中の `SET @@time_zone`（V6）、変数と違う型の列の `INTO`（V8・V9）は、断る。V7 は、文書の「前に設定した時間帯は、すべての日付と時刻の式に及ぶ」に従い、後に残ると読む。
 
 有限回の観測で、証明ではない。
 

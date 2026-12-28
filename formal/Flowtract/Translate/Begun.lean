@@ -159,7 +159,7 @@ theorem step_begun {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).2).2
+  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).1).2).2
   refine ⟨f, ds, done, hf.report, hds, hd, fun p hp h1 h2 => begunFault?_none hc hp h1 h2, fun a ha hq => ?_⟩
   obtain ⟨hs, -, hall⟩ := hd.scripted hf ha hq
   refine ⟨hs, fun t ht path before texts hsent => ?_⟩

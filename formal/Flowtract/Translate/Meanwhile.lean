@@ -89,10 +89,9 @@ theorem expiringCopies_mirrors {ws : List String} {tables : List Schema.Table} (
 
 /-! ## Which tables lose rows -/
 
-/-- 意味: テーブルの内容 `C` が、宣言 `t` のとおりの行であること。行は、宣言された列のとおりに並び、値の意味を持つ列の値は、その型のものである。 -/
+/-- 意味: テーブルの内容 `C` が、宣言 `t` のとおりの行であること。行は、宣言された列のとおりに並ぶ。 -/
 def Conforms (t : Schema.Table) (C : Except GoogleSql.Core.Err (List GoogleSql.Tree.Stored) → Prop) : Prop :=
-  ∀ l, C (.ok l) → ∃ (U : Type) (rows : List (FullRow U)), l = rows.map FullRow.stored ∧ (∀ r ∈ rows, r.Fits t.columns) ∧
-    ∀ r ∈ rows, ∀ (i : Nat) c T v, t.columns[i]? = some c → columnType? c = some T → r.stored i = some v → v.HasType T
+  ∀ l, C (.ok l) → ∃ (U : Type) (rows : List (FullRow U)), l = rows.map FullRow.stored ∧ ∀ r ∈ rows, r.Fits t.columns
 
 /-- 意味: テーブル `m` が、期限つきで宣言されていて、外に在る内容 `S` が、どの時点でも、その宣言のとおりであること（`Conforms`）。 -/
 def Declared (tables : List Schema.Table) (S : String → GoogleSql.Tree.Tables) (m : String) : Prop :=
@@ -134,13 +133,13 @@ theorem fadingIn_some {tables : List Schema.Table} {n : String} {f : GoogleSql.T
 theorem Declared.full {tables : List Schema.Table} {S : String → GoogleSql.Tree.Tables} {k m : String} {f : GoogleSql.Tree.Fading} {l : List GoogleSql.Tree.Stored} (h : Declared tables S m) (hf : fadingIn tables m = some f)
     (h1 : ∀ g ∈ expiring tables, g.table = m → fadingIn tables m = some g) (hl : S k m (.ok l)) : f.Full l := by
   obtain ⟨t, ht, rfl, he, hc⟩ := h
-  obtain ⟨U, rows, rfl, a, b⟩ := hc k l hl
+  obtain ⟨U, rows, rfl, a⟩ := hc k l hl
   cases hg : fadingOf t with
   | none => rw [GoogleSql.Tree.Fading.of_some hg] at he; cases he
   | some g =>
     have := h1 g (List.mem_filterMap.2 ⟨t, ht, hg⟩) (fading_named hg "").1
     cases hf.symm.trans this
-    exact expiring_full (t := t) (by simp [expiring, hg]) a b
+    exact expiring_full (t := t) (by simp [expiring, hg]) a
 
 /-! ## A node of one query -/
 
@@ -148,7 +147,7 @@ theorem Declared.full {tables : List Schema.Table} {S : String → GoogleSql.Tre
 
 意味: ノード `n` の問い合わせ `s` を、環境 `w` で、読んだとおりに実行して、ノードのテーブルに残る行か、エラーとして、`r` が許されること。走査のそれぞれと、書き込んだ行は、消えうる行のいくつかを欠いてよい（`GoogleSql.Tree.Stmt.Asked`）。どのテーブルの
 行がいつ消えうるかは、依存先の宣言 `tables` と、ノードの設定だけで決まる。`T` は、見つけるテーブルの内容で、実行の前の状態を持つノード `moved` は、その後の内容を読む。期限つきのテーブルの内容は、宣言のとおりか（`Conforms`）、
-分割の列に日付か時刻を持つ行であるとする。 -/
+値を持つ列のすべてに値を持つ行であるとする。 -/
 def Queried (D : GoogleSql.Tree.Decls) (w : GoogleSql.Core.World) (tables : List Schema.Table) (moved : List String) (n : RawNode) (s : GoogleSql.Tree.Stmt) (T : GoogleSql.Tree.Tables)
     (r : Except GoogleSql.Core.Err (List (List GoogleSql.Core.Value))) : Prop :=
   (∀ t ∈ tables, ∀ f, fadingOf t = some f → Conforms t (T (now moved t.table)) ∨ ∀ l, T (now moved t.table) (.ok l) → f.Full l) ∧
@@ -198,8 +197,8 @@ theorem Queried.permitted {D : GoogleSql.Tree.Decls} (hD : GoogleSql.Tree.Aging.
     have e2 : t.table = m := (fading_named e1 "").1.symm.trans e
     subst e2
     rcases h1 t ht f e1 with h | h
-    · obtain ⟨U, rows, rfl, a, b⟩ := h l hl
-      exact expiring_full (t := t) (by simp [expiring, e1]) a b
+    · obtain ⟨U, rows, rfl, a⟩ := h l hl
+      exact expiring_full (t := t) (by simp [expiring, e1]) a
     · exact h l hl) out h2
   change GoogleSql.Tree.Stmt.Ev _ _ (losing n tables s) res at h3
   change r = res >>= (losing n tables s).written at h4
@@ -281,7 +280,7 @@ theorem expiringCopies_mem {shared : List String} {tables : List Schema.Table} {
 
 theorem together_nodup {cs : List GoogleSql.Tree.Command} {ms : List String} (h : GoogleSql.Tree.Script.together cs ms = true) : ms.Nodup := by
   simp only [GoogleSql.Tree.Script.together, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.2
+  exact h.1
 
 /-- 意味: `Script.placed` と `Script.copiesApart` が確かめることを、書き加えの定理の使う形にしたもの。`cs` は、読んだ文のすべて。 -/
 structure Settled (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : Prop where
@@ -542,8 +541,9 @@ theorem Origin.asked (hD : GoogleSql.Tree.Aging.Free D) {snap : Bool} {sql : Str
       (∀ c ∈ stmt.output, c.2.id ∈ stmt.scan.head.ids) → ∀ E : RunWorld, (Doing.asks n.name (Queried D (E.at n.name) tables moved n stmt)).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m)
         (.query [⟨n.name, false, reading moved q (losing n tables stmt), none⟩]) := fun ha hc E =>
     ⟨_, rfl, fun T r hr => hr.permitted hD (answered_named ha) hc _⟩
+  obtain ⟨_, ho⟩ := ho
   cases ho with
-  | @query stmt q hq ha hc =>
+  | @query stmt q hq ha _ hc =>
     cases hk : n.kind.computed with
     | false =>
       have e : stageOf snap n.kind (reading moved q (losing n tables stmt)) = .single false (reading moved q (losing n tables stmt)) := by
@@ -577,8 +577,9 @@ theorem Origin.asked (hD : GoogleSql.Tree.Aging.Free D) {snap : Bool} {sql : Str
 theorem Origin.view_permitted (hD : GoogleSql.Tree.Aging.Free D) {sql : String} (ho : Origin false desk ages tables moved n sql source) (hq : queryOnly n = true) (hk : n.kind = .view) :
     ∃ stmt s, source = .single true s ∧ Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt ∧
       ∀ w T r, Queried D w tables moved n stmt.read T r → GoogleSql.Tree.Written T (GoogleSql.Tree.meaning D w n.name) [] s.read r := by
+  obtain ⟨_, ho⟩ := ho
   cases ho with
-  | @query stmt q _ ha hc =>
+  | @query stmt q _ ha _ hc =>
     refine ⟨stmt, _, by rw [hk]; rfl, ha, fun w T r hr => ?_⟩
     rw [← reading_read]
     exact hr.permitted (s := stmt.read) hD (answered_named ha) hc _
@@ -635,7 +636,7 @@ theorem each_run {β : Type} {P : Doing → β → Prop} (E : RunWorld) : ∀ {l
 `Meanwhile` の実行のどれについても、対象に残る行は、変換が渡した木に許され、エラーで終われば、渡した木もエラーで終わりうる。実行は、Flowtract がどこに書き加えたかを使わずに述べてある。だから、書き加えは足りている。条件の付いた文、`ROLLBACK` を書き直した文、契約が答える処理を含む文も、
 変換が受け入れるかぎり含む。
 
-述べていないこと: 逆の向き（渡した木の許す結果が、どれも起こりうること）。どのエラーが起きるか。行を変える文の対象が、その文の間に行を失うこと。期限つきのテーブルの分割の列が日付か時刻を持つことは、実行の側に求める（宣言のとおりの内容の入力には求めない）。ほかの文が読む論理ビューとマテリアライズドビューでは、`Meanwhile` は、
+述べていないこと: 逆の向き（渡した木の許す結果が、どれも起こりうること）。どのエラーが起きるか。行を変える文の対象が、その文の間に行を失うこと。期限つきのテーブルの行が、列の数だけ値を持つことは、実行の側に求める（宣言のとおりの内容の入力には求めない）。ほかの文が読む論理ビューとマテリアライズドビューでは、`Meanwhile` は、
 渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いても、その木が許すことは `Origin.view_permitted` が述べる。マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての `Tree.Stmt.losses_ev` だけがある。文を読むときの書き直し（分岐、繰り返し、`ROLLBACK`、手続きの呼び出しなど）は、`Meanwhile` の文より前のもので、ここには含まれない。
 
 変数:
@@ -680,46 +681,18 @@ end
 
 /-! ## The inputs that are declared -/
 
-theorem typed_place {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U}, r.Fits cs → GoogleSql.Core.Row.Typed r.kept ((cs.filterMap fun c => (columnType? c).map (c, ·)).map (·.2)) →
-    ∀ {i : Nat} {c T v}, cs[i]? = some c → columnType? c = some T → r.stored i = some v → v.HasType T
-  | [], _, _, _, _, _, _, _, h, _, _ => by cases h
-  | _ :: _, [], hf, _, _, _, _, _, _, _, _ => hf.elim
-  | c0 :: cs, x :: r, hf, ht, i, c, T, v, h1, h2, h3 => by
-    obtain ⟨a, b⟩ := hf
-    cases x with
-    | inl w =>
-      cases hc : columnType? c0 with
-      | none => rw [hc] at a; cases a
-      | some T0 =>
-        rw [List.filterMap_cons_some (b := (c0, T0)) (by simp only [hc]; rfl)] at ht
-        have t0 : GoogleSql.Core.Row.Typed (w :: FullRow.kept r) (T0 :: (cs.filterMap fun c => (columnType? c).map (c, ·)).map (·.2)) := by simpa only [FullRow.kept, List.filterMap_cons, Sum.getLeft?, List.map_cons] using ht
-        obtain ⟨t1, t2⟩ := t0
-        cases i with
-        | zero => cases h1; cases h3; cases hc.symm.trans h2; exact GoogleSql.Core.Datum.optHasType_iff.1 t1
-        | succ i => exact typed_place b t2 (i := i) h1 h2 h3
-    | inr u =>
-      cases hc : columnType? c0 with
-      | some T0 => rw [hc] at a; cases a
-      | none =>
-        rw [List.filterMap_cons_none (by simp only [hc]; rfl)] at ht
-        cases i with
-        | zero => cases h3
-        | succ i => exact typed_place b (r := r) ht (i := i) h1 h2 h3
+/-- **The inputs of a delivered translation are as they are declared**, so nothing has to be asked of their rows (`Declared`, `Queried`).
 
-/-- **The inputs of a delivered translation are as they are declared**, so nothing has to be asked of their partition columns (`Declared`, `Queried`).
-
-題名: 渡された変換の入力のテーブルは、どの文が見つける内容も宣言のとおりなので、分割の列が日付か時刻を持つことを、別に求めることはない
+題名: 渡された変換の入力のテーブルは、どの文が見つける内容も宣言のとおりなので、期限つきのテーブルの行の形を、別に求めることはない
 
 変数:
 * `d` — 渡された変換
 * `p` — 場合
-* `all` — 契約の定数
 * `U` — 値の意味を持たない列の値
 * `H` — 文ごとに、その見つけるテーブルの内容。`hH`: 1 回の実行で起こりうるもの
 * `t` — 入力のテーブルの宣言
 * `k` — 文の名前 -/
-theorem declared_conforms {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) (p : String → GoogleSql.Core.Branch)
-    (all : List GoogleSql.Core.Contract) (U : Type) (H : String → FullTables U) (hH : d.History p H) (hf : ∀ k, (d.declsAt all p).Fits (H k).kept) (t : Schema.Table) (ht : t ∈ d.inputs) (k : String) :
+theorem declared_conforms {d : Delivered} {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U} (hH : d.History p H) {t : Schema.Table} (ht : t ∈ d.inputs) (k : String) :
     Conforms t ((H k).stored t.table) := by
   intro l hl
   obtain ⟨_, a, e⟩ := hl
@@ -727,23 +700,6 @@ theorem declared_conforms {sha : ByteArray → String} {i : StepInput} {format :
   obtain ⟨rows, b, c⟩ := hH.fits k t (List.mem_append_left _ ht)
   dsimp only at a
   rw [b] at a; cases a
-  refine ⟨U, rows, rfl, c, fun r hr => ?_⟩
-  have hd : (d.declsAt all p).tables t.table = some ((modelColumns t).map (·.2)) := by
-    have hm : t ∈ d.inputs ++ d.present p := List.mem_append_left _ ht
-    have hn := step_tables h
-    show Option.map _ _ = _
-    cases hx : (d.inputs ++ d.present p).find? (fun u => @decide (u.table = t.table) (GoogleSql.Core.nameEq _ _)) with
-    | none => exact absurd (List.find?_eq_none.1 hx t hm) (by simp)
-    | some u =>
-      have hu : u ∈ d.inputs ++ d.states := by
-        rcases List.mem_append.1 (List.mem_of_find?_eq_some hx) with h | h
-        · exact List.mem_append_left _ h
-        · exact List.mem_append_right _ (List.mem_filter.1 h).1
-      have e : u.table = t.table := by simpa using List.find?_some hx
-      rw [GoogleSql.Tree.nodup_inj hn hu (List.mem_append_left _ ht) e]; rfl
-  obtain ⟨_, x, y⟩ := hf k _ _ hd
-  have : _ = _ := (show ((H k) t.table).map (·.map FullRow.kept) = some _ from x)
-  rw [b] at this; cases this
-  exact fun _ _ _ _ => typed_place (c r hr) (y _ (List.mem_map_of_mem hr)).typed
+  exact ⟨U, rows, rfl, c⟩
 
 end Flowtract.Translate

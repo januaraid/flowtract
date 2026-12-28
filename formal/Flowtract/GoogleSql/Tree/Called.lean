@@ -191,7 +191,7 @@ theorem Expr.conv_uses (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀ (
     simp only [Expr.conv] at h
     obtain ⟨_, h1, -⟩ := bind_ok.1 h
     exact Expr.conv_uses D W o cur a h1
-  | .withExpr _ _ _ b, _, h => by simp only [Expr.conv] at h; exact Expr.conv_uses D W o cur b h
+  | .withExpr _ _ _ b, _, h => by simp only [Expr.conv] at h; obtain ⟨_, -, h⟩ := bind_ok.1 h; exact Expr.conv_uses D W o cur b h
   | .subquery _ _ _ (some a) s, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨-, _, h1, _, -, _, -, _, -, _, -, _, h2, -⟩ := h

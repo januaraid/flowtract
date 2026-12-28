@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.ReadDecides
+import Flowtract.GoogleSql.Core.ReadAgain
 import Flowtract.GoogleSql.Core.ReadSeveral
 import Flowtract.Translate.Noted
 
@@ -139,7 +139,7 @@ theorem crossedIn_mem {same : Callee → Bool} {n : String} {x : Stage} {post : 
 
 private theorem premises_mem {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∀ x ∈ evaluationPremises d.contracts d.stages, x ∈ d.statementPremises := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
   have hs : (assembled sha i f p cs).stages = cs.map fun x => (x.name, x.stage) := assembled_stages hnames
   intro x hx
   replace hx : x ∈ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)) :=
@@ -233,7 +233,7 @@ theorem Delivered.promises_same {d : Delivered} {all : List GoogleSql.Core.Contr
 渡された変換の、どの文の、実際に計算する計画（ビューを開き、条件を下の場所に置いたもの）の、どの演算 `p` の、どの入力 `y` についても、次のどちらかである。
 * 入力 `y` の行を、いくつもの行が、それぞれ別のものと並べて読むことはない（`Rel.Once`）。
 * `y` を読む、`p` の所 `x`（`Rel.placeAt`）は、計画の所として数えてあり（`Rel.sharedIn`）、次のどちらかである。
-  * `y` のどの行 `r` についても、`y` を、エンジンのほかの選択で計算し直した結果の中に、いくつもの行に読まれる列の値が `r` と同じ行がある。
+  * `y` のどの行 `r` についても、`y` を、エンジンのほかの選択で計算し直した結果の中に、いくつもの行に読まれる列（サブクエリの外側の行では、すべての列）の値が `r` と同じ行がある。
   * 変換が示す前提が、文に書かれたその所を、それが書かれたノードの名前とともに挙げる（`Delivered.Names`）。書かれているのは、このノードの文か、それが開くビューである。
 
 所ごとに述べる。ほかの所やほかのノードに前提が示されているかどうかには依らない。演算の種類のすべてについて、既定の場合を置かずに述べる。
