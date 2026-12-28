@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
+import Flowtract.GoogleSql.Tree.Script.Body
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Inline — the calls of functions a script defines
@@ -201,7 +202,7 @@ def unreadNote (name why : String) : String :=
 
 /-- 意味: 表関数 `name` を作る文について、外部で確認する前提の文。 -/
 def tableFunctionNote (name : String) : String :=
-  "CREATE TABLE FUNCTION on " ++ name ++ " defines a table function. Flowtract does not read its query, and a call needs an external contract. Confirm outside that the statement succeeds, and that the tables its query reads are made before the nodes that call it."
+  "CREATE TABLE FUNCTION on " ++ name ++ " defines a table function. Flowtract gives its query no meaning, and a call needs an external contract. Confirm outside that the statement succeeds."
 
 /-- 意味: 解析器が本体を展開する関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=

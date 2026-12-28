@@ -474,7 +474,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload) ++ definitionHint s'.unread (payloadText payload)) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
@@ -754,7 +754,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
       · exact pass (refuses_understood _ _ _ _ hN) ‹_›
       · dsimp only; refuses
 
-theorem refuses_answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) (hN : ∀ f, N t.node f) : Refuses k N (t.answer it r) := by
+theorem refuses_answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) (made : List (String × Option String)) (hN : ∀ f, N t.node f) : Refuses k N (t.answer it r made) := by
   unfold Desk.answer
   split
   · exact refuses_unsupported _ _ _ (hN _)
@@ -765,7 +765,7 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
   | [], _, _, _ => refuses_ok _
   | it :: its, n, s, needed => by
     unfold Desk.items
-    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ hN) fun a => ?_
+    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ _ hN) fun a => ?_
     · unfold Desk.statement
       dsimp only
       split
@@ -1040,7 +1040,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
-  · refine of_or ?_ (of_or ?_ ?_)
+  · refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
     · unfold keyFault?
       refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
       · unfold referenceFault?
@@ -1057,6 +1057,8 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
         split at h
         · cases h; exact hd d hm
         · cases h
+    · unfold readingFault?
+      exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
     · unfold otherDefinition?
       exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
     · unfold lostDefinition?

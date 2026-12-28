@@ -962,6 +962,14 @@ def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List Strin
         | .inr s' => unreadJob t (j + 1) s'.nextJob texts
     | _ => none
 
+/-- 意味: ジョブの文字列 `texts` の文が作る、ジョブの後にも残る関数の名前と、作る文。解析器の答えの無い所は、除く。 -/
+def definitionsMade (t : Translate.Desk) (texts : List String) : List (String × String) :=
+  texts.zipIdx.flatMap fun (text, j) => match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
+    | .ok (some (m, _)) => match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
+      | .ok its => (its.filter (·.body.isSome)).flatMap fun it => (Adapter.definedFunctions it.whole).map (·, it.whole)
+      | .error _ => []
+    | _ => []
+
 /-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
 def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) : List Obstacle :=
   match found with
@@ -1161,8 +1169,10 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
+        let defs := definitionsMade (desk "create") creation
         .done ((parts.map fun q => { q with
           converted := false
+          wanted := q.wanted.map (Wanted.withDefinition defs)
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++
             (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.all.filterMap fun | .code _ c _ => some c | _ => none).getD [] }, reasons)
 

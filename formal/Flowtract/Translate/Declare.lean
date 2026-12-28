@@ -52,8 +52,8 @@ open Flowtract.Proto (Msg Val)
 
 /-! ## Names -/
 
-/-- 意味: BigQuery の関数の名前空間。ここに無い `x.f` の形の名前は、データセット `x` のルーチンとみなす。 -/
-def namespaces : List String := ["ML", "AI", "OBJ", "NET", "KEYS", "AEAD", "HLL_COUNT", "KLL_QUANTILES", "VECTOR_INDEX"]
+/-- 意味: `GoogleSql.functionSpaces`。 -/
+def namespaces : List String := GoogleSql.functionSpaces
 
 /-- 意味: 解析器のカタログの中での、登録の場所 1 つ。`path` はカタログの名前の並び、`name` はその中での名前。 -/
 structure Place where
@@ -261,6 +261,9 @@ def definitionOf? (variant : String) : Option String :=
 
 /-- 意味: `text` で作る関数の契約の、目印。 -/
 def definitionKey (text : String) : String := String.ofList ("definition".toList ++ '\n' :: text.toList)
+
+/-- 意味: 契約の `callee` に書き足す、関数を作る文 `text` の書き出し。 -/
+def definitionPart (text : String) : String := ", variant := " ++ (definitionKey text).quote
 
 theorem headLine?_line : ∀ {line : List Char} (cs : List Char), '\n' ∉ line → headLine? (line ++ '\n' :: cs) = some (line, cs)
   | [], _, _ => by simp [headLine?]
@@ -650,7 +653,7 @@ theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["Go
   simp only [String.toList_append] at h
   have key : ∀ g ∈ "routine" :: "BigQuery" :: namespaces, g.toList ++ ":".toList ++ s.toList ≠ q.toList ++ t.toList := by
     intro g hg e
-    simp only [namespaces, List.mem_cons, List.not_mem_nil, or_false] at hg hq
+    simp only [namespaces, GoogleSql.functionSpaces, List.mem_cons, List.not_mem_nil, or_false] at hg hq
     rcases hq with rfl | rfl <;>
     rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at e
   refine key (groupOf p) ?_ h

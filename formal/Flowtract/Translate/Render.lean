@@ -436,8 +436,13 @@ def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn &
 
 /-- 意味: 関数や手続きの名前だけに結び付く契約について、加えて確認すること。 -/
 def namedAsk : Ask :=
-  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and no statement that Flowtract read makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says."
-    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、Flowtract の読んだ文は、どれもそれを作らない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。" }
+  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and no statement in the dependency closure makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says. If it is a function, confirm also that it, and every function it calls, reads no table or view that this pipeline writes: no external contract may be stated about data that the pipeline makes itself."
+    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、依存閉包の文は、どれもそれを作らない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。関数であれば、その関数も、それが呼ぶどの関数も、このパイプラインが書くテーブルやビューを読まないことも確認する。パイプラインが自分で作るデータについて、契約を述べることはできないためである。" }
+
+/-- 意味: 関数を作る文を述べる契約について、加えて確認すること。文が同じままでも、関数のすることは変わりうる。 -/
+def definedAsk : Ask :=
+  { en := "The contract states the statement that makes the function, and a contract with another statement is refused. The function can still change while that statement stays the same: through the functions its body calls, the content of the tables it reads, the files it loads (OPTIONS (library = …)), and the code behind a connection (a remote function). Confirm that it does what the contract says with what these hold in every run."
+    ja := "契約は、関数を作る文を述べており、文の違う契約は断られる。それでも、文が同じまま、関数のすることは変わりうる。本体が呼ぶ関数、読むテーブルの内容、読み込むファイル（OPTIONS (library = …)）、接続の先のコード（リモート関数）が変わるときである。どの実行でも、それらがそのときに持つものについて、関数が契約のとおりであることを確認する。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -460,7 +465,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
 /-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
@@ -481,9 +486,10 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
     (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
+    ((definitionOf? c.callee.variant).isSome = true → definedAsk ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]

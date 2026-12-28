@@ -2,6 +2,7 @@ import Flowtract.Translate.StandIn
 import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
+import Flowtract.Translate.BodyReads
 import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
 import Flowtract.GoogleSql.Tree.PipelineSim
@@ -458,7 +459,7 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
-`unread` は、本体を読まない関数の名前と、それを作った文。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
+`unread` は、本体を読まない関数の名前と、それを作った文。`bodies` は、本体を読める関数も含めて、残る関数の名前と、本体に書かれた名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
 `visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。 -/
 structure Done where
   raw : RawNode
@@ -480,6 +481,7 @@ structure Done where
   unread : List (String × Option String)
   keys : List (List (String × GoogleSql.Tree.KeyFact))
   visits : List (String × GoogleSql.Tree.Command) := []
+  bodies : Bodies := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -1306,7 +1308,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1578,7 +1580,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -3358,19 +3360,66 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
 
 /-! ### A contract of a function that the closure makes is about that definition -/
 
+/-- 意味: プロジェクトのノードが書くテーブルとビューの名前。操作が出力として宣言したもの、ノードのほかに書かれるテーブルと、`done` のスクリプトが残すテーブルも入る。 -/
+def writtenTables (nodes : List RawNode) (done : List Done) : List String :=
+  (nodes.flatMap fun n => n.name :: n.aliases ++ n.helpers ++ n.beside) ++ done.flatMap fun d => d.raw.name :: (d.source.others d.raw.name).map (·.1) ++ (d.leaves.filter (·.made)).map (·.name)
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る関数のもので、その関数の本体が（呼ぶ関数を通しても）、プロジェクトのノードが書くテーブルかビューを読むか、何を読むかが決まらないもの（`bodyFault?`）。
+作るノード、見出し、断る文。無ければ「なし」。 -/
+def readingFault? (nodes : List RawNode) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  let bs := done.flatMap (·.bodies)
+  (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
+    (d.unread.findSome? fun f => if GoogleSql.mayName c.callee.fn f.1 then
+      (if bs.any (·.1 == f.1) then bodyFault? (writtenTables nodes done) (nodes.flatMap (·.routines)) bs c.callee.fn
+        else some ("what the body of the function " ++ f.1 ++ " reads is not known" ++ bodyWay)) else none).map fun t => (d.raw.name, "external contract", "of " ++ c.callee.fn ++ ": " ++ t)
+
+/-- **No contract is used for a function of the closure that reads what the project writes.**
+
+題名: 使った契約の相手が、閉包の文が作る、本体を読まない関数と同じでありうるなら、その関数は、呼ぶ関数を通しても、プロジェクトのノードが書くテーブルやビューを読まない
+
+述べていないこと: SQL でない言語の関数やリモートの関数が読むもの。閉包の外で作られた関数が読むもの。どちらも、契約の前提として外部で確認する。
+
+変数:
+* `nodes` — プロジェクトのノード
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `d` — 関数を作る文のあるノード
+* `f` — 関数の名前と、作った文
+* `c` — 使った契約
+* `e` — 契約の相手を呼ぶノード
+* `t` — 本体に書かれたテーブルの名前
+* `w` — ノードが書くテーブル -/
+theorem contract_reads {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} (h : readingFault? nodes cs done = none) {d : Done} (hd : d ∈ done)
+    {f : String × Option String} (hf : f ∈ d.unread) {c : ContractDecl} (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) (hn : GoogleSql.mayName c.callee.fn f.1 = true) :
+    (∃ b ∈ done.flatMap (·.bodies), b.1 = f.1) ∧ ∀ t, Reads (done.flatMap (·.bodies)) c.callee.fn t → ∀ w ∈ writtenTables nodes done, mayRead t w = false := by
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
+  have h2 := List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
+  rw [ite_eq_left hn] at h2
+  split at h2
+  · rename_i hb
+    obtain ⟨b, hb, hx⟩ := List.any_eq_true.1 hb
+    exact ⟨⟨b, hb, by simpa using hx⟩, fun t ht w hw => reads_apart h2 ht hw⟩
+  · cases h2
+
 /-- 意味: 契約が、本体を読まない関数 `f` のものでありうるのに、それを作る文 `text` を述べていないときの、断る文。 -/
 def definitionText (c : ContractDecl) (f : String) (text : Option String) : String :=
   "a statement of this node, or of an operation it waits for, makes the function " ++ f ++ ", and the external contract about " ++ c.callee.fn ++
     (if (definitionOf? c.callee.variant).isSome then " was written for another statement" else " does not state the statement it was written for") ++
     ". Confirm that the function as this statement makes it does what the contract says, and write the statement into the contract: the line `definition`, and behind it the statement as it stands there" ++
-    (match text with | some t => ", variant := " ++ (definitionKey t).quote | none => "") ++
+    (text.elim "" definitionPart) ++
     ". Where a function has several contracts, put a word of its own and a space before `definition` in each"
+
+/-- 意味: 関数 `f` を、ノードの実行の種類によって違う文が作るときの、断る文。契約が述べる文は 1 つなので、どの文を述べても足りない。 -/
+def severalText (c : ContractDecl) (f : String) (n : Nat) : String :=
+  "the statements of this node make the function " ++ f ++ " in " ++ toString n ++ " different ways (its creation, its update and its full refresh, or the SQL before and after its query, do not send the same CREATE statement), and the external contract about " ++
+    c.callee.fn ++ " can state one statement only. Write one definition, the same in every case, for example in an operation that this node waits for"
 
 /-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないもの。作るノード、見出し、断る文。無ければ「なし」。 -/
 def otherDefinition? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
   (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
     (d.unread.find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2)).map fun f =>
-      (d.raw.name, "external contract", definitionText c f.1 f.2)
+      let ways := ((d.unread.filter (·.1 == f.1)).map (·.2)).eraseDups
+      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else definitionText c f.1 f.2)
 
 /-- 意味: 使った契約のうち、関数を作る文を述べているのに、閉包のどの文も、その関数を作らないもの。呼ぶノード、見出し、断る文。スクリプトの一時的な関数の契約は除く。無ければ「なし」。 -/
 def lostDefinition? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
@@ -3443,7 +3492,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((otherDefinition? contracts done).or (lostDefinition? contracts done))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((readingFault? nodes contracts done).or ((otherDefinition? contracts done).or (lostDefinition? contracts done)))))
 
 /-! ### Readings of an input at different moments
 

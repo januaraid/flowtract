@@ -550,7 +550,17 @@ def unreadFunctionTemplate : Template where
 /-- 意味: 表関数を作る文についての前提（`GoogleSql.Tree.tableFunctionNote`）。入る名前は、関数。 -/
 def tableFunctionTemplate : Template where
   en := (GoogleSql.Tree.tableFunctionNote hole).splitOn hole
-  ja := ["", " を作る CREATE TABLE FUNCTION の文は、表関数を定義する。Flowtract はその問い合わせを読まず、呼び出しには契約が要る。この文が成功することと、問い合わせが読むテーブルが、関数を呼ぶノードより前に作られることを、外部で確認する。"]
+  ja := ["", " を作る CREATE TABLE FUNCTION の文は、表関数を定義する。Flowtract はその問い合わせに意味を与えず、呼び出しには契約が要る。この文が成功することを、外部で確認する。"]
+
+/-- 意味: 本体に名前の書かれたテーブルと関数のある関数の、契約についての前提（`GoogleSql.Tree.bodyNote`）。入るのは、関数の名前、テーブルの一覧、関数の一覧。 -/
+def bodyTemplate : Template where
+  en := (GoogleSql.Tree.bodyNote hole hole hole).splitOn hole
+  ja := ["関数 ", " の本体は、テーブル [", "] を読み、関数 [", "] を呼ぶ。Flowtract は、本体ではなく、この関数についての外部の契約を使う。この実行でこれらのテーブルが持つ内容について、関数が契約のとおりの結果を返すことと、2 つ目の一覧の関数のうち、定義が依存閉包の外にあるものが、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。"]
+
+/-- 意味: 本体の中が見えない関数の、契約についての前提（`GoogleSql.Tree.closedBodyNote`）。入るのは、関数の名前と、言語。 -/
+def closedBodyTemplate : Template where
+  en := (GoogleSql.Tree.closedBodyNote hole hole).splitOn hole
+  ja := ["関数 ", " の本体の中は見えない（言語 ", "）。この関数が、接続やほかのサービスを通す場合も含めて、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。読む関数の結果は、パイプラインが自分で作るデータに依存し、それについて契約を述べることはできないためである。"]
 
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
@@ -606,7 +616,7 @@ def contractTemplates : List Template :=
   (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole]], [Translate.typesAsk hole] ::
       ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
     [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
-    [[], [Translate.namedAsk], [Translate.projectAsk], [Translate.namedAsk, Translate.projectAsk], [Translate.libraryAsk]],
+    [[], [Translate.namedAsk], [Translate.definedAsk], [Translate.projectAsk], [Translate.namedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.projectAsk], [Translate.libraryAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
@@ -760,7 +770,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, bodyTemplate, closedBodyTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

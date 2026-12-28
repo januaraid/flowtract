@@ -410,7 +410,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
-* `codes` — 作った関数の名前と、それを作った、書かれたままの文
+* `codes` — 作った関数の名前と、それを作った、書かれたままの文と、本体に書かれた名前（`Script.Item.body`）
 * `kinds` — GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
@@ -438,7 +438,7 @@ structure Scope where
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
-  codes : List (String × String) := []
+  codes : List (String × String × Option BodyNames) := []
   assumed : List Taken := []
   kinds : List (String × String) := []
   replaced : List (String × Option SplitForm) := []
@@ -469,7 +469,10 @@ def Scope.unread (s : Scope) : List (String × Option String) :=
   (s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)).flatMap fun f =>
     match s.codes.filter (·.1 == f) with
     | [] => [(f, none)]
-    | l => l.map fun x => (x.1, some x.2)
+    | l => l.map fun x => (x.1, some x.2.1)
+
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数のすべて（本体を読めるものも）の名前と、本体に書かれた名前。 -/
+def Scope.bodies (s : Scope) : List (String × Option BodyNames) := (s.codes.filter fun x => (lastingParts? x.1).isSome).map fun x => (x.1, x.2.2)
 
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -4615,18 +4618,20 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         let contracted (f : ScopeTemplate) : Bool := (lastingParts? f.name).isSome && env.contracted f.name
+        let newest := if makesFunction p || it.kind matches .tableFunction _ then after.functions.take 1 else []
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
-            (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
+            ((match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
-              | made => (made.filter contracted).map (contractedNote ·.name))
+              | made => (made.filter contracted).map (contractedNote ·.name)) ++
+            newest.flatMap fun f => if (lastingParts? f).isSome && !after.funs.any (sameName ·.name f) && !(after.templates.filter (!contracted ·)).any (sameName ·.name f) then bodyNotes f (it.body.getD []) else [])
           templates := after.templates.filter (!contracted ·)
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded
-          codes := (if makesFunction p || it.kind matches .tableFunction _ then (after.functions.take 1).map (·, it.whole) else []) ++ after.codes })
+          codes := newest.map (·, it.whole, it.body) ++ after.codes })
 
 /-! ## Nothing is lost -/
 
@@ -4735,7 +4740,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes, ∃ kept : List String × List (String × String), ∃ templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
+    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes, ∃ kept : List String × List (String × String × Option BodyNames), ∃ templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
       within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded := kept.1, codes := kept.2, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
