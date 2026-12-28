@@ -102,7 +102,7 @@ structure Handed where
 structure Hands (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (h : Handed) : Prop where
   own : P h.table = true
   type : h.type.sql?.isSome = true ∧ Ty.steady h.type = true
-  total : ∀ m s N, Like W S P wr Γ m s → ¬ h.value N m none
+  total : ∀ m s k M, Like W S P wr Γ m s → Can a k M → ¬ h.value M m none
   reads : ∃ b, R.stmt a = .set b ∧ b.tables = [h.table] ∧ b.cols.map (·.type) = [h.type] ∧
     ∀ m s k M r, Like W S P wr Γ m s → Can a k M → h.value M m (some r) → Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b (r.map fun v => [v])
 
@@ -125,7 +125,7 @@ def Handed.of (W : World) (n : String) (e : Expr) : Handed := ⟨n, e.type, fun 
 * `e` — 書かれた式
 * `e'` — 読んだ式 -/
 theorem hands_given (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {t : Ty} {b : Assign} {e e' : Expr} (hv : VarTypes.Sees (R.vars a) Γ) (hn : P n = true) (hq : t.sql?.isSome = true) (hy : Ty.steady t = true)
-    (ht : ∀ m s N, Like W S P wr Γ m s → ¬ W.Given N m t .keep e none) (hs : R.stmt a = .set b) (hbt : b.tables = [n]) (hbc : b.cols.map (·.type) = [t]) (hb : Computes b [e']) (hT : ∀ k M, Can a k M → Takes M t .keep e e') :
+    (ht : ∀ m s k M, Like W S P wr Γ m s → Can a k M → ¬ W.Given M m t .keep e none) (hs : R.stmt a = .set b) (hbt : b.tables = [n]) (hbc : b.cols.map (·.type) = [t]) (hb : Computes b [e']) (hT : ∀ k M, Can a k M → Takes M t .keep e e') :
     Hands W S P wr Can R Γ a ⟨n, t, fun M m => W.Given M m t .keep e⟩ := by
   refine ⟨hn, ⟨hq, hy⟩, ht, b, hs, hbt, hbc, fun m s k M r hm hM hr => ?_⟩
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
@@ -206,13 +206,13 @@ theorem hands_ends {M : Meaning} {k : Nat} : ∀ {us : List Handed} {as : List �
 
 /-! ## The body -/
 
-/-- 意味: 場所 `a` の文が、式 `e` の値が文字列 `t` であることを確かめ、そうでなければ失敗するものであること。どの対応する状態でも、`e` には、値かエラーがある。 -/
-structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
+/-- 意味: 場所 `a` の文が、式 `e` の値が文字列 `t` であることを確かめ、そうでなければ失敗するものであること。どの対応する状態でも、その場所で選べる意味の下で、`e` には、値かエラーがある。 -/
+structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
   sees : VarTypes.Sees (R.vars a) Γ
   type : ∃ q, e.type.sql? = some q ∧ q.storedAsIs = true
-  total : ∀ m s N, Like W S P wr Γ m s → ∃ r, W.Eval N m e r
-  reads : ∃ c, R.stmt a = .other c ∧ ∀ N E (st : State) T r, Expr.Ev N (.mk (st.tables T) []) .empty .empty e r →
-    (r = .ok (some (.str t)) → Step.Ev N E T st c (.ok st)) ∧ (r ≠ .ok (some (.str t)) → ∃ x, Step.Ev N E T st c (.error x))
+  total : ∀ m s k M, Like W S P wr Γ m s → Can a k M → ∃ r, W.Eval M m e r
+  reads : ∃ c, R.stmt a = .other c ∧ ∀ k M E (st : State) T r, Can a k M → Expr.Ev (M.reading (st.values (R.vars a))) (.mk (st.tables T) []) .empty .empty e r →
+    (r = .ok (some (.str t)) → Step.Ev (M.reading (st.values (R.vars a))) E T st c (.ok st)) ∧ (r ≠ .ok (some (.str t)) → ∃ x, Step.Ev (M.reading (st.values (R.vars a))) E T st c (.error x))
 
 /-- 意味: `Γ` から引き渡した変数 `us` だけが見える所で、見えるもの。`C` は、呼び出した側の変数。 -/
 def Scene.inside (Γ : Scene) (us : List (String × Ty)) (C : List (List Var)) : Scene := { Γ with vars := us.map fun u => (u.1, u.2, .keep), callers := C }
@@ -308,7 +308,7 @@ theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f 
 * `now` — どの文も、書かれた文と同じ時刻に、同じ意味の下で行えること
 * `names`、`fresh` — 値の変数の名前が、互いに違い、見える変数とも違うこと -/
 structure Texts (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
-  tell : Tells W S P wr R Γ a e t
+  tell : Tells W S P wr Can R Γ a e t
   hand : Each (fun a (u : String × Expr) => Hands W S P wr Can R Γ a (.of W u.1 u.2)) as us
   now : W.Timely Γ (fun k M => ∀ b ∈ a :: as, Can b k M) (fun N m (r : Option (Except Err (Option String × List Var))) => W.Text N m e us r)
   names : (us.map (·.1)).Nodup
@@ -335,10 +335,10 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     obtain ⟨c, hc, tells⟩ := ht.tell.reads
     have step : ∀ {o : Out State}, (reads (Parts.under R fun _ => M) W.there S).step a s.1 o → (readsAny Can R W.there S).step a s (o.at m.clock) := fun h => ⟨_, M, _, hm.2.1, hM a List.mem_cons_self, h, rfl⟩
     have bad : ∀ {y}, W.Eval M m e y → y ≠ .ok (some (.str t)) → ∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u) := fun h9 h10 => by
-      obtain ⟨x, h11⟩ := (tells _ W.there s.1 _ _ (hm.1.eval hS ht.tell.sees hP h9)).2 h10
+      obtain ⟨x, h11⟩ := (tells _ _ W.there s.1 _ _ (hM a List.mem_cons_self) (hm.1.eval hS ht.tell.sees hP h9)).2 h10
       exact ⟨_, .inl ⟨_, rfl, step (o := .fail s.1) ⟨rfl, .inl ⟨x, by show Original.Step _ _ _ _ _ (R.stmt a) _; rw [hc]; exact .other h11⟩⟩⟩⟩
     rcases y with _ | x | v
-    · exact absurd (ht.tell.total m s.1 M hm.1) h7
+    · exact absurd (ht.tell.total m s.1 _ M hm.1 (hM a List.mem_cons_self)) h7
     · exact .inr (bad h7 nofun)
     · obtain ⟨w, h8, h9⟩ := h8
       by_cases hv : v = some (.str t)
@@ -347,12 +347,12 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
         have hw : w = .ok (some (.str t)) := h8.elim id fun h => h.trans (by simp only [writtenAs, hq, write_same hy]; rfl)
         subst hw
         have first : (readsAny Can R W.there S).step a s (.on (s.1, m.clock)) :=
-          step (o := .on s.1) (by show Original.Step _ _ _ _ _ (R.stmt a) _; rw [hc]; exact .other ((tells _ W.there s.1 _ _ (hm.1.eval hS ht.tell.sees hP h7)).1 rfl))
+          step (o := .on s.1) (by show Original.Step _ _ _ _ _ (R.stmt a) _; rw [hc]; exact .other ((tells _ _ W.there s.1 _ _ (hM a List.mem_cons_self) (hm.1.eval hS ht.tell.sees hP h7)).1 rfl))
         have h6 : Each (fun (u : String × Expr) r => W.Given M m u.2.type .keep u.2 r) us rs := Each.mono (fun _ _ h => given_own h) (Each.map_left.2 h6)
         have hn : none ∉ rs := fun hn => by
           obtain ⟨u, hu, h9⟩ := each_partner (Each.flip h6) _ hn
-          obtain ⟨b, _, hb⟩ := each_partner (Each.flip ht.hand) u hu
-          exact hb.total m s.1 M hm.1 h9
+          obtain ⟨b, hbm, hb⟩ := each_partner (Each.flip ht.hand) u hu
+          exact hb.total m s.1 _ M hm.1 (hM b (List.mem_cons_of_mem _ hbm)) h9
         rcases hands_ends (us := us.map fun u => .of W u.1 u.2) (Each.map_right.1 ht.hand) (fun b hb => hM b (List.mem_cons_of_mem _ hb)) (by simpa only [List.map_map, Function.comp_def, Handed.of] using ht.names) (by simpa only [List.map_map, Function.comp_def, Handed.of] using ht.fresh) hm.1 (Nat.le_refl _) (Each.map_left (R := fun (u : Handed) r => u.value M m r) (f := fun u : String × Expr => Handed.of W u.1 u.2) |>.1 h6) hn with ⟨vs, u, rfl, hl, h9, h10, h11, h12, h13⟩ | ⟨u, h9⟩
         · refine .inl ⟨vs, u, ?_, by simpa using hl, .inr ⟨_, first, h9⟩, ⟨h10, hm.2.2⟩, h11, fun x hx => ?_, by simpa only [List.map_map, Function.comp_def, Handed.of] using h13⟩
           case refine_2 => exact h12 (.of W x.1.1 x.1.2, x.2) (by rw [List.zip_map_left]; exact List.mem_map_of_mem (f := Prod.map (fun u : String × Expr => Handed.of W u.1 u.2) id) hx)
@@ -434,7 +434,7 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
 
 意味: 場所 `c` の文が、何も変えないか、失敗するもので、`Γ` に対応するどの状態でも、そのどちらかが許されること。 -/
 structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
-  total : ∀ m s N, Like W S P wr Γ m s → ∃ d r, R.stmt c = .other d ∧ Step.Ev (N.reading (s.values (R.vars c))) W.there (S N) s d r ∧ (r = .ok s ∨ ∃ x, r = .error x)
+  total : ∀ m s k N, Like W S P wr Γ m s → Can c k N → ∃ d r, R.stmt c = .other d ∧ Step.Ev (N.reading (s.values (R.vars c))) W.there (S N) s d r ∧ (r = .ok s ∨ ∃ x, r = .error x)
   now : W.Timely Γ (Can c) (fun _ _ (_ : Unit) => False)
 
 /-- 意味: `EXECUTE IMMEDIATE` の文字列の文の前に置く文が、文字列の値を確かめ、USING の値を変数に入れ、その後で、変数を読む検査だけを行うものであること。 -/
@@ -466,7 +466,7 @@ theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ 
     rw [cat]
     have hc := h c List.mem_cons_self
     obtain ⟨M, hM, _⟩ := hc.now m N hl.zone hl.saved hl.funs hN
-    obtain ⟨d, r, h1, h2, h3⟩ := hc.total m s M hl
+    obtain ⟨d, r, h1, h2, h3⟩ := hc.total m s _ M hl hM
     rcases h3 with rfl | ⟨x, rfl⟩
     · have h4 : (readsAny Can R W.there S).Ends (.stmt c .done) (s, k) (.on (s, m.clock)) := ends_any (o := .on s) hM hk.1 (ends_stmt.2 (by show Original.Step _ _ _ _ _ (R.stmt c) _; rw [h1]; exact .other h2))
       rcases checks_end (fun c hm => h c (List.mem_cons_of_mem _ hm)) hl hN ⟨Nat.le_refl _, hk.2⟩ with ⟨k', h5, h6⟩ | ⟨u, h5⟩

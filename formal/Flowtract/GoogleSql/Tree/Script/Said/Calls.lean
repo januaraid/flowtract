@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Said.Makes
 import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
+import Flowtract.GoogleSql.Tree.Script.Said.Settled
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Said.Calls — CALL of a procedure that the script makes
@@ -12,7 +13,7 @@ that come back. Here the condition is stated on these statements as they were re
 * `Enters`, `Leaves` — the statements before and after the body, with the names of the tables they use; the parts on names are computed (`entersB`, `leavesB`).
 * `call_matched` — with them, the CALL corresponds to these statements around what was read for the body.
 
-An argument whose expression can have neither a value nor an error (a choice of the engine that no page describes) is outside: `Hand.total` asks for it. An OUT or INOUT argument of an array type is refused by
+An argument whose expression can have neither a value nor an error (a choice of the engine that no page describes) is outside: `Hand.value` asks for it, and `settledB` computes it for expressions without a query. An OUT or INOUT argument of an array type is refused by
 the reader for now (`scalarOut`).
 -/
 
@@ -21,7 +22,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ Γ' : Scene} {m : Memory} {s : State}
+variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ Γ' : Scene} {m : Memory} {s : State} {Q : Meaning → Prop}
 
 /-! ## The value of one argument -/
 
@@ -97,15 +98,15 @@ theorem Handing.passed {a : Param × Argument} {n : String} {t : Ty} {e : Expr} 
       | .error _, h3 => exact h3
 
 /-- 意味: 引数 `a` の値が、名前 `h.2` の引数のために、テーブル `h.1.1` に、型 `h.1.2` で入るものとして、`x` を読んだこと。`total` は、引数の値に、値かエラーのどちらかがあること。 -/
-structure Hand (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (a : Param × Argument) (x : Reading α) (h : (String × Ty) × String) : Prop where
+structure Hand (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (a : Param × Argument) (x : Reading α) (h : (String × Ty) × String) : Prop where
   on : x.on = true
   sees : VarTypes.Sees x.vars Γ
   own : P h.1.1 = true
   name : h.2 = a.1.name
-  value : ∃ e e', Handing Γ a h.1.2 e ∧ Assigns h.1.2 .keep e e' ∧ Puts h.1.1 h.1.2 e' x.stmt ∧ ∀ m s N, Like W S P wr Γ m s → ¬ W.Given N m h.1.2 .keep e none
+  value : ∃ e e', Handing Γ a h.1.2 e ∧ Assigns h.1.2 .keep e e' ∧ Puts h.1.1 h.1.2 e' x.stmt ∧ ∀ m s M, Like W S P wr Γ m s → Q M → ¬ W.Given M m h.1.2 .keep e none
 
-/-- 題名: 値しか持ちえない式の値は、その型の変数に入れるとき、値かエラーを持つ -/
-theorem valued_given {M : Meaning} {m : Memory} {e : Expr} {v : Value} (h : W.Eval M m e (.ok v)) : ¬ W.Given M m e.type .keep e none := by
+/-- 題名: 値かエラーのある式の値は、その型の変数に入れるとき、値かエラーを持つ -/
+theorem total_given {M : Meaning} {m : Memory} {e : Expr} (h : ∃ r, W.Eval M m e r) : ¬ W.Given M m e.type .keep e none := by
   rintro ⟨x, h1, h2⟩
   match x, h1, h2 with
   | some (.ok w), _, h2 =>
@@ -115,15 +116,15 @@ theorem valued_given {M : Meaning} {m : Memory} {e : Expr} {v : Value} (h : W.Ev
     obtain ⟨_, _, h5⟩ := h4
     cases h5
   | some (.error _), _, h2 => cases h2
-  | none, h1, _ => exact h1 ⟨_, h⟩
+  | none, h1, _ => exact h1 h
 
 /-- 題名: 変数を渡した引数の値には、値かエラーのどちらかがある -/
 theorem Handing.total {a : Param × Argument} {t : Ty} {e : Expr} (h : Handing Γ a t e) {n : String} (hn : a.2 = .variable n) : ∀ m s N, Like W S P wr Γ m s → ¬ W.Given N m t .keep e none := by
   intro m s N hm
   cases h with
   | value => cases hn
-  | both _ _ hx _ hf => obtain ⟨y, h1, h2⟩ := like_var hm hx; exact valued_given (reads_ev hf h1 h2)
-  | back => exact valued_given (v := none) (.lit rfl)
+  | both _ _ hx _ hf => obtain ⟨y, h1, h2⟩ := like_var hm hx; exact total_given ⟨_, reads_ev hf h1 h2⟩
+  | back => exact total_given ⟨_, .lit (v := none) rfl⟩
 
 /-- 意味: 読んだ文 `x` が、変数の値を、変えずに別の変数に入れるものであること。 -/
 structure Copied (P : String → Bool) (x : Reading α) (c : Copy) : Prop where
@@ -143,14 +144,14 @@ theorem Copied.copies {Can : List Nat × Reading α → Nat → Meaning → Prop
   · simp only [Meaning.reading, h1]
     exact .inl ⟨trivial, v, hv, rfl⟩
 
-theorem Hand.hands (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Can : List Nat × Reading α → Nat → Meaning → Prop} (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting)
-    {a : Param × Argument} {b : List Nat × Reading α} {h : (String × Ty) × String} (hh : Hand W S P wr Γ a b.2 h) :
+theorem Hand.hands (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Can : List Nat × Reading α → Nat → Meaning → Prop} (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M)
+    {a : Param × Argument} {b : List Nat × Reading α} {h : (String × Ty) × String} (hh : Hand W S P wr Q Γ a b.2 h) :
     ∃ v, Hands W S P wr Can (places α) Γ b ⟨h.1.1, h.1.2, v⟩ ∧ Passed W S P wr Γ a (⟨h.1.1, h.1.2, v⟩, h.2) := by
   obtain ⟨e, e', h1, h2, h3, h4⟩ := hh.value
   obtain ⟨d, hd⟩ := h3.assign
   rw [hd] at h3
   obtain ⟨c1, c2, c3⟩ := h3.computes h2.type
-  refine ⟨_, hands_given hS hP hh.sees hh.own h2.type h2.steady h4 hd c1 c2 c3 fun k M hM => h2.takes (hL b k M hh.on hM), ?_⟩
+  refine ⟨_, hands_given hS hP hh.sees hh.own h2.type h2.steady (fun m s k M hm hM => h4 m s M hm (hL b k M hh.on hM).2) hd c1 c2 c3 fun k M hM => h2.takes (hL b k M hh.on hM).1, ?_⟩
   rw [hh.name]
   exact h1.passed
 
@@ -158,9 +159,9 @@ theorem Hand.hands (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
 
 /-- 意味: 手続き `p` の、引数 `args` での CALL の前に読んだ `xs` と `xs'` が、CALL の始まりにすることであること。`xs` は、引数の値を、`hs` のテーブルに入れる。`xs'` は、呼び出した側の変数を取っておき、引数を
 本体の名前のテーブルに入れる（`cs`）。`save` は、呼び出した側の変数の値を、本体の間に持つテーブル。 -/
-structure Enters (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (hs : List ((String × Ty) × String)) (cs : List Copy)
+structure Enters (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (hs : List ((String × Ty) × String)) (cs : List Copy)
     (save : String → String) : Prop where
-  hand : Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Γ a y.1 y.2) ps (xs.zip hs)
+  hand : Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Q Γ a y.1 y.2) ps (xs.zip hs)
   length : xs.length = hs.length
   names : (hs.map (·.1.1)).Nodup
   fresh : ∀ n ∈ hs.map (·.1.1), n ∉ Γ.vars.map (·.1)
@@ -180,9 +181,9 @@ structure Leaves (P : String → Bool) (Γ Γ' : Scene) (ps : List Param) (args 
   old : ∀ x ∈ Γ.vars, x.1 ∉ outs.map (·.2.1) → trace cs x.1 = save x.1
   out : ∀ o ∈ outs, trace cs o.2.1 = o.1
 
-theorem hands_all (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Can : List Nat × Reading α → Nat → Meaning → Prop} (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) :
+theorem hands_all (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Can : List Nat × Reading α → Nat → Meaning → Prop} (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M) :
     ∀ {ps : List (Param × Argument)} {as : List (List Nat × Reading α)} {hs : List ((String × Ty) × String)}, as.length = hs.length →
-      Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Γ a y.1 y.2) ps ((as.map (·.2)).zip hs) →
+      Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Q Γ a y.1 y.2) ps ((as.map (·.2)).zip hs) →
       ∃ ks : List (Handed × String), ks.map (fun k => ((k.1.table, k.1.type), k.2)) = hs ∧ Each (Hands W S P wr Can (places α) Γ) as (ks.map (·.1)) ∧ Each (Passed W S P wr Γ) ps ks
   | [], [], [], _, _ => ⟨[], rfl, trivial, trivial⟩
   | p :: ps, a :: as, h :: hs, hl, ⟨h1, h2⟩ => by
@@ -203,7 +204,7 @@ theorem on_all : ∀ {as : List (List Nat × Reading α)} {cs : List Copy}, Each
     · exact on_all h2 a ha
 
 theorem hand_on : ∀ {ps : List (Param × Argument)} {as : List (List Nat × Reading α)} {hs : List ((String × Ty) × String)}, as.length = hs.length →
-    Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Γ a y.1 y.2) ps ((as.map (·.2)).zip hs) → ∀ a ∈ as, a.2.on = true
+    Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Q Γ a y.1 y.2) ps ((as.map (·.2)).zip hs) → ∀ a ∈ as, a.2.on = true
   | _ :: _, _ :: _, _ :: _, hl, ⟨h1, h2⟩, a, ha => by
     rcases List.mem_cons.1 ha with rfl | ha
     · exact h1.on
@@ -216,7 +217,7 @@ theorem Handing.matched {a : Param × Argument} {t : Ty} {e : Expr} (h : Handing
   | both _ _ hx ht => cases hn; exact ⟨_, _, hx, by simp only [ht, sameType, coercion_self]⟩
   | back _ _ hx ht => cases hn; exact ⟨_, _, hx, by simp only [ht, sameType, coercion_self]⟩
 
-theorem hand_each : ∀ {ps : List (Param × Argument)} {ys : List (Reading α × ((String × Ty) × String))}, Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Γ a y.1 y.2) ps ys →
+theorem hand_each : ∀ {ps : List (Param × Argument)} {ys : List (Reading α × ((String × Ty) × String))}, Each (fun (a : Param × Argument) (y : Reading α × ((String × Ty) × String)) => Hand W S P wr Q Γ a y.1 y.2) ps ys →
     ∀ a ∈ ps, ∃ t e, Handing Γ a t e
   | _ :: _, _ :: _, ⟨h1, h2⟩, a, ha => by
     rcases List.mem_cons.1 ha with rfl | ha
@@ -236,9 +237,9 @@ theorem hand_each : ∀ {ps : List (Param × Argument)} {ys : List (Reading α �
 * `as''` — 本体の後に読んだ文の場所
 * `Γ`、`Γ'` — CALL の前と、本体の終わりに見えるもの -/
 theorem call_matched (hS : (W.frozen S).Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none))
-    (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List (List Nat × Reading α)} {hs : List ((String × Ty) × String)} {cs cs' : List Copy}
+    (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M) {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List (List Nat × Reading α)} {hs : List ((String × Ty) × String)} {cs cs' : List Copy}
     {save : String → String} {outs : List (String × String × Ty)} {f : Flow (List Nat × Reading α)} (hl : Γ.procs.lookup n = some p) (hd : Γ.depth + 1 < depthLimit) (ha : p.params.length = args.length)
-    (hz : Γ.zone = none) (hu : ∀ a ∈ args, a.Uses rd) (he : Enters (W.frozen S) S P wr Γ (p.params.zip args) (as.map (·.2)) (as'.map (·.2)) hs cs save)
+    (hz : Γ.zone = none) (hu : ∀ a ∈ args, a.Uses rd) (he : Enters (W.frozen S) S P wr Q Γ (p.params.zip args) (as.map (·.2)) (as'.map (·.2)) hs cs save)
     (hb : Leaves P Γ Γ' p.params args (as''.map (·.2)) cs' save outs)
     (hp : ∀ C, Matched W S P rd wr Can (places α) { Γ with vars := hs.map fun h => (h.2, h.1.2, .keep), depth := Γ.depth + 1, callers := C } p.body f { Γ' with callers := C })
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz' : Γ'.zone = none) (hk : ∀ x ∈ Γ.vars, Spares (places α) (save x.1) f) :
@@ -274,44 +275,22 @@ def startsB (r : Bool) (v : String) (t : Ty) (e : Expr) : Bool := match r, e wit
   | false, .lit _ .null _ _ => true
   | false, _ => false
 
-/-- 意味: 2 つの定数が、同じ NULL、整数、真偽値か文字列であること。ほかの定数では偽。 -/
-def sameLit : Lit → Lit → Bool
-  | .null, .null => true
-  | .int a, .int b => decide (a = b)
-  | .bool a, .bool b => decide (a = b)
-  | .string a, .string b => decide (a = b)
-  | _, _ => false
-
-theorem sameLit_ok {a b : Lit} (h : sameLit a b = true) : a = b := by
-  unfold sameLit at h
-  split at h
-  · rfl
-  · rw [of_decide_eq_true h]
-  · rw [of_decide_eq_true h]
-  · rw [of_decide_eq_true h]
-  · cases h
-
-/-- Arguments that are variables or constants; whether two other expressions are equal is not computed here.
-
-意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数が変数か定数のときだけ計算する。 -/
-def handB (P : String → Bool) (Γ : Scene) (a : Param × Argument) (x : Reading α) : Option ((String × Ty) × String) :=
+/-- 意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数の式は、`settledB` を通るものだけ。`n` は、式の深さの上限。 -/
+def handB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (a : Param × Argument) (x : Reading α) : Option ((String × Ty) × String) :=
   if x.on then
     match putsOf x.stmt with
-    | some (n, t, e) =>
-      if P n = true ∧ t.sql?.isSome = true ∧ Ty.steady t = true ∧ e.type = t then
+    | some (d, t, e) =>
+      if P d = true ∧ t.sql?.isSome = true ∧ Ty.steady t = true ∧ e.type = t then
         match a.2 with
         | .variable v =>
           if a.1.gives = true ∧ a.1.type.getD t = t ∧ (Γ.vars.any fun y => decide (y.1 = v ∧ y.2.1 = t)) = true ∧
-              startsB a.1.reads v t e = true then some ((n, t), a.1.name) else none
-        | .value (.lit u c s i) => match e with
-          | .lit u' c' s' i' => if a.1.gives = false ∧ (u, s, i) = (u', s', i') ∧ sameLit c c' = true ∧ a.1.type.getD u = t ∧ c.value?.isSome = true then some ((n, t), a.1.name) else none
-          | _ => none
-        | _ => none
+              startsB a.1.reads v t e = true then some ((d, t), a.1.name) else none
+        | .value e0 => if a.1.gives = false ∧ Expr.same n e0 e = true ∧ a.1.type.getD t = t ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some ((d, t), a.1.name) else none
       else none
     | none => none
   else none
 
-theorem handB_ok {a : Param × Argument} {x : Reading α} {h : (String × Ty) × String} (hh : handB P Γ a x = some h) (hv : VarTypes.Sees x.vars Γ) : Hand W S P wr Γ a x h := by
+theorem handB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {a : Param × Argument} {x : Reading α} {h : (String × Ty) × String} (hh : handB P n ok okc Γ a x = some h) (hv : VarTypes.Sees x.vars Γ) : Hand W S P wr Q Γ a x h := by
   obtain ⟨p, v⟩ := a
   unfold handB at hh
   split at hh
@@ -341,20 +320,15 @@ theorem handB_ok {a : Param × Argument} {x : Reading α} {h : (String × Ty) ×
                 rwa [← h11] at this
               · rename_i hr; exact .back h5 hr hy h6
               · cases h8
-            exact ⟨h0, hv, h2, rfl, e, e, hd, asg, putsOf_ok h1, hd.total rfl⟩
+            exact ⟨h0, hv, h2, rfl, e, e, hd, asg, putsOf_ok h1, fun m s M hm _ => hd.total rfl m s M hm⟩
           · cases hh
         · split at hh
-          · split at hh
-            · rename_i h5
-              cases hh
-              obtain ⟨h5, h6, h6', h7, h8⟩ := h5
-              cases h6
-              cases sameLit_ok h6'
-              obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 h8
-              exact ⟨h0, hv, h2, rfl, _, _, .typed h5 h7, asg, putsOf_ok h1, fun _ _ _ _ => valued_given (.lit hw)⟩
-            · cases hh
+          · rename_i h5
+            cases hh
+            obtain ⟨h5, h6, h7, h8⟩ := h5
+            cases Expr.same_eq _ _ _ h6
+            exact ⟨h0, hv, h2, rfl, _, _, .typed h5 h7, asg, putsOf_ok h1, fun _ _ M hm hM => total_given (settledB_ok (hQ M hM) hm h8)⟩
           · cases hh
-        · cases hh
       · cases hh
     · cases hh
   · cases hh
@@ -423,15 +397,15 @@ theorem soundB_ok : ∀ {cs : List Copy} {D : List (String × Ty)}, soundB D cs 
     exact ⟨h.1, soundB_ok h.2⟩
 
 /-- 意味: `Enters` の検査。通れば、引数の値のテーブルと名前、写す文。 -/
-def entersB (P : String → Bool) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (save : String → String) : Option (List ((String × Ty) × String) × List Copy) :=
-  match eachB (handB P Γ) ps xs, xs'.mapM (copiedB P) with
+def entersB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (save : String → String) : Option (List ((String × Ty) × String) × List Copy) :=
+  match eachB (handB P n ok okc Γ) ps xs, xs'.mapM (copiedB P) with
   | some hs, some cs =>
     if (hs.map (·.1.1)).Nodup ∧ (∀ n ∈ hs.map (·.1.1), n ∉ Γ.vars.map (·.1)) ∧ soundB (Γ.vars.map (fun x => (x.1, x.2.1)) ++ hs.map fun h => (h.1.1, h.1.2)) cs = true ∧ (∀ h ∈ hs, trace cs h.2 = h.1.1) ∧
         (∀ h ∈ hs, P h.2 = true) ∧ (hs.map (·.2)).Nodup ∧ ∀ x ∈ Γ.vars.map (·.1), trace cs (save x) = x then some (hs, cs) else none
   | _, _ => none
 
-theorem entersB_ok {ps : List (Param × Argument)} {xs xs' : List (Reading α)} {save : String → String} {r : List ((String × Ty) × String) × List Copy} (h : entersB P Γ ps xs xs' save = some r)
-    (hv : ∀ x ∈ xs, VarTypes.Sees x.vars Γ) : Enters W S P wr Γ ps xs xs' r.1 r.2 save := by
+theorem entersB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {ps : List (Param × Argument)} {xs xs' : List (Reading α)} {save : String → String} {r : List ((String × Ty) × String) × List Copy} (h : entersB P n ok okc Γ ps xs xs' save = some r)
+    (hv : ∀ x ∈ xs, VarTypes.Sees x.vars Γ) : Enters W S P wr Q Γ ps xs xs' r.1 r.2 save := by
   unfold entersB at h
   split at h
   · rename_i h1 h2
@@ -440,7 +414,7 @@ theorem entersB_ok {ps : List (Param × Argument)} {xs xs' : List (Reading α)} 
       cases h
       obtain ⟨h3, h4, h5, h6, h7, h8, h9⟩ := h3
       obtain ⟨h10, h11⟩ := eachB_ok h1
-      exact ⟨each_imp (fun _ _ _ _ h => handB_ok h.2 (hv _ h.1)) h11, h10, h3, h4, copiedB_all h2, soundB_ok h5, h6, ⟨h7, h8⟩, fun x hx => h9 _ (List.mem_map_of_mem hx)⟩
+      exact ⟨each_imp (fun _ _ _ _ h => handB_ok hQ h.2 (hv _ h.1)) h11, h10, h3, h4, copiedB_all h2, soundB_ok h5, h6, ⟨h7, h8⟩, fun x hx => h9 _ (List.mem_map_of_mem hx)⟩
     · cases h
   · cases h
 
