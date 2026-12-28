@@ -107,6 +107,45 @@ theorem handed_apart {w w' : World} {G G' : Core.Reading} {node node' : String} 
   exact ⟨us, us', h1, h1', h2, h2', fun j u u' hu hu' => Core.alike_tables hf hk h2 h2' h4 h4' h3 h3' ha hu hu',
     fun j r r' hr hr' => Core.alike_arguments hf hk h2 h2' h4 h4' h3 h3' ha hr hr'⟩
 
+/-- **The same for a contract that reads one table and gets no argument** (`handed_apart` is about the form for several tables). The one table of the call is handed over as it is.
+
+題名: 表を 1 つだけ渡す契約（`table`）でも、列を選ばない約束（`same`）が 2 つの呼び出しを同じとみなすのは、渡った表が、順序を除いて同じ行を持つときだけである
+
+述べていないこと: 渡った表の問い合わせが、契約の挙げる列であること（`handed_apart` と同じ）。引数のある呼び出しは、この形では断る（`Served.parts`）。
+
+変数:
+* `w`、`w'` — 2 つの呼び出しの世界
+* `G`、`G'` — データベースの読み方
+* `node`、`node'` — 呼び出しのあるノード
+* `o`、`o'` — 外側の行
+* `c` — 契約
+* `k` — 同じ引数に同じ結果を返すという約束
+* `is` — 表の列の型
+* `out` — 結果の列
+* `qs`、`qs'` — それぞれの呼び出しに渡す表の計画と、列の数
+* `q`、`q'` — 外部の処理に渡す計画
+* `m`、`m'` — その列の数
+* `consts`、`consts'` — 定数の引数
+* `t`、`t'` — 外部の処理が受け取った表 -/
+theorem handed_apart_one {w w' : World} {G G' : Core.Reading} {node node' : String} {o o' : Row} {c : Core.Contract} {k : Core.Same} {is : List SqlType} {out : List (String × SqlType)}
+    (hf : c.form = .table is out) (hk : k.columns = none) {qs qs' : List (Rel × Nat)} {q q' : Rel} {m m' : Nat}
+    (h : handedRel c.form qs = some (q, m)) (h' : handedRel c.form qs' = some (q', m')) {consts consts' : Row} {t t' : Table}
+    (ht : q.Runs w G node o t) (ht' : q'.Runs w' G' node' o' t') (ha : c.Alike k ⟨consts, t⟩ ⟨consts', t'⟩) :
+    ∃ p p' u u', qs = [p] ∧ qs' = [p'] ∧ p.1.Runs w G node o u ∧ p'.1.Runs w' G' node' o' u' ∧ u.Perm u' := by
+  have one : ∀ {qs : List (Rel × Nat)} {q : Rel} {m : Nat}, handedRel c.form qs = some (q, m) → qs = [(q, m)] := by
+    intro qs q m h
+    rw [hf] at h
+    unfold handedRel at h
+    split at h
+    · rename_i e; cases e
+    · cases h; rfl
+    · cases h
+  refine ⟨_, _, t, t', one h, one h', ht, ht', ?_⟩
+  have h := ha.2
+  have e : k.key = id := funext fun r => by simp [Core.Same.key, hk]
+  rw [hf, e] at h
+  simpa [Form.ordered] using h
+
 theorem uniteRel_fails : ∀ {tss : List (List SqlType)} {qs : List (Rel × Nat)} {i : Nat} {b : List SqlType},
     (uniteRel i b tss qs).Fails w G F node ρo → ∃ r ∈ qs, r.1.Fails w G F node ρo
   | [], _, _, _, h => by simp [uniteRel, Rel.Fails] at h
