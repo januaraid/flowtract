@@ -147,7 +147,7 @@ Implementer's work, not reviewed and not approved.
 | the query that creates a snapshot | letter by letter | `SameSnapshot.creation_written` |
 | the statement that creates the table of a model | `SameText`, with one and the same `OPTIONS` clause in both; its parts are closed texts by hypothesis | `creation_written` |
 
-**The entry** (`Whole/SentDbtEntry.lean`): `Settings.ofEntry` reads the settings from an entry of the manifest with rules written anew from the source, and names what it does not read (materialized views, Python, another catalog, nested contract columns, letters outside ASCII in a description, …). `answer` puts the three compile results, the state of the warehouse and `sends` together; the Jinja of the hooks is a parameter. A seed is taken to have rows.
+**The entry** (`Whole/SentDbtEntry.lean`): `Settings.ofEntry` reads the settings from an entry of the manifest with rules written anew from the source, and names what it does not read (materialized views, Python, another catalog, nested contract columns, letters outside ASCII in a label, …). `answer` puts the three compile results, the state of the warehouse and `sends` together; the Jinja of the hooks is a parameter. A seed is taken to have rows.
 
 **One finite comparison** (2026-12-28, by hand, not committed; no proof): `answer` and `RawNode.jobs` on the real dbt artifacts of `testdata/shop` (shop, history, keys, copies, contracts, readings), for a first run, a full refresh and an update, with invented columns. 65 pairs of job lists are the same (`SameJobs`, after `OPTIONS(…)`, the empty clause and `create or replace view` were written as Flowtract writes them), 29 differ, each for one of these reasons:
 
