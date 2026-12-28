@@ -59,7 +59,7 @@ Minor
 3. hive_partition_uri_prefix without WITH PARTITION COLUMNS is refused at the CREATE: "hive_partition_uri_prefix needs to be used with WITH PARTITION COLUMNS".
 4. WITH PARTITION COLUMNS without a column list, columns detected: INFORMATION_SCHEMA lists the partition column FIRST (dt, name, post_abbr). With a written column list: not observed.
 5. NULL elements and NULL arrays in Parquet, -0.0 in files: not observed; the safe side of M1 stays.
-Open question (somebody else runs it; do not connect to BigQuery): the place of `dt` after `CREATE OR REPLACE EXTERNAL TABLE ds.f (name STRING, post_abbr STRING) WITH PARTITION COLUMNS (dt DATE) OPTIONS (...)`.
+6. (2026-12-28, one run, PARQUET sample files) `CREATE OR REPLACE EXTERNAL TABLE f (name STRING, post_abbr STRING) WITH PARTITION COLUMNS (dt DATE) OPTIONS (...)`: INFORMATION_SCHEMA.COLUMNS lists name, post_abbr, dt, and `SELECT *` gives them in this order. So with a written column list the partition column came LAST; without one (observation 4) it came first. This is one observation, no documented rule: decision 3.4 (ask for a declaration, its order holds) stays. Record it with the other observations.
 
 ## Samples (all invented; project id demo-shop)
 Each is a Dataform compile result (JSON as in testdata/shop/artifacts/real/dataform, same keys). Write a small generator outside the repository; do not commit it. Declared source `raw.customers` (customer_id INT64). Target `m.good`, a table. Operation = name, queries, dependencies; "out" = hasOutput true.
