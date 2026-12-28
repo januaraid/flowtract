@@ -1,0 +1,67 @@
+import Flowtract.Translate.StepBranches
+import Flowtract.Verify.EndToEnd
+
+/-!
+# Flowtract.Verify.BranchesEstablished — what exit code 0 says about the branches of a script
+
+`verified_branches` joins `Translate.step_branches_run`, whose premise is that the pipeline cannot fail, with `verified_run`, which shows it for an established verification.
+-/
+
+namespace Flowtract.Verify
+
+open Flowtract.Translate
+open GoogleSql.Core (RunWorld)
+
+section
+variable {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} {U : Type}
+
+/-- **Where the verification is established, the scripts along their branches keep to what was verified.** The premise of `step_branches_run` that the pipeline cannot fail is not assumed here: it follows from exit code 0.
+
+題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提をすべて満たす入力で、どのノードのスクリプトについても、分岐に沿って許される終わり方は、検証の対象にした文の並びでも許される
+
+入力テーブルの内容が、パイプラインの実行の間に変わらない場合について述べる（`G`）。`F` は、同じ内容を、読み取りの名前ごとに持つ、証明目標のデータベースである。
+
+残る仮定: `verified_run` の前提と、`step_branches_run` の仮定のうち、パイプラインが失敗しえないことのほかのもの。後者は、テーブルの行が宣言に合うこと、スクリプトの変数の名前のテーブルが無いこと、
+外部の処理が、宣言した列の数の行を返すこと、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`）、ノードの前までが成功したこと。
+
+述べていないこと: `step_branches_run` と同じ。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`c`、`E`、`F` — `verified_run` と同じ
+* `G` — 実行の間に変わらない、入力テーブルと、実行の前の状態
+* `cs` — 渡された契約の全体
+* `n` — ノード
+* `l`、`r` — その前のノードと、後のノード -/
+theorem verified_branches (i : Input) (L : Project) (hstep : step sha si = .done format toFile i.translation) (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape)
+    (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0) {cs : List ContractDecl} (hc : contractsOf sha si = .ok cs) (c : Case) {n : CoreNode} {l r : List CoreNode}
+    (hl : i.translation.nodes = l ++ n :: r) :
+    ∃ rep ds, si.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet si.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
+      ∃ sql snap tables moved, queryOf cs raw = .ok sql ∧
+      Origin snap (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw sql n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (c n.name), y.gate = none) ∧ OneQuery snap (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      ∃ t before texts cmds start outs all names,
+        OfJobs (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw (c n.name) t before texts cmds (.script start outs all names) ∧
+        t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        ∀ (E : RunWorld) (F G : FullTables U), Setting i.translation i.unread L.contracts c E F → i.translation.Holds c (fun _ => G) F →
+          (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
+          G.Fits (i.translation.inputs ++ i.translation.present c) → (i.translation.declsAt L.contracts c).Fits G.kept →
+          G.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → G m = none) → (∀ m, GoogleSql.Tree.Regular (i.translation.caseDecls cs c) (E.at m)) →
+          ∀ its, GoogleSql.Tree.Nodes.Ev G.stored (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (c m.name)) (.ok its) →
+            all = cmds →
+            KeepsBranches t before texts start outs G.stored (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) its (n.source.nodes n.name (c n.name))) := by
+  obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7⟩ := step_branches_run hstep hc c hl
+  refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7.imp_right ?_⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun E F G hs hH ha g1 g2 g3 g4 g5 its hits hall => k4 L.contracts E U G g1 g2 g3 g4 g5 its hits hall fun e he => ?_⟩
+  -- the pipeline cannot fail
+  obtain ⟨t, ht⟩ := (verified_run i L hstep hshape hf h c E F hs hH ha).2.1 (.error e) ⟨cs, hc, by
+    unfold Delivered.EvAt
+    cases he with
+    | content h1 h2 => exact .content (GoogleSql.Tree.Nodes.evAt_const.2 h1) h2
+    | fail h1 => exact .fail (GoogleSql.Tree.Nodes.evAt_const.2 h1)⟩
+  cases ht
+
+end
+
+end Flowtract.Verify

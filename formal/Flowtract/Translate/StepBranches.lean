@@ -102,8 +102,11 @@ theorem Delivered.Sound.regular {cs : List ContractDecl} (h : d.Sound cs) (p : S
 検証の対象にした文の並びは、条件を変数に入れて、分岐を無くしたものである。スクリプトが分岐に沿って成功して終わりうるなら、並びも、同じ行を残して成功しうる。並びが失敗しえないなら、スクリプトも、
 どの文も読まない変数か一時テーブルへの書き込みのほかでは、失敗しえない。条件が変数を読むだけのスクリプトも含む。
 
-仮定のうち、スクリプトについてのものは、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`。`commands_same`、`operationCommands_same`）と、並びが失敗しえないこと（正常な実行の証明が
-与える）だけである。ほかの仮定は、実行の前のテーブルと、外部の処理についてのものである。
+仮定のうち、スクリプトについてのものは、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`。`commands_same`、`operationCommands_same`）だけである。パイプラインが失敗しえないことは、
+検証が成立したときに成り立つ（`Verify.verified_branches`）。ほかの仮定は、実行の前のテーブルと、外部の処理についてのものである。
+
+どの場合にも、`tables`（文から見えるテーブル）と `moved`（名前を後の内容へ替えたノード）は、渡されたノードを作ったときのものである（`Origin`）。スクリプトの無いノードは、
+送るものが 1 つの問い合わせだけである（`OneQuery`）。
 
 述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。
 
@@ -118,8 +121,9 @@ theorem Delivered.Sound.regular {cs : List ContractDecl} (h : d.Sound cs) (p : S
 * `l`、`r` — その前のノードと、後のノード -/
 theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
     {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
-    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
-      ((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ ((∃ v s, n.source = .single v s) ∨ ∃ s, n.source = .cached s)) ∨
+    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved, queryOf cs raw = .ok sql ∧
+      Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
@@ -127,16 +131,16 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             all = cmds →
-            (∀ e, ¬ GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) (.error e)) →
-            KeepsBranches t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) := by
+            (∀ e, ¬ d.Ev cs p E F (.error e)) →
+            KeepsBranches t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -, -, -, -, -, -, -, -, a6⟩ := facts n hn
-  refine ⟨rep, ds, hrep, hds, raw, a1, a2, tables, moved, ?_⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6⟩ := facts n hn
+  refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, a4, a5, ?_⟩
   rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, fun con E U F hF hf hb hv hE its hits hall safe M0 => ?_⟩
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, fun con E U F hF hf hb hv hE its hits hall normal M0 => ?_⟩
   subst hall
   obtain ⟨s, hjobs⟩ := h1.jobs
   -- the names of the nodes before this one
@@ -168,15 +172,24 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
       rw [hv m hm] at h6
       cases h6
   obtain ⟨turned, starts⟩ := h5 F.stored its held own fun hu hp => ⟨step_fits h hc hn hu hp hF hf, step_laid h hc hn hu hp hF⟩
+  -- the nodes of the pipeline, cut at a place inside this node
+  have cut : ∀ a b, n.source.nodes n.name (p n.name) = a ++ b →
+      d.trees.nodes p = ((l.flatMap fun m => m.source.nodes m.name (p m.name)) ++ a) ++ (b ++ r.flatMap fun m => m.source.nodes m.name (p m.name)) := by
+    intro a b e
+    rw [Delivered.trees, GoogleSql.Tree.Stages.nodes, List.flatMap_map, hl, List.flatMap_append, List.flatMap_cons]
+    show _ ++ (n.source.nodes n.name (p n.name) ++ _) = _
+    rw [e]; simp only [List.append_assoc]
+  -- an error of this node is one of the pipeline
+  have safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) (.error e) := by
+    intro e he
+    refine normal e (.fail ?_)
+    rw [cut _ [] (List.append_nil _).symm]
+    exact GoogleSql.Tree.nodes_append.2 (.inr ⟨e, GoogleSql.Tree.nodes_append.2 (.inl ⟨its, hits, he⟩), rfl⟩)
   have goes : GoogleSql.Tree.Goes F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) := by
     intro a b i1 e hev
     have sound := step_sound h hc
     have conv := sound.converts p
-    have e1 : d.trees.nodes p = ((l.flatMap fun m => m.source.nodes m.name (p m.name)) ++ a) ++ (b ++ r.flatMap fun m => m.source.nodes m.name (p m.name)) := by
-      rw [Delivered.trees, GoogleSql.Tree.Stages.nodes, List.flatMap_map, hl, List.flatMap_append, List.flatMap_cons]
-      show _ ++ (n.source.nodes n.name (p n.name) ++ _) = _
-      rw [e]; simp only [List.append_assoc]
-    rw [e1] at conv
+    rw [cut a b e] at conv
     obtain ⟨res, h6⟩ := GoogleSql.Tree.Pipeline.run_after conv hE (FullTables.run hF cs) (GoogleSql.Tree.nodes_append.2 (.inl ⟨its, hits, hev⟩))
     rcases GoogleSql.Tree.nodes_append.1 h6 with ⟨i2, h7, -⟩ | ⟨e, h7, -⟩
     · exact ⟨_, h7⟩

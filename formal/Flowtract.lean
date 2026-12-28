@@ -351,6 +351,7 @@ import Flowtract.Verify.Saved
 import Flowtract.Verify.ModelConditions
 import Flowtract.Verify.Status
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.BranchesEstablished
 import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport

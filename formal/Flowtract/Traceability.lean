@@ -131,6 +131,7 @@ import Flowtract.Viewer.EncodeSound
 import Flowtract.Verify.Lifted
 import Flowtract.Viewer.ChangeSound
 import Flowtract.Translate.StepBranches
+import Flowtract.Verify.BranchesEstablished
 import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
@@ -2022,10 +2023,10 @@ def requirements : List Entry := [
             "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。文と条件に、どの状態でも結果があることは求めないので、条件が変数だけのスクリプトや、変数か、スクリプトの作るテーブルを読む文のあるスクリプトについても述べる。読んだ文に許されることだけをし、それをどれもする動作は、どのスクリプトにもあり、定理の仮定を満たす（Parts.exactly_does）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
-            "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、変換のたびに検査（followed）で確かめ、通らないスクリプトは断る。だから、その並びについて同じことが言える（step_branches）。そこから作ったノードがどのエラーも許さなければ（正常実行の証明が示す）、分岐をたどって成功した後に残るテーブルを、ノードも許す（step_branches_run）。ノードの文に結果があること、加えた変数の名前のテーブルが無いこと、変えるテーブルの行が列の型に合うことは、変換の検査と、入力のテーブルと実行前からあるテーブルについての前提から導く。スクリプトの途中に、結果の 1 つも無い文があれば、そこに行き着く実行については述べない。そのときも、書かれたままの文だけが許すエラーで、分岐をたどる実行が失敗することは、ありうる。",
+            "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、変換のたびに検査（followed）で確かめ、通らないスクリプトは断る。だから、その並びについて同じことが言える（step_branches）。パイプラインが失敗しえなければ（検証が成立すれば、そうである）、分岐をたどって成功した後に残るテーブルを、ノードも許す（step_branches_run）。ノードの文に結果があること、加えた変数の名前のテーブルが無いこと、変えるテーブルの行が列の型に合うことは、変換の検査と、入力のテーブルと実行前からあるテーブルについての前提から導く。スクリプトの途中に、結果の 1 つも無い文があれば、そこに行き着く実行については述べない。そのときも、書かれたままの文だけが許すエラーで、分岐をたどる実行が失敗することは、ありうる。",
             "比べるスクリプトは、繰り返しを回数だけ並べて書き、CALL と EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のものである。宣言されたキーを確かめるために Flowtract が加えた ASSERT も、その文の 1 つとして入る（送られる SQL には無い）。",
             "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
-            "仮定として残るもの：入力のテーブル、実行前からあるテーブル、前後の文が書くほかのテーブルの行が、宣言した列の型に合うこと、Flowtract が加える変数の名前のテーブルが実行の前に無いこと、外部の処理の答えの行が、契約の列の数を持つこと。ノードがエラーを許さないことは、正常実行の証明から与える。2 つを 1 つの定理にはしていない。",
+            "仮定として残るもの：入力のテーブル、実行前からあるテーブル、前後の文が書くほかのテーブルの行が、宣言した列の型に合うこと、Flowtract が加える変数の名前のテーブルが実行の前に無いこと、外部の処理の答えの行が、契約の列の数を持つこと。パイプラインが失敗しえないことは、終了コード 0 から導く（verified_branches）。そこでは、入力のテーブルの内容が、実行の間に変わらないものとする。",
             "残るテーブルについての結論（step_branches_run）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、書き加えた後の並びと、つなぐ定理は無い。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
@@ -2033,7 +2034,8 @@ def requirements : List Entry := [
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
         statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.gated_holds, ``Flowtract.GoogleSql.Tree.set_shut,
-          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.GoogleSql.Tree.jobsRead_unique, ``Flowtract.GoogleSql.Tree.Parts.exactly_does, ``Flowtract.Translate.step_branches_run] },
+          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.GoogleSql.Tree.jobsRead_unique, ``Flowtract.GoogleSql.Tree.Parts.exactly_does, ``Flowtract.Translate.step_branches_run,
+          ``Flowtract.Verify.verified_branches] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
           summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"
