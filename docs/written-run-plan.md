@@ -72,14 +72,39 @@ theorem verified_written (i : Input) (L : Project)
 | 時間帯の名前が、正しい名前である | `W.isZone z` | 定数なら変換の確認。計算したものは、断る（`zoneComputed`） | 済。計算した時間帯は、定理ができるまで断る。要件は残る |
 | 列の数と型が、宣言のとおり | `Regular`、`Fits` | 検証の成立の `Setting` と、示す前提（スキーマ） | `verified_history` では済。書かれたスクリプトの側から出すことは残る |
 | 規則が何も定めない所に着かない | `Outcome.unknown` | 定理のある形では、形ごとの定理。定理の無い形では、引き受けるものがまだ無い | 残る。残る形は `docs/script-forms.md` にある |
-| スクリプトの形が、`step_said_run` の述べる形である | `Says` | 定理。証明しない形は、断る | 残る。ほかの形も、今の変換は受け付けている（`docs/script-forms.md`） |
+| スクリプトの形が、`step_said_run` の述べる形である | `Says` | 定理。証明しない形は、断る | ほかの形は、次の行の `Told` として確かめる |
+| スクリプトの形が `Told` である（`step_told_run`、`step_shown_run`） | 仮定ではなくなった | 変換が計算する（`Desk.shapes`。`Desk.follows` の一部）。通れば `Told` であることは定理（`shapesOf_ok`、`step_shaped_run`） | 済。通らないスクリプトは断る（下の「断る形」） |
+| 検査が、別に示すこととして返したもの（`Owed`）：確かめの文に結果があること（`weighs`、`around`、`ready`） | `step_shaped_run` の `Owed.Met` | 定理（確かめの文は、どの内容にも結果がある）。証明しない間は、報告に載せる | **残る。報告に載っていない** |
+| 同じく、行も列も変えない文と、関数を作る文を、BigQuery が断らないこと（`accepted`、`makes`） | `Owed.Met` | 示す前提（`Delivered.statementPremises` と、SQL が BigQuery で正しいこと） | 前提の文はある。`Owed.Met` をそこから出す定理は、残る |
+| 控えのテーブルの名前（`heldName`）を持つテーブルが、前から無い | 仮定ではなくなった | 変換が確かめる（`Desk.apart`、`Desk.apart_held`）。名前は `flowtract_saved_` と数字だけのものに限った | 済（宣言した入力とノード自身のテーブルについて） |
+| 宣言した入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、前から無い | `step_shaped_run` の最後の仮定 | BigQuery のテーブルの名前についての前提。前のノードの名前については、変換の確認にできる | **残る。報告に載っていない** |
+| BEGIN と ROLLBACK の間の文が、BEGIN の前の変数に書かない（`fresh`） | `made_restored` | 変換が計算する | 残る。`ROLLBACK` は、それまで断るので、いまは使われない |
+| トランザクションの中で、期限により行が消えない（`Calm`） | `Told.undone`、`Matched.undone` | 目標の側は、開いているトランザクションの文の間にも行が消えることを許す（`plannedOf` が、どの文の後にも置く）。だから、`COMMIT` の形では要らない | `ROLLBACK` の形にだけ残る。いまは断る |
+| ROLLBACK が戻すテーブルが、BEGIN の前に在って列が合う（`Stood`） | `Told.undone` | 変換が計算する | 残る。いまは断る |
+| 時間帯を設定した後の、GENERATE_ARRAY の意味（`Generates`） | `step_told_run` | 定理 | 残る。`SET @@time_zone` は、それまで断る |
 | 計算した EXECUTE IMMEDIATE の文字列の構文木が、その文字列を表す | `Prologue` の `W.read m t` | 定理か、断る。この計算は Flowtract のものなので、信頼境界には入れない | 残る |
-| 後の文の時刻が、前の文の時刻より早くならない | `Rises` | 示す前提（公式文書に無い。答えの文に名前を挙げた） | 済 |
+| 後の文の時刻が、前の文の時刻より早くならない | `World.Ages` | 示す前提（公式文書に無い。答えの文に名前を挙げた） | 済 |
 | 構文木と、解析器の答えが、書かれた文字列を表す | `Says`、`t.parsed` | 信頼境界 | 述べてある |
 | 送る文が、枠組みの標準の文である。閉包の外の者が書かない。ノードがどれも成功する順に実行される | 示す前提 | 示す前提 | 済 |
 | 1 つの式や文の中で、終わり方が黙って消えない | `Reference.lean` の頭書き（`Expr.Ev`、`Stmt.Ev`、`Step.Ev` の中では、部分の値のうち、残りに終わり方が無いものは、終わり方のある値と並べば、`unknown` にならずに消える。INSERT、UPDATE、DELETE、MERGE も同じ） | 定理（受け付ける形では、部分のどの値にも、残りの終わり方がある）か、参照の側で `unknown` にする規則 | 残る。形ごとの「`unknown` が無い、終わらない実行が無い」（`docs/whole-run-design.md` の X1）と一緒に扱う。INSERT、UPDATE、DELETE、TRUNCATE、MERGE については、`wip/d20-sound` の `ReferenceChanges.lean`（`Dml.outcome`、条件は `Dml.Fits`）が証明する。統合の後は、その名前を使う |
 
 引き受けるものの決まっていない仮定は、`Outcome.unknown` のうち、定理の無い形のものである。新しい仮定が要ると分かったら、この表に、引き受けるものとともに加える。
+
+### 断る形
+
+変換は、どのスクリプトも、書かれたスクリプトと比べる。比べられないものは 4 で断り、止まった所を理由に書く（`shapeText`）。要件は残る。どれも、足りないものを足せば受け付ける。
+
+| 形 | 足りないもの | 利用者の逃げ道 |
+|---|---|---|
+| ROLLBACK | 組み立て（`candidate`）と、`Told.undone` の条件（`fresh`、`Stood`、`Calm`）の計算。`Told` と `Matched` の構成子はある | 書く前に `IF` で分ける |
+| EXECUTE IMMEDIATE | `Told` の構成子と、文字列の構文木が文字列を表すこと。`Matched.execute` などはある | 文を直接書く |
+| CREATE PROCEDURE、CALL | `Told` の構成子（手続きの見える範囲と、引数の受け渡し）。`Matched.call`、`Matched.procedure` はある | 本体を直接書く |
+| 契約による CALL と EXECUTE IMMEDIATE | 契約の約束する「同じ入力」に、文の渡すすべてを入れること。`outside_matched` につなぐこと | 無い（契約は、それまで使えない） |
+| SET @@time_zone | 設定の後の文についての `Stands`（いまは、時間帯の設定が無い所だけを述べる）と、`Generates` | 関数ごとに時間帯を書く |
+| 列を変える ALTER | 書かれた操作から `Code.alter` を組み立てること。`Matched.alter` はある | `CREATE OR REPLACE TABLE … AS SELECT` |
+| 本体に問い合わせのある関数、ANY TYPE の引数を持つ関数 | 関数の定義についての条件（`Flat`、`outsideB`）を広げること | 本体を直接書く |
+| CREATE TABLE FUNCTION | 書かれたスクリプトの対応する形 | 本体を直接書く |
+| 本体が必ず失敗する WHILE | 本体を読まないので、書かれた本体が失敗することを確かめる方法 | `IF` と `RAISE` で書く |
 
 ## 5. 順序
 

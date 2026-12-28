@@ -124,8 +124,8 @@ theorem FromTexts.progs {t : Desk} : ∀ {texts : List String} {j : Nat} {ps : L
     rw [h5.progs h6]; rfl
   | [], _, _ :: _, _, _, h, _ | [], _, [], _ :: _, _, h, _ | _ :: _, _, [], _, _, h, _ | _ :: _, _, _ :: _, [], _, h, _ => h.elim
 
-/-- 意味: ノードの並び `ns` が、書かれたジョブ `ys` を順に行うことを許すこと。`KeepsJobsShown` のうち、書かれたスクリプトが `Told` の形であることを求めず、別に示すこと（`Owed.Met`）だけを求めるもの。ジョブの後に残るのは、名前の部分が 3 つあるもの（`staysAfter`）である。 -/
-def KeepsShaped (D : Decls) (E : GoogleSql.Core.RunWorld) (normal : GoogleSql.Core.RunWorld → (String → Nat) → Prop) (L : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (all : List GoogleSql.Tree.Command) (names : List String) (before : GoogleSql.Tree.Scope) (cmds : List GoogleSql.Tree.Command)
+/-- 意味: ノードの並び `ns` が、書かれたジョブ `ys` を順に行うことを許すこと。`KeepsJobsShown` のうち、書かれたスクリプトが `Told` の形であることを求めず、別に示すこと（`Owed.Met`）だけを求めるもの。ジョブの後に残るのは、`lasts` の名前のものである。 -/
+def KeepsShaped (D : Decls) (E : GoogleSql.Core.RunWorld) (normal : GoogleSql.Core.RunWorld → (String → Nat) → Prop) (L : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (all : List GoogleSql.Tree.Command) (names : List String) (lasts : String → Bool) (before : GoogleSql.Tree.Scope) (cmds : List GoogleSql.Tree.Command)
     (start : GoogleSql.Tree.Names) (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × GoogleSql.Tree.Item)) (ns : List GoogleSql.Tree.Node) (F : List (String × GoogleSql.Tree.FunDef)) (ys : List ShapedJob) : Prop :=
   let S := fun N : GoogleSql.Tree.Meaning => GoogleSql.Tree.before (T N.moment).stored its start N
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
@@ -135,9 +135,9 @@ def KeepsShaped (D : Decls) (E : GoogleSql.Core.RunWorld) (normal : GoogleSql.Co
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → GoogleSql.Tree.Generates (W.meaning j k z)) →
     (∀ y ∈ ys, ∀ o ∈ y.owed, o.Met W S' (jobNames isScriptVar y.used) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world)) →
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, GoogleSql.Tree.Reference.Chained W staysAfter (ys.map (·.code)) { funs := F, tables := O } m → ∀ new, GoogleSql.Tree.Left m.tables outs new →
+    (∀ m, GoogleSql.Tree.Reference.Chained W lasts (ys.map (·.code)) { funs := F, tables := O } m → ∀ new, GoogleSql.Tree.Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs m.tables its') ∧
-      ¬ GoogleSql.Tree.Reference.ChainFails W staysAfter (ys.map (·.code)) { funs := F, tables := O }
+      ¬ GoogleSql.Tree.Reference.ChainFails W lasts (ys.map (·.code)) { funs := F, tables := O }
 
 /-- What was read for the jobs writes the tables of their statements only. -/
 theorem Jobs.uses {t : Desk} {before s : GoogleSql.Tree.Scope} {texts : List String} {cmds : List GoogleSql.Tree.Command} (hjobs : Jobs t 0 before texts cmds s) {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
@@ -151,7 +151,7 @@ theorem Jobs.uses {t : Desk} {before s : GoogleSql.Tree.Scope} {texts : List Str
 theorem KeepsJobsShown.shaped {D : Decls} {E : GoogleSql.Core.RunWorld} {normal : GoogleSql.Core.RunWorld → (String → Nat) → Prop} {L : String → Prop} {Out : GoogleSql.Tree.Fading → Prop} {all : List GoogleSql.Tree.Command} {names : List String} {t : Desk} {before : GoogleSql.Tree.Scope}
     {texts : List String} {cmds : List GoogleSql.Tree.Command} {start : GoogleSql.Tree.Names} {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × GoogleSql.Tree.Item)} {ns : List GoogleSql.Tree.Node} {s : GoogleSql.Tree.Scope} {ys : List ShapedJob}
     (h : KeepsJobsShown D E normal L Out all names t before texts cmds start outs T its ns) (hj : Jobs t 0 before texts cmds s) (hs : t.shapes before texts = .ok ys)
-    (own : ∀ M n r, isScriptVar n = true ∨ staysAfter n = false → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) : KeepsShaped D E normal L Out all names before cmds start outs T its ns (GoogleSql.Tree.ownedDefs t.env before.funs) ys := by
+    (own : ∀ M n r, isScriptVar n = true ∨ t.stays before n = false → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) : KeepsShaped D E normal L Out all names (t.stays before) before cmds start outs T its ns (GoogleSql.Tree.ownedDefs t.env before.funs) ys := by
   intro world hw normal W S' O hg hW ha hV hA hZ ho
   simp only [Desk.shapes, GoogleSql.Tree.Reference.bind_ok, orElse_ok] at hs
   obtain ⟨js, h1, ps, h2, qs, -, h3⟩ := hs
@@ -159,8 +159,8 @@ theorem KeepsJobsShown.shaped {D : Decls} {E : GoogleSql.Core.RunWorld} {normal 
   obtain ⟨js', ps', h4, h5, -⟩ := hw'.readJobs
   cases h1.symm.trans h4
   cases h5.progs h2
-  have own' : ∀ M n r, isScriptVar n = true ∨ staysAfter n = false → ¬ S' M n r := fun M n r hn hx => let ⟨r', h⟩ := ha.found.some hx; own M n r' hn h
-  refine h world hw normal js _ h1 h5 W (jobNames isScriptVar []) S' O hg hW ha hV (fun M n r hn => own M n r (.inl (by simpa [jobNames] using hn))) hA hZ staysAfter _ _ ?_
+  have own' : ∀ M n r, isScriptVar n = true ∨ t.stays before n = false → ¬ S' M n r := fun M n r hn hx => let ⟨r', h⟩ := ha.found.some hx; own M n r' hn h
+  refine h world hw normal js _ h1 h5 W (jobNames isScriptVar []) S' O hg hW ha hV (fun M n r hn => own M n r (.inl (by simpa [jobNames] using hn))) hA hZ (t.stays before) _ _ ?_
   refine (shapesOf_ok (Q := fun r => ∀ a ∈ r.every, a.Uses (fun _ => True) fun n => ∃ c ∈ cmds, n ∈ c.touched) own' (fun _ h => h) h3 nofun ⟨rfl, rfl, rfl, rfl, fun n x hx hl => ?_⟩ ho fun x hx p n r hr => hj.uses h1 x hx p n r hr).imp fun _ _ _ _ _ _ _ => trivial
   change GoogleSql.Tree.Reference.Since (O.lookup n) (some x) at hx
   cases hO : O.lookup n with
@@ -182,7 +182,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 書かれたスクリプトの形についての仮定は無い。残る仮定は次のとおりで、確かめたものとしては扱わない。
 
 * 検査が、別に示すこととして返したもの（`Owed.Met`）。確かめの文に結果があること、行も列も変えない文と、関数を作る文を、BigQuery が断らないことである
-* 名前の部分が 3 つでないテーブルが、実行の前に無いこと（`own`）
+* 宣言された入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、実行の前に無いこと。BigQuery のテーブルの名前についての前提で、報告には載っていない
 * そのほかの、`step_shown_run` の仮定
 
 渡された変換の外から取る仮定なので、成立した検証から、これらが成り立つことは出ない。
@@ -210,9 +210,9 @@ theorem step_shaped_run (h : step sha i = .done format toFile d) {cs : List Cont
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
-              (∀ (M : GoogleSql.Tree.Meaning) m r, isScriptVar m = true ∨ staysAfter m = false → ¬ GoogleSql.Tree.before (T M.moment).stored its start M m r) →
+              (∀ (M : GoogleSql.Tree.Meaning) m r, isScriptVar m = true ∨ t.stays before m = false → ¬ GoogleSql.Tree.before (T M.moment).stored its start M m r) →
               KeepsShaped (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables)
-                all names before cmds start outs T its (n.source.nodes n.name (p n.name)) (GoogleSql.Tree.ownedDefs t.env before.funs) ys)) := by
+                all names (t.stays before) before cmds start outs T its (n.source.nodes n.name (p n.name)) (GoogleSql.Tree.ownedDefs t.env before.funs) ys)) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_shown_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩

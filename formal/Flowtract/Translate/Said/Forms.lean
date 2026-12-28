@@ -14,7 +14,7 @@ What it asks besides what `step_said_run` asks:
 
 * every place that was read counts among those whose names are in `rd` and `wr`, also one behind a RAISE (`Flow.every`);
 * the names `P` of the tables that Flowtract itself makes in the script are none of a table that was there before. For the variables (`isScriptVar`) this holds of every delivered translation (`step_written_run`). For a script with ROLLBACK the names of the
-  copies belong to them (`heldName`), and that no table has such a name is a premise: the conversion does not check it;
+  copies belong to them (`heldName`), and that neither the table of the node nor a declared table has such a name is checked (`Desk.apart_held`);
 * where `SET @@time_zone` set a zone, GENERATE_ARRAY has its meaning (`Generates`); without one this is proved;
 * the premises in the constructors of `Told`.
 

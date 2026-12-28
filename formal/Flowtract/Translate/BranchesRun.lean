@@ -431,9 +431,9 @@ theorem apart_names {t : Desk} (ht : t.tables = tables) {existing : Option Googl
   rw [ht, List.all_eq_true] at h
   refine ⟨fun e => ?_, fun hm => ?_⟩
   · have := h raw.name List.mem_cons_self
-    rw [e, hn] at this; cases this
+    rw [e, heldName, hn] at this; cases this
   · have := h n (List.mem_cons_of_mem _ hm)
-    rw [hn] at this; cases this
+    rw [heldName, hn] at this; cases this
 
 theorem start_now {n : String} (hn : n ∉ tables.map (·.table)) : (startOf raw moved tables).names.now n = n ∧ (startOf raw moved tables).names.cur.lookup n = none := by
   have h : (startOf raw moved tables).names.cur.lookup n = none := by

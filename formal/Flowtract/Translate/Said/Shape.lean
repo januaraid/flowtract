@@ -30,7 +30,7 @@ def Desk.progOf (t : Desk) (j : Nat) (text : String) : Option (Prog Part) :=
       | .error _ => none
     | _ => none
 
-/-- 意味: 文 `its` を順に読んだときの、FOR の問い合わせと、作られた関数（`Fact`）。文ごとに 1 つで、どちらでもない文では「なし」。最後の文の後に見えるものも返す。 -/
+/-- 意味: 文 `its` を順に読んだときの、FOR の問い合わせと、作られた関数と、列を変える ALTER（`Fact`）。文ごとに 1 つで、どれでもない文では「なし」。最後の文の後に見えるものも返す。 -/
 def Desk.factsIn (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → Option (List (Option Fact) × Scope)
   | _, s, [] => some ([], s)
   | k, s, it :: its =>
@@ -39,9 +39,14 @@ def Desk.factsIn (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Sc
     | .ok r => match answerOf t.ds t.responses t.node r with
       | .ok (some (m, _)) => match t.reads s it m with
         | .ok (_, s') =>
-          let q := if it.kind.lists then (match (widened s it).raw t.env s (t.view it m) with | .ok (.query q, _) => some (.query q) | _ => none) else match (ownedDefs t.env s'.funs) with
-            | x :: ds => if ds.length = (ownedDefs t.env s.funs).length then some (.made x.1 x.2) else none
-            | [] => none
+          let q : Option Fact := match (widened s it).raw t.env s (t.view it m) with
+            | .ok (.query q, _) => if it.kind.lists then some (.query q) else none
+            | .ok (.alter _ (_, as, _), _) => if as.any (·.reshapes) then some .altered else none
+            | .ok (.function _, _) => match ownedDefs t.env s'.funs with
+              | x :: ds => if ds.length = (ownedDefs t.env s.funs).length then some (.made x.1 x.2) else none
+              | [] => none
+            | .ok _ => none
+            | .error _ => some .unread
           (t.factsIn j (k + 1) s' its).map fun y => (q :: y.1, y.2)
         | _ => none
       | _ => none
@@ -100,12 +105,15 @@ def Desk.progsOf (t : Desk) : Nat → List String → Option (List (Prog Part))
   | _, [] => some []
   | j, text :: texts => (t.progOf j text).bind fun p => (t.progsOf (j + 1) texts).map (p :: ·)
 
+/-- 意味: 名前 `n` のテーブルか関数が、ジョブの後にも残ること。名前の部分が 3 つあるもの（`staysAfter`）と、宣言された入力と、ノード自身のテーブルである。例: 入力 `p.d.INFORMATION_SCHEMA.TABLES` は、部分が 4 つだが、残る。 -/
+def Desk.stays (t : Desk) (before : Scope) (n : String) : Bool := staysAfter n || (before.target :: t.tables.map (·.table)).contains n
+
 /-- 意味: ノードのジョブ `texts` の全体の検査。書かれたスクリプトを組み立て直し、構文木と、読んだ文に比べる。返すのは、ジョブごとの、書かれたスクリプトと、別に示すこと。通らなければ、その理由。`before` は、最初のジョブの前に見えるもの。 -/
 def Desk.shapes (t : Desk) (before : Scope) (texts : List String) : Except String (List ShapedJob) := do
   let js ← orElse "the statements could not be read once more" (t.readJobs 0 before texts)
   let ps ← orElse "the script could not be read once more" (t.progsOf 0 texts)
   let qs ← orElse "the queries of the loops and the functions could not be read once more" (t.factsOf 0 before texts)
-  shapesOf isScriptVar staysAfter [] 0 { vars := [], funs := ownedDefs t.env before.funs } ps js qs
+  shapesOf isScriptVar (t.stays before) [] 0 { vars := [], funs := ownedDefs t.env before.funs } ps js qs
 
 /-- 意味: ノードのジョブ `texts` の全体が、検査（`Desk.shapes`）を通ること。 -/
 def Desk.shaped (t : Desk) (before : Scope) (texts : List String) : Bool := match t.shapes before texts with

@@ -86,8 +86,22 @@ def Desk.plain (t : Desk) : Nat → List String → Bool
         | .ok (ops, gs) => GoogleSql.Tree.straight ops (gs.map List.flatten) && t.plain (j + 1) texts
       | _ => false
 
-/-- 意味: 依存先のテーブルにも、スクリプトの対象にも、スクリプトの変数を指す名前（`isScriptVar`）のものが無いこと。 -/
-def Desk.apart (t : Desk) (before : Scope) : Bool := (before.target :: t.tables.map (·.table)).all (!isScriptVar ·)
+/-- 意味: Flowtract が名前を付けたテーブルの名前であること。スクリプトの変数のものか、`ROLLBACK` のために行を控えるもの（`Saved.nameAt`）である。後のものは、`flowtract_saved_` の後ろが数字だけの名前で、部分が 1 つである。例: データセットの名前が `flowtract_saved_` で始まるテーブル `p.flowtract_saved_x.t` は、入らない。 -/
+def heldName (n : String) : Bool :=
+  isScriptVar n || "flowtract_saved_".toList.isPrefixOf n.toList && (n.toList.drop "flowtract_saved_".toList.length).all Char.isDigit
+
+theorem heldName_saved (k : Nat) : heldName (GoogleSql.Tree.Saved.nameAt k) = true := by
+  unfold heldName GoogleSql.Tree.Saved.nameAt
+  have : (toString k).toList.all Char.isDigit = true := List.all_eq_true.2 fun c hc =>
+    Nat.isDigit_of_mem_toDigits (b := 10) (n := k) (by decide) (by decide) (by rwa [Nat.toString_eq_repr, Nat.toList_repr] at hc)
+  rw [String.toList_append, List.drop_left, this, Bool.and_true, List.isPrefixOf_iff_prefix.2 (List.prefix_append ..), Bool.or_true]
+
+/-- 意味: 依存先のテーブルにも、スクリプトの対象にも、Flowtract が付ける名前（`heldName`）のものが無いこと。 -/
+def Desk.apart (t : Desk) (before : Scope) : Bool := (before.target :: t.tables.map (·.table)).all (!heldName ·)
+
+theorem Desk.apart_held {t : Desk} {before : Scope} (h : t.apart before = true) : heldName before.target = false ∧ ∀ x ∈ t.tables, heldName x.table = false := by
+  have h := List.all_eq_true.1 h
+  exact ⟨by simpa using h _ List.mem_cons_self, fun x hx => by simpa using h _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hx))⟩
 
 /-- 意味: 変数と同じ名前のテーブルが無く（`Desk.apart`）、ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。さらに、書かれたスクリプトの形の検査（`Desk.shaped`）を通ること。 -/
 def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.apart before && (t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)) && t.shaped before texts

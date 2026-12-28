@@ -23,8 +23,12 @@ deriving instance DecidableEq for Cell, ProcParam, ProcCall, Execute, Shape, Par
 /-- 意味: 場所のために読んだ文だけからは分からないこと。
 
 * `query` — FOR の問い合わせ
-* `made` — CREATE FUNCTION が作る関数の、名前と定義 -/
+* `made` — CREATE FUNCTION が作る関数の、名前と定義
+* `altered` — テーブルの列を変える ALTER TABLE であること。読んだ文は、Flowtract が書き直したもので、書かれた文ではない
+* `unread` — 書かれた文が何の文かを、もう一度読んで確かめられなかったこと -/
 inductive Fact where
+  | altered
+  | unread
   | query (q : Stmt)
   | made (n : String) (d : FunDef)
 
@@ -60,10 +64,15 @@ def closePieces : List String → List Piece → List Piece → Option (List Pie
   | [], body, ps => some (.code (.block (joinPieces body)) :: ps)
   | _, _, [] => none
   | ns, body, p :: ps => match p with
-    | .subject n e => if ns = [n] then some (.code (.hold n e (joinPieces body)) :: ps) else none
+    | .subject .. => none
     | .declared ms _ => closePieces (ns.filter (!ms.contains ·)) (body ++ [p]) ps
     | .code _ => closePieces ns (body ++ [p]) ps
     | .begins => none
+
+/-- 意味: 分岐を加えたもの。`CASE x` の `x` のすぐ後の分岐は、その `CASE` のものである。 -/
+def branchPiece (c : Code) : List Piece → List Piece
+  | .subject n e :: ps => .code (.hold n e c) :: ps
+  | ps => .code c :: ps
 
 /-- 意味: トランザクションの始まりからここまでを、1 つの部分にしたもの。 -/
 def commitPieces : List Piece → List Piece → Option (List Piece)
@@ -121,7 +130,7 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
     | .ifs x _ _ u v r => do
       let c ← if shutB u then .ok (.raise none) else (pieces table qs limits yes [] u).map fun y => joinPieces y.1
       let d ← if shutB v then .ok (.raise none) else (pieces table qs limits no [] v).map fun y => joinPieces y.1
-      pieces table qs limits p (.code (.ifs x.cond c d) :: ps) r
+      pieces table qs limits p (branchPiece (.ifs x.cond c d) ps) r
     | _ => .error "no branch was read where one is written"
   | .guarded b _ _ p, ps, r => match r with
     | .guarded u _ _ r => do
@@ -188,7 +197,9 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
       let xs := (own a r).1
       let r := (own a r).2
       let cs : List Command := xs.filterMap fun x => match x.stmt with | .other c => some c | _ => none
-      if cs.isEmpty then on (.code (.passed "statement" (toString a.span.1))) r else on (.code (.tables (← writtenOf cs))) r
+      if qs a matches some .altered then .error "ALTER TABLE that changes columns"
+      else if qs a matches some .unread then .error "a statement whose kind could not be read once more"
+      else if cs.isEmpty then on (.code (.passed "statement" (toString a.span.1))) r else on (.code (.tables (← writtenOf cs))) r
     | .unturned name _ => do
       let q ← queryAt qs a
       on (.code (.each (table name) (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
@@ -199,7 +210,7 @@ def pieces (table : String → String) (qs : Part → Option Fact) (limits : Lis
     | .transaction false (some _) => .error "ROLLBACK"
     | .routine _ => match qs a with
       | some (.made n d) => on (.code (.function n (if staysAfter n then .replace else .new) (!staysAfter n) d)) r
-      | _ => .error "CREATE FUNCTION: the definition is not known"
+      | _ => .error "CREATE FUNCTION whose body has a query, or takes an argument of ANY TYPE, or could not be read once more"
     | .execute _ => .error "EXECUTE IMMEDIATE"
     | .call _ | .back _ => .error "CALL"
     | .outside .. => .error "CALL by a contract"

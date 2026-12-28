@@ -5,7 +5,7 @@ import Flowtract.Translate.ReferenceSaid
 
 A list for people, computed from the constructors the reader has for the parts of a script (`GoogleSql.Tree.Control.Prog`, `GoogleSql.Tree.Script.Shape`): a constructor that is added has to be given a form here, or this
 module does not compile. `partRole_form` ties "proved for a delivered translation" to what `step_said_run` accepts. The table in docs/script-forms.md is written from `formsTable` and compared by `formal/scripts/verify.sh`.
-Whether a form that is called `matched` has its rule in `Reference.Matched` is written by hand.
+Whether a form that is called `matched` has its rule in `Reference.Matched`, and whether `Desk.shapes` accepts one that is called `checked`, is written by hand.
 -/
 
 namespace Flowtract.Translate
@@ -15,11 +15,13 @@ open Flowtract.GoogleSql.Tree (Part Shape)
 /-- 意味: 書かれたスクリプトとの対応の証明の状態。
 
 * `delivered` — 渡された変換について証明した（`step_said_run`）
-* `matched` — 対応の条件（`Matched`）を仮定した上で証明した。渡された変換がその条件を満たすことは、まだ証明していない
-* `unproved` — 証明していない
+* `checked` — 変換のたびに、書かれたスクリプトと比べて確かめる（`Desk.shapes`、`step_shaped_run`）。確かめられないものは断る
+* `matched` — 対応の条件（`Matched`）を仮定した証明はあるが、変換のときに確かめる計算が無いので、いまは断る
+* `unproved` — 証明していないので、いまは断る
 * `refused` — 読み取りが断る -/
 inductive FormState where
   | delivered
+  | checked
   | matched
   | unproved
   | refused
@@ -27,8 +29,9 @@ inductive FormState where
 
 def FormState.words : FormState → String
   | .delivered => "渡された変換について済"
-  | .matched => "条件を仮定して済"
-  | .unproved => "未証明"
+  | .checked => "変換のときに確かめて済"
+  | .matched => "いまは断る（条件を仮定した証明はある）"
+  | .unproved => "いまは断る（未証明）"
   | .refused => "断る"
 
 /-- 意味: スクリプトの部分の形。`Shape` の構成子と、制御の構成子（`Control.Prog`）から来る。 -/
@@ -83,14 +86,15 @@ def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
 
 def ScriptForm.state : ScriptForm → FormState
   | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
-  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
+  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .commit | .leave | .region => .checked
+  | .execute | .call | .back | .procedure | .rollback | .zone => .matched
   | .outside | .tableFunction => .unproved
   | .other => .refused
 
 /-- 意味: 形の説明と、状態に付く条件か、足りないもの。 -/
 def ScriptForm.words : ScriptForm → String × String
-  | .change => ("SELECT、INSERT、UPDATE、DELETE、MERGE、TRUNCATE", "1 つの文として読んだもの。キーや既定の値の検査が付いて、いくつもの文になるものは、条件を仮定して済")
-  | .ddl => ("CREATE、DROP、ALTER など", "1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER も、列の型のどれにも値の意味があるなら、条件を仮定して済")
+  | .change => ("SELECT、INSERT、UPDATE、DELETE、MERGE、TRUNCATE", "1 つの文として読んだもの。キーや既定の値の検査が付いて、いくつもの文になるものは、変換のときに確かめて済")
+  | .ddl => ("CREATE、DROP、ALTER など", "1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、変換のときに確かめて済。本体に問い合わせがあるか、ANY TYPE の引数を取る関数の CREATE FUNCTION は、いまは断る（未証明）。列を変える ALTER は、いまは断る（条件を仮定した証明はある）")
   | .plain => ("ASSERT など", "")
   | .condition => ("IF、ELSEIF、CASE WHEN の条件", "")
   | .raise => ("RAISE", "伝える文言は、区別しない")
@@ -98,7 +102,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .handler => ("BEGIN … EXCEPTION WHEN ERROR", "ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る")
   | .listLoop => ("FOR … IN", "行に FLOAT64 があるものは、断る")
   | .loop => ("WHILE、LOOP、REPEAT", "")
-  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
+  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、変換のときに確かめて済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
   | .set => ("SET x = e", "DECLARE と同じ")
   | .fields => ("SET (x, y) = e", "")
   | .subject => ("CASE x の x", "")
@@ -112,7 +116,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .back => ("その終わり", "")
   | .outside => ("外の手続きの CALL（契約による）", "契約の効果を、書かれた処理と比べる定理が無い")
   | .procedure => ("CREATE OR REPLACE PROCEDURE", "")
-  | .tableFunction => ("CREATE TABLE FUNCTION", "行も列も変えない文として読み飛ばし、成功を外部の確認とする。書かれたスクリプトの対応する形と比べる定理が無い")
+  | .tableFunction => ("CREATE TABLE FUNCTION", "書かれたスクリプトの対応する形が無い")
   | .commit => ("BEGIN TRANSACTION と COMMIT", "中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る）")
   | .rollback => ("BEGIN TRANSACTION と ROLLBACK", "同上")
   | .zone => ("SET @@time_zone = e", "定数だけ。計算した時間帯は、証明ができるまで断る")
