@@ -210,6 +210,10 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
             obtain ⟨b, h1, rfl⟩ := map_ok.1 h
             exact alterOf_functions b h1
     case h_14 => exact setOptions_functions
+    case h_15 =>
+      split
+      · exact draws_notCovered
+      · exact passOver_functions
     all_goals
       draws
       all_goals first

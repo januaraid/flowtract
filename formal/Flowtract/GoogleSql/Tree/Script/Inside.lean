@@ -719,6 +719,9 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
         · cases hy
         · cases List.mem_singleton.1 hy; trivial
   · exact silent (setOptions_nil h)
+  · split at h
+    · cases h
+    · exact silent ((passOver_noted (s' := r.2) (cs := r.1) h).1)
 
 /-- **A table with a limit is never filled by CREATE TABLE AS itself**, which would write the values as the query gives them. It is made empty, and an INSERT, of which
 `commands_applied` speaks, adds the rows.

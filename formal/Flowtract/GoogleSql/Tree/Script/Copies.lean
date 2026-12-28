@@ -143,6 +143,10 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
           obtain ⟨b, h1, rfl⟩ := map_ok.1 h
           exact alterOf_copied b h1
   case h_14 => exact setOptions_copied
+  case h_15 =>
+    split
+    · exact retains_notCovered
+    · exact passOver_copied
   all_goals
     retains
     all_goals first

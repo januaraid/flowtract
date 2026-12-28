@@ -143,6 +143,10 @@ theorem commands_within {s : Scope} {place : Option String} {joined : List (Col 
           obtain ⟨b, h1, rfl⟩ := map_ok.1 h
           exact alterOf_within b h1
   case h_14 => exact setOptions_within
+  case h_15 =>
+    split
+    · exact stays_notCovered
+    · exact passOver_within
   all_goals
     stays
     all_goals first

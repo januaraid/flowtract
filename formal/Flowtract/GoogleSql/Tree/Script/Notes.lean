@@ -181,6 +181,10 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
           obtain ⟨b, h1, rfl⟩ := map_ok.1 h
           exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
   case h_14 => exact setOptions_noted
+  case h_15 =>
+    split
+    · exact retains_notCovered
+    · exact passOver_retains
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     dsimp only
@@ -291,6 +295,10 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
           cases h2
           exact List.mem_append_right _ ht
   case h_14 => rw [setOptions_notes h]; exact List.mem_append_right _ ht
+  case h_15 =>
+    split at h
+    · cases h
+    · exact (passOver_noted h).2 ▸ List.mem_append_right _ ht
   all_goals cases ht
 
 theorem optionNotes_some {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : optionNotes gone place kind name actions ≠ [] := by
@@ -351,6 +359,10 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
         · exact List.mem_append_left _ (alterOf_silent h1)
         · exact hp t ht
   case h_14 => exact .inr ⟨optionNotes_some, hp⟩
+  case h_15 =>
+    split at h
+    · cases h
+    · exact .inr ⟨List.cons_ne_nil _ _, hp⟩
   all_goals
     refine (no ?_ h).elim
     try dsimp only
@@ -593,6 +605,10 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
           obtain ⟨b, h1, rfl⟩ := map_ok.1 h
           exact alterOf_kinds b h1
   case h_14 => exact setOptions_kept
+  case h_15 =>
+    split
+    · exact retains_notCovered
+    · exact fun r h => passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
     dsimp only
@@ -604,6 +620,7 @@ def RawStmt.object? : RawStmt → Option (String × String)
   | .access false (_, object, path, _) => some (pathName path, (" ".intercalate object).map Char.toUpper)
   | .alter view (path, _, _) => some (pathName path, if view then "VIEW" else "TABLE")
   | .options path _ _ => some (pathName path, "TABLE")
+  | .index x => some (pathName x.table, "TABLE")
   | _ => none
 
 theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
@@ -648,6 +665,11 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
   case h_14 =>
     cases hx
     exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
+  case h_15 =>
+    cases hx
+    split at h
+    · cases h
+    · exact passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   all_goals cases hx
 
 theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
@@ -939,6 +961,8 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
         exact passed ..
       · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_right.1 (List.mem_ite_nil_left.1 ht).2).2
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
+    · cases List.mem_singleton.1 ht
+      exact passed ..
     · cases ht
 
 /-- 題名: キーを加える文が受け付けられるのは、キーの列が、どれもテーブルに 1 度だけある、キーにできる型の列のときだけで、IF NOT EXISTS と書かれていなければ、さらに、そのキーがまだ無いと同じスクリプトの前の文から分かるときだけである

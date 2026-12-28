@@ -89,6 +89,7 @@ def RawStmt.passing? : RawStmt → Option (String × String × Bool)
   | .access false (_, object, path, _) => some (pathName path, (" ".intercalate object).map Char.toUpper, false)
   | .alter view (path, actions, quiet) => if actions.all (·.only?.isSome) then some (pathName path, if view then "VIEW" else "TABLE", quiet.getD false) else none
   | .options path _ quiet => some (pathName path, "TABLE", quiet.getD false)
+  | .index x => some (pathName x.table, "TABLE", false)
   | _ => none
 
 theorem passOver_named {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
@@ -194,6 +195,11 @@ theorem commands_named {s s' : Scope} {place : Option String} {joined : List (Co
       exact setOptions_named h
     · cases hx
   case h_14 => cases hx; exact setOptions_named h
+  case h_15 =>
+    cases hx
+    split at h
+    · cases h
+    · exact passOver_named h
   all_goals cases hx
 
 /-- 意味: 読み終えた文が、GRANT か、設定だけを変える ALTER なら、与える権限と対象が、次のとおりであること。

@@ -77,6 +77,14 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 /-- 意味: 設定だけの文が変えるもの。 -/
 def optionEffect : String := "changes what is written about it or recorded beside it"
 
+/-- **What an index changes.** The documentation of `SEARCH` says of a search index that it makes the function faster, and of `VECTOR_SEARCH` that with a vector index the search is
+approximate. The rows and the columns of the table stay. When the index is filled and used is not known; so nothing said of an approximate search may depend on it.
+
+意味: 索引の文が変えるもの。`exact` は、索引を使っても検索の結果が変わらない種類（検索索引）であること。 -/
+def indexEffect (exact : Bool) : String :=
+  if exact then "changes how fast SEARCH finds rows" else
+    "asks for vectors of one length without a NULL element in the column, and changes which rows an approximate search such as VECTOR_SEARCH can find"
+
 /-- 意味: 分割の期限を NULL にする文が変えるもの。 -/
 def clearEffect : String := "takes the expiration of its partitions away"
 

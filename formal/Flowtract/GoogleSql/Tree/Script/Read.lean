@@ -645,7 +645,7 @@ def scriptKinds : List String :=
   ["RESOLVED_QUERY_STMT", "RESOLVED_INSERT_STMT", "RESOLVED_UPDATE_STMT", "RESOLVED_DELETE_STMT", "RESOLVED_MERGE_STMT", "RESOLVED_TRUNCATE_STMT",
     "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT",
     "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT",
-    "RESOLVED_CREATE_FUNCTION_STMT"]
+    "RESOLVED_CREATE_FUNCTION_STMT", "RESOLVED_CREATE_INDEX_STMT", "RESOLVED_ALTER_INDEX_STMT", "RESOLVED_DROP_INDEX_STMT"]
 
 /-- 意味: スクリプトの文を解析するときの設定。許す文の種類だけが違う。 -/
 def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds }
@@ -1281,6 +1281,53 @@ def functionRule : Rule Msg RawFunction :=
       fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
       fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
 
+/-- **A statement about an index.** The answers stay as they are; only what the statement names is read out of them (`RawIndex.name`, `RawIndex.table`,
+`RawIndex.sort`), because nothing else of it can touch a row: an index is no table, and no statement reads one.
+
+意味: 索引を作る、変える、消す文を、解析器の答えのまま写したもの。 -/
+inductive RawIndex where
+  | create (k : Kept)
+  | alter (k : Kept)
+  | drop (k : Kept)
+
+def RawIndex.msg : RawIndex → Msg
+  | .create k | .alter k | .drop k => k.msg
+
+/-- 意味: メッセージの項目 `f` にある文字列。 -/
+def textsIn (m : Msg) (f : String) : List String := ((m.get? f).getD []).filterMap fun | .str t => some t | _ => none
+
+/-- 意味: 索引の種類。`SEARCH`、`VECTOR`、`AI` のどれか。どれでもなければ「なし」。BigQuery に、ほかの種類の索引は無い。 -/
+def RawIndex.sort : RawIndex → Option String
+  | .create k =>
+    let on (f : String) : Bool := k.msg.get? f == some [.bool true]
+    if on "is_search" then some "SEARCH" else if on "is_vector" then some "VECTOR" else if on "is_ai" then some "AI" else none
+  | .alter k | .drop k => match k.msg.get? "index_type" with
+    | some [.enum "INDEX_SEARCH"] => some "SEARCH"
+    | some [.enum "INDEX_VECTOR"] => some "VECTOR"
+    | some [.enum "INDEX_AI"] => some "AI"
+    | _ => none
+
+/-- 意味: 索引のあるテーブルの名前の部分。 -/
+def RawIndex.table (x : RawIndex) : List String := textsIn x.msg "table_name_path"
+
+/-- 意味: 索引の名前の部分。 -/
+def RawIndex.name : RawIndex → List String
+  | .create k | .alter k => ((oneMsg k.msg "parent").map (textsIn · "name_path")).getD []
+  | .drop k => textsIn k.msg "name"
+
+def RawIndex.verb : RawIndex → String
+  | .create _ => "CREATE"
+  | .alter _ => "ALTER"
+  | .drop _ => "DROP"
+
+def createIndexRule : Rule Msg Kept :=
+  keep "ResolvedCreateIndexStmtProto" ["parent", "table_name_path", "table_scan", "is_unique", "is_search", "is_vector", "is_ai", "index_all_columns", "index_auto_columns",
+    "index_item_list", "storing_expression_list", "partition_by_list", "option_list", "computed_columns_list", "unnest_expressions_list"]
+
+def alterIndexRule : Rule Msg Kept := keep "ResolvedAlterIndexStmtProto" ["parent", "table_name_path", "index_type", "table_scan"]
+
+def dropIndexRule : Rule Msg Kept := keep "ResolvedDropIndexStmtProto" ["parent", "is_if_exists", "name", "table_name_path", "index_type"]
+
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
   | query (s : Stmt)
@@ -1296,6 +1343,7 @@ inductive RawStmt where
   | access (revoke : Bool) (g : RawGrant)
   | alter (view : Bool) (a : RawAlter)
   | options (path : List String) (options : List RawOption) (quiet : Option Bool)
+  | index (x : RawIndex)
 
 def rawTag : RawStmt → String
   | .query _ => "resolved_query_stmt_node"
@@ -1310,6 +1358,9 @@ def rawTag : RawStmt → String
   | .access .. => "resolved_grant_or_revoke_stmt_node"
   | .alter .. => "resolved_alter_object_stmt_node"
   | .options .. => "resolved_alter_table_set_options_stmt_node"
+  | .index (.create _) => "resolved_create_statement_node"
+  | .index (.alter _) => "resolved_alter_object_stmt_node"
+  | .index (.drop _) => "resolved_drop_index_stmt_node"
 
 /-- A GRANT, or a REVOKE (`true`). -/
 def accessRule : Rule Msg (Bool × RawGrant) :=
@@ -1318,18 +1369,20 @@ def accessRule : Rule Msg (Bool × RawGrant) :=
      arm "resolved_revoke_stmt_node" (message "ResolvedRevokeStmtProto" (fMsg _ "parent" grantRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
     (fun v => if v.1 then "resolved_revoke_stmt_node" else "resolved_grant_stmt_node") (fun _ => [])
 
-/-- An ALTER of a table, or of a view (`true`). -/
-def alterObject (e : Rule Msg Expr) : Rule Msg (Bool × RawAlter) :=
+/-- An ALTER of a table, of a view (`true`), or of an index. -/
+def alterObject (e : Rule Msg Expr) : Rule Msg ((Bool × RawAlter) ⊕ Kept) :=
   choice "AnyResolvedAlterObjectStmtProto"
-    [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => (false, v)) (fun | (false, v) => some v | _ => none) (fun _ => rfl),
-     arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
-    (fun v => if v.1 then "resolved_alter_view_stmt_node" else "resolved_alter_table_stmt_node") (fun _ => [])
+    [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inl (false, v)) (fun | .inl (false, v) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" (alterRule e))) (fun v => .inl (true, v)) (fun | .inl (true, v) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_index_stmt_node" alterIndexRule .inr (fun | .inr k => some k | _ => none) (fun _ => rfl)]
+    (fun | .inl (true, _) => "resolved_alter_view_stmt_node" | .inl (false, _) => "resolved_alter_table_stmt_node" | .inr _ => "resolved_alter_index_stmt_node") (fun _ => [])
 
-def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction) :=
+def createStatement (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg (RawTable ⊕ RawFunction ⊕ Kept) :=
   choice "AnyResolvedCreateStatementProto"
     [arm "resolved_create_table_stmt_base_node" (createTable e s) .inl (fun | .inl c => some c | _ => none) (fun _ => rfl),
-     arm "resolved_create_function_stmt_node" functionRule .inr (fun | .inr f => some f | _ => none) (fun _ => rfl)]
-    (fun | .inl _ => "resolved_create_table_stmt_base_node" | .inr _ => "resolved_create_function_stmt_node") (fun _ => [])
+     arm "resolved_create_function_stmt_node" functionRule (fun f => .inr (.inl f)) (fun | .inr (.inl f) => some f | _ => none) (fun _ => rfl),
+     arm "resolved_create_index_stmt_node" createIndexRule (fun k => .inr (.inr k)) (fun | .inr (.inr k) => some k | _ => none) (fun _ => rfl)]
+    (fun | .inl _ => "resolved_create_table_stmt_base_node" | .inr (.inl _) => "resolved_create_function_stmt_node" | .inr (.inr _) => "resolved_create_index_stmt_node") (fun _ => [])
 where
   createTable (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     choice "AnyResolvedCreateTableStmtBaseProto"
@@ -1382,8 +1435,9 @@ where
         (message "ResolvedTruncateStmtProto" (fMsg _ "table_scan" tableRule))
         (fun t => .truncate t) (fun | .truncate t => some t | _ => none) (fun _ => rfl),
       arm "resolved_create_statement_node" (createStatement e s)
-        (fun | .inl c => .create c | .inr f => .function f) (fun | .create c => some (.inl c) | .function f => some (.inr f) | _ => none)
-        (fun c => by cases c <;> rfl),
+        (fun | .inl c => .create c | .inr (.inl f) => .function f | .inr (.inr k) => .index (.create k))
+        (fun | .create c => some (.inl c) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr k)) | _ => none)
+        (fun c => by rcases c with c | c | c <;> rfl),
       arm "resolved_drop_stmt_node"
         (message "ResolvedDropStmtProto"
           (fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
@@ -1398,7 +1452,9 @@ where
         (fun (r, g) => .access r g) (fun | .access r g => some (r, g) | _ => none) (fun _ => rfl),
       arm "resolved_alter_object_stmt_node"
         (alterObject e)
-        (fun (v, a) => .alter v a) (fun | .alter v a => some (v, a) | _ => none) (fun _ => rfl),
+        (fun | .inl (v, a) => .alter v a | .inr k => .index (.alter k)) (fun | .alter v a => some (.inl (v, a)) | .index (.alter k) => some (.inr k) | _ => none)
+        (fun c => by rcases c with c | c <;> rfl),
+      arm "resolved_drop_index_stmt_node" dropIndexRule (fun k => .index (.drop k)) (fun | .index (.drop k) => some k | _ => none) (fun _ => rfl),
       arm "resolved_alter_table_set_options_stmt_node"
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
           (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterTableSetOptionsStmtProto" "is_if_exists"))))
@@ -2951,6 +3007,12 @@ def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : S
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
 
+/-- 意味: 索引の文を短く書いたもの。例: `CREATE VECTOR INDEX i`。 -/
+def RawIndex.said (x : RawIndex) : String := x.verb ++ " " ++ x.sort.getD "" ++ " INDEX " ++ pathName x.name
+
+/-- 意味: 索引の文についての前提の文。 -/
+def RawIndex.note (x : RawIndex) : String := passedNote x.said (pathName x.table) (indexEffect (x.sort == some "SEARCH"))
+
 /-- **What a statement asks to confirm because it, or a part of it, is passed over.**
 
 意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。`s` は、文の前に見えるもの、`place` は、文の場所で、言うことの何かを縮めたか省いたときだけ書く（`shortly`）。読み飛ばすものが無い文では、空。 -/
@@ -2960,6 +3022,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
     if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (quiet.getD false && !view && s.lacks (pathName path)) place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
   | .create c => describedNotes place c
+  | .index x => [x.note]
   | _ => []
 
 /-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。`s` は、文の前に見えるもの。 -/
@@ -3195,6 +3258,9 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     else (s.alterOf place (pathName path) (quiet.getD false) actions).map fun r =>
       (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes s place })
   | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)
+  | .index x => match x.sort with
+    | none => notCovered (x.verb ++ " INDEX") "an index that is neither a SEARCH INDEX, a VECTOR INDEX nor an AI INDEX" "one of these"
+    | some _ => s.passOver x.said (pathName x.table) ((RawStmt.index x).passedNotes s place) "TABLE" false
 
 /-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
 theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
