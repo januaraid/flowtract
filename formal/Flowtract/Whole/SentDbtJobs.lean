@@ -93,13 +93,13 @@ theorem update_ends {d : DbtUpdate} {s : Settings} (h : Agrees d s) {w : World} 
     | merge k => rw [hd] at this; rw [this.1]; rfl
     | overwriteDynamic p =>
       rw [hd] at this
-      obtain ⟨a, b, r, e, f, _⟩ := this
-      simp only [a, e, f, b]; rfl
+      obtain ⟨a, b, r, e, _⟩ := this
+      rcases a with a | a <;> simp only [a, e, b] <;> cases r.copies <;> rfl
     | overwriteStatic p ps =>
       rw [hd] at this
       obtain ⟨a, b, c, r, e, f, _⟩ := this
       have hb : s.partitions.isEmpty = false := by rw [c]; simpa using b
-      simp only [a, e, f, hb]; rfl
+      rcases a with a | a <;> simp only [a, e, f, hb] <;> rfl
   unfold update
   cases s.onChange != .ignore <;> simp [Plan.stops_append, hs, hu, only]
 
@@ -109,10 +109,10 @@ theorem update_ends_too {s : Settings} {w : World} {o q : String} (h : (update s
     intro m c; unfold updating Settings.withoutReferences only stopping
     cases s.strategy
     · rfl
-    · cases s.partition with
+    all_goals
+      cases s.partition with
       | none => rfl
       | some p => cases hp : p.copies <;> cases s.partitions <;> simp [hp]
-    · rfl
   unfold update at h ⊢
   have hr : reconciled s.withoutReferences w = reconciled s w := rfl
   have hc : s.withoutReferences.onChange = s.onChange := rfl
@@ -156,8 +156,14 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
     have hks : s.kind = .incremental := by have := P.kind; rw [kind_read hkind] at this; exact (Except.ok.inj this).symm
     unfold Adapter.Dbt.microbatch
     rcases strategy_read (hks ▸ P.strategy) hm with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
+  have hbare : bare d = d := by
+    unfold Adapter.Dbt.settingProblems at ha
+    simp only [List.append_eq_nil_iff] at ha
+    have := (statement_read h hd hkind (by simp_all) (by simp_all) hi hh).2
+    rw [Adapter.Dbt.batchDeclarations, hmb] at this
+    cases d; simp_all [bare]
   constructor
-  · rw [← entry_written h hd hkind ha hm hp hi hh h1 h2 hn hl hs q, ← hpre, ← hpost]
+  · rw [← entry_written h hd hkind ha hp hi hh h1 h2 hn hl hs q, hbare, ← hpre, ← hpost]
     refine jobs_around ?_ ?_ (update_jobs_ne d t q)
     · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
       rw [hk]
@@ -172,7 +178,7 @@ theorem node_update {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json
       simp [this]
   · unfold Adapter.Dbt.settingProblems at ha
     simp only [List.append_eq_nil_iff] at ha
-    have A := statement_read h hd hkind (by simp_all) hm hp (by simp_all) hi hh
+    have A := (statement_read h hd hkind (by simp_all) (by simp_all) hi hh).1
     have hcop : (s.partition.any (·.copies) && s.strategy == .merge) = false := by
       have h1 := (partition_read P.partition (Stores.not_view (.inl hkind))).2
       have h2 := copied_kept hd

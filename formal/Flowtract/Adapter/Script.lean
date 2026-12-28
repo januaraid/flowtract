@@ -1332,12 +1332,12 @@ def filtersInCode (before : String) : List (String × String) → Bool
 /-- The code of a `microbatch` model with the filter of a batch, from the text of the model.
 
 意味: `microbatch` のモデルの、バッチごとの展開。`raw` は書かれた本文、`compiled` はコンパイル結果のコード（条件が無い）。書かれた本文を規則で展開し、条件を
-除いたものが、両端の空白を除いてコンパイル結果のコードと同じときだけ、条件を付けたものを渡す。Jinja の文、マクロの呼び出し、`var` などがあれば「なし」。
+除いたものが、両端の空白を除いてコンパイル結果のコードと同じで、条件を付けたものの引用符と `/*` が閉じているときだけ、条件を付けたものを渡す。Jinja の文、マクロの呼び出し、`var` などがあれば「なし」。
 
 例: `` select * from {{ source('raw', 'ev') }} `` では、`from` の後が、期間で絞った問い合わせになる。 -/
 def batchCode (n : HookNames) (raw compiled : String) : Option String :=
   ((hookPieces (lineFeeds raw.toList).length (lineFeeds raw.toList)).bind (batchedPieces n)).bind fun ps =>
-    if trimSpace (String.join (ps.map (·.1))).toList = trimSpace compiled.toList ∧ filtersInCode "" ps = true then
+    if trimSpace (String.join (ps.map (·.1))).toList = trimSpace compiled.toList ∧ filtersInCode "" ps = true ∧ wholeText (String.join (ps.map (·.2))) = true then
       some (String.join (ps.map (·.2)))
     else none
 

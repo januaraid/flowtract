@@ -232,7 +232,7 @@ theorem node_viewed (h : AcceptedView ctx inc fr e render s) {q : String} (hq : 
       rw [hf, h.view]
       simp only [show Adapter.supportedNodeKind .view = true from rfl, ite_true]
       unfold Adapter.Dbt.runsOf
-      rw [h.view, h2, hq]
+      rw [h.view, h2, hq, Option.map_some, Adapter.Dbt.batchedQuery_other _ _ _ hb]
       cases path <;> rfl
     · have hn : (Adapter.Dbt.modelNode ctx inc fr e).incremental = none := by
         show (if Adapter.Dbt.nodeKind inc fr e = Dependency.NodeKind.incremental then _ else none) = none

@@ -532,7 +532,8 @@ External obligations (not established by Lean):
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
     a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core. Verified is
     one batch, for every time span between two neighbouring boundaries of the declared size in UTC (`Translate.step_spans`); that dbt computes the spans in this way was read
-    in the source of dbt-core and dbt-bigquery and is trusted; that dbt adds this filter and nothing else, that every batch succeeds, and
+    in the source of dbt-core and dbt-bigquery and is trusted; that the variables Flowtract puts in the place of the two times dbt writes in quotation marks
+    (`Whole.Dbt.batch_code`) mean the same times in the comparison is trusted; that dbt adds this filter and nothing else, that every batch succeeds, and
     that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and

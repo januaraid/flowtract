@@ -343,8 +343,8 @@ theorem flag_contract (e : Json) : (((setting e "contract").bind (·.get? "enfor
   | none => rfl
   | some v => cases v <;> rfl
 
-theorem strategy_read {e : Json} {x : Strategy} (h : strategyOf e .incremental = .ok x) (hm : x ≠ .microbatch) :
-    (x = .merge ∧ (Adapter.Dbt.strategyOf e = none ∨ Adapter.Dbt.strategyOf e = some "merge")) ∨ (x = .insertOverwrite ∧ Adapter.Dbt.strategyOf e = some "insert_overwrite") := by
+theorem strategy_any {e : Json} {x : Strategy} (h : strategyOf e .incremental = .ok x) :
+    (x = .merge ∧ (Adapter.Dbt.strategyOf e = none ∨ Adapter.Dbt.strategyOf e = some "merge")) ∨ (x = .insertOverwrite ∧ Adapter.Dbt.strategyOf e = some "insert_overwrite") ∨ (x = .microbatch ∧ Adapter.Dbt.strategyOf e = some "microbatch") := by
   unfold strategyOf at h
   rw [setting_config] at h
   unfold Adapter.Dbt.strategyOf Json.getStr?
@@ -360,10 +360,17 @@ theorem strategy_read {e : Json} {x : Strategy} (h : strategyOf e .incremental =
       · rename_i g; cases g
       · rename_i g; cases g; cases h; exact .inl ⟨rfl, .inl rfl⟩
       · rename_i g; cases g; cases h; exact .inl ⟨rfl, .inr rfl⟩
-      · rename_i g; cases g; cases h; exact .inr ⟨rfl, rfl⟩
-      · cases h; exact absurd rfl hm
+      · rename_i g; cases g; cases h; exact .inr (.inl ⟨rfl, rfl⟩)
+      · rename_i g; cases g; cases h; exact .inr (.inr ⟨rfl, rfl⟩)
       · cases h
     | _ => all_goals cases h
+
+theorem strategy_read {e : Json} {x : Strategy} (h : strategyOf e .incremental = .ok x) (hm : x ≠ .microbatch) :
+    (x = .merge ∧ (Adapter.Dbt.strategyOf e = none ∨ Adapter.Dbt.strategyOf e = some "merge")) ∨ (x = .insertOverwrite ∧ Adapter.Dbt.strategyOf e = some "insert_overwrite") := by
+  rcases strategy_any h with h | h | h
+  · exact .inl h
+  · exact .inr h
+  · exact absurd h.1 hm
 
 /-! ## An enforced contract -/
 
@@ -644,7 +651,9 @@ theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok
 
 題名: 受け付けた増分更新のモデルの宣言は、dbt の規則で読んでも、Flowtract の規則で読んでも、契約の外部キーのほかは、同じである
 
-述べていないこと: `microbatch` と `copy_partitions`、外部キー、空白だけの `sql_header`。
+`microbatch` のモデルでは、Flowtract の宣言は、期間の変数の宣言（`Adapter.Dbt.batchDeclarations`）も持つ。それを除いたもの（`bare`）を比べる。
+
+述べていないこと: 外部キー、空白だけの `sql_header`。
 
 変数:
 * `e` — マニフェストの、モデルの記録
@@ -653,17 +662,14 @@ theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok
 * `rest`、`d` — Flowtract の規則で読んだ宣言 -/
 theorem statement_read {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) {inc : Option Json} {d : DbtUpdate}
     (hd : Adapter.Dbt.statementOf inc e = .dbt d) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.partitionProblems e = [])
-    (hm : s.strategy ≠ .microbatch) (hp : d.copied = false)
     (hc1 : Adapter.Dbt.contractProblems e = [])
-    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) : Agrees d s.withoutReferences := by
+    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) :
+    Agrees (bare d) s.withoutReferences ∧ d.declarations = Adapter.Dbt.batchDeclarations e := by
   have P := Settings.parts h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
   obtain ⟨p1, p2⟩ := partition_read P.partition (Stores.not_view (.inl hk))
-  have hst := strategy_read (hkind ▸ P.strategy) hm
+  have hst := strategy_any (hkind ▸ P.strategy)
   have hcon := contract_both P.contract (by rw [hk]; decide) hc1
-  have hmb : Adapter.Dbt.microbatch e = false := by
-    unfold Adapter.Dbt.microbatch
-    rcases hst with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
   unfold Adapter.Dbt.statementOf at hd
   have hq := predicates_read P.predicates
   have hf := flag_read e "require_partition_filter"
@@ -673,26 +679,28 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
   -- everything but the method is the declaration itself
   have rest : ∀ m, d = { method := m
                          predicates := s.predicates, partition := s.partition.map Partition.spec, requireFilter := s.requireFilter, updateColumns := s.updateColumns, excludeColumns := s.excludeColumns,
-                         compared := s.onChange != .ignore, header := s.header, contract := Adapter.Dbt.contractOf e, keys := Adapter.Dbt.keysOf e, clusterBy := s.cluster, declarations := [], copied := (s.partition.map (·.copies)).getD false } →
-      Method s m → Agrees d s.withoutReferences := by
+                         compared := s.onChange != .ignore, header := s.header, contract := Adapter.Dbt.contractOf e, keys := Adapter.Dbt.keysOf e, clusterBy := s.cluster, declarations := Adapter.Dbt.batchDeclarations e, copied := (s.partition.map (·.copies)).getD false } →
+      Method s m → Agrees (bare d) s.withoutReferences ∧ d.declarations = Adapter.Dbt.batchDeclarations e := by
     intro m he hm
     subst he
-    refine ⟨hm, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, hcon, rfl, rfl, hp⟩
+    refine ⟨⟨hm, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, hcon, rfl, rfl, rfl⟩, rfl⟩
     intro p h
     refine usual_read (e := e) ?_ ha
     rw [p1, show s.partition = some p from h]; rfl
   simp only [hq, p1, p2, hi, hr, ← P.requireFilter, ← hf, ← P.onChange, ← onChange_read, listSetting_read P.updateColumns, listSetting_read P.excludeColumns, cluster_read P.cluster,
-    Adapter.Dbt.batchDeclarations, hmb, hpart, Bool.false_eq_true, ite_false] at hd
+    hpart] at hd
   unfold Adapter.dbtStatement at hd
   split at hd
   · cases hd
-  rcases hst with ⟨hs, h⟩ | ⟨hs, h⟩
+  rcases hst with ⟨hs, h⟩ | h
   · have hn : ¬ (Adapter.Dbt.strategyOf e = some "insert_overwrite" ∨ Adapter.Dbt.strategyOf e = some "microbatch") := by rcases h with h | h <;> simp [h]
     simp only [hn, ite_false] at hd
     split at hd
     · cases hd
     · exact rest _ (UpdateStatement.dbt.inj hd).symm ⟨hs, hkey⟩
-  · simp only [h, true_or, ite_true] at hd
+  · have hor : Adapter.Dbt.strategyOf e = some "insert_overwrite" ∨ Adapter.Dbt.strategyOf e = some "microbatch" := by rcases h with h | h <;> simp [h.2]
+    have hs : s.strategy = .insertOverwrite ∨ s.strategy = .microbatch := by rcases h with h | h <;> simp [h.1]
+    simp only [hor, ite_true] at hd
     cases hq : s.partition with
     | none => rw [hq] at hd; cases hd
     | some p =>
@@ -700,31 +708,30 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
       simp only [Option.map_some, Option.getD_some] at hd
       split at hd
       · cases hd
+      rename_i hsp
       split at hd
       · cases hd
-      have he := (UpdateStatement.dbt.inj hd).symm
-      have hcop : p.copies = false := by rw [he] at hp; exact hp
-      refine rest _ he ?_
+      refine rest _ (UpdateStatement.dbt.inj hd).symm ?_
       cases hl : s.partitions with
-      | nil => exact ⟨hs, hl, p, hq, hcop, rfl⟩
-      | cons a l => exact ⟨hs, by simp, hl, p, hq, hcop, rfl⟩
+      | nil => exact ⟨hs, hl, p, hq, rfl⟩
+      | cons a l => exact ⟨hs, by simp, hl, p, hq, by simpa [hl] using hsp, rfl⟩
 
-/-- 題名: 受け付けた増分更新のモデルの記録から、Flowtract が書く更新のジョブは、dbt が送ると定めたものと同じ文字列である
+/-- 題名: 受け付けた増分更新のモデルの記録から、Flowtract が書く更新のジョブは、期間の変数の宣言のほかは、dbt が送ると定めたものと同じ文字列である
 
-述べていないこと: `microbatch` と `copy_partitions`、外部キー、空白だけの `sql_header`。列を足す文と消す文（`hs`）。更新の状態のコンパイル結果の、`sql_header` のほかの設定（同じであることは `Adapter.Dbt.changedProblems` が調べる）。
+述べていないこと: `copy_partitions`（`hp`）、外部キー、空白だけの `sql_header`。列を足す文と消す文（`hs`）。更新の状態のコンパイル結果の、`sql_header` のほかの設定（同じであることは `Adapter.Dbt.changedProblems` が調べる）。
 
 変数:
 * `ctx`、`e` — 読み取りの文脈と、マニフェストの、モデルの記録
 * `ha` — 読み取りが、設定を断らないこと
 * `t`、`w`、`q` — 名前と列、倉庫、更新のクエリ -/
 theorem entry_written {ctx : Adapter.Dbt.Context} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s) {inc : Option Json} {d : DbtUpdate}
-    (hd : Adapter.Dbt.statementOf inc e = .dbt d) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.settingProblems ctx e = []) (hm : s.strategy ≠ .microbatch) (hp : d.copied = false)
+    (hd : Adapter.Dbt.statementOf inc e = .dbt d) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.settingProblems ctx e = []) (hp : d.copied = false)
     (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e)
     (hh : ∀ t, s.header = some t → Adapter.blankText t = false) {t : Adapter.Destination} {w : World} (h1 : t.table = s.this) (h2 : t.temp = s.temp) (hn : t.nullsMatch = some w.nulls)
     (hl : t.columns = if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) (hs : (reconciled s w).stops = none) (q : String) :
-    d.jobs t q = (update s.withoutReferences w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs := by
+    (bare d).jobs t q = (update s.withoutReferences w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs := by
   unfold Adapter.Dbt.settingProblems at ha
   simp only [List.append_eq_nil_iff] at ha
-  exact update_written (statement_read h hd hk (by simp_all) hm hp (by simp_all) hi hh) h1 h2 hn hl hs q
+  exact update_written (statement_read h hd hk (by simp_all) (by simp_all) hi hh).1 h1 h2 hn hl hs hp q
 
 end Flowtract.Whole.Dbt

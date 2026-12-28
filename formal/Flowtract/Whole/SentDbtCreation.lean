@@ -89,23 +89,28 @@ def declared (s : Settings) (q : String) : List Part := if s.kind == .incrementa
 /-- 意味: テーブルを作るジョブで、作る文の前に置かれる文字列。 -/
 def madeBefore (s : Settings) (header : Option String) (q : String) : List String := (declared s q).map (·.text ++ ";") ++ header.toList
 
-theorem creation_pieces {e : Json} {s : Settings} (hm : Adapter.Dbt.microbatch e = false) (hi : ((Adapter.Dbt.configOf e).getStr? "materialized" == some "incremental") = (s.kind == .incremental))
+theorem batch_pieces {e : Json} {s : Settings} (hi : ((Adapter.Dbt.configOf e).getStr? "materialized" == some "incremental") = (s.kind == .incremental))
     (hp : Adapter.Dbt.partitionOf e = s.partition.map Partition.spec) (ht : Adapter.Dbt.relationOf e = s.this) (header : Option String) (q w : String) :
-    Piece.fill [[w]] (Adapter.Dbt.creationJob e header (some q)) = [madeBefore s header q ++ [w]] := by
-  unfold Adapter.Dbt.creationJob Adapter.Dbt.batchDeclarations
+    Piece.fill [[w]] (Adapter.Dbt.creationJob e header (some q)) = [(Adapter.Dbt.batchDeclarations e).map (· ++ ";") ++ (madeBefore s header q ++ [w])] := by
+  unfold Adapter.Dbt.creationJob
   have hd : (if (s.kind == .incremental) = true then (Adapter.maxPartition (Adapter.Dbt.partitionOf e) (Adapter.Dbt.relationOf e) q).toList.map fun s => Piece.sql .declaration (s ++ ";") else []) =
       ((declared s q).map (·.text ++ ";")).map (Piece.sql .declaration) := by
     unfold declared
     cases s.kind == .incremental
     · rfl
     · simp [maxPartition_read hp ht, Function.comp_def]
-  simp only [hm, hi, Bool.false_eq_true, ite_false, List.map_nil, List.nil_append, Option.getD_some]
+  simp only [hi, Option.getD_some]
   rw [hd, fill_before]
   · unfold madeBefore Adapter.textsOfPieces
     simp [List.filterMap_append, List.filterMap_map, Function.comp_def]
   · intro p h
     simp only [List.mem_append, List.mem_map] at h
-    rcases h with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp
+    rcases h with (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩ <;> simp
+
+theorem creation_pieces {e : Json} {s : Settings} (hm : Adapter.Dbt.microbatch e = false) (hi : ((Adapter.Dbt.configOf e).getStr? "materialized" == some "incremental") = (s.kind == .incremental))
+    (hp : Adapter.Dbt.partitionOf e = s.partition.map Partition.spec) (ht : Adapter.Dbt.relationOf e = s.this) (header : Option String) (q w : String) :
+    Piece.fill [[w]] (Adapter.Dbt.creationJob e header (some q)) = [madeBefore s header q ++ [w]] := by
+  rw [batch_pieces hi hp ht header q w, Adapter.Dbt.batchDeclarations, hm]; rfl
 
 /-! ## The statement -/
 
@@ -640,13 +645,16 @@ theorem hooks_read {ctx : Adapter.Dbt.Context} {key : String} {e : Json} {render
       · cases h
 
 /-- 意味: 受け付けたモデルで、比べる 2 つの読み取りについて仮定すること。`supported` は、読んだノードに対応範囲外の理由が無いこと、`renders` は、フックの Jinja の値が同じであること、`once` は、ラベルのキーが重ならないこと。 -/
-structure Accepted (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json) (render : String → String) (s : Settings) : Prop where
+structure AcceptedModel (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json) (render : String → String) (s : Settings) : Prop where
   read : Settings.ofEntry e render = .ok s
   stores : Stores e
   supported : (Adapter.Dbt.modelNode ctx inc fr e).unsupported = []
-  batches : s.strategy ≠ .microbatch
   renders : Renders ctx e render
   once : KeysOnce e
+
+/-- 意味: 受け付けたモデルのうち、バッチに分けて実行しないもの。`microbatch` のモデルは `SentDbtBatch` で扱う。 -/
+structure Accepted (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json) (render : String → String) (s : Settings) : Prop extends AcceptedModel ctx inc fr e render s where
+  batches : s.strategy ≠ .microbatch
 
 /-- 題名: 対応範囲外の理由の無いモデルでは、要るコンパイル結果がそろい、どの設定にも断る理由が無く、ほかのコンパイル結果の `sql_header` にも、設定の違いにも、断る理由が無い
 
@@ -675,10 +683,10 @@ theorem supported_means {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
     · exact ⟨_, List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hdecl.1.1.2 o (by simp [ho]))⟩
     · exact ⟨_, List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hdecl.1.2 o (by simp [ho]))⟩
 
-theorem Accepted.full {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e :=
+theorem AcceptedModel.full {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e :=
   (supported_means h.supported).1
 
-theorem Accepted.problems {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) : Adapter.Dbt.settingProblems ctx e = [] :=
+theorem AcceptedModel.problems {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) : Adapter.Dbt.settingProblems ctx e = [] :=
   (supported_means h.supported).2.1
 
 /-- 題名: 対応範囲外の理由の無い増分更新のモデルには、更新の文を書くもとになる宣言がある
@@ -703,7 +711,7 @@ theorem statement_some {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : J
   | _ => exfalso; unfold Adapter.Dbt.statementOf Adapter.dbtStatement at hd; simp only at hd; (repeat' split at hd) <;> cases hd
 
 /-- 題名: 受け付けたモデルでは、Flowtract の読む `OPTIONS` は、dbt の書くものと、並ぶ順と、`true` と `True` の綴りのほかは、同じである -/
-theorem Accepted.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+theorem AcceptedModel.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) :
     SameOptions (Adapter.Dbt.optionsOf e) s.options := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -713,7 +721,7 @@ theorem Accepted.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e :
   rw [hk] at ho
   exact options_read h.stores.not_view (by rcases h.stores with hk | hk <;> rw [hk] <;> decide) ho (by simp_all) (by simp_all) (by simp_all) (by simp_all) h.once
 
-theorem Accepted.pre {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+theorem AcceptedModel.pre {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) :
     Adapter.Dbt.hookSql ctx "pre-hook" e = hookTexts s.pre := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -721,7 +729,7 @@ theorem Accepted.pre {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
   rw [(Settings.parts h.read).pre]
   exact hooks_read (by simp_all) h.renders
 
-theorem Accepted.post {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+theorem AcceptedModel.post {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) :
     Adapter.Dbt.hookSql ctx "post-hook" e = hookTexts s.post := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -729,7 +737,7 @@ theorem Accepted.post {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Js
   rw [(Settings.parts h.read).post]
   exact hooks_read (by simp_all) h.renders
 
-theorem Accepted.updated {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
+theorem AcceptedModel.updated {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
     s.kind = .incremental := by
   have := (Settings.parts h.read).kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
 
@@ -746,7 +754,7 @@ theorem hooks_closed {ctx : Adapter.Dbt.Context} {key : String} {e : Json} (h : 
   refine ⟨?_, by simpa using hb⟩
   exact unopened_whole (Adapter.Dbt.hook_states h x (by unfold Adapter.Dbt.hookSql; exact List.mem_filter.2 ⟨hx, hb⟩)).1
 
-theorem Accepted.hooks {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+theorem AcceptedModel.hooks {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) :
     ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, Unopened x ∧ blankText x = false := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -792,7 +800,7 @@ theorem header_ended {e : Json} {what : String} {x : Option String} (h : textSet
       · cases hp
     | _ => simp at hp
 
-theorem Accepted.header {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+theorem AcceptedModel.header {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) :
     EndedHeader s.header ∧ Adapter.Dbt.sentHeader e = written? s.header := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -803,7 +811,7 @@ theorem Accepted.header {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
   rw [ite_eq_right (by rcases h.stores with hk | hk <;> rw [hk] <;> decide)]; exact h2
 
 /-- 題名: 受け付けたモデルの、作成の状態のクエリは、`/*` と引用符が閉じている -/
-theorem Accepted.query {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) {q : String}
+theorem AcceptedModel.query {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) {q : String}
     (hq : e.getStr? "compiled_code" = some q) : Unopened q := by
   have hp := h.problems
   unfold Adapter.Dbt.settingProblems at hp
@@ -811,7 +819,7 @@ theorem Accepted.query {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : J
   exact query_closed (what := "") (by simp_all) hq
 
 /-- 題名: 受け付けたモデルのテーブルを作る文は、`OPTIONS` の句と外部キーのほかは、dbt の送るものと同じで、作るジョブにつなぐ文字列は、どれも閉じている -/
-theorem Accepted.made {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) {q : String} (hq : Unopened q) :
+theorem AcceptedModel.made {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) {q : String} (hq : Unopened q) :
     SameText ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) ∧
       ClosedJob s.withoutReferences ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q))
         (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) q :=
@@ -824,12 +832,12 @@ theorem Accepted.filled {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
   rcases stores_kind h.stores P.kind with h | h <;> rw [h.1, h.2] <;> rfl
 
 /-- 題名: 受け付けた増分更新のモデルでは、dbt は、`copy_partitions` に合わない方式のために止まることがない -/
-theorem Accepted.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
+theorem AcceptedModel.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : AcceptedModel ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
     (s.partition.any (·.copies) && s.strategy == .merge) = false := by
   obtain ⟨d, hd⟩ := statement_some hk h.supported
   have P := Settings.parts h.read
   have hc := (partition_read P.partition h.stores.not_view).2
-  have hs := strategy_read (h.updated hk ▸ P.strategy) h.batches
+  have hs := strategy_any (h.updated hk ▸ P.strategy)
   cases hp : s.partition with
   | none => rfl
   | some p =>
@@ -838,8 +846,9 @@ theorem Accepted.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : J
     | true =>
       rw [hp] at hc
       have := (Adapter.dbtStatement_copied hd (show Adapter.Dbt.copiesPartitions e = true by simp [hc, hq])).1
-      rcases hs with ⟨_, h1⟩ | ⟨h1, _⟩
+      rcases hs with ⟨_, h1⟩ | ⟨h1, _⟩ | ⟨h1, _⟩
       · rcases h1 with h1 | h1 <;> simp [h1] at this
+      · simp [h1]
       · simp [h1]
 
 /-- 題名: Flowtract がテーブルと読む増分更新のモデルでは、dbt は、どの実行でも作り直し、`copy_partitions` に合わない方式のために止まることがない -/
@@ -948,7 +957,7 @@ theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
     simp only [show Adapter.supportedNodeKind .incremental = true from rfl, ite_true]
     have hs := h.header.2
     unfold Adapter.Dbt.runsOf
-    simp only [hk, beq_self_eq_true, ite_true, hs, hq]; rfl
+    simp only [hk, beq_self_eq_true, ite_true, hs, hq, Option.map_some, Adapter.Dbt.batchedQuery_other _ _ _ h.single]; rfl
   · show (((e.getStr? "compiled_code").map (Adapter.Dbt.batchedQuery ctx e)).map (Adapter.Dbt.sentQuery (Adapter.Dbt.nodeKind inc fr e) e)).map _ = _
     rw [hq, h.full, hk]
     simp only [Option.map_some, Adapter.Dbt.batchedQuery, h.single, Bool.false_eq_true, ite_false]; rfl
@@ -985,7 +994,7 @@ theorem node_refreshed {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : J
     rw [h.full, hk]
     simp only [show Adapter.supportedNodeKind .incremental = true from rfl, ite_true]
     unfold Adapter.Dbt.runsOf
-    simp only [hk, beq_self_eq_true, ite_true, ho, Option.bind_some, (header_ended hh hx).2, hq]; rfl
+    simp only [hk, beq_self_eq_true, ite_true, ho, Option.bind_some, (header_ended hh hx).2, hq, Option.map_some, Adapter.Dbt.batchedQuery_other _ _ _ h.single]; rfl
   · unfold RawNode.mainJobs
     show (((if Adapter.Dbt.nodeKind inc fr e = Dependency.NodeKind.incremental then some (Adapter.Dbt.incrementalOf ctx inc fr e) else none).bind (·.refresh)).orElse _).map _ = _
     rw [h.full, hk]
@@ -1038,7 +1047,7 @@ theorem node_rebuilt {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
     simp only [show Adapter.supportedNodeKind .table = true from rfl, ite_true]
     have hs := h.header.2
     unfold Adapter.Dbt.runsOf
-    rw [hk, hs, hq]
+    rw [hk, hs, hq, Option.map_some, Adapter.Dbt.batchedQuery_other _ _ _ h.single]
     cases path <;> rfl
   · have hmain : (((e.getStr? "compiled_code").map (Adapter.Dbt.batchedQuery ctx e)).map (Adapter.Dbt.sentQuery (Adapter.Dbt.nodeKind inc fr e) e)) = some (Adapter.contractQuery (Adapter.Dbt.contractOf e) q) := by
       rw [hq, h.full, hk]

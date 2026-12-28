@@ -13,7 +13,7 @@ The texts by which Flowtract updates the table of a dbt model (`Adapter.DbtUpdat
 * whether NULL keys are equal is a flag no artifact records: the theorems speak of both values, and the text with the unknown flag is not dbt's
 
 What is a hypothesis here is discharged elsewhere: that the settings of dbt and the declaration Flowtract read come from one entry of the manifest (`Agrees` in `SentDbtRead`, `SameSnapshot` in `SentDbtSnapshot`), that the parts of the creating statement are closed texts (`SentDbtClosed`). Hooks and the joining of the statements of a job are in
-`SentDbtCreation`, views in `SentDbtView`, seeds in `SentDbtSeed`. **Open**: `copy_partitions`, `microbatch`, materialized views.
+`SentDbtCreation`, views in `SentDbtView`, seeds in `SentDbtSeed`, `microbatch` and `copy_partitions` in `SentDbtBatch`. **Open**: materialized views.
 -/
 
 namespace Flowtract.Whole.Dbt
@@ -44,8 +44,8 @@ def Partition.Usual (p : Partition) : Prop := (["date", "timestamp", "datetime"]
 /-- 意味: 2 つの、更新する方法が同じであること。 -/
 def Method (s : Settings) : DbtMethod → Prop
   | .merge k => s.strategy = .merge ∧ k = (match s.key with | .none => .none | .listed ks => .columns ks | .text t => .expression t)
-  | .overwriteDynamic p => s.strategy = .insertOverwrite ∧ s.partitions = [] ∧ ∃ q, s.partition = some q ∧ q.copies = false ∧ p = q.spec
-  | .overwriteStatic p ps => s.strategy = .insertOverwrite ∧ ps ≠ [] ∧ s.partitions = ps ∧ ∃ q, s.partition = some q ∧ q.copies = false ∧ p = q.spec
+  | .overwriteDynamic p => (s.strategy = .insertOverwrite ∨ s.strategy = .microbatch) ∧ s.partitions = [] ∧ ∃ q, s.partition = some q ∧ p = q.spec
+  | .overwriteStatic p ps => (s.strategy = .insertOverwrite ∨ s.strategy = .microbatch) ∧ ps ≠ [] ∧ s.partitions = ps ∧ ∃ q, s.partition = some q ∧ q.copies = false ∧ p = q.spec
 
 /-- **One declaration, read twice.**
 
@@ -65,7 +65,7 @@ structure Agrees (d : DbtUpdate) (s : Settings) : Prop where
     | some c => d.contract ≠ [] ∧ c.selected = d.contract.map (·.name) ∧ c.declared = d.contract.map (·.text) ++ d.keys
   cluster : d.clusterBy = s.cluster
   declarations : d.declarations = []
-  copied : d.copied = false
+  copied : d.copied = (s.partition.map (·.copies)).getD false
 
 theorem Partition.spec_truncated (p : Partition) : p.spec.truncated = p.truncated := rfl
 
@@ -189,7 +189,7 @@ theorem matching_written {d : DbtUpdate} {s : Settings} (h : Agrees d s) (b : Bo
 * `w` — 倉庫。例: 列が `id`、`d` のテーブルがある
 * `q` — クエリ -/
 theorem update_written {d : DbtUpdate} {s : Settings} (h : Agrees d s) {t : Destination} {w : World} (h1 : t.table = s.this) (h2 : t.temp = s.temp) (hn : t.nullsMatch = some w.nulls)
-    (hc : t.columns = if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) (hs : (reconciled s w).stops = none) (q : String) :
+    (hc : t.columns = if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) (hs : (reconciled s w).stops = none) (hp : d.copied = false) (q : String) :
     d.jobs t q = (update s w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs := by
   have hst := staging_written h h1 h2 q
   have hr : (reconciled s w).steps.filterMap (fun | Step.job ps => some (ps.map Part.text) | _ => none) = [] := by
@@ -203,7 +203,7 @@ theorem update_written {d : DbtUpdate} {s : Settings} (h : Agrees d s) {t : Dest
   have hcm := h.compared
   have hh := headed_text s
   unfold DbtUpdate.jobs update updating
-  rw [hst, hcols, h.declarations, h.header, h.copied, hcm, h1, h2, hn, hc]
+  rw [hst, hcols, h.declarations, h.header, hp, hcm, h1, h2, hn, hc]
   dsimp only
   generalize (if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) = D
   cases hm : d.method with
@@ -215,17 +215,63 @@ theorem update_written {d : DbtUpdate} {s : Settings} (h : Agrees d s) {t : Dest
       simp [Plan.jobs, Plan.steps_append, Plan.stops_append, only, hs, hr, hcmp, hh, Part.text, merging, inserting, hk, List.filterMap_append]
   | overwriteDynamic p =>
     rw [hm] at ht
-    obtain ⟨hs1, hs2, pp, hs3, hs4, rfl⟩ := ht
-    simp only [hs1, hs2, hs3, hs4, Partition.spec_wrapped]
-    cases hC : (s.onChange != .ignore) <;>
+    obtain ⟨hs1, hs2, pp, hs3, rfl⟩ := ht
+    have hs4 : pp.copies = false := by have := h.copied; rw [hp, hs3] at this; exact this.symm
+    rcases hs1 with hs1 | hs1 <;> simp only [hs1, hs2, hs3, hs4, Partition.spec_wrapped] <;> cases hC : (s.onChange != .ignore) <;>
       simp [Plan.jobs, Plan.steps_append, Plan.stops_append, only, hs, hr, hcmp, Part.text, overwriting, inserting, cleaning, Partition.spec, List.filterMap_append]
   | overwriteStatic p ps =>
     rw [hm] at ht
     obtain ⟨hs1, hs2, hs5, pp, hs3, hs4, rfl⟩ := ht
     have he : ps.isEmpty = false := by cases ps <;> simp_all
-    simp only [hs1, hs3, hs4, hs5, he, Partition.spec_wrapped]
-    cases hC : (s.onChange != .ignore) <;>
+    rcases hs1 with hs1 | hs1 <;> simp only [hs1, hs3, hs4, hs5, he, Partition.spec_wrapped] <;> cases hC : (s.onChange != .ignore) <;>
       simp [Plan.jobs, Plan.steps_append, Plan.stops_append, only, hs, hr, hcmp, hh, Part.text, overwriting, inserting, cleaning, List.filterMap_append]
+
+/-! ## Declarations of Flowtract -/
+
+/-- 意味: ジョブの並び `xs` が、`ys` の 1 つのジョブの中の 1 か所に、続いた文 `added` を差し込んだものであること。 -/
+def Beside (added : List String) (xs ys : List (List String)) : Prop :=
+  ∃ before a b after, xs = before ++ [a ++ added ++ b] ++ after ∧ ys = before ++ [a ++ b] ++ after
+
+/-- 意味: Flowtract が足す変数の宣言（バッチの期間）を除いた、更新の宣言。 -/
+def bare (d : DbtUpdate) : DbtUpdate := { d with declarations := [] }
+
+/-- 題名: 期間の変数の宣言は、Flowtract の書く更新のジョブの 1 か所に続けて置かれ、ほかは、宣言の無いときと同じである
+
+変数:
+* `d` — 更新の宣言。キーで更新するものではない
+* `t`、`q` — 名前と列、クエリ -/
+theorem declared_beside (d : DbtUpdate) (hm : ∀ k, d.method ≠ .merge k) (t : Destination) (q : String) : Beside d.declarations (d.jobs t q) ((bare d).jobs t q) := by
+  have ht : ∀ temp q, (bare d).temporary temp q = d.temporary temp q := fun _ _ => rfl
+  unfold DbtUpdate.jobs DbtUpdate.createTemp
+  simp only [ht]
+  cases h : d.method with
+  | merge k => exact absurd h (hm k)
+  | overwriteDynamic p =>
+    simp only [bare, h]
+    cases hc : d.compared || d.copied
+    · refine ⟨[], ("declare dbt_partitions_for_replacement array<" ++ p.dataType ++ ">") :: (Adapter.maxPartition d.partition t.table q).toList, ?_, [], ?_, ?_⟩
+      rotate_left
+      · simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_nil, List.cons_append, List.append_assoc]
+        rfl
+      · simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_nil, List.cons_append, List.append_assoc]
+    · refine ⟨[], (Adapter.maxPartition d.partition t.table q).toList, ?_, ?_, ?_, ?_⟩
+      rotate_left 2
+      · simp only [ite_true, List.nil_append, List.append_assoc]
+        rfl
+      · simp only [ite_true, List.nil_append, List.append_assoc]
+  | overwriteStatic p ps =>
+    simp only [bare, h]
+    cases hc : d.compared
+    · refine ⟨[], [], ?_, [], ?_, ?_⟩
+      rotate_left
+      · simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_nil, List.append_assoc]
+        rfl
+      · simp only [Bool.false_eq_true, ite_false, List.nil_append, List.append_nil, List.append_assoc]
+    · refine ⟨[], (Adapter.maxPartition d.partition t.table q).toList, ?_, ?_, ?_, ?_⟩
+      rotate_left 2
+      · simp only [ite_true, List.nil_append, List.append_assoc]
+        rfl
+      · simp only [ite_true, List.nil_append, List.append_assoc]
 
 /-! ## The statement that creates the table -/
 

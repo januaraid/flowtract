@@ -414,14 +414,13 @@ def cleaning (s : Settings) : Part := .statement ("drop table if exists " ++ s.t
 
 /-- **The statements that update a table that is there** (MAT/incremental.sql:155-161). `made` says that the intermediate table is there already.
 
-意味: 既にあるテーブルを更新するために、dbt のすること。`dest` は、書き込む列。`made` は、途中のテーブルを、もう作ったこと。`options` は、途中のテーブルの `OPTIONS` の句の文字列。 -/
+意味: 既にあるテーブルを更新するために、dbt のすること。`microbatch` は、バッチごとに `insert_overwrite` と同じことをする（MAT/incremental_strategy/microbatch.sql:20-28）。`dest` は、書き込む列。`made` は、途中のテーブルを、もう作ったこと。`options` は、途中のテーブルの `OPTIONS` の句の文字列。 -/
 def updating (s : Settings) (w : World) (options q : String) (made : Bool) (dest : List String) : Plan :=
   let kept := "(\nselect * from " ++ s.temp ++ "\n)"
   let source := if made then kept else "(\n" ++ q ++ "\n)"
   match s.strategy with
   | .merge => only [.job (headed s ++ [.statement (merging s w source dest)])]
-  | .microbatch => stopping "not reached"
-  | .insertOverwrite => match s.partition with
+  | .insertOverwrite | .microbatch => match s.partition with
     | none => stopping "insert_overwrite without partition_by"
     | some p =>
       if p.copies then
@@ -459,6 +458,21 @@ def incremental (s : Settings) (w : World) (q : String) : Plan :=
     (if !updates then when_ (w.stands == .view || (w.stands != .absent && !w.replaceable)) [.drop s.this] ++ create s true q
      else update s w (optionsClause s.tempOptions) q) ++
     hooksInside s.post ++ grants s w "table" (w.stands != .absent) ++ docs s ++ when_ (updates && s.onChange != .ignore) [.drop s.temp]
+
+/-! ## Batches -/
+
+/-- **One batch of a `microbatch` model is a run of the incremental materialization** (CORE/task/run.py:651-722) with other settings: the pre-hooks belong to the first batch only, the post-hooks to the last (run.py:1085-1092), and once a batch has made the
+table, no later one is a full refresh (run.py:904-993, dbt/materializations/incremental/microbatch.py:104-122). The code is compiled again for each batch (run.py:597-620).
+
+意味: `microbatch` のモデルの、バッチ 1 つの設定。`first` は最初のバッチであること、`last` は最後のバッチであること。バッチ 1 つについて dbt のすることは、この設定での `incremental` である。 -/
+def Settings.batch (s : Settings) (first last : Bool) : Settings :=
+  { s with pre := if first then s.pre else [], post := if last then s.post else [], fullRefresh := if first then s.fullRefresh else some false }
+
+/-- 意味: `event_time` の宣言されたテーブル `table` の代わりに、バッチの本文に書かれるもの（BQ の adapters/bigquery/relation.py:145-153、dbt/adapters/base/relation.py:294-303）。`start` と `stop` は、期間の始まりと終わりの書き方。dbt は、引用符で囲んだ時刻を書く。
+
+例: `start` は `'2024-05-01 00:00:00+00:00'`。 -/
+def windowed (table field start stop : String) : String :=
+  "(select * from " ++ table ++ " where cast(" ++ field ++ " as timestamp) >= " ++ start ++ " and cast(" ++ field ++ " as timestamp) < " ++ stop ++ ")"
 
 /-! ## Seeds -/
 
@@ -617,7 +631,7 @@ def sends (s : Settings) (w : World) (source : List String) (q : String) : Answe
     | .ephemeral => .plan (only [])
     | .table => .plan (table s w q)
     | .view => .plan (view s w q)
-    | .incremental => if s.strategy == .microbatch then .uncovered "a microbatch model: which batches a run has is in no artifact" else .plan (incremental s w q)
+    | .incremental => if s.strategy == .microbatch then .uncovered "a microbatch model: which batches a run has is in no artifact (`Settings.batch` says what each of them sends)" else .plan (incremental s w q)
     | .seed => .plan (seed s w)
     | .snapshot => match s.snapshot with
       | none => .uncovered "a snapshot with a strategy of the project"

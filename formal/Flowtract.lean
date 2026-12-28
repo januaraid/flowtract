@@ -429,6 +429,7 @@ import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
 import Flowtract.Whole.Joined
 import Flowtract.Whole.SentDbt
+import Flowtract.Whole.SentDbtBatch
 import Flowtract.Whole.SentDbtClosed
 import Flowtract.Whole.SentDbtSnapshot
 import Flowtract.Whole.SentDbtSeed

@@ -77,11 +77,11 @@ theorem version_warning_whole (c : Compiled) (i f : Option Compiled) (m : Json)
 * `e` — `nodes` の要素。例: `sql_header` に一時的な関数を書いたモデル
 * `path` — 作成か全件更新
 * `header` — 本体の文の前に置く `sql_header`
-* `code` — `_dbt_max_partition` を使うかどうかを調べる、コンパイル済みのクエリ -/
+* `code` — `_dbt_max_partition` を使うかどうかを調べる、コンパイル済みのクエリ。`microbatch` のモデルでは、期間の条件を付けたもの -/
 theorem creation_job_written (ctx : Context) (fr : Option Json) (e : Json) :
     ∀ path ∈ [RunPath.create, .refresh], ∃ (header code : Option String),
-      (¬ (kindOf e = .incremental ∧ path = .refresh) ∧ header = sentHeader e ∧ code = e.getStr? "compiled_code" ∨
-        kindOf e = .incremental ∧ path = .refresh ∧ header = (otherEntry fr (idOf e)).bind headerOf ∧ code = incrementalCode fr (idOf e)) ∧
+      (¬ (kindOf e = .incremental ∧ path = .refresh) ∧ header = sentHeader e ∧ code = (e.getStr? "compiled_code").map (batchedQuery ctx e) ∨
+        kindOf e = .incremental ∧ path = .refresh ∧ header = (otherEntry fr (idOf e)).bind headerOf ∧ code = (incrementalCode fr (idOf e)).map (batchedQuery ctx e)) ∧
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++
         [((batchDeclarations e ++ if (configOf e).getStr? "materialized" == some "incremental" then
             (maxPartition (partitionOf e) (relationOf e) (code.getD "")).toList else []).map fun s => Piece.sql .declaration (s ++ ";")) ++

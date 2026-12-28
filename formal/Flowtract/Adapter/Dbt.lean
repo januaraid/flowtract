@@ -2782,10 +2782,10 @@ def servesOf (e : Json) : Freshness :=
 def runsOf (ctx : Context) (fr : Option Json) (e : Json) : Runs :=
   let around (main : List Piece) : List (List Piece) :=
     (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [main] ++ (hookSql ctx "post-hook" e).map ([.sql .after ·])
-  let creation := around (creationJob e (sentHeader e) (e.getStr? "compiled_code"))
+  let creation := around (creationJob e (sentHeader e) ((e.getStr? "compiled_code").map (batchedQuery ctx e)))
   if kindOf e == .incremental then
     { create := creation
-      refresh := around (creationJob e ((otherEntry fr (idOf e)).bind headerOf) (incrementalCode fr (idOf e)))
+      refresh := around (creationJob e ((otherEntry fr (idOf e)).bind headerOf) ((incrementalCode fr (idOf e)).map (batchedQuery ctx e)))
       incremental := around [.main] }
   else Runs.always creation
 
@@ -5894,15 +5894,15 @@ artifact with `{{ this }}`, `{{ ref(…) }}` and `{{ source(…) }}` replaced by
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: `pre-hook` を 2 つ持つモデル
 * `path` — 実行の種類。例: 増分更新
-* `job` — テーブルを書く文を含むジョブ。例: `sql_header` と本体。増分更新のモデルの更新では、本体だけ（`sql_header` は、更新の宣言が持つ）。ほかでは、本体を最後に置いた、テーブルを作るジョブ（`creationJob`）
+* `job` — テーブルを書く文を含むジョブ。例: `sql_header` と本体。増分更新のモデルの更新では、本体だけ（`sql_header` は、更新の宣言が持つ）。ほかでは、本体を最後に置いた、テーブルを作るジョブ（`creationJob`）。`microbatch` のモデルでは、期間の条件を付けたコードから作る
 * `s` — フックの SQL。例: `{{ this }}` をテーブルの名前に置き換えた `delete` 文
 * `h` — 成果物に書かれたフック。例: `{"sql": "delete from {{ this }} …", "transaction": true}`
 * `raw` — その SQL。例: `delete from {{ this }} …` -/
 theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     (∀ path, ∃ job, job.getLast? = some Piece.main ∧
       (kindOf e = .incremental ∧ path = .incremental ∧ job = [.main] ∨
-        kindOf e = .incremental ∧ path = .refresh ∧ job = creationJob e ((otherEntry fr (idOf e)).bind headerOf) (incrementalCode fr (idOf e)) ∨
-        (kindOf e = .incremental → path = .create) ∧ job = creationJob e (sentHeader e) (e.getStr? "compiled_code")) ∧
+        kindOf e = .incremental ∧ path = .refresh ∧ job = creationJob e ((otherEntry fr (idOf e)).bind headerOf) ((incrementalCode fr (idOf e)).map (batchedQuery ctx e)) ∨
+        (kindOf e = .incremental → path = .create) ∧ job = creationJob e (sentHeader e) ((e.getStr? "compiled_code").map (batchedQuery ctx e))) ∧
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [job] ++
         (hookSql ctx "post-hook" e).map ([.sql .after ·])) ∧
     ∀ key, ∀ s ∈ hookSql ctx key e, ∃ h ∈ hooksOf key e, hookRuns h = true ∧
@@ -5917,7 +5917,7 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
       · exact ⟨_, by simp [creationJob], .inr (.inl ⟨hk, rfl, rfl⟩), rfl⟩
       · exact ⟨[.main], rfl, .inl ⟨hk, rfl, rfl⟩, rfl⟩
     · rename_i hk
-      refine ⟨creationJob e (sentHeader e) (e.getStr? "compiled_code"), by simp [creationJob], .inr (.inr ⟨fun h => absurd (by simpa using h) hk, rfl⟩), ?_⟩
+      refine ⟨creationJob e (sentHeader e) ((e.getStr? "compiled_code").map (batchedQuery ctx e)), by simp [creationJob], .inr (.inr ⟨fun h => absurd (by simpa using h) hk, rfl⟩), ?_⟩
       cases path <;> rfl
   · obtain ⟨hs, -⟩ := List.mem_filter.1 hs
     obtain ⟨h, hh, hb⟩ := List.mem_filterMap.1 hs
