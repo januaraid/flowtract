@@ -17,11 +17,13 @@ query writes, the names of statements and the plans of the goals change. A proof
 
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
   there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
-  statement. That nobody else writes the table meanwhile is listed for confirmation outside, now also where the node only inserts into it. If another entry of the project
-  writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
+  statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
+  a table that is only appended to needs no such premise. If another entry of the project writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
 
 ### Changed
 
+- A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
 
 ## v0.1.0-dev.6

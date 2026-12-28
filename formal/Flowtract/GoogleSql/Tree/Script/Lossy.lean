@@ -54,6 +54,29 @@ def Fading.of (n : String) (cols : List (String × Ty)) (e : Schema.Expiry) : Op
 * `cols` — 列の名前と型 -/
 theorem Fading.of_never (n : String) (cols : List (String × Ty)) : Fading.of n cols .never = none := rfl
 
+/-- The functions of `Aging.cond`, as the conversion writes them. The calls that are read from the analyzer's answer have the signature it names, these have none. -/
+def lossCalls : List Fn := { builtin "timestamp_add" with safe := true } ::
+  ["if", "$less_or_equal", "$less", "date", "datetime", "datetime_trunc", "current_timestamp", "rand"].map builtin
+
+mutual
+/-- 意味: 定数と、列と、消えうる行の条件（`Fading.test`）に使う関数の呼び出しだけからできた式。 -/
+def Expr.lossOnly : Expr → Bool
+  | .lit .. | .col .. => true
+  | .call f _ as => lossCalls.contains f && Expr.lossOnlys as
+  | _ => false
+def Expr.lossOnlys : List Expr → Bool
+  | [] => true
+  | a :: as => a.lossOnly && Expr.lossOnlys as
+end
+
+/-- **A statement that Flowtract added for rows that an expiration can take**, told from what the author wrote by the functions of its condition (`lossCalls`).
+
+意味: 文が、消えうる行のどれを消してもよいと Flowtract が書き加えた DELETE（`Target.loseRows`）の翻訳であること。著者の文では、関数の呼び出しに解析器のシグネチャがあるので、当たらない。 -/
+def Stmt.isLoss (s : Stmt) : Bool :=
+  match s.scan with
+  | .filter _ (.project _ [(_, .call f t as)] (.table ..)) _ => (Expr.call f t as).lossOnly
+  | _ => false
+
 namespace Fading
 
 /-- 意味: 行 `r` が期限で消えていてよいこと。`cols` は、テーブルの列を順に持つ、行の列。 -/
@@ -110,6 +133,23 @@ def Target.fading (e : Schema.Expiry) (t : Target) : Option Fading := Fading.of 
 
 /-- 意味: テーブルから、消えうる行のどれを消してもよい DELETE の文。 -/
 def Target.loseRows (t : Target) (f : Fading) : Command := .dml t (.delete (f.test t.cols false))
+
+theorem Fading.test_lossOnly (f : Fading) (cols : List Col) (b : Bool) : ∃ g t as, f.test cols b = .call g t as ∧ (Expr.call g t as).lossOnly = true := by
+  unfold Fading.test
+  split
+  · exact ⟨_, _, _, rfl, rfl⟩
+  · exact ⟨_, _, _, rfl, rfl⟩
+
+/-- 題名: 期限のために書き加えた DELETE の翻訳は、そのような文だと見分けられる
+
+変数:
+* `t`、`f` — テーブルと、その消えうる行
+* `next` — 文の後のテーブルの名前 -/
+theorem Target.loseRows_isLoss (t : Target) (f : Fading) (next : String) : ∀ x ∈ Dml.nodes next t (.delete (f.test t.cols false)), x.stmt.isLoss = true := by
+  intro x hx
+  cases List.mem_singleton.1 hx
+  obtain ⟨g, u, as, e, h⟩ := f.test_lossOnly t.cols false
+  rw [e]; exact h
 
 /-- No case for the rest: a new kind of statement has to say here what it leaves, and in `Command.lossy` what it reads.
 
