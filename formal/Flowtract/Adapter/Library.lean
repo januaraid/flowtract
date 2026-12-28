@@ -321,7 +321,7 @@ def placed (defs : List (RawNode × List String)) (ds : List (Nat × Option (Lis
 def libraryGraph (waits : Waits) (defs : List (RawNode × List String)) : List (Nat × List Nat) :=
   defs.zipIdx.map fun x => (x.2, candidatesAt waits defs x.1.1.declaredDeps x.1.2)
 
-/-- 意味: 関数を定義する操作の位置と、その前に置く SQL の表。どの操作についても 1 回だけ作る（`Once.table`）。 -/
+/-- 意味: 関数を定義する操作の位置と、その前に置く SQL の表。依存に循環が無ければ、どの操作についても 1 回だけ作る（`Once.table`）。 -/
 def libraryTable (waits : Waits) (defs : List (RawNode × List String)) : List (Nat × List (List String)) :=
   Once.table (libraryGraph waits defs) (placed defs) defs.length
 

@@ -519,7 +519,7 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
     | none => [id]
     | some ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups
 
-/-- 意味: 一時的なモデルの識別名と、一時的なモデルを通った先の依存先の表。どのモデルも 1 回だけ置き換える（`Once.table`）。 -/
+/-- 意味: 一時的なモデルの識別名と、一時的なモデルを通った先の依存先の表。依存に循環が無ければ、どのモデルも 1 回だけ置き換える（`Once.table`）。 -/
 def behindTable (ephemeral : List (String × List String)) : List (String × List String) :=
   Once.table ephemeral (fun ds => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups) (ephemeral.length + 1)
 
@@ -3508,6 +3508,8 @@ def contextOf (m : Json) (r : Option Json := none) : Context :=
 /-- 題名: dbt のマニフェストを読むとき、一時的なモデルの依存に循環が無ければ、どの一時的なモデルもちょうど 1 回だけ置き換えられる
 
 The chain from the reading: `Adapter.recognise` calls `read`, `read` calls `nodes` once and `writers` once, and these take `contextOf` once and once per given manifest.
+That `contextOf` makes `behind` from this table (`behindAll`) is its definition and not part of the statement: an equation would hold for the definition
+that follows every path too.
 
 変数:
 * `m` — 作成の状態のマニフェスト
@@ -3516,10 +3518,9 @@ The chain from the reading: `Adapter.recognise` calls `read`, `read` calls `node
 theorem context_behind_once (m : Json) (r : Option Json) (hc : ∀ id, ¬ Once.Below (contextOf m r).ephemeral id id) :
     let eph := (contextOf m r).ephemeral
     let make := fun ds : List (String × Option (List String)) => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups
-    (contextOf m r).behind = eph.map (fun x => (x.1, ((behindTable eph).lookup x.1).getD [x.1])) ∧
-      Once.settle eph make ((eph.map (·.2.length)).sum + 2 * eph.length) (eph.map (·.1, none)) [] = some (behindTable eph) ∧
+    Once.settle eph make ((eph.map (·.2.length)).sum + 2 * eph.length) (eph.map (·.1, none)) [] = some (behindTable eph) ∧
       ((behindTable eph).map (·.1)).Nodup ∧ ∀ id, id ∈ (behindTable eph).map (·.1) ↔ id ∈ eph.map (·.1) :=
-  ⟨rfl, Once.table_once _ _ _ hc⟩
+  Once.table_once _ _ _ hc
 
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) (r : Option Json := none) : List RawNode :=

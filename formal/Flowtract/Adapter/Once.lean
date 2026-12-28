@@ -42,7 +42,10 @@ def rounds [BEq ν] (graph : List (κ × List κ)) (make : List (κ × Option ν
   | 0, found => found
   | n + 1, found => if next graph make found == found then found else rounds graph make n (next graph make found)
 
-/-- 意味: すべての要素の値の表。どの値も 1 回だけ作る（`table_once`）。手順の数の上限は、必要とする要素の数の合計に、要素の数の 2 倍を加えたものである。
+/-- `rounds` alone gives the same values (`table_level`), but its work grows with the depth too: compiled, for 300 functions in 30 layers or more, over 7 s instead of
+less than half a second (research/cost-model/ephemeral.md).
+
+意味: すべての要素の値の表。循環が無ければ、どの値も 1 回だけ作る（`table_once`）。手順の数の上限は、必要とする要素の数の合計に、要素の数の 2 倍を加えたものである。
 循環があって終わらなければ、すべての値を 1 段ずつ、多くとも `m` 回作り直す（`rounds`）。 -/
 def table [BEq ν] (graph : List (κ × List κ)) (make : List (κ × Option ν) → ν) (m : Nat) : List (κ × ν) :=
   match settle graph make ((graph.map (·.2.length)).sum + 2 * graph.length) (graph.map (·.1, none)) [] with
@@ -335,6 +338,9 @@ private theorem settle_look {graph : List (κ × List κ)} (hc : ∀ id, ¬ Belo
 
 The first part is about the call `table` itself makes; its first argument is the bound on the steps. With a cycle that call ends within the same number
 of steps and `rounds` follows: every value once per round, in at most `m` rounds.
+
+A step is not a unit of time: it contains a `lookup` in the graph or in the table, or a call of `make`, and both grow with the input. That a caller uses the
+table is not said here either.
 
 変数:
 * `graph` — 要素と、それが必要とする要素
