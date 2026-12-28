@@ -60,19 +60,19 @@ def held (n : String) : Bool := n == "gone"
 /-- 意味: スクリプトの読む名前であり、書く名前。`latest` は当たらない。 -/
 def used (n : String) : Prop := n = "kept"
 
-theorem still (clock : Nat → Meaning) : (world clock).Still used used ((world clock).before []) := by
+theorem still (clock : Nat → Meaning) : (world clock).Still used (fun n _ => used n) ((world clock).before []) := by
   intro st _ M n hn _ r
   cases hn
   simp [world]
 
 /-- The view does change: the premise would not hold if the script read it. -/
-theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) used ((world clock).before []) := by
+theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) (fun n _ => used n) ((world clock).before []) := by
   intro h
-  have := (h [("kept", some [])] (fun n hn => by
-    simp only [List.lookup_cons, List.lookup_nil] at hn
+  have := (h [("kept", some [])] (fun n c hn => by
+    rw [List.lookup_cons] at hn
     split at hn
     · rename_i e; exact (by simpa [used] using e)
-    · exact absurd rfl hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
+    · cases hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
   rcases this with ⟨h, -⟩ | ⟨-, rows, h, e⟩
   · exact absurd h (by decide)
   · cases h; cases e
@@ -95,11 +95,11 @@ theorem says (clock : Nat → Meaning) : Says (world clock) role held {} code fl
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limiting) {k : Nat} {t : Memory} (h : code.Succeeds (world clock) k {} t) :
     ∃ κ, Timed (fun _ k M => M = clock k) 0 2 κ ∧ ∃ r', flow.Reads (mark 0) false (withMeanings ((List.range 2).map fun i => (κ i).2) read) r' ∧
-      ((∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held used { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
+      ((∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held (fun n _ => used n) { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
         ∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
-  refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h
+  refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := fun n _ => used n) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
+    (fun M n r hn h => ?_) reads (code := code) (Γ := .first []) (hs.trail ▸ (said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs (fun _ _ => trivial) _ ?_ ?_).weaker (Γ := .first []) fun _ _ _ => trivial) Like.start k).1 t h
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)
@@ -116,7 +116,7 @@ theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limitin
     · cases List.mem_singleton.1 ha
       refine ⟨by simp [Expr.Meets], fun c hc => ?_, nofun⟩
       cases hc
-      exact ⟨by simp [delete, kept, readGone, Target.scan, Command.Meets, Dml.Meets, Scan.Meets, Expr.Meets, Exprs.Meets, Asks.within, used], fun n hn => List.mem_singleton.1 hn⟩
+      exact ⟨by simp [delete, kept, readGone, Target.scan, Command.Meets, Dml.Meets, Scan.Meets, Expr.Meets, Exprs.Meets, Asks.within, used], leaves_named fun n hn => List.mem_singleton.1 hn⟩
 
 /-- 題名: そのスクリプトは、普通に終わり、`kept` を空にしうる
 

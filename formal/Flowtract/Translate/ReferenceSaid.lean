@@ -33,7 +33,7 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
     (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
-    ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
+    ∀ (W : GoogleSql.Tree.Reference.World) (rd : String → Prop) (wr : GoogleSql.Tree.Reference.Writes), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
     ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scene), Says W partRole isScriptVar {} code p r Γ → ∀ k : Nat,
@@ -57,7 +57,7 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
   intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
   refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] Γ ?_ k
   rw [hc.trail]
-  refine GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
+  refine (GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu).weaker (Γ := .first []) fun _ _ _ => trivial
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
     exact ⟨⟨0, hA _ j k⟩, fun i _ => hA _ j k⟩

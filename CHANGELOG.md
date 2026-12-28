@@ -13,6 +13,12 @@ Compared with `v0.1.0-dev.6`.
 **Goals have to be made again** (`flowtract instruct --task prove`): in pipelines with a table that loses rows by an expiration, or with a table that SQL around a
 query writes, the names of statements and the plans of the goals change. A proof that names a statement or writes a plan out has to be adapted; `flowtract check --artifact proof` reports it.
 
+**A result of an earlier build about an array variable may have been wrong.** Where a script puts a NULL array into a variable or a parameter
+(`SET ids = (SELECT ARRAY_AGG(id) FROM t)` with no row in `t`), the documentation of BigQuery does not say whether the variable then holds NULL or the empty array.
+`v0.1.0-dev.6` knew the NULL only, and established requirements that do not hold with the empty array (`ARRAY_LENGTH(ids)` is 0 then, not NULL). Now a proof has to hold for both.
+Verify the targets concerned again, and write the proofs over such variables again; a value that is never NULL, `IFNULL((SELECT ARRAY_AGG(id) FROM t), [])` or
+`ARRAY(SELECT id FROM t)`, leaves nothing open. This also concerns the variable with the list of partitions of `insert_overwrite`, whose proofs change (`Rel.setTo_rows`, `Rel.setToField_rows`).
+
 ### Added
 
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
@@ -27,6 +33,9 @@ query writes, the names of statements and the plans of the goals change. A proof
 
 ### Changed
 
+- **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
+  `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
+  verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.
 - `flowtract docs --results` reads a saved result of the present format (`flowtract-saved-result/6`) also when its trust statements or its notice are those of another
   version of Flowtract. Until now it was refused as contradicting itself, and no catalog was written. It is shown as a record with its own statements, always as one that needs a
   new verification; the comparison has a new row, `statements`. A result that does contradict itself stays refused (3), and the reason now names each place.

@@ -39,11 +39,12 @@ def Reference.World.Views (W : Reference.World) (T : Meaning → Tables) (its : 
 /-- 意味: 内容 `its` のどのビューも、テーブル `ws` のどれも指さないこと。 -/
 def ViewsOut (its : List (String × Item)) (ws : List String) : Prop := ∀ n s, (n, Item.view s) ∈ its → s.scan.only (unshown ws) = true ∧ unshown ws Core.workName = true
 
-theorem over_same {st : State} {ws : List String} (hs : Reference.Wrote (· ∈ ws) st) (T : Tables) {k : String} (hk : unshown ws k = true) (r) : st.over T k r ↔ T k r := by
+theorem over_same {st : State} {ws : List String} (hs : Reference.Wrote (fun n _ => n ∈ ws) st) (T : Tables) {k : String} (hk : unshown ws k = true) (r) : st.over T k r ↔ T k r := by
   have : st.find? (fun x => shows k x.1) = none := List.find?_eq_none.2 fun x hx e => by
-    have hw : x.1 ∈ ws := hs _ fun hn => by
-      rw [List.lookup_eq_none_iff] at hn
-      exact absurd (hn x hx) (by simp)
+    have hw : x.1 ∈ ws := by
+      cases hn : st.lookup x.1 with
+      | none => rw [List.lookup_eq_none_iff] at hn; exact absurd (hn x hx) (by simp)
+      | some c => exact hs _ c hn
     simp only [unshown, Bool.not_eq_true', List.any_eq_false] at hk
     exact hk _ hw e
   simp only [State.over, this]
@@ -56,7 +57,7 @@ theorem over_same {st : State} {ws : List String} (hs : Reference.Wrote (· ∈ 
 * `T` — 外部の入力の内容
 * `M` — 読む文の、関数の意味
 * `its` — 前のノードの内容 -/
-theorem live_same {ws : List String} {st : State} (hs : Reference.Wrote (· ∈ ws) st) {T : Tables} {M : Meaning} : ∀ {its : List (String × Item)}, ViewsOut its ws → ∀ n r, live st T M its n r ↔ seen T M its n r
+theorem live_same {ws : List String} {st : State} (hs : Reference.Wrote (fun n _ => n ∈ ws) st) {T : Tables} {M : Meaning} : ∀ {its : List (String × Item)}, ViewsOut its ws → ∀ n r, live st T M its n r ↔ seen T M its n r
   | [], _, _, _ => .rfl
   | (m, i) :: its, h, n, r => by
     have ih := live_same hs (T := T) (M := M) (its := its) fun n s hx => h n s (List.mem_cons_of_mem _ hx)
@@ -81,6 +82,6 @@ theorem live_same {ws : List String} {st : State} (hs : Reference.Wrote (· ∈ 
 * `start` — スクリプトの前に分かっていること
 * `ws` — スクリプトが書くテーブルの名前 -/
 theorem still_of_apart {W : Reference.World} {T : Meaning → Tables} {its : List (String × Item)} {start : Names} {ws : List String} (hW : W.Views T its start) (h : ViewsOut its ws) :
-    W.Still (fun _ => True) (· ∈ ws) (fun M => before (T M) its start M) := fun st hs M n _ hn r => (hW st M n hn r).trans (live_same hs h _ r)
+    W.Still (fun _ => True) (fun n _ => n ∈ ws) (fun M => before (T M) its start M) := fun st hs M n _ hn r => (hW st M n hn r).trans (live_same hs h _ r)
 
 end Flowtract.GoogleSql.Tree

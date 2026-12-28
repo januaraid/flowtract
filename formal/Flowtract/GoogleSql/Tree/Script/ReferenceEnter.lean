@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State} {E : String → Option Bool}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State} {E : String → Option Bool}
 
 /-! ## What is not named stays -/
 
@@ -99,7 +99,7 @@ structure Handed where
   value : Meaning → Memory → Answer Value
 
 /-- 意味: 場所 `a` の文が、引き渡す値 `h` のどれをも、そのテーブルに入れうるか、失敗しうること。どの対応する状態でも、値かエラーがある。 -/
-structure Hands (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (h : Handed) : Prop where
+structure Hands (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (h : Handed) : Prop where
   own : P h.table = true
   type : h.type.sql?.isSome = true ∧ Ty.steady h.type = true
   total : ∀ m s N, Like W S P wr Γ m s → ¬ h.value N m none
@@ -152,7 +152,7 @@ theorem held_ends {a : α} {h : Handed} (ha : Hands W S P wr Can R Γ a h) (hm :
 theorem Like.beside (h : Like W S P wr Γ m s) {n : String} {c : Option (List (List Value))} (hn : P n = true) (hx : n ∉ Γ.vars.map (·.1)) : Like W S P wr Γ m ((n, c) :: s) :=
   ⟨More.over h.tables hn (h.clean n hn), h.clean, h.scope, h.names, fun x hm => ⟨(h.vars x hm).1, by
     have : x.name ≠ n := fun e => hx (by rw [← h.scope, List.map_map]; exact e ▸ List.mem_map_of_mem (f := fun x : Var => x.name) hm)
-    rw [List.lookup_cons, beq_false_of_ne this]; exact (h.vars x hm).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+    rw [List.lookup_cons, beq_false_of_ne this]; exact (h.vars x hm).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 題名: 値を引き渡す式について、式の値を、変えないか、テーブルに書くときと同じに扱ったものは、その式の型の変数に入れるときに許される値である
 
@@ -207,7 +207,7 @@ theorem hands_ends {M : Meaning} {k : Nat} : ∀ {us : List Handed} {as : List �
 /-! ## The body -/
 
 /-- 意味: 場所 `a` の文が、式 `e` の値が文字列 `t` であることを確かめ、そうでなければ失敗するものであること。どの対応する状態でも、`e` には、値かエラーがある。 -/
-structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
+structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
   sees : VarTypes.Sees (R.vars a) Γ
   type : ∃ q, e.type.sql? = some q ∧ q.storedAsIs = true
   total : ∀ m s N, Like W S P wr Γ m s → ∃ r, W.Eval N m e r
@@ -236,9 +236,9 @@ theorem _root_.Flowtract.GoogleSql.Tree.State.More.turn {st u u' : State} (h : s
 * `u` — 中の終わりの、読んだものの状態
 * `u'` — 変数のテーブルのほかは `u` と同じ状態 -/
 theorem Like.back {Γ' : Scene} {t : Memory} {u u' : State} {k z : Bool} (h : Like W S P wr Γ m s) (h' : Like W S P wr { Γ' with callers := m.vars :: Γ.callers } t u) (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz : z = true ∨ Γ'.zone = Γ.zone)
-    (hu : ∀ n, P n = false → u'.lookup n = u.lookup n) (hk : ∀ x ∈ Γ.vars, u'.lookup x.1 = s.lookup x.1) : Like W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone } (m.back k z t) u' := by
+    (hu : ∀ n, P n = false → u'.lookup n = u.lookup n) (hk : ∀ x ∈ Γ.vars, u'.lookup x.1 = s.lookup x.1) : Like W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds } (m.back k z t) u' := by
   have h1 : t.callers = m.vars :: Γ.callers := congrArg (·.2.2) h'.rest
-  refine ⟨h'.tables.turn h'.clean hu, h'.clean, ?_, h.names, ?_, ?_, ?_, h'.saved.trans hg, ?_, h'.wrote⟩
+  refine ⟨h'.tables.turn h'.clean hu, h'.clean, ?_, h.names, ?_, ?_, ?_, h'.saved.trans hg, ?_, h'.wrote, h'.holds⟩
   · simp only [Memory.back, h1, List.headD_cons]; exact h.scope
   · simp only [Memory.back, h1, List.headD_cons]
     intro x hx
@@ -307,7 +307,7 @@ theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f 
 * `hand` — 値を変数に入れる文
 * `now` — どの文も、書かれた文と同じ時刻に、同じ意味の下で行えること
 * `names`、`fresh` — 値の変数の名前が、互いに違い、見える変数とも違うこと -/
-structure Texts (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
+structure Texts (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
   tell : Tells W S P wr R Γ a e t
   hand : Each (fun a (u : String × Expr) => Hands W S P wr Can R Γ a (.of W u.1 u.2)) as us
   now : W.Timely Γ (fun k M => ∀ b ∈ a :: as, Can b k M) (fun N m (r : Option (Except Err (Option String × List Var))) => W.Text N m e us r)
@@ -407,7 +407,7 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
     · cases h3
       -- inside
       have h9 : Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) ((m.at k).vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 := by
-        refine ⟨h6.tables, h6.clean, ?_, ?_, ?_, h6.funs, ?_, h6.saved, h6.zone, h6.wrote⟩
+        refine ⟨h6.tables, h6.clean, ?_, ?_, ?_, h6.funs, ?_, h6.saved, h6.zone, h6.wrote, h6.holds⟩
         · simp only [Memory.enter, usingVars, Scene.inside, List.map_map]
           have : ∀ {us : List (String × Expr)} {vs : List Value}, vs.length = us.length → (us.zip vs).map (fun u => (u.1.1, u.1.2.type, Core.Conv.keep)) = us.map fun u => (u.1, u.2.type, .keep) := by
             intro us
@@ -433,12 +433,12 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
 /-- **A check that the reader adds** (the ASSERT on a value of USING behind LIMIT). It changes nothing. That its condition has an outcome is a premise (`total`).
 
 意味: 場所 `c` の文が、何も変えないか、失敗するもので、`Γ` に対応するどの状態でも、そのどちらかが許されること。 -/
-structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
+structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
   total : ∀ m s N, Like W S P wr Γ m s → ∃ d r, R.stmt c = .other d ∧ Step.Ev (N.reading (s.values (R.vars c))) W.there (S N) s d r ∧ (r = .ok s ∨ ∃ x, r = .error x)
   now : W.Timely Γ (Can c) (fun _ _ (_ : Unit) => False)
 
 /-- 意味: `EXECUTE IMMEDIATE` の文字列の文の前に置く文が、文字列の値を確かめ、USING の値を変数に入れ、その後で、変数を読む検査だけを行うものであること。 -/
-def Prologue (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop :=
+def Prologue (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop :=
   ∃ bs cs, as = bs ++ cs ∧ Texts (W.frozen S) S P wr Can R Γ a bs e us t ∧ ∀ c ∈ cs, ∀ C, Tests W S P wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) c
 
 theorem Prologue.fresh {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t n : String} (h : Prologue W S P wr Can R Γ a as e us t) (hn : n ∈ us.map (·.1)) : n ∉ Γ.vars.map (·.1) := by
@@ -539,7 +539,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
     (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
     (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can R W.there S) p f)
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hk : ∀ x ∈ Γ.vars, Spares R x.1 f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds }) (readsAny Can R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
@@ -551,7 +551,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
   obtain ⟨_, rfl⟩ := hv
   have body : ∀ y, below p ((m.at k).enter (usingVars us vs)) y → Meets (Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (readsAny Can R W.there S) f v y := fun y hy =>
     below_meets (hp _) ⟨h9, h5⟩ hb hy
-  have halt : ∀ {y}, below p ((m.at k).enter (usingVars us vs)) y → y.halts → Meets (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can R W.there S) f v o := fun hy h => .fail ((body _ hy).2 h)
+  have halt : ∀ {y}, below p ((m.at k).enter (usingVars us vs)) y → y.halts → Meets (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds }) (readsAny Can R W.there S) f v o := fun hy h => .fail ((body _ hy).2 h)
   rw [← flow_append_done f]
   have keeps : ∀ {t w}, (readsAny Can R W.there S).Ends f v (.on w) → Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers } t w →
       ∀ x ∈ Γ.vars, w.1.lookup x.1 = s.1.lookup x.1 := fun h _ x hx => (ends_keeps (hk x hx) h).trans (h8 _ fun h => ht.fresh h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx))
