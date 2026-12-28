@@ -944,7 +944,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl
-          if d.Checked then Translate.separated cs d else Translate.stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then Translate.spanned p.plain.done (Translate.separated cs d) else Translate.stopFailed "the converted pipeline does not pass its own checks"
 
 theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf : f.contracts = cs) (p : Partial ds cs) :
     finished sha i f p = Translate.finished sha i f p.plain := by

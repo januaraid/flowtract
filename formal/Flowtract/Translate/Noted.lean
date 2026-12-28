@@ -993,7 +993,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         dsimp only at hfin
                         split at hfin
                         case isFalse => cases hfin
-                        obtain ⟨_, _, rfl, -⟩ := separated_facts hfin
+                        obtain ⟨_, _, rfl, -⟩ := separated_facts (spanned_ok hfin).1
                         obtain ⟨hm, -, -⟩ := prepared_ok hprep
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried f.around.names ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold

@@ -1,5 +1,6 @@
 import Flowtract.Translate.HandedOver
 import Flowtract.Translate.SwapCheck
+import Flowtract.Translate.SpanCheck
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -3243,6 +3244,15 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 
+/-- The last check: the statements Flowtract wrote for the time span of a batch are in the pipeline of the goals as the plans they are meant to be.
+
+意味: `microbatch` のモデル（`done` のうちのもの）の、バッチの期間を引く文が、証明目標のパイプラインで、宣言された大きさの期間を引く計画になっていることを確かめる。
+なっていなければ、何も届けない。 -/
+def spanned (done : List Done) : M Delivered → M Delivered
+  | .ok d => if done.all fun e => e.raw.spansIn (d.goal.nodes.map fun n => (n.name, n.stage)) then .ok d
+    else stopFailed "the statements that draw the time span of a batch were not converted into the plans they stand for"
+  | .error e => .error e
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -3261,7 +3271,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
-          if d.Checked then separated f.contracts d else stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then spanned p.done (separated f.contracts d) else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=
