@@ -12,7 +12,7 @@ the constant (`flowtract-model`) and the one that converts:
      "contracts":[{"fn":"ML.PREDICT","model":"p.d.m","variant":"","form":"rowwise",
                    "input":[<type>],"tables":null,"inputNames":["id"],"placement":"after","output":[{"name":"y","type":<type>}],
                    "consts":[<type>],"options":[""],
-                   "fixed":[{"argument":0,"field":"top_k","value":5}],"rows":{"min":1,"max":null},
+                   "fixed":[{"argument":0,"field":"top_k","value":{"int":5,"negative":false}}],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>",
                    "effect":{"statement":"p.d.load","reads":["p.d.t"],"table":"p.d.u","made":false,"result":null}}]}
 
@@ -22,7 +22,7 @@ the constant (`flowtract-model`) and the one that converts:
 The position in the array is the position in the constant. `digest` identifies the whole contract,
 its propositions and what they refer to included. `tables` is given for the form `tables` only: the number of
 columns of each table, whose types `input` lists one table after the other. `options` holds the names of the constant arguments as the contract
-writes them, `fixed` the values of constant arguments it states (`field` is empty for the argument itself; a value is true, false, a text or a number). `inputNames` is empty where the contract
+writes them, `fixed` the values of constant arguments it states (`field` is empty for the argument itself; a value is true, false, a text or a whole number with its sign apart). `inputNames` is empty where the contract
 names no input column, `placement` is null where the contract does not state it, and the name of the output of a form that is no table function is the empty text.
 `effect` is left out where the contract states none; of its members `table` and `result` at least one is null; both are where it gives nothing. `made` is true where the processing makes or replaces the table, and false where it changes only its rows.
 The members of an object are found by name; their order says nothing.
@@ -68,7 +68,7 @@ def optNat : Option Nat → Json
 /-- 意味: 契約が前提とする、定数の引数の値 1 つを、JSON の値として書いたもの。 -/
 def fixedJson (x : GoogleSql.Core.Fixed) : Json :=
   .obj [("argument", .num (toString x.arg)), ("field", .str x.field),
-    ("value", match x.value with | .bool b => .bool b | .int i => .num (toString i) | .text s => .str s)]
+    ("value", match x.value with | .bool b => .bool b | .int i => .obj [("int", .num (toString i.natAbs)), ("negative", .bool (decide (i < 0)))] | .text s => .str s)]
 
 /-- 意味: 契約の述べる効果の項目。無ければ、項目を書かない。 -/
 def effectJson : Option GoogleSql.Core.OutsideEffect → List (String × Json)
@@ -156,19 +156,18 @@ def formOf (kind : String) (input : List SqlType) (tables : Option (List Nat)) (
   | "tables", some ns, o => do .ok (.tables (← tablesOfWidths input ns) o)
   | k, _, _ => .error ("form: " ++ k ++ " with this output is unknown")
 
-def intOf : Json → Except String Int
-  | .num t => match t.toList with
-    | '-' :: ds => (natOf (.num (String.ofList ds))).map fun n => -(n : Int)
-    | _ => (natOf (.num t)).map Int.ofNat
-  | _ => .error "not a number"
-
 /-- 意味: 受け渡しの形式の JSON の値から、契約が前提とする、定数の引数の値 1 つを読む。 -/
 def fixedOf (what : String) (j : Json) : Except String GoogleSql.Core.Fixed := do
   let g ← membersOf what ["argument", "field", "value"] j
   let value ← match ← memberOf what "value" g with
     | .bool b => pure (GoogleSql.Core.FixedValue.bool b)
     | .str s => pure (.text s)
-    | j => (intOf j).map .int
+    | j => do
+      let i ← membersOf what ["int", "negative"] j
+      let n ← natOf (← memberOf what "int" i)
+      match ← memberOf what "negative" i with
+        | .bool b => pure (.int (if b then -(n : Int) else n))
+        | _ => .error (what ++ ": negative")
   pure ⟨← natOf (← memberOf what "argument" g), ← strOf what "field" g, value⟩
 
 /-- 意味: 受け渡しの形式の JSON の値から、`i` 番目の契約のデータの部分を読む。 -/

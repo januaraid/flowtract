@@ -53,14 +53,14 @@ pub fn import_bq_schema(args: &[String], translator: &Path) -> Outcome {
 /// `Flowtract.Cli.parse` (2 for wrong use) and prints `Flowtract.SelfDescription.text` or `.json` of
 /// `Flowtract.Cli.describe` and `Flowtract.Assist.workDescription`, the definitions run as they are (the
 /// obligation OBL-CLI-004). Nothing is decided here: the output and the exit class come back. It reads no
-/// file, writes none and connects to nothing; the limits are the defaults.
+/// file, writes none and connects to nothing; the limits are those of the options, by default the defaults.
 pub fn describe(args: &[String], translator: &Path) -> Outcome {
     let options = match crate::read::options_of("describe", args) {
         Ok(o) => o,
         Err(o) => return o,
     };
     let typed = Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect()).text();
-    printed(translator, &["--describe"], typed.into_bytes())
+    printed(translator, &["--describe"], typed.into_bytes(), &crate::read::limits_of(&options))
 }
 
 /// The texts of `Flowtract.Help`, written out by Lean (`Flowtract.Help.table`): the help is asked for before the
@@ -84,12 +84,12 @@ pub fn help(word: Option<&str>) -> Outcome {
 }
 
 /// The text a mode of `flowtract-translate` prints about the command line, with its exit class.
-fn printed(translator: &Path, args: &[&str], input: Vec<u8>) -> Outcome {
+fn printed(translator: &Path, args: &[&str], input: Vec<u8>, limits: &bounded::Limits) -> Outcome {
     let failed = |m: String| Outcome::Failed(format!("the describer flowtract-translate {}", m));
     let cmd = bounded::command(translator, args);
-    match bounded::run_lean(cmd, input, Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+    match bounded::run_lean(cmd, input, Some(&limits.bounds(Instant::now()))) {
         Err(e) => failed(e.to_string()),
-        Ok(Ended::Stopped(by)) => DEFAULT_LIMITS.interrupted(by, "nothing is printed"),
+        Ok(Ended::Stopped(by)) => limits.interrupted(by, "nothing is printed"),
         Ok(Ended::Exited { status, stdout, stderr, .. }) => {
             let said = String::from_utf8_lossy(&stderr).trim().to_string();
             match (status.code(), String::from_utf8(stdout)) {

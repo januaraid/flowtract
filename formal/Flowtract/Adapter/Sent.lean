@@ -160,13 +160,18 @@ def RawNode.asked (n : RawNode) (path : RunPath) : Option Nat :=
   | some (.snapshot _), .create => some ((n.earlier .create).length + 1)
   | _, _ => none
 
+/-- 意味: 複製のジョブの後のテーブルが列を引き継ぐテーブルの、対象のテーブルの名前に付く語尾と、その根拠。複製の元の、中間テーブルである。 -/
+def copyColumns : Grounded String where
+  rule := "__dbt_tmp"
+  grounds := [.states "reference/rest/v2/Job#JobConfigurationTableCopy (writeDisposition: the schema of the source table)", .source "adapters/bigquery/impl.py (copy_table)" Studied.Product.dbtBigquery.text]
+
 /-- **A copy job takes the columns of its source.** With `copy_partitions` dbt overwrites every partition with a copy job (`WRITE_TRUNCATE`), and such a job
 uses the schema of the source table, whereas the MERGE that is written here names the columns of the target and converts the values.
 
 意味: 分割を複製のジョブで置き換えるとき（`copy_partitions`）の、複製の元になる中間テーブルの名前。ほかでは「なし」。 -/
 def RawNode.copySource (n : RawNode) : Option String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
-  | some (.dbt d) => if d.copied then some (n.name ++ "__dbt_tmp") else none
+  | some (.dbt d) => if d.copied then some (n.name ++ copyColumns.rule) else none
   | _ => none
 
 /-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass

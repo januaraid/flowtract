@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Rel
+import Flowtract.GoogleSql.Ground
 
 /-!
 # Flowtract.GoogleSql.Core.Grounds — why a function is taken not to fail
@@ -19,23 +20,7 @@ Limits on the size of texts, arrays and results are not failures of a function h
 A new function has to be given its grounds here: the lists go through all constructors.
 -/
 
-namespace Flowtract.GoogleSql.Core
-
-/-- 意味: 関数が失敗しないとみなす根拠の 1 つ。どれも、合理的な根拠に基づいて信頼するものであり、証明ではない。
-* `states` — 公式文書のページが、仕様の述べることをそのまま書いている。
-* `never` — 公式文書のページが、失敗しないと述べている。
-* `named` — 公式文書のページが、失敗する場合を挙げている。挙げていない場合は失敗しないとみなす。ページが、すべての場合を挙げているとは限らない。
-* `source` — 公開されている GoogleSQL の実装のファイルに、モデルが挙げた場合のほかに失敗する経路が無い。BigQuery の実装と同じとは限らない。
-* `seen` — BigQuery が結果を返すのを観測した。有限回の観測である。 -/
-inductive Ground where
-  | states (page : String)
-  | never (page : String)
-  | named (page : String)
-  | source (file : String)
-  | seen (what : String)
-  deriving DecidableEq, Repr
-
-namespace Ground
+namespace Flowtract.Ground
 
 abbrev textSource : Ground := .source "public/functions/string.cc"
 abbrev strings : Ground := .named "string_functions"
@@ -48,7 +33,11 @@ abbrev jsonSource : Ground := .source "public/functions/json.cc"
 abbrev engine : Ground := .source "reference_impl/function.cc"
 abbrev casts : Ground := .named "conversion_functions"
 
-end Ground
+abbrev callRule : Ground := .states "functions-reference"
+
+end Flowtract.Ground
+
+namespace Flowtract.GoogleSql.Core
 
 open Ground
 

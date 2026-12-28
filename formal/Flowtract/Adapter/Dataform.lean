@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
+import Flowtract.Studied
 
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
@@ -95,7 +96,7 @@ open Flowtract Flowtract.Adapter Flowtract.Dependency
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた Dataform Core の版の一覧。これ以外の版の
 文書は、構造を解釈できる限り読み取り、「互換性を仮定しているが、確認していない」と警告する。 -/
-def confirmedVersions : List String := ["3.2.1"]
+def confirmedVersions : List String := [Studied.Product.dataform.version]
 
 /-- 意味: `target` の形のオブジェクト（`database`、`schema`、`name`）から作る名前。3 つとも文字列で
 あるときだけ決まる。 -/
@@ -181,6 +182,12 @@ def descriptorFields : List Field :=
       why := "the slots the job uses; that the job can start is an outside premise of every run" },
     { key := "jobLabels", cls := .noEffect
       why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
+
+/-- The keys of `actionDescriptor` of a table made by a program: its mode is no refused setting there; it says what `jitCode` says.
+
+意味: 実行時にプログラムがクエリを作るテーブルの、`actionDescriptor` のキーの表。`compilationMode` は、断る設定ではなく、テーブルをプログラムが作ることを表すものとして挙げる。 -/
+def programDescriptorFields : List Field :=
+  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, why := "the program in jitCode makes the query of the table when it runs" } else f
 
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
@@ -483,7 +490,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, programDescriptorFields, optionFields true, optionFields false, materializedOptionFields, viewOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -1354,15 +1361,14 @@ def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
   settingsIn fields "" t ++
   settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
   settingsIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
-  settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
+  settingsIn (if isJitTable t then programDescriptorFields else descriptorFields) "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (settingsIn columnFields "actionDescriptor.columns.")
 
 /-- 意味: 名前 `name` のテーブルか操作に宣言された設定の一覧。ほかの種類のアクションでは空。 -/
 def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
   match (entries j "tables").find? (nameOf · == name) with
-  -- The mode of a table made by a program is no refused setting: it says what `jitCode` says.
-  | some t => (actionSettings (fieldsOf t) t).filter fun s => !(isJitTable t && s.key == "actionDescriptor.compilationMode")
+  | some t => actionSettings (fieldsOf t) t
   | none => (((entries j "operations").find? (nameOf · == name)).map (actionSettings operationFields)).getD []
 
 /-- 意味: アクション一つの設定が伴う、外で確認する事実の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
@@ -1518,13 +1524,13 @@ def notes (j : Json) : List String :=
       [ "Disabled operations that declare no output are no nodes: a run sends nothing for them, and what depends on them waits for their dependencies instead. Left out: " ++
           ", ".intercalate (as.map nameOf) ++ "." ]) ++
   (if confirmedVersions.contains (version j) then [] else
-    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
+    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (" ++ Studied.Product.dataform.version ++ "). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定と、入力として読む無効なテーブルが伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
   (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
-        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
+        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (" ++ Studied.Product.dataform.version ++ "). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
   (((entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)) ++
     (((entries j "operations").flatMap fun a => settingWarnings (nameOf a) (operationPremises a)) ++
       (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++

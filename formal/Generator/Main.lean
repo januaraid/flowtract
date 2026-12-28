@@ -28,7 +28,7 @@ model is ever made beside files of a person).
 
 `--path` and `--baseline-path` name the directories with the compiled modules of the
 packages the project (the baseline) requires; they are looked in after `--lib`
-(`--baseline-lib`) and before the library directory next to this program. What a module
+(`--baseline-lib`). What a module
 of a package declares is an external declaration of the catalog.
 
 A constant given with `--index` is a list of requirements in the project's own structure
@@ -61,21 +61,20 @@ With `--contracts`, a second line follows: the contracts of external processing 
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
-(`Flowtract.Schema`); its compiled modules are looked for in the directories given with
-`--path` and, after them, in the library directory next to this program
-(`<directory of the executable>/../lib/lean`, where the build of the formal package puts
-them), if that directory exists. A loaded module that has the name of a module of the
+(`Flowtract.Schema`); its compiled modules are the ones the project was compiled against: they
+are looked for in the directories given with `--path` and in those of `LEAN_PATH`, which
+`flowtract` hands over as `lake env` prints it. This program brings no compiled modules of its own. A loaded module that has the name of a module of the
 formal package this program was built with must be that compiled module, wherever it was
 read from, and a directory given with `--formal` — a package the project requires by a
 local path under the name of the formal package, whose compiled modules are used as
 found — must hold no other module (`Generator.Formal.check`); otherwise the mode ends
 with 3 and the word `formalPackageNotOfThisTool`. With `--run` (the directory of the run
 in the build area of Flowtract) every loaded module must have been read from inside that
-directory, a directory given with `--as-found` (a package used as found), the Lean
-distribution or a library directory of this tool (`Generator.Formal.strayModule`);
+directory, a directory given with `--as-found` (a package used as found), a directory given
+with `--path` or the Lean distribution (`Generator.Formal.strayModule`);
 otherwise the mode ends with 3 and the word `moduleNotOfThisRun`. Exit codes as below; a constant that is missing or is
 not a literal is 3; a project that imports the formal package when no directory has its
-compiled modules is 5 (a defect of the installation, said so in the message); and so is a compiled file that is there and cannot be read
+compiled modules is 5 (this very run compiled the project against them, so they went away since); and so is a compiled file that is there and cannot be read
 (`unreadable`): in this mode it was compiled by this very run, in the build area of Flowtract, so its state is not the
 input of the user. `flowtract-verify` ends with 5 for the same event.
 
@@ -485,6 +484,11 @@ structure Compared where
   shown : List String := []
   /-- The assumptions of the requirements with the tables they declare (`assumptionTables`). -/
   tables : List (String × Option (List String)) := []
+  /-- The readings of the old set, as the lines of `readingJ`: of the declarations whose content changed, and of the
+  propositions of requirements that are the same and read differently. -/
+  readings : List (String × String) := []
+  /-- The sides whose readings could not be made, in words: the page then says that none was compared. -/
+  unmade : List String := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -668,7 +672,9 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("title", opt q c.entry.title),
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
-      else none))]
+      else none)),
+    ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)]))),
+    ("readingsUnmade", strs cmp.unmade)]
 
 /-- The constants that write the requirements themselves: those the catalog was asked to read and
 the parts of requirement systems they name. What differs in them is told with the requirements, so
@@ -936,20 +942,6 @@ def declaredContracts (env : Environment) (sysroot : System.FilePath) : Option N
     | .error e => return .unread e
     | .ok ds => return .contracts ((Contracts.names env c).zip ds |>.map fun (n, d) => ⟨n.toString, d.callee.fn, d.callee.model, d.digest⟩)
 
-/-- The directories in which the compiled modules of the formal package are looked for in
-the mode `--schemas`, and the modules of required packages otherwise: the ones given with `--path`, then the library directory next to
-this program, if it exists. -/
-def schemaPaths (a : Args) : IO (List System.FilePath) := do
-  let own ← try
-      let app ← IO.appPath
-      match app.parent.bind (·.parent) with
-      | some d =>
-        let lib := d / "lib" / "lean"
-        if ← lib.isDir then pure [lib] else pure []
-      | none => pure []
-    catch _ => pure []
-  return a.paths.map System.FilePath.mk ++ own
-
 /-- Does what Lean said on loading say that a compiled file is there and cannot be read (cut off, empty, no file)?
 A module that is not found, and a file another version of Lean wrote, are matters of the project. -/
 def unreadable (said : String) : Bool :=
@@ -961,20 +953,13 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
   let some lib := a.lib | IO.eprintln "--lib is required"; return 2
   if a.roots.isEmpty then IO.eprintln "at least one --root is required"; return 2
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
-  let paths ← schemaPaths a
+  let paths := a.paths.map System.FilePath.mk
   let env ← try load sysroot lib a.roots paths catch e =>
-    -- A project that imports the formal package cannot be loaded when the compiled formal
-    -- package is in none of the directories: that is a defect of the installation of
-    -- Flowtract (a failure of the tool, 5), not of the project (3).
+    -- The project was compiled in this run against the compiled modules of the formal package, which `LEAN_PATH`
+    -- names. That they are not found now is no matter of the sources of the project.
     let said := toString e
-    let names (x : String) : Bool := (said.splitOn x).length > 1
-    let formalFound ← (System.FilePath.mk lib :: paths).anyM fun d => (d / "Flowtract").isDir
-    if !formalFound && (names "'Flowtract'" || names "module Flowtract.") then
-      let beside ← try
-          let app ← IO.appPath
-          pure ((app.parent.bind (·.parent)).map fun d => (d / "lib" / "lean").toString)
-        catch _ => pure none
-      IO.eprintln s!"the compiled formal package of Flowtract (the modules Flowtract.…, which the project imports) was not found: it is looked for in the directories given with --path and in the library directory beside this program ({beside.getD "<directory of flowtract-model>/../lib/lean"}), and none of them has it. This is a problem of the installation of Flowtract, not of the project: put the compiled formal package (the directory lib/lean of its build) beside the directory of the executables. What Lean said: {said}"
+    if (said.splitOn "unknown module prefix 'Flowtract'").length > 1 then
+      IO.eprintln s!"the compiled modules of the formal package of Flowtract, against which this run compiled the project, are not in the directories lake named: another program removed them, or this program was started without LEAN_PATH. Run the command again. What Lean said: {said}"
       return 5
     if unreadable said then
       IO.eprintln s!"a compiled module that this run made or uses could not be read; the cause was not identified (if the file is there and whole, the system may have had too little free memory, or another program changed the build area): run the command again. What Lean said: {said}"
@@ -983,8 +968,8 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
   -- a package used as found under the name of the formal package is the one of this tool
   let fault ← try Formal.check env (a.formal.map System.FilePath.mk) (a.asFound.map fun d => (System.FilePath.mk d, d)) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e, ""))
   if let some (f, _) := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
-  -- where the modules were read from: the copy this run compiled, a package used as found,
-  -- the Lean distribution or the library directory of this tool
+  -- where the modules were read from: the copy this run compiled, a package used as found
+  -- or the Lean distribution
   if let some runDir := a.run then
     let places := System.FilePath.mk runDir :: (a.asFound.map System.FilePath.mk) ++ paths ++ [← getLibDir sysroot]
     let stray ← try Formal.strayModule env places catch e => IO.eprintln s!"where the compiled modules of the project were read from could not be determined: {e}"; return 3
@@ -1032,6 +1017,15 @@ def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
                     columnProblems := (s.statementFaults consts).map (·.describeJa) }
   return { x with targets }
 
+/-- The lines of a reading in its data, and the text of each; nothing where there is no reading. -/
+def linesOf (reading : String) : Option (String × List String) := do
+  let ls ← ((Json.parse reading).toOption.bind fun j => (j.getObjVal? "lines").toOption)
+  let text ← (ls.getArr?.toOption).map fun xs => xs.toList.map fun l =>
+    String.join <| ((l.getArr?.toOption).getD #[]).toList.map fun p => match p with
+      | .arr ys => ((ys[0]?.bind (·.getStr?.toOption))).getD ""
+      | p => (p.getStr?.toOption).getD ""
+  return (ls.compress, text)
+
 unsafe def run (argv : List String) : IO UInt32 := do
   let a ← match parseArgs argv {} with
     | .ok a => pure a
@@ -1046,8 +1040,8 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the toolchain is not part of the project given: its absence is the generator's failure
   -- (a project naming an unusable toolchain ends here too; see the header)
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
-  let paths ← schemaPaths a
-  let basePaths ← schemaPaths { a with paths := a.baselinePaths }
+  let paths := a.paths.map System.FilePath.mk
+  let basePaths := a.baselinePaths.map System.FilePath.mk
   let lists (s c : Option Name) (env : Environment) : List Name := (s.toList ++ c.toList).filter env.contains
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
@@ -1123,7 +1117,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
     (i.premises.mapM (names[·]?)).map (i.target, ·)
   -- the vocabulary is checked for everything a person wrote; a reading is made for what is shown with its content
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems isContent.contains
-    catch e => pure { counts := s!"none: {e}" }
+    catch e => pure { counts := s!"none: {e}", made := false }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
@@ -1141,7 +1135,18 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let schemas := match d.schemas with
         | some (.compared _) => a.inputSchemas.toList ++ a.baselineInputSchemas.toList
         | _ => []
-      pure (some ({ old := bx, printed := p, shown := (shown ++ schemas).map toString, tables := ← assumptionTables env x } : Compared))
+      -- the readings of the old set, made as the present ones are: with its own words, the same program and the same basic words
+      let listed : Std.HashSet String := Std.HashSet.ofList (x.index.flatMap (·.allStatements))
+      let changed : Std.HashSet String := Std.HashSet.ofList dc.changed
+      -- as for the present set, only of what the catalog shows with its content
+      let keep (n : String) : Bool := isContent.contains n && (changed.contains n || listed.contains n && !dc.added.contains n)
+      let old ← try Readings.all (← Readings.basics) (Readings.prepare core benv) (written bx bnames fun _ => true) shown (keep := keep)
+        catch e => IO.eprintln s!"baseline readings: {e}"; pure { made := false }
+      let readings := old.readings.toList.filterMap fun (n, j) => do
+        let (ls, text) ← linesOf j
+        if changed.contains n || ((readingOf[n]?).bind linesOf).any (·.2 != text) then some (n, ls) else none
+      let unmade := (if old.made then [] else ["比較対象"]) ++ (if rd.made then [] else ["現在"])
+      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try

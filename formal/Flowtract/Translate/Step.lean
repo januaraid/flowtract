@@ -1,4 +1,5 @@
 import Flowtract.Translate.StandIn
+import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -9,6 +10,7 @@ import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
+import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Shared
 
 /-!
@@ -2468,11 +2470,15 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      (if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else [])
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if (droppedNodes [] (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
-      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      (match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []
-      | ns => [(versionPremise, ns)]
+      | ns => [(versionPremise, ns)]) ++
+      match droppedNodes [] (cs.map fun x => (x.name, x.stage)) with
+      | [] => []
+      | ns => [(droppedPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure
@@ -3207,11 +3213,16 @@ def Delivered.around (d : Delivered) : ReadContext :=
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
 def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
 
+/-- 意味: `TO_JSON_STRING` の引数の書き換えに漏れがあるときの、断る文。 -/
+def signsUnclear : String :=
+  "in this pipeline a call of TO_JSON_STRING has an argument in which Flowtract cannot confirm that it allowed for both ways in which BigQuery can write a FLOAT64 -0.0"
+
 /-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
 
-意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
+意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。`TO_JSON_STRING` の引数の書き換えに漏れがあれば断る。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
 def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   let names := d.inputs.map (·.table)
+  if !d.trees.bothZeros then stopUnsupported d.target "TO_JSON_STRING" signsUnclear else
   match readers? d.steady names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>

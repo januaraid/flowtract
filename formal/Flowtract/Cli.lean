@@ -213,10 +213,12 @@ inductive Operation where
   /-- Prepare a new Lean project for Flowtract in the output directory: `flowtract.toml`,
   `lakefile.toml`, `lean-toolchain`, `.gitignore` and empty modules of the requirement systems,
   the declared schemas and the evidence (`Flowtract.Setup.initFiles`). It writes nothing when one
-  of these files exists already, reads nothing else, starts nothing and fetches nothing.
+  of these files exists already, reads nothing else, starts only the program that runs these definitions
+  (`flowtract-translate`) and fetches nothing.
 
   意味: 出力先に、Flowtract のための新しい Lean プロジェクトを用意する操作。書くファイルの一つでも
-  既にあれば、何も書かない。ほかに読むものも、起動するものも、取得するものも無い。 -/
+  既にあれば、何も書かない。ほかに読むものも、取得するものも無い。起動するのは、この定義を実行するプログラム
+  （`flowtract-translate`）だけである。 -/
   | init
   /-- Report how the Lean project of a release of Flowtract is brought to the release of this
   executable: the revision of the formal package in `lakefile.toml`, the `lean-toolchain`, and
@@ -505,7 +507,7 @@ def Operation.required : Operation → List Opt
 
 /-- Options that may be given in addition. -/
 def Operation.optional : Operation → List Opt
-  | .describe => [.format]
+  | .describe => [.format] ++ limitOpts
   | .instruct =>
     axisOpts ++ [.project, .compiled, .compiledIncremental, .compiledFullRefresh, .target,
       .requirements, .artifact, .format, .out, .overwrite] ++ limitOpts
@@ -525,9 +527,9 @@ def Operation.optional : Operation → List Opt
     [.framework, .baseline, .results, .dialect, .engine, .compiled,
       .compiledIncremental, .compiledFullRefresh, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
-  | .init => [.moduleName, .format]
-  | .upgrade => [.apply, .format]
-  | .setup => [.plan, .archive, .timeLimit, .format]
+  | .init => [.moduleName, .format] ++ limitOpts
+  | .upgrade => [.apply, .format] ++ limitOpts
+  | .setup => [.plan, .archive, .timeLimit, .memoryLimit, .format]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
 
@@ -1975,7 +1977,7 @@ def usageNotes : List String :=
   ["--out names a directory, not a file (in `translate` too), and so does --save-result of `verify`.",
    "Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
    "`setup` is the operation that has something fetched: it starts elan or curl for the one Lean toolchain of this release, and writes into Flowtract's own directory for the user (the environment variable FLOWTRACT_HOME, otherwise `.local/share/flowtract` in the home directory of the user), or lets elan write that toolchain. It reads and changes no project, and `--plan yes` only shows what it would do.",
-   "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
+   "The operations verify, check, instruct and translate, and assess where a project is named, build the Lean project, so that Lean elaborates and runs the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
    "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]
 

@@ -1,4 +1,6 @@
 import Flowtract.Adapter.Json
+import Flowtract.GoogleSql.Ground
+import Flowtract.Studied
 import Flowtract.GoogleSql.Lex
 import Flowtract.GoogleSql.Added
 
@@ -639,11 +641,17 @@ temporary table and writes the name of each with `strftime`: for a NULL partitio
 name with fewer digits. Without such rows, copying each partition of the temporary table over that of the same name leaves the
 rows the statement of `insert_overwrite` leaves.
 
-意味: `copy_partitions` で、dbt が複製のジョブを書けない行が、中間テーブル `temp` に無いことを確かめる文。Flowtract が加える文で、dbt は送らない。
+意味: `copy_partitions` で、dbt が複製のジョブを書けない行が、中間テーブル `temp` に無いことを確かめる文と、その根拠。Flowtract が加える文で、dbt は送らない。
 分割の値が NULL の行があると dbt は止まり、1000 年より前の行ではパーティションの名前が正しく書けない。どちらも、検証では実行時エラーになる。 -/
-def copyable (p : PartitionSpec) (temp : String) : String :=
-  let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
-  "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
+def copyRows (p : PartitionSpec) (temp : String) : Grounded String where
+  rule :=
+    let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
+    "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
+  grounds := [.source "macros/materializations/incremental_strategy/insert_overwrite.sql (bq_copy_partitions)" Studied.Product.dbtBigquery.text,
+    .conservative "what a copy job does with the name of a year before 1000 was not established, so that it counts as an error"]
+
+/-- 意味: `copyRows` の文。 -/
+def copyable (p : PartitionSpec) (temp : String) : String := (copyRows p temp).rule
 
 /-- 意味: 途中のテーブル `temp` を作る文に、設定 `added` を書き足したもの。dbt が送る文には、`added` は無い。 -/
 def DbtUpdate.temporaryWith (d : DbtUpdate) (added : List (String × String)) (temp query : String) : String :=

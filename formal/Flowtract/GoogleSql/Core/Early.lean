@@ -43,6 +43,8 @@ can fail. Known to lie outside it, on purpose:
   afterwards. Neither the page on query plans nor the source of GoogleSQL names such a plan. What they name is
   the order of joins ("optimize the order in which to perform joins", page on primary and foreign keys), and that is counted
   (`Early.reordered`): rows of two tables that a third one drops;
+* an aggregate or window function over rows of its group or partition that the call itself leaves out: rows outside the frame of the window, and the rows that a DISTINCT or a HAVING MAX or MIN inside the call drops, taken together with others. No page and
+  no source names a plan that computes the function over them. An external table function over rows that something below it drops is of the same kind;
 * an aggregation of early rows together with kept rows. An engine that aggregates before a join or a condition groups by every column these still read,
   so each of its groups is kept or dropped as a whole. A group of early rows is counted alone. An aggregation of a part of the rows of a group (a partial
   sum, joined to the rest later) needs nothing more for SUM and AVG: their error is permitted wherever some order of adding can overflow
