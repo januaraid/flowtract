@@ -12,14 +12,17 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
-/-- 意味: `x` が読めたなら、その後に見えるものでも、トランザクションについて分かっていることは `w` であること。 -/
-def Stays {α : Type} (w : Option (List NowKind)) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.within = w
+/-- 意味: 文の前に見えるもののうち、トランザクションと既定のタイムゾーンについて分かっていること。どちらも、それを決める文だけが変える。 -/
+def Scope.standing (s : Scope) : Option (List NowKind) × Option ZoneSet := (s.within, s.zone)
 
-variable {α β : Type} {w : Option (List NowKind)}
+/-- 意味: `x` が読めたなら、その後に見えるものでも、トランザクションと既定のタイムゾーンについて分かっていることは `w` であること。 -/
+def Stays {α : Type} (w : Option (List NowKind) × Option ZoneSet) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.standing = w
 
-theorem stays_ok {a : α} {s : Scope} (h : s.within = w) : Stays w (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+variable {α β : Type} {w : Option (List NowKind) × Option ZoneSet}
 
-theorem stays_pure {a : α} {s : Scope} (h : s.within = w) : Stays w (pure (a, s) : V (α × Scope)) := stays_ok h
+theorem stays_ok {a : α} {s : Scope} (h : s.standing = w) : Stays w (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+
+theorem stays_pure {a : α} {s : Scope} (h : s.standing = w) : Stays w (pure (a, s) : V (α × Scope)) := stays_ok h
 
 theorem stays_refuse {r : ReadRefusal} : Stays w (refuse r : V (α × Scope)) := nofun
 
@@ -36,16 +39,16 @@ theorem stays_uncovered {a b c : String} {f : β → V (α × Scope)} : Stays w 
 theorem stays_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Stays w x) (hy : Stays w y) : Stays w (if c then x else y) := by
   split <;> assumption
 
-theorem stays_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Stays w x) (hf : ∀ b, b.2.within = w → Stays w (f b)) : Stays w (x >>= f) :=
+theorem stays_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Stays w x) (hf : ∀ b, b.2.standing = w → Stays w (f b)) : Stays w (x >>= f) :=
   stays_bind fun b e => hf b (h b e)
 
-theorem relies_within (s : Scope) (x : ScopeTable) (cols : List String) : (s.relies x cols).within = s.within := by
+theorem relies_standing (s : Scope) (x : ScopeTable) (cols : List String) : (s.relies x cols).standing = s.standing := by
   unfold Scope.relies; split <;> rfl
 
-theorem fades_within (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).within = s.within := by
+theorem fades_standing (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).standing = s.standing := by
   unfold Scope.fades; split <;> rfl
 
-theorem unzoned_within (s : Scope) : s.unzoned.within = s.within := by unfold Scope.unzoned; split <;> rfl
+theorem unzoned_standing (s : Scope) : s.unzoned.standing = s.standing := by unfold Scope.unzoned; split <;> rfl
 
 /-- Reads through the steps of a `do` block up to the scopes it gives. -/
 macro "stays" : tactic => `(tactic| repeat' first
@@ -61,43 +64,43 @@ macro "stays" : tactic => `(tactic| repeat' first
   | with_reducible refine stays_bind fun _ _ => ?_
   | split)
 
-theorem passOver_within {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} :
-    Stays s.within (s.passOver what name notes kind quiet) := by
+theorem passOver_standing {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} :
+    Stays s.standing (s.passOver what name notes kind quiet) := by
   unfold Scope.passOver
   stays
 
-theorem inherited_within {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
-    Stays s.within (s.inherited what name source cols os) := by
+theorem inherited_standing {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
+    Stays s.standing (s.inherited what name source cols os) := by
   unfold Scope.inherited
   dsimp only
   stays
-  all_goals exact relies_within s _ _
+  all_goals exact relies_standing s _ _
 
-theorem setOptions_within {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
-    Stays s.within (s.setOptions place view name actions quiet) := by
+theorem setOptions_standing {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
+    Stays s.standing (s.setOptions place view name actions quiet) := by
   unfold Scope.setOptions
   dsimp only
   split
   · exact stays_notCovered
   · intro r h
     obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    have k := passOver_within r h
-    rw [fades_within] at k
+    have k := passOver_standing r h
+    rw [fades_standing] at k
     exact k
 
-theorem alterOf_within {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
-    Stays s.within (s.alterOf place name quiet actions) := by
+theorem alterOf_standing {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
+    Stays s.standing (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
   split
   · stays
   · dsimp only
     stays
 
-theorem begun_within (s : Scope) (n : String) (os : List RawOption) :
-    (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).within = s.within := by
-  split <;> exact fades_within s n os
+theorem begun_standing (s : Scope) (n : String) (os : List RawOption) :
+    (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).standing = s.standing := by
+  split <;> exact fades_standing s n os
 
-theorem createOf_within {s : Scope} {c : RawTable} : Stays s.within (s.createOf c) := by
+theorem createOf_standing {s : Scope} {c : RawTable} : Stays s.standing (s.createOf c) := by
   unfold Scope.createOf
   dsimp only
   repeat' first
@@ -105,59 +108,59 @@ theorem createOf_within {s : Scope} {c : RawTable} : Stays s.within (s.createOf 
     | with_reducible exact stays_refuse
     | with_reducible exact stays_uncovered
     | with_reducible exact stays_refused
-    | with_reducible exact begun_within s _ _ ▸ inherited_within
+    | with_reducible exact begun_standing s _ _ ▸ inherited_standing
     | with_reducible refine stays_ok ?_
     | assumption
-    | exact begun_within s _ _
+    | exact begun_standing s _ _
     | with_reducible refine stays_ite ?_ ?_
     | with_reducible refine stays_next ?_ fun _ _ => ?_
     | with_reducible refine stays_bind fun _ _ => ?_
     | split
 
-theorem functionOf_within {s : Scope} {f : RawFunction} : Stays s.within (s.functionOf f) := by
+theorem functionOf_standing {s : Scope} {f : RawFunction} : Stays s.standing (s.functionOf f) := by
   unfold Scope.functionOf
   dsimp only
   stays
 
-theorem commands_within {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Stays s.within (r.commands s place joined) := by
+theorem commands_standing {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Stays s.standing (r.commands s place joined) := by
   unfold RawStmt.commands
   split
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact createOf_within b h1
-  case h_8 => exact functionOf_within
+    exact createOf_standing b h1
+  case h_8 => exact functionOf_standing
   case h_11 => exact stays_notCovered
   case h_12 =>
     dsimp only
     stays
-    all_goals exact passOver_within
+    all_goals exact passOver_standing
   case h_13 =>
     split
-    · exact setOptions_within
+    · exact setOptions_standing
     · split
       · exact stays_notCovered
       · split
         · exact stays_notCovered
         · intro r h
           obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-          exact alterOf_within b h1
-  case h_14 => exact setOptions_within
+          exact alterOf_standing b h1
+  case h_14 => exact setOptions_standing
   case h_15 =>
     split
     · exact stays_notCovered
-    · exact passOver_within
+    · exact passOver_standing
   all_goals
     stays
     all_goals first
-      | exact relies_within s _ _
+      | exact relies_standing s _ _
       | unstored
-      | (dsimp only; split <;> exact stays_ok (relies_within s _ _))
+      | (dsimp only; split <;> exact stays_ok (relies_standing s _ _))
 
 theorem steps_within {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
-    Stays s.within (it.steps env s m read) := fun _ h => by
+    ∀ r, it.steps env s m read = .ok r → r.2.within = s.within := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨_, h1⟩ := steps_from h
-  · rw [h2]; exact commands_within y h1
+  · rw [h2]; exact congrArg Prod.fst (commands_standing y h1)
   · exact h1 hk
 
 private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, ∀ b ∈ l, a = b := by
@@ -184,7 +187,7 @@ private theorem read_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} 
   · cases h2
   cases h2
   obtain ⟨_, _, raw, _, z, h3, rfl⟩ := effect_passed h1
-  exact ⟨by simpa using hm, (raw, z.2), h3.steps, by dsimp only; rw [← unzoned_within z.2]⟩
+  exact ⟨by simpa using hm, (raw, z.2), h3.steps, by dsimp only; rw [show z.2.unzoned.within = z.2.within from congrArg Prod.fst (unzoned_standing z.2)]⟩
 
 /-- 意味: 文の答え `m` が使う、現在の時刻の種類。文から呼ぶ、スクリプトの関数の本体の中のものも入る。 -/
 def Scope.clocks (s : Scope) (m : Msg) : List NowKind := nowKinds (inlined s.funs m)

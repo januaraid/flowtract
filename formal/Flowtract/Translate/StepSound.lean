@@ -310,6 +310,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
 * `operation` — 操作。文の並びは、操作の SQL から来る。後に残るのは、宣言した自分のテーブルと、`ws` のうちで、文が書いた最後の版が残って
   いるものである（`GoogleSql.Tree.Names.kept`）。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
   ほかの要素が、そのテーブルに宣言するキーの確認が、終わりに続く。
+  文が、テンポラリでないテーブルとして作るか、変えるか、消すテーブルは、宣言した自分のテーブルか、`ws` のものである。
 * `outer` — 外部テーブルを作る操作。文の並びには、ほかに実行するものが残らない。処理は、外部テーブルの名前を持つ、ファイルの行の入力テーブル（`filesTable`）を
   読む問い合わせで、読む文ごとに計算する。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作。テーブルが無いときの文の並びも、在るときの文の並びも、操作の同じ SQL から来る。`own` は、
@@ -322,9 +323,11 @@ inductive Origin (snap : Bool) (desk : String → Desk) (declared tables : List 
   | view {stmt} : queryOnly n = false → n.kind.computed = true → n.incremental = none → OnlyQuery desk tables moved n stmt →
       Origin snap desk declared tables moved n sql (stageOf snap n.kind stmt)
   | script {texts ns} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startOf n moved tables) texts).Gives desk ns → Origin snap desk declared tables moved n sql (.script ns [(n.name, n.name)])
+      (tableScript n (startOf n moved tables) texts).Gives desk ns → n.kind ≠ .operation →
+        Origin snap desk declared tables moved n sql (.script ns [(n.name, n.name)])
   | only {texts stmt} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startOf n moved tables) texts).Gives desk [⟨n.name, false, stmt, none⟩] → Origin snap desk declared tables moved n sql (.single false stmt)
+      (tableScript n (startOf n moved tables) texts).Gives desk [⟨n.name, false, stmt, none⟩] → n.kind ≠ .operation →
+        Origin snap desk declared tables moved n sql (.single false stmt)
   | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
       (createScript n (startOf n moved tables) creation).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startOf n moved tables) own texts).Gives desk u → columns = own.cols.map (·.1) →
@@ -334,7 +337,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (declared tables : List 
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands (agesOf declared) n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
-      (∀ v, (t.kept (operationOuts n ws)).lookup n.name = some v → ownName? n = some v) → Origin snap desk declared tables moved n sql (.script ns (t.kept (operationOuts n ws)))
+      (∀ v, (t.kept (operationOuts n ws)).lookup n.name = some v → ownName? n = some v) → (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → Origin snap desk declared tables moved n sql (.script ns (t.kept (operationOuts n ws)))
   | outer {texts s written named cols} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts [] s → s.objects = [⟨n.name, some written, named⟩] → filesColumns declared n.name written = .ok cols →
       Origin snap desk declared tables moved n sql (.single true (filesQuery n.name (withFileName n.name named cols)))
@@ -387,7 +390,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {declared tables : Lis
   | script =>
     simp only [GoogleSql.Tree.Stage.own?, List.lookup_cons_self, Option.some.injEq] at hv
     exact hv.symm
-  | operation _ _ _ _ _ _ hl =>
+  | operation _ _ _ _ _ _ hl _ =>
     replace hv := hl v hv
     unfold ownName? at hv
     split at hv
@@ -838,14 +841,16 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
               obtain ⟨e1, e2, e3, e4, e5⟩ := operated_done h
               refine ⟨e1, e2, e3, ?_, e5⟩
               rw [e4]
-              exact .operation hq hv hi hc (Desk.jobs_ok h1) h2 (leftFault_none h3)
+              exact .operation hq hv hi hc (Desk.jobs_ok h1) h2 (leftFault_none h3) fun w hw =>
+                (Decidable.em (some w = ownName? x.node)).imp_right fun e => List.mem_filter.2 ⟨hw, by simpa using e⟩
 
 theorem tableStage_origin {snap : Bool} {desk : String → Desk} {declared tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {texts ns}
     (hq : queryOnly n = false) (hk : n.kind.computed = false) (hi : n.incremental = none) (hj : jobsOf n [] .create = .ok texts)
-    (hg : (tableScript n (startOf n moved tables) texts).Gives desk ns) : Origin snap desk declared tables moved n sql (tableStage n tables ns) := by
+    (hg : (tableScript n (startOf n moved tables) texts).Gives desk ns) (ho : n.kind ≠ .operation) :
+    Origin snap desk declared tables moved n sql (tableStage n tables ns) := by
   rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e]
-  · exact .script hq hk hi hj hg
-  · exact .only hq hk hi hj hg
+  · exact .script hq hk hi hj hg ho
+  · exact .only hq hk hi hj hg ho
 
 theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = false) (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
@@ -863,7 +868,8 @@ theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List Contr
     split at h
     · rename_i hv
       exact operationStep_done hq (by simpa using hv) hi hc h
-    · split at h
+    · rename_i ho
+      split at h
       · rename_i hv
         exact viewStep_done hq (by simpa using hv) hi h
       · rename_i hv
@@ -872,7 +878,7 @@ theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List Contr
         · cases h
         · obtain ⟨_, -, h⟩ := bind_ok h
           obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-          exact ⟨e1, e2, e3, e4 ▸ tableStage_origin hq (by simpa using hv) hi hc (Script.read_gives h1), e5⟩
+          exact ⟨e1, e2, e3, e4 ▸ tableStage_origin hq (by simpa using hv) hi hc (Script.read_gives h1) (by simpa using ho), e5⟩
 
 theorem next_facts {p : Progress} {l : Looked} : (p.next l).decls.env = p.decls.env ∧
     ((p.next l).done = p.done ∨ ∃ d cols ex, l = .done d cols ex ∧ (p.next l).done = p.done ++ [d]) := by
@@ -1157,6 +1163,7 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
   named : d.named = true
   among : d.among = d.goalAmong d.readers
   noVariables : noVariables (d.inputs.map (·.table)) d.trees d.readers = true
+  signs : d.trees.bothZeros = true
 
 theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.splitFor rs (d.trees.readerNames rs d.target) d.target n.name).map fun e => (n, e)).map (·.2) = d.trees.splitFor rs d.target := by
   unfold GoogleSql.Tree.Stages.splitFor
@@ -1177,6 +1184,10 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
   dsimp only at h
   split at h
   · cases h
+  rename_i hz
+  have hz : d.trees.bothZeros = true := by simpa using hz
+  split at h
+  · cases h
   · rename_i rs hrs
     obtain ⟨hg, hs, hv⟩ := readers?_good hrs
     have hd : ∀ (ns ap), ({ d with readings := ns, apart := ap } : Delivered).readers = rs := fun ns ap => by
@@ -1187,7 +1198,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
       case isFalse => cases h
       rename_i hm
       cases h
-      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_, ?_⟩⟩ <;> rw [hd]
+      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_, ?_, hz⟩⟩ <;> rw [hd]
       · exact hg
       · exact hs
       · exact List.isEmpty_iff.1 ha
@@ -1199,7 +1210,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
         split at h
         · rename_i hf
           cases h
-          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv⟩⟩
+          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv, hz⟩⟩
           rw [hd]
           obtain ⟨-, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hL
           have hshape := GoogleSql.Tree.stagesConv_shape hsc

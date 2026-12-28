@@ -368,7 +368,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.single v s = S at ho
     cases ho with
-    | only hq hk hi hj hg =>
+    | only hq hk hi hj hg _ =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) (GoogleSql.Tree.nodes_together h2), fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
@@ -381,11 +381,11 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps | outer => cases hS
-    | script hq hk hi hj hg =>
+    | script hq hk hi hj hg _ =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) (GoogleSql.Tree.nodes_together h2), fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
-    | operation hq hk hi hj hjobs ht hown =>
+    | operation hq hk hi hj hjobs ht hown _ =>
       refine ⟨_, .operation hk hi hj hjobs ht rfl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
       refine .tables ht (fun o ho => ?_) fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
       obtain ⟨h1, h2⟩ := List.mem_filter.1 ho

@@ -27,8 +27,8 @@ built with**:
   fault.
 * `strayModule` is the rule of origin of the mode `--schemas` of the generator: every
   module of a loaded environment was read from inside one of the directories given (the
-  directory of the run, the packages used as found, the Lean distribution, the library
-  directory of the tool).
+  directory of the run, the packages used as found, the directories given with `--path`, the Lean
+  distribution).
 
 So a package that only carries the name, and a formal package that was edited and compiled
 again, are not used as found: the run that finds one ends before anything is judged.

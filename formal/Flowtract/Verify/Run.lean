@@ -1533,11 +1533,9 @@ theorem established_denotes (i : Input) (L : Project)
 
 /-! ## What exit code 0 means for the concrete goals, if the facts are true
 
-`checkers_sound` and `established_denotes` speak through `Goal.denote`, which reads every
-node as a table: they say what the proof check establishes only for a closure without
-logical views (`goal_post_iff`). The statements below do not use `Goal.denote`. They are
-about the propositions the kernel is asked about — `postGoal` and `successGoal` of the
-model of this run — and hold for every delivered closure, with or without views. -/
+`checkers_sound` and `established_denotes` speak through `Goal.denote`. The statements below
+say the same of the propositions the kernel is asked about — `postGoal` and `successGoal` of
+the model of this run —, without that detour. -/
 
 /-- **What the kernel is asked about a goal term**, read in a library `L` of the
 definitions of the project (by their identities): `L` defines the statement the term
@@ -1588,26 +1586,17 @@ theorem propOf_propositionOf (i : Input) (e : Spec.Evidence) :
   simp only [Input.propOf, Input.spec, Spec.System.identity, propositionOf, List.find?_map]
   congr 2
 
-/-- `established_goals`, with one more fact about the assumptions of the proof: none of
-them is a schema premise of the run (they are assumptions the evidence names).
-
-意味: `established_goals` に、証明が使う前提についての事実を 1 つ加えたもの。`user` のどれも、実行が
-置くスキーマの前提ではない（証拠が名前で挙げた前提である）。 -/
-theorem established_goals_named (i : Input) (L : Project)
-    (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
-      en.ProofHolds i L)
-    (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+/-- 補助定理: 事実の表が、命題 `p` の目標の証明の定理を、認められた公理だけで受理し、実行が判定に進んでいれば、その命題についての今回の実行の目標が、証明の使う前提のもとで成り立つ。
+検証全体が成立したかどうかには依らない。 -/
+theorem accepted_goal (i : Input) (L : Project) (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true → en.ProofHolds i L)
+    (hf : fault i = none) {p : PropSpec} {rd0 : ReqDef} (hrd0' : L.req p.statement = some rd0) {used : AssumptionSet} (hsub : ∀ a ∈ used, a ∈ i.spec.statedFor p)
+    {en : Entry} (hen : en ∈ entries i) (hg : en.goal = some (genGoal i.spec i.impl.version p used)) (hacc : en.proofAccepted = true) (hclean : en.proofClean = true) :
+    ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map (some ·.toPremise) ∧
       match p.kind with
       | .post => i.model.postGoal L.contracts rd as
       | .success => i.model.successGoal L.contracts rd as := by
-  intro p hp
-  have hv := (verify_iff _ _).1 (outcome_zero i L h)
-  obtain ⟨rd0, hrd0, -, -⟩ := hv.types.1 p hp
-  have hrd0' : L.req p.statement = some rd0 := hrd0
-  obtain ⟨used, hsub, ⟨en, hen, hg, hacc, hclean⟩, -⟩ := established_accepted i L h p hp
   obtain ⟨x, hx, hcert⟩ := hproof en hen hacc hclean
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, hek, rfl⟩ := hen
@@ -1618,13 +1607,6 @@ theorem established_goals_named (i : Input) (L : Project)
   have hnp : ∀ a ∈ e.used.map (Spec.refOf i.consts), a ∉ i.premises := by
     intro a ha
     obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ha
-    have hf : fault i = none := by
-      cases hf : fault i with
-      | none => rfl
-      | some o =>
-        unfold outcomeWith at h
-        rw [hf] at h
-        exact absurd h (fault_exit i o hf)
     have hok := (fault_none i hf).2.1
     simp only [premisesOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
       List.contains_eq_mem, decide_eq_false_iff_not] at hok
@@ -1662,6 +1644,34 @@ theorem established_goals_named (i : Input) (L : Project)
       rw [← hkind, hk]
       exact (certSuccess_iff _ _ _ _).1 hgoal
 
+/-- `established_goals`, with one more fact about the assumptions of the proof: none of
+them is a schema premise of the run (they are assumptions the evidence names).
+
+意味: `established_goals` に、証明が使う前提についての事実を 1 つ加えたもの。`user` のどれも、実行が
+置くスキーマの前提ではない（証拠が名前で挙げた前提である）。 -/
+theorem established_goals_named (i : Input) (L : Project)
+    (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
+      en.ProofHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+      (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧
+      L.req p.statement = some rd ∧ user.map L.assume = as.map (some ·.toPremise) ∧
+      match p.kind with
+      | .post => i.model.postGoal L.contracts rd as
+      | .success => i.model.successGoal L.contracts rd as := by
+  intro p hp
+  have hv := (verify_iff _ _).1 (outcome_zero i L h)
+  obtain ⟨rd0, hrd0, -, -⟩ := hv.types.1 p hp
+  have hrd0' : L.req p.statement = some rd0 := hrd0
+  obtain ⟨used, hsub, ⟨en, hen, hg, hacc, hclean⟩, -⟩ := established_accepted i L h p hp
+  exact accepted_goal i L hproof (by
+    cases hf : fault i with
+    | none => rfl
+    | some o =>
+      unfold outcomeWith at h
+      rw [hf] at h
+      exact absurd h (fault_exit i o hf)) hrd0' hsub hen hg hacc hclean
+
 /-- 題名: 終了コード 0 のとき、各命題の今回の証明目標が成り立つこと（受理された事実が正しいという仮定のもとで）
 
 **An established verification means that every concrete goal holds, if the accepted
@@ -1681,8 +1691,7 @@ The step from the certified goal to the goal of the model of the run is `certPos
 (`certSuccess_iff`, `certRun_iff`): it rests on the injectivity of `Program.toTree`, not on
 the model term of the verifier.
 
-Unlike `established_denotes` this holds for every model, also with logical views: the
-goals are stated through `Verify.Program.at`, which is `GoogleSql.Core.Closure.run`.
+The goals are stated through `Verify.Program.at`, which is `GoogleSql.Core.Closure.run`.
 
 **受理された事実が正しければ、成立した検証は、具体的な証明目標がすべて成り立つことを意味する。**
 事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、カーネルに問うた、木で
