@@ -15,7 +15,7 @@ open Flowtract.GoogleSql.Tree (Scope ScopeTable)
 open Flowtract.GoogleSql.Core (SqlType)
 open Flowtract.Adapter (RawNode)
 
-theorem exact_toConfirm (n : String) : GoogleSql.Tree.toConfirm (GoogleSql.Tree.exactNote n) = true := by
+theorem exact_toConfirm (n : String) (ls : List String) : GoogleSql.Tree.toConfirm (GoogleSql.Tree.exactNote n ls) = true := by
   refine GoogleSql.Tree.letter_toConfirm (c := 'I') ?_ rfl
   simp only [GoogleSql.Tree.exactNote, String.toList_append, List.append_assoc]; rfl
 
@@ -66,7 +66,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 /-- **A script that changes the columns of a table that is there begins with the columns the report asks to confirm.** It would be false if the script of an update were read with columns that the creation does not leave, or if a
 statement that depends on the exact lengths and NOT NULL of this table were read and the answer did not ask for them.
 
-題名: テーブルが既に在るときのスクリプトは、そのテーブルの列を、ノードの出力の列と同じ名前、型、順序で知っていて、列の制限は、作成の文が残すものである。長さか NOT NULL を当てにする文があるなら、それが作成の文の書くとおりであることが、外部で確認する前提に載る
+題名: テーブルが既に在るときのスクリプトは、そのテーブルの列を、ノードの出力の列と同じ名前、型、順序で知っていて、列の制限は、作成の文が残すものである。長さか NOT NULL を当てにする文があるか、複製のジョブが分割を置き換えるなら、制限が作成の文の残すものとちょうど同じであることが、外部で確認する前提に載る
 
 `ALTER TABLE` が成功するかどうかのうち、列で決まることは、この列（`ScopeTable.before`）で決まる。ノードの出力の列は、実行の前に在るテーブルが持つはずのスキーマとして、報告に載る（`Verify.known_schema_of_run`）。
 
@@ -87,10 +87,11 @@ theorem step_columns_before {format : Cli.Format} {toFile : Bool} {d : Delivered
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, n.source.isUpdate = true → ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables, Scripted i d ds cs raw tables ∧
         ∀ before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw "incremental" before texts →
-          ∃ t, before.table? n.name = some t ∧ t.cols.map (fun c => (c.1, c.2.sql?)) = n.columns.map (fun c => (c.1, some c.2)) ∧ t.made = false ∧
+          ∃ t, before.table? n.name = some t ∧ t.cols.map (fun c => (c.1, c.2.sql?)) = n.columns.map (fun c => (c.1, some c.2)) ∧ t.made = false ∧ t.drawn = some t.limitTexts ∧
             (∃ creation c s, creationOf raw = .ok creation ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) creation c s ∧
               (s.table? raw.name).any (fun own => decide (t.limits = own.limits ∧ t.even = own.even)) = true) ∧
-            ∀ c s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts c s → GoogleSql.Tree.exactNote n.name ∈ s.notes → (n.name, GoogleSql.Tree.exactNote n.name) ∈ d.statementPremises := by
+            (∀ c s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts c s → ∀ ls, GoogleSql.Tree.exactNote n.name ls ∈ s.notes → (n.name, GoogleSql.Tree.exactNote n.name ls) ∈ d.statementPremises) ∧
+            (raw.copySource.isSome = true → (n.name, GoogleSql.Tree.exactNote n.name t.limitTexts) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn hup => ?_⟩
   obtain ⟨e, hed, he⟩ := hd.named n hn
@@ -125,10 +126,11 @@ theorem step_columns_before {format : Cli.Format} {toFile : Bool} {d : Delivered
       s.table? e.raw.name = some own → own.cols.map (fun c => (c.1, c.2.sql?)) = m.columns.map (fun c => (c.1, some c.2)) → queryOnly e.raw = false →
       ∃ raw ∈ f.static.report.reading.extraction.content.nodes, raw.name = m.name ∧ ∃ tables, Scripted i d ds f.contracts raw tables ∧
         ∀ before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw) (aroundTables raw tables) raw "incremental" before texts →
-          ∃ t, before.table? m.name = some t ∧ t.cols.map (fun c => (c.1, c.2.sql?)) = m.columns.map (fun c => (c.1, some c.2)) ∧ t.made = false ∧
+          ∃ t, before.table? m.name = some t ∧ t.cols.map (fun c => (c.1, c.2.sql?)) = m.columns.map (fun c => (c.1, some c.2)) ∧ t.made = false ∧ t.drawn = some t.limitTexts ∧
             (∃ creation c s, creationOf raw = .ok creation ∧ Jobs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) creation c s ∧
               (s.table? raw.name).any (fun own => decide (t.limits = own.limits ∧ t.even = own.even)) = true) ∧
-            ∀ c s, Jobs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw "incremental") 0 before texts c s → GoogleSql.Tree.exactNote m.name ∈ s.notes → (m.name, GoogleSql.Tree.exactNote m.name) ∈ d.statementPremises := by
+            (∀ c s, Jobs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw "incremental") 0 before texts c s → ∀ ls, GoogleSql.Tree.exactNote m.name ls ∈ s.notes → (m.name, GoogleSql.Tree.exactNote m.name ls) ∈ d.statementPremises) ∧
+            (raw.copySource.isSome = true → (m.name, GoogleSql.Tree.exactNote m.name t.limitTexts) ∈ d.statementPremises) := by
     intro creation c0 s own hc hj ho hcols hq
     obtain ⟨h0, -, h3⟩ := hd.scripted hf hed hq
     refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, e.tables, h0, fun before texts hs => ?_⟩
@@ -142,10 +144,14 @@ theorem step_columns_before {format : Cli.Format} {toFile : Bool} {d : Delivered
       cases (hj.unique h4).2
       cases ho.symm.trans h5
       have hn' : own.name = e.raw.name := by simpa using List.find?_some ho
-      refine ⟨{ own with name := e.raw.name, made := false }, by simp [Scope.table?, Scope.start, he], hcols, rfl, ⟨_, _, _, hc, hj, ?_⟩, fun c2 s2 h2' hx => ?_⟩
+      refine ⟨{ own with name := e.raw.name, made := false, drawn := some own.limitTexts }, by simp [Scope.table?, Scope.start, he], hcols, rfl, rfl, ⟨_, _, _, hc, hj, ?_⟩, fun c2 s2 h2' ls hx => ?_, fun hcopy => ?_⟩
       · rw [ho]; simp
       · cases (h2'.unique hj').2
-        exact he ▸ h2 _ (hk'.notes (he ▸ hx)) (exact_toConfirm _)
+        exact he ▸ h2 _ (hk'.notes (he ▸ hx)) (exact_toConfirm _ _)
+      · refine he ▸ h2 _ (hk'.notes (hj'.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) ?_)) (exact_toConfirm _ _)
+        show _ ∈ (if e.raw.copySource.isSome = true then _ else _) ++ _
+        rw [ite_eq_left hcopy]
+        exact List.mem_append_left _ List.mem_cons_self
   generalize e.fading = fs at hb
   generalize m.source = S at hb hup hy
   cases hb with

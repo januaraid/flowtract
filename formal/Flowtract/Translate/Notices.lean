@@ -20,7 +20,7 @@ def heldNotice : String :=
 
 /-- 意味: ノードが 2 つ以上のジョブを送りうるときに、変換に載せる文。 -/
 def jobsNotice : String :=
-  "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written is proved, for the forms of scripts that the guide names, only where all of them are sent as one job. For this node it is proved of the statements as Flowtract read them, one job after the other. Confirm this node by a review of the goals"
+  "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written one job after the other, is proved where the script of every job has one of the forms that the guide names. Flowtract does not compute yet whether they have. For a node with a script of another form it is proved of the statements as Flowtract read them; confirm such a node by a review of the goals"
 
 /-- 意味: 書かれた 1 つの文を、読んだものでは 2 つ以上に分けてあるノードについて、変換に載せる文。 -/
 def splitNotice : String :=

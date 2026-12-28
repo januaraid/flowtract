@@ -61,10 +61,10 @@ def codeOf (s : Syntax) : Nat → Msg → Code
       else if b = "ast_return_statement_node" then .return
       else s.single m
 
-/-- 意味: 書かれたものと、同じ節から読んだ部分の対応。手続きの本体の外で読んだもの。 -/
-def Syntax.reads (s : Syntax) : Pairing where
-  whole c f := ∃ m n w last, c = s.single m ∧ statementFlow n w last m = .ok f
-  test e a := ∃ x c place start value, e = s.test x c ∧ spanOf 16 place = .ok start ∧ spanIn 8 c = .ok value ∧
+/-- 意味: 書かれたものと、同じ節から読んだ部分の対応。手続きの本体の外で、知っている手続きが `w` のときに読んだもの。条件の部分の始まりは、その条件を持つ節（IF の枝か WHEN）の始まりである。 -/
+def Syntax.reads (s : Syntax) (w : Around) : Pairing where
+  whole c f := ∃ m n last, c = s.single m ∧ statementFlow n w last m = .ok f
+  test e a := ∃ x c place start value, e = s.test x c ∧ oneMsg place "condition" = some c ∧ spanOf 16 place = .ok start ∧ spanIn 8 c = .ok value ∧
     ∃ subject : Option Nat, (match x with | none => subject = none | some x => ∃ v, spanIn 8 x = .ok v ∧ subject = some v.1) ∧ a = ⟨.test subject value, (start.1, value.2), false⟩
   subject e a := ∃ x y v p, e = s.value x ∧ spanIn 8 x = .ok v ∧ spanOf 16 y = .ok p ∧ a = ⟨.subject v, (p.1, v.2), false⟩
   raised e a := ∃ y p, e = s.message y ∧ spanOf 16 y = .ok p ∧ a = ⟨.region, p, false⟩
@@ -294,6 +294,18 @@ theorem statementFlow_stays : ∀ {n : Nat} {w : Around} {last : Bool} {m : Msg}
 
 /-! ## The theorem -/
 
+private theorem clauseOf_place {body : String} {v : Val} {c : Branch} (h : clauseOf body v = .ok c) : oneMsg c.place "condition" = some c.condition := by
+  unfold clauseOf at h
+  split at h
+  · split at h
+    · next hc => obtain ⟨_, -, rfl⟩ := map_ok.1 h; exact hc
+    · cases h
+  · cases h
+
+private theorem clauses_place {body : String} {vs : List Val} {cs : List Branch} (h : mapV (clauseOf body) vs = .ok cs) : ∀ c ∈ cs, oneMsg c.place "condition" = some c.condition := fun c hc =>
+  let ⟨_, _, hv⟩ := mapV_from h c hc
+  clauseOf_place hv
+
 /-- **`Gathers` holds of everything the reader accepts outside a procedure.** It would fail if the reader put a statement into another branch than the written one, left a statement out, or took one from another place of the tree.
 
 題名: 構文木の文 1 つを受け付けて読んだ並びは、どの種類の文でも、同じ節に書かれたスクリプトの部分から、同じ順で組み立てられている
@@ -305,17 +317,17 @@ theorem statementFlow_stays : ∀ {n : Nat} {w : Around} {last : Bool} {m : Msg}
 * `last` — RETURN を受け付ける所であること
 * `m` — 構文木の文
 * `f` — 読んだ結果 -/
-theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = true) {w : Around} (hw : w.away = false) : ∀ {n : Nat} {last : Bool} {m : Msg} {f : Prog Part}, statementFlow n w last m = .ok f → Gathers s.reads (codeOf s n m) f
+theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = true) {w : Around} (hw : w.away = false) : ∀ {n : Nat} {last : Bool} {m : Msg} {f : Prog Part}, statementFlow n w last m = .ok f → Gathers (s.reads w) (codeOf s n m) f
   | 0, _, _, _, h => by cases h
   | n + 1, last, m, f, h => by
-    have ih : ∀ {last : Bool} z p, statementFlow n w last z = .ok p → Gathers s.reads (codeOf s n z) p := fun z p => statementFlow_gathers hs hw
-    have alone : returnsIn f = false → quitsIn f = false → Gathers s.reads (s.single m) f := fun h1 h2 => .single ⟨m, n + 1, w, last, rfl, h⟩ (hs m) h1 h2
-    have part : ∀ {a : Shape} {p : Nat × Nat}, (a matches .leave) = false → f = onePart a p w.away → Gathers s.reads (s.single m) f := fun ha e => by
+    have ih : ∀ {last : Bool} z p, statementFlow n w last z = .ok p → Gathers (s.reads w) (codeOf s n z) p := fun z p => statementFlow_gathers hs hw
+    have alone : returnsIn f = false → quitsIn f = false → Gathers (s.reads w) (s.single m) f := fun h1 h2 => .single ⟨m, n + 1, last, rfl, h⟩ (hs m) h1 h2
+    have part : ∀ {a : Shape} {p : Nat × Nat}, (a matches .leave) = false → f = onePart a p w.away → Gathers (s.reads w) (s.single m) f := fun ha e => by
       have := onePart_stays (a := true) (w := w.away) (p := ‹_›) ha
       exact alone (e ▸ this.1) (e ▸ this.2 rfl)
     have clause : ∀ {x : Option Msg} {subject : Option Nat} {cs : List Branch}, (match x with | none => subject = none | some x => ∃ v, spanIn 8 x = .ok v ∧ subject = some v.1) →
-        ∀ c ∈ cs, ∀ start value, spanOf 16 c.place = .ok start → spanIn 8 c.condition = .ok value → s.reads.test (s.test x c.condition) ⟨.test subject value, (start.1, value.2), w.away⟩ :=
-      fun hx c _ start value h1 h2 => ⟨_, _, c.place, start, value, rfl, h1, h2, _, hx, by rw [hw]⟩
+        (∀ c ∈ cs, oneMsg c.place "condition" = some c.condition) → ∀ c ∈ cs, ∀ start value, spanOf 16 c.place = .ok start → spanIn 8 c.condition = .ok value → (s.reads w).test (s.test x c.condition) ⟨.test subject value, (start.1, value.2), w.away⟩ :=
+      fun hx hc c hm start value h1 h2 => ⟨_, _, c.place, start, value, rfl, hc c hm, h1, h2, _, hx, by rw [hw]⟩
     unfold statementFlow at h
     obtain ⟨⟨a, x⟩, ha, h⟩ := bind_ok.1 h
     rcases ite_ok h with ⟨ea, h⟩ | ⟨ea, h⟩
@@ -328,7 +340,7 @@ theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = tr
       · rw [ite_eq_left eb]
         obtain ⟨vs, hv, h⟩ := bind_ok.1 h
         obtain ⟨body, hb, h⟩ := bind_ok.1 h
-        have hb : Gathers s.reads (.block (seqOf (codeOf s n) (heldIn y "statement_list_node"))) (blockEnd body) := .block rfl (by
+        have hb : Gathers (s.reads w) (.block (seqOf (codeOf s n) (heldIn y "statement_list_node"))) (blockEnd body) := .block rfl (by
           rw [show heldIn y "statement_list_node" = vs by simp only [heldIn, hv]; rfl]; exact listFlow_gathers (fun z _ => ih z) hb)
         split at h
         · next e => cases h; rw [e]; exact hb
@@ -353,7 +365,7 @@ theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = tr
         obtain ⟨g, hg, h⟩ := bind_ok.1 h
         cases h
         rw [h1, h2]
-        exact ladder_gathers ih (clause (x := none) rfl) hg
+        exact ladder_gathers ih (clause (x := none) rfl fun c hc => (List.mem_cons.1 hc).elim (· ▸ clauseOf_place h1) (clauses_place h2 c)) hg
       rw [ite_eq_right eb]
       rcases ite_ok h with ⟨eb, h⟩ | ⟨eb, h⟩
       · rw [ite_eq_left eb]
@@ -364,7 +376,7 @@ theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = tr
           obtain ⟨g, hg, h⟩ := bind_ok.1 h
           cases h
           rw [e]
-          exact ladder_gathers ih (clause (x := none) rfl) hg
+          exact ladder_gathers ih (clause (x := none) rfl (clauses_place h1)) hg
         · next x e =>
           split at h
           · cases h
@@ -374,7 +386,7 @@ theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = tr
           obtain ⟨g, hg, h⟩ := bind_ok.1 h
           cases h
           rw [e]
-          have key := ladder_gathers (L := s.reads) (test := s.test (some x)) ih (clause (x := some x) ⟨v, h2, rfl⟩) hg
+          have key := ladder_gathers (L := (s.reads w)) (test := s.test (some x)) ih (clause (x := some x) ⟨v, h2, rfl⟩ (clauses_place h1)) hg
           cases cs with
           | nil => exact absurd rfl hc
           | cons c cs =>
@@ -495,7 +507,7 @@ theorem statementFlow_gathers {s : Syntax} (hs : ∀ m, (s.single m).single = tr
 * `vs` — 構文木の文の並び
 * `f` — 読んだ結果 -/
 theorem script_shaped {s : Syntax} (hs : ∀ m, (s.single m).single = true) {n : Nat} {w : Around} (hw : w.away = false) {last : Bool} {vs : List Val} {f : Prog Part} (h : listFlow (statementFlow n w) last vs = .ok f) :
-    Shaped s.reads (seqOf (codeOf s n) vs).trail f :=
+    Shaped (s.reads w) (seqOf (codeOf s n) vs).trail f :=
   gathers_trail (listFlow_gathers (fun _ _ _ hp => statementFlow_gathers hs hw hp) h)
 
 end Flowtract.GoogleSql.Tree.Reference

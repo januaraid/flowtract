@@ -482,7 +482,7 @@ theorem starts_own {t : Desk} (ht : t.tables = tables) {own : GoogleSql.Tree.Sco
     (hy : start.types = (raw.name, own.cols.filterMap (·.2.sql?)) :: (startOf raw moved tables).names.types)
     (hh : start.has = (raw.name, true) :: (startOf raw moved tables).names.has) :
     Starts T its (.start raw.name (some own) (aroundTables raw tables)) start := by
-  have first : (Scope.start raw.name (some own) (aroundTables raw tables)).table? raw.name = some { own with name := raw.name, made := false } := by
+  have first : (Scope.start raw.name (some own) (aroundTables raw tables)).table? raw.name = some { own with name := raw.name, made := false, drawn := some own.limitTexts } := by
     simp [Scope.table?, Scope.start]
   refine ⟨fun m x hx => ?_, fun hn => ?_, fun n hn => ?_⟩
   · by_cases e : m = raw.name

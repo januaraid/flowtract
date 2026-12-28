@@ -222,7 +222,7 @@ reading_phrase nwClash {ι : Type} [DecidableEq ι] (cs : List Tree.Clause) (js 
 reading_phrase nwLeaks (s own : String) (c : Tree.Command) : "{c}が、テーブル{s}を読む DML で、{own}のほかの変数も読むかどうか" := Tree.Command.leaks s own c
 reading_phrase nwLimitNotes (t : Tree.ScopeTable) : "前からあるテーブル{t}の列の制限について、外部で確認する前提の文の一覧" note "文が書いた制限より厳しい制限が無いこと。制限が無ければ空。" := t.limitNotes
 reading_phrase nwAsksLimits (a : Tree.RawAction) : "操作{a}を BigQuery が受け付けるかどうかを、列のいまの長さか NOT NULL が決めるかどうか" := a.asksLimits
-reading_phrase nwExactNote (n : String) : "前から在るテーブル{n}の列の長さと NOT NULL が、作成の文の書くものとちょうど同じであることを、外部で確認する文章" := Tree.exactNote n
+reading_phrase nwExactNote (n : String) (ls : List String) : "前から在るテーブル{n}の列の制限が、作成の文の残すもの{ls}とちょうど同じであることを、外部で確認する文章" := Tree.exactNote n ls
 reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテーブルに持つときの型" note "配列は、欄が 1 つの STRUCT に入れる。NULL の配列を、空の配列と区別するため。" := Tree.heldIn t
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式"
   note "値が NULL の配列なら、NULL のままか、空の配列になる。どちらになるかは、値を入れるたびに決まる。" := Tree.heldValue t e
@@ -460,7 +460,7 @@ reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本�
 reading_noun nwExpiredRowsText : "期限で消える行について、反例の実行時の文脈に加える文" := Verify.expiredRowsText
 reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前" := Verify.expiringTables i
 reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、実行時の文脈の文" := Verify.Input.contextText i
-reading_noun nwJaExact : "ALTER TABLE が当てにする、前からあるテーブルの長さと NOT NULL についての、日英の定型文" := Verify.ReportJa.exactTemplate
+reading_noun nwJaExact : "ALTER TABLE と複製のジョブが当てにする、前からあるテーブルの制限についての、日英の定型文" := Verify.ReportJa.exactTemplate
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja

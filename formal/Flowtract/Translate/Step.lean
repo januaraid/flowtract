@@ -942,7 +942,7 @@ def Script.copiesText (w : Script) (t : Desk) : String :=
     "with copy_partitions dbt replaces the partitions with copy jobs, and Flowtract writes statements in their place: the list of the partitions of the intermediate table, and a MERGE that replaces the partitions of the list. The analyzer's answer about them is not of the one form whose meaning is proved, or the partitions they replace are not those of the partitioning the table was created with, so it is not certain that exactly these partitions are replaced. Partition the table by a column of type DATE, DATETIME or TIMESTAMP with the granularity hour, day, month or year, declare no contract for the date functions, ARRAY_AGG or IN UNNEST, or remove copy_partitions from partition_by: dbt then replaces the partitions with a MERGE of its own"
   else "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
     ") and the intermediate table, made from the query of the update, has (" ++ source ++
-    "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"
+    "). Give both queries of the model the same columns, with the same types, the same NOT NULL, lengths and precisions, and in the same order, and do not change the columns in a hook: BigQuery refuses the copy where a limit of one table is missing in the other, whichever of the two is stricter"
 
 /-- The message for limits that differ. -/
 def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
@@ -1273,6 +1273,7 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
   known := n.knownFirst
   stands := n.standing
   anytime := n.anytime
+  replacing := n.copySource.isSome
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
@@ -2158,7 +2159,7 @@ def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
   else (e.leaves.filter fun t => fold t.name == fold s).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
   -- the demand for a partition filter: `demandsFilter`
-  | ⟨_name, _cols, _limits, _made, defaults, even, _filtered, _expires, _laid, _steady⟩ =>
+  | ⟨_name, _cols, _limits, _made, defaults, even, _filtered, _expires, _laid, _steady, _drawn⟩ =>
     if even.isSome && !own then some (over "which has a default rounding mode")
     else if !t.limited.isEmpty then some (over ("whose columns have limits: " ++ ", ".intercalate t.limitTexts))
     else if defaults.any fun d => match d with

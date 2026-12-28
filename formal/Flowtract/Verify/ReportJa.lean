@@ -510,10 +510,10 @@ def limitTemplate : Template where
   en := ["If the table ", " is there before the run, its columns, and the fields and elements inside them, have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; no other column, field or element has one."]
   ja := ["表 ", " が実行の前に在るなら、その列と、列の中の項目と要素の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列、項目、要素には、制限が無い。"]
 
-/-- 意味: ALTER TABLE が当てにする、前からあるテーブルの長さと NOT NULL についての前提（`GoogleSql.Tree.exactNote`）。入る名前は、テーブル。 -/
+/-- 意味: ALTER TABLE と複製のジョブが当てにする、前からあるテーブルの制限についての前提（`GoogleSql.Tree.exactNote`）。入る名前は、テーブルと、制限の一覧（無ければ `none`）。 -/
 def exactTemplate : Template where
-  en := ["If the table ", " is there before the run, its columns have exactly the lengths that the statements creating it write, and NOT NULL exactly where those statements write it, no less strict either: whether BigQuery accepts an ALTER TABLE of this node depends on it."]
-  ja := ["表 ", " が実行の前に在るなら、その列の長さは、表を作る文が書くものとちょうど同じで、NOT NULL は、その文が書く列だけに、書かれたとおりに在る（書かれたものより緩くもない）。このノードの ALTER TABLE を BigQuery が受け付けるかどうかが、これで決まる。"]
+  en := ["If the table ", " is there before the run, its columns, and the fields and elements inside them, have exactly the limits that the statements creating it leave, no less strict either: ", "; no other column, field or element has NOT NULL, a length or a precision. Whether BigQuery accepts an ALTER TABLE or a copy job of this node depends on it."]
+  ja := ["表 ", " が実行の前に在るなら、その列と、列の中の項目と要素の制限は、表を作る文が残すもの（", "。none なら、制限は無い）とちょうど同じで、それより緩くもない。ほかの列、項目、要素には、NOT NULL も、長さや桁数の指定も無い。このノードの ALTER TABLE と複製のジョブを BigQuery が受け付けるかどうかが、これで決まる。"]
 
 /-- 意味: 前からあるテーブルの既定の丸め方についての前提（`GoogleSql.Tree.modeNote`）。入る名前は、テーブルと、丸め方。 -/
 def modeTemplate : Template where
