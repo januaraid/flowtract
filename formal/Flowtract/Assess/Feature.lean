@@ -265,6 +265,8 @@ inductive Feature where
   | operator (w : Word operatorNames)
   | type (w : Word typeNames)
   | setting (w : Word settingNames)
+  /-- A kind of statement that no construct names. -/
+  | statement (w : Word statementNames)
   /-- An option of the signature of a called function that the conversion has no rule for. -/
   | signatureOption (w : Word signatureOptionNames)
   /-- A function that is named by a path which is not one of the public names: a function
@@ -284,7 +286,7 @@ namespace Feature
 
 def all : List Feature :=
   Matter.all.map .matter ++ (Word.all _).map .construct ++ (Word.all _).map .function ++
-    (Word.all _).map .operator ++ (Word.all _).map .type ++ (Word.all _).map .setting ++
+    (Word.all _).map .operator ++ (Word.all _).map .type ++ (Word.all _).map .setting ++ (Word.all _).map .statement ++
     (Word.all _).map .signatureOption ++
     [.userFunction, .unknownFunction, .otherConstruct, .otherFunction, .otherType, .otherSetting]
 
@@ -296,6 +298,7 @@ def name : Feature → String
   | .operator w => "operator " ++ w.text
   | .type w => "type " ++ w.text
   | .setting w => "setting " ++ w.text
+  | .statement w => "statement " ++ w.text
   | .signatureOption w => "signature option " ++ w.text
   | .userFunction => "function defined by a user"
   | .unknownFunction => "function neither the analyzer nor the public names know"

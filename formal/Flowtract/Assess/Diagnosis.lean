@@ -4,6 +4,7 @@ import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
 import Flowtract.Assess.Wanted
 import Flowtract.Assess.Paused
+import Flowtract.Assess.Kinds
 
 /-!
 # Flowtract.Assess.Diagnosis — obstacles, classes and the diagnosis of nodes and targets
@@ -275,8 +276,9 @@ private def kindWord (k : String) : String := String.ofList (k.toList.takeWhile 
 /-- 意味: 読み取りか変換が断った理由が、何についてのものか。 -/
 def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .field m f => ofField m f
-  | .value m f _ _ => if m = "script" && f = "statement" then .matter .statement else if f = "effects of outside processing" then .matter .missingContract else ofField m f
-  | .node _ arm =>
+  | .value m f found _ => if m = "script" && f = "statement" then .matter .statement else if m = "script" && f = "DROP" then Feature.ofStatement ("DROP " ++ found) else if f = "effects of outside processing" then .matter .missingContract else ofField m f
+  | .node m arm =>
+    if m = "AnyASTStatementProto" then Feature.ofStatement ((statementWords? arm).getD arm) else
     match Feature.ofArm arm with
     | .otherConstruct => Feature.ofMessage arm
     | x => x
@@ -406,6 +408,8 @@ structure PartReport where
   makes : List String := []
   /-- Those tables with the columns the statements give them (`Translate.leftTables`). -/
   leaves : List Schema.Table := []
+  /-- What the operation makes, where none of its statements can leave a table or a view (`apartOf`). -/
+  apart : Option Apart := none
 
 /-- 意味: ノード 1 つの診断。 -/
 structure NodeReport where
@@ -434,6 +438,9 @@ def listed (parts : List PartReport) : Bool :=
 /-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のすべて。 -/
 def NodeReport.reads (r : NodeReport) : List String :=
   if listed r.parts then r.parts.flatMap (·.reads) else r.deps
+
+/-- 意味: ノードが、テーブルもビューも残さない操作なら、作るものの種類。 -/
+def NodeReport.apart (r : NodeReport) : Option Apart := r.parts.findSome? (·.apart)
 
 /-- 意味: 変換が列を求めるテーブル。クエリが読むもの、読まれずに依存先に宣言されたもの、前後の文だけが書くもの。 -/
 def NodeReport.needsColumns (r : NodeReport) : List String := r.reads ++ r.unread ++ r.beside
@@ -605,7 +612,7 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
 対応の限界であって、SQL の誤りではない。文が深すぎて読めないときも同じである。 -/
 def ofAnswerStop (part : Part) : Stop → List Obstacle
   | .stopped (.unsupported (.artifact l)) m =>
-    if l.any fun x => (Translate.statementKind? x.2.2).isSome then [⟨.matter .statement, some part, .analysis, m⟩]
+    if let some k := l.findSome? fun x => Translate.statementKind? x.2.2 then [⟨Feature.ofStatement k, some part, .analysis, m⟩]
     else if l.any fun x => x.2.1 == Translate.nestingFeature then [⟨.matter .nesting, some part, .analysis, m⟩]
     else if l.any fun x => x.2.1 == Translate.unprintableFeature then [⟨.matter .typeOperation, some part, .analysis, m⟩]
     else if l.any fun x => Translate.refusedColumns x.2.2 then [⟨.matter .externalTableColumns, some part, .analysis, m⟩]
@@ -1062,6 +1069,33 @@ def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) (added : 
         | .ok (some (m, _)) => some (GoogleSql.Tree.undecorated m)
         | _ => none
 
+/-- 意味: 操作 `n` のスクリプトの構文木を得る要求のうち、まだ答えの無いもの。構文木は、依存先の列が分からなくても、前の文が断られても得られる。 -/
+def treesAsked (p : Project) (pool : Pool) (n : RawNode) : List Translate.Request :=
+  if n.kind != .operation then [] else
+    let t : Translate.Desk := ⟨p.descriptors, [], [], p.contracts, (Translate.treeDecls [] p.contracts).env, n.name, "create", Translate.jobPlaces n "create", n.creations, Translate.authored n, n.ordering⟩
+    (((n.jobs (n.destination []) .create).getD []).zipIdx.filterMap fun (text, j) => (t.parse j text).toOption).filter fun r => !pool.contains r.id
+
+/-- 意味: ノードが送る文のすべての種類。構文木から読む。構文木の無いスクリプト（解析器が断ったもの）があれば「なし」。 -/
+def statementKinds (ds : Proto.Descriptors) (pool : Pool) (n : RawNode) : Option (List String) :=
+  ((n.jobs (n.destination []) .create).getD []).zipIdx.foldr (fun (_, j) rest => do
+    let id := Translate.parseId n.name "create" j
+    let r ← pool[id]?
+    match Translate.answerOf ds [⟨id, r⟩] n.name ⟨id, .parseScript, ByteArray.empty⟩ with
+    | .ok (some (m, _)) => some (statementsIn m ++ (← rest))
+    | _ => none) (some [])
+
+/-- 意味: ノード `n` の文の診断に、文の種類から分かることを加えたもの。`kinds` は `statementKinds` の結果。 -/
+def PartReport.withKinds (n : RawNode) (kinds : Option (List String)) (q : PartReport) : PartReport :=
+  if q.part = .statements then
+    { q with used := (q.used ++ namedKinds (kinds.getD [])).eraseDups, apart := if n.kind = .operation then kinds.bind apartOf else none }
+  else q
+
+/-- 意味: 物の種類だけが分かっている妨げに、ノードの文の種類から分かる名前を付けたもの。 -/
+def Obstacle.withKinds (kinds : Option (List String)) (o : Obstacle) : Obstacle :=
+  match o.feature, objectKind? (kinds.getD []) o.detail with
+  | .matter .rejected, some k => { o with feature := Feature.ofStatement k }
+  | _, _ => o
+
 /-- 意味: 作者がクエリの前後に書いた SQL を、変換できなかったときの報告。字面から分かることだけを述べ、読むテーブルは挙げない
 （分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/
 def unreadStatements (n : RawNode) : List PartReport :=
@@ -1315,11 +1349,16 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       | .need rs => (acc.1 ++ rs, acc.2)
       | .done r => (acc.1, acc.2 ++ [r])
   let (requests, parts) := (queriesOf p n).foldl step ([], unaskedOf p n)
+  let requests := requests ++ treesAsked p pool n
   if !requests.isEmpty then .need requests
   else
     match diagnoseStatements p pool done n parts with
     | .need rs => .need rs
-    | .done (parts, found) => .done { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
+    | .done (parts, found) =>
+      let kinds := statementKinds p.descriptors pool n
+      let parts := parts.map (·.withKinds n kinds)
+      let found := found.map (·.withKinds kinds)
+      .done { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
 
 /-! ## The rounds -/
 
