@@ -64,7 +64,7 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
     ```
 
     問い合わせが 2 つ以上あるとき（ロケーションの違うデータセットや、プロジェクトのテーブル）は、結果の**行**を 1 つの配列に並べる。配列の配列にはしない（入れ子の中は使われず、`Metadata that was not used` に出る）。1 行に 1 つのオブジェクトを書いた形（JSONL）は、断る（3）。`jq` があれば `jq -s 'flatten' a.json b.json > metadata.json` でよく、`bq show` の出力も一緒に入れられる。
-    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として取り出す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
+    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として、テーブルの種別も `table_type` として取り出す。外部テーブルの行には、ファイルの形式が書かれていないので、疑似列 `_FILE_NAME` を読むテーブルは、`bq show` の出力で渡す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
   - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。テーブル、スナップショット、ビュー、マテリアライズドビュー、外部テーブルを読む。モデルには列が無いので、渡さなくてよい（要るのは契約である）。
   - メタデータが述べていて、列の宣言には書く所の無いこと（既定値、STRUCT の中の文字の長さ、列へのアクセス制御、ビューであることなど）は、確かめるべきことを添えて挙げる（JSON では `metadataNotes`）。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。

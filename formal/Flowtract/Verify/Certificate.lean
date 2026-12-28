@@ -717,13 +717,14 @@ theorem expiryTree_inj (a b : Schema.Expiry) : expiryTree a = expiryTree b ↔ a
       match q with | .hour => 0 | .day => 1 | .month => 2 | .year => 3) ↔ p = q := by intro p q; cases p <;> cases q <;> decide
   cases a <;> cases b <;> simp [expiryTree, hu]
 
-/-- 意味: 宣言されたテーブルの木。名前と、列の並びと、期限で消えうる行。 -/
+/-- 意味: 宣言されたテーブルの木。名前と、列の並びと、期限で消えうる行と、外部テーブルであるか。 -/
 def tableTree (t : Schema.Table) : Tree :=
-  .node [.str t.table, Tree.ofList columnTree t.columns, expiryTree t.expires]
+  .node [.str t.table, Tree.ofList columnTree t.columns, expiryTree t.expires, .nat (if t.external then 1 else 0)]
 
 theorem tableTree_inj (a b : Schema.Table) : tableTree a = tableTree b ↔ a = b := by
+  have hb : ∀ p q : Bool, ((if p then 1 else 0 : Nat) = if q then 1 else 0) ↔ p = q := by decide
   cases a; cases b
-  simp [tableTree, Tree.ofList_inj columnTree_inj, expiryTree_inj]
+  simp [tableTree, Tree.ofList_inj columnTree_inj, expiryTree_inj, hb]
 
 /-- 意味: 宣言された外部入力テーブルの一覧の木。検査のプログラムは、プロジェクトの定数の木が、そこから読み取った一覧の木のリテラルと
 等しいことを、カーネルに確かめさせる。

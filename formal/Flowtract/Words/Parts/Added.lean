@@ -351,6 +351,10 @@ reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : 
 reading_phrase nwUnreadStatements (n : Adapter.RawNode) (ds : List String) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（宣言された依存先は{ds}、そのような SQL が無ければ空）" := Assess.unreadStatements n ds
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
+reading_phrase nwRowKind (r : Assess.Metadata.Row) : "{r}が述べるテーブルの種別" := r.kind
+reading_phrase nwReadKind (r : Assess.Metadata.Read) : "{r}の、種別の分からないテーブルの一覧" := r.kindUnknown
+reading_phrase nwReadSaid (r : Assess.Metadata.Read) : "{r}から宣言に添える注釈" := r.said
+reading_phrase nwIsExternal (rs : List Assess.Metadata.Row) : "行{rs}が外部テーブルのものであるか" := Assess.Metadata.isExternal rs
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown
 reading_phrase nwMetadataDeclare (j : Adapter.Json) : "メタデータ{j}から作る、テーブルの宣言の一覧（断るときは、その理由）" := Assess.Metadata.declare j
 reading_phrase nwUseCollation (u : Assess.SchemaUse) : "{u}のうち、文字の照合順序の分からない列があるテーブルの一覧" := u.collationUnknown
@@ -371,7 +375,8 @@ reading_phrase nwAskText (a : Ask) : "{a}の文に、説明を続けたもの" :
 reading_phrase nwAskFull (as : List Ask) : "確認するよう求めること{as}を、説明とともに並べた全文" := Ask.full as
 reading_noun nwColumnsAsks : "どの入力テーブルについても確認すること（列と照合順序）" := Translate.columnsAsks
 reading_phrase nwSchemaAsks (t : Schema.Table) : "{t}について外部で確認すること" := Translate.schemaAsks t
-reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の、外部テーブルであること、疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_noun nwExternalAsk : "外部テーブルについて確認すること" := Translate.externalAsk
 reading_phrase nwSchemaLead (s : String) : "表{s}のスキーマの前提の書き出し" := Translate.schemaLead s
 reading_phrase nwExistingLead (s c : String) : "前からある表{s}（列は{c}）についての前提の書き出し" := Translate.existingLead s c
 reading_noun nwExistingAsks : "前からあるテーブルの列について確認すること" := Translate.existingAsks

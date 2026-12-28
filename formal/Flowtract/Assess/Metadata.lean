@@ -16,6 +16,7 @@ obtained from BigQuery before, in one of two forms:
   A row says nothing about the collation of a text inside a STRUCT, unless it has the member `field_collations`: the entries of
   `INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` for the column, as the query the diagnosis prints asks for them.
   Rows that leave the collation of a text open are used, and the tables are named (`Read.collationUnknown`).
+  With the member `table_type` (of `INFORMATION_SCHEMA.TABLES`; the same query asks for it) a row says that the table is an external one; without it `declare` says so in a note.
 
 `flowtract import-bq-schema` writes the Lean declarations from the same reading (`declare`); there an entry that
 cannot be read, or a collation that is not known, is a refusal.
@@ -119,6 +120,8 @@ structure Row where
   column : Except String Column
   /-- The type holds texts and the row does not say with which collation. -/
   collationUnknown : Bool
+  /-- What the row says of the kind of the table (`table_type` of `INFORMATION_SCHEMA.TABLES`), if it does. -/
+  kind : Option String
 
 /-- BigQuery writes the text `NULL` where there is no collation, not a missing value.
 
@@ -189,7 +192,8 @@ def row? (j : Json) : Option Row := do
                 mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode
                 collation := (statedCollation? j).join }
         | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read")
-      collationUnknown := (ofTypeText ty).any fun x => leavesCollationOpen j n x.1 }
+      collationUnknown := (ofTypeText ty).any fun x => leavesCollationOpen j n x.1
+      kind := j.getStr? "table_type" }
 
 private def sampleRow (n ty nullable : String) (fields : List (String × String)) : Json :=
   .obj [("table_catalog", .str "p"), ("table_schema", .str "d"), ("table_name", .str "t"), ("column_name", .str n), ("ordinal_position", .num "1"),
@@ -223,6 +227,8 @@ structure Read where
   refused : List (String × String) := []
   /-- Tables of which some row does not say the collation of its texts. -/
   collationUnknown : List String := []
+  /-- Tables of which the rows do not say the kind (`table_type`), so that an external table is not told from others. -/
+  kindUnknown : List String := []
   /-- What a table resource says and a declaration has no place for (`Schema.notesOfTable`), with the table. -/
   notes : List (String × String) := []
 
@@ -245,7 +251,11 @@ def repeated : List Row → Option Nat
   | a :: b :: rest => if a.position = b.position then some a.position else repeated (b :: rest)
   | _ => none
 
-/-- 意味: 1 つのテーブルの行を、位置の順の列にする。位置は順序だけを述べる。番号が抜けていてもよい。BigQuery は、
+/-- 意味: 1 つのテーブルの行 `rs` が、外部テーブルのものだと述べていること。 -/
+def isExternal (rs : List Row) : Bool := rs.any (·.kind == some "EXTERNAL")
+
+/-- 意味: 1 つのテーブルの行を、位置の順の列にする。外部テーブルの行なら、REQUIRED を取らずに、外部テーブルの宣言にする。ファイルの形式は行に書かれていないので、疑似列 `_FILE_NAME` は
+加えない。位置は順序だけを述べる。番号が抜けていてもよい。BigQuery は、
 列を消したあとも残りの列の番号を詰めないからである。同じ位置が 2 度あれば、別のものが混ざっているので使わない。`INFORMATION_SCHEMA.COLUMNS` は、分割の期限を
 述べないので、期限の無い宣言になる。期限があっても、変わるのは証明する内容で、変換できるかどうかは、LIKE、COPY、CLONE の元にするときのほかは変わらない。 -/
 def ofGroup (g : String × List Row) : Except String Table :=
@@ -254,7 +264,8 @@ def ofGroup (g : String × List Row) : Except String Table :=
   | some p => .error ("ordinal_position " ++ toString p ++ " is given twice for this table")
   | none =>
     match rows.mapM (·.column) with
-    | .ok cs => .ok (Table.forWildcard { table := g.1, columns := cs })
+    | .ok cs =>
+      Table.declared { table := g.1, columns := cs, external := isExternal g.2 }
     | .error e => .error e
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たず、`row?` も読まないもの。`_PARTITIONTIME`・`_PARTITIONDATE` のほかの隠れた
@@ -276,13 +287,19 @@ def ofJson (j : Json) : Read :=
     | .error e => { r with refused := r.refused ++ [(name, e)] }
   let groups := groupRows rows []
   let r := groups.foldl (fun r g => one r (ofGroup g) g.1)
-    ({ collationUnknown := (groups.filter fun g => g.2.any (·.collationUnknown)).map (·.1) } : Read)
+    ({ collationUnknown := (groups.filter fun g => g.2.any (·.collationUnknown)).map (·.1)
+       kindUnknown := (groups.filter fun g => g.2.all (·.kind.isNone)).map (·.1)
+       notes := (groups.filter fun g => isExternal g.2).flatMap fun g => (Schema.notesOfSource (.obj [])).map (g.1, ·) } : Read)
   others.foldl (fun r x =>
     let ref := (x.get? "tableReference").getD .null
     let part (k : String) : String := (ref.getStr? k).getD "?"
     let name := if ref.isObj then part "projectId" ++ "." ++ part "datasetId" ++ "." ++ part "tableId" else ""
     let t := Schema.ofBigQueryTableJson x
     one { r with notes := r.notes ++ if t matches .ok _ then (Schema.notesOfTable x).map (name, ·) else [] } t name) r
+
+/-- 意味: 宣言に注釈として添えること。メタデータの述べること（`Read.notes`）に、種別の分からないテーブルを加えたもの。 -/
+def Read.said (r : Read) : List (String × String) :=
+  r.notes ++ r.kindUnknown.map (·, "the rows do not say which kind of table this is (member table_type). If it is an external table, write external := true; if it is a view, confirm that it reads no table that the pipeline itself writes")
 
 /-- 意味: メタデータの値から、Lean の宣言にするテーブルの一覧を作る。読み方は、診断の `--metadata` と同じ（`ofJson`）。診断は、読めないものを
 除いて続けるが、宣言は、そのまま検証の前提になるので、読めないものか、照合順序の分からないテーブルが 1 つでもあれば、理由を示して断る。 -/

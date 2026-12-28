@@ -189,10 +189,22 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
 - `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
   診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING があって `field_collations` の項目が無い）も、名前を挙げて断る。診断が示す問い合わせは、どちらの項目も取り出す。または、そのテーブルだけ、行を除いて、`bq show` の形で渡す。
-  行には、テーブルかビューかなどの種別が書かれていない。宣言するのがテーブルであることは、利用者が確かめる。
+  テーブルかビューかなどの種別は、`INFORMATION_SCHEMA.TABLES` の `table_type` にある。診断が示す問い合わせは、これも取り出し、`EXTERNAL` なら外部テーブルの宣言になる。項目が無ければ、確かめるように、出力の初めの注釈に書く。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
 - 列の一覧だけ（`bq show --schema` の出力）は断る。どのテーブルか、どの種別かが書かれていないためである。列の `description` は宣言に写さない。
+- **外部テーブル**（Google スプレッドシート、CSV、JSON、Parquet、Avro、ORC、Iceberg、Bigtable など）は、`columns` の後に `external := true` を持つ宣言になる。
+  - 行を読んだファイルを表す疑似列 `_FILE_NAME` は、公式文書がそれを持つと述べる形式（Avro、CSV、Google スプレッドシート、JSON、ORC、Parquet）のときだけ加える。ほかの形式では、加えていないことを注釈に書く。`INFORMATION_SCHEMA` の行には形式が無いので、`_FILE_NAME` を読むなら `bq show` の形を使う。
+  - 列を BigQuery に自動で見つけさせたテーブル（`autodetect`）では、見つけた列がメタデータの `schema` にあれば、それを使う。無ければ断るので、テーブルを問い合わせて分かる列を、手で宣言する。
+    `_FILE_NAME` は、読むときだけ書く。
+    ```lean
+    { table := "my-project.raw.rates", external := true,
+      columns := [{ name := "currency", type := .string }, { name := "rate", type := .float64 },
+        { name := "_FILE_NAME", type := .string, pseudo := true }] }
+    ```
+  - REQUIRED は書けない。ファイルの行について、BigQuery はそれを保証しないからである。NULL の無いことが証明に要るなら、前提として書く。名前を `*` で終えることもできない。
+  - ファイルの場所、読み方の設定（区切り文字、圧縮など）、接続は、あっても断らない。どの値がありうるかを、証明する目標は限らないからである。行や値を黙って落とす設定（`maxBadRecords`、`ignoreUnknownValues`）と、分割の列で絞らない問い合わせを失敗させる設定は、注釈に書く。
+  - 読む文のたびに、ファイルを読むことができ、行が列に合い、読んでいる間は変わらないことが、外部で確認する前提になる。形式モデルに、読むことの失敗は無い。
 - 定数の名前を `<モジュール>.inputs` にすれば、出力をそのまま、`flowtract init` が書いた `Inputs.lean` と置き換えられる。
 - `bq show` の形では、テーブル、スナップショット、ビュー、マテリアライズドビュー、外部テーブルを受け付ける。種別の無いものと、モデルは断る（モデルには列が無い）。ビューと外部テーブルの列は、REQUIRED と書かれていても NULL を許す宣言にする（NOT NULL の列を持つテーブルのビューについて、`INFORMATION_SCHEMA.COLUMNS` は `is_nullable` を YES と答えた。2026-12-28 に 1 度確かめた。外部テーブルは確かめていない）。ビュー、外部テーブル、アクセス制御のある列について確かめることは、出力の宣言の注記に書く。
   公式の API の説明にある項目は、どれも、あるだけでは断らない。断るのは、名前の大文字と小文字を区別しないテーブル（`isCaseInsensitive`）と、知らない項目である。
@@ -202,7 +214,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 古い分割の行が期限で消えるテーブル（メタデータの `timePartitioning.expirationMs`）は、`columns` の後に、分割の列、単位、期限のミリ秒を持つ宣言になる。30 日なら `expires := .partitions "day" .day 2592000000`。
   取り込み時刻で分割されたテーブルの列は、疑似列 `_PARTITIONTIME`。分割か期限が分からないとき、また、ワイルドカードテーブルで `expirationMs` か `expirationTime` があるときは、`expires := .anyRow`（どの行も消えうる）になる。
   消えうる行が欠けていても要件が成り立つことを証明する（docs/settings.md の「期限」）。手で宣言を書くときも、期限があるなら同じように書く。
-- 宣言を手で書くときは、テーブルを、項目の名前を付けて `{ table := …, columns := … }` と書く。短い形 `⟨名前, 列⟩` は、`expires` が加わったので、3 つ目が要る。
+- 宣言を手で書くときは、テーブルを、項目の名前を付けて `{ table := …, columns := … }` と書く。短い形 `⟨名前, 列⟩` は、`expires` と `external` が加わったので、4 つ目まで要る。
 - **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、
   疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。REPEATED の列がどのテーブルにも有ること、同じ名前の列の型がどのテーブルでも同じことなどは、外部で確認する前提になる。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
   実行の途中で行が変わるので断る（4）。

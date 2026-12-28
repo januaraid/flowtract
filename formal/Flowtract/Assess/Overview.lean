@@ -28,20 +28,21 @@ def datasetOf (table : String) : Option (String × String) :=
   | _ => none
 
 /-- The statement that asks for the columns of the given tables; none if no name can be written
-into it. It reads `INFORMATION_SCHEMA` only, no row of a table. The second view states the collation of the texts inside a STRUCT.
+into it. It reads `INFORMATION_SCHEMA` only, no row of a table. The second view states the collation of the texts inside a STRUCT, the third the kind of the table.
 
-意味: 挙げたテーブルの列と、STRUCT の中の文字の照合順序を、`INFORMATION_SCHEMA` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
+意味: 挙げたテーブルの列と、STRUCT の中の文字の照合順序と、テーブルの種別を、`INFORMATION_SCHEMA` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
 テーブルが無ければ空。Flowtract はこれを表示するだけで、実行しない。 -/
 def metadataQuery (tables : List String) : List String :=
   let known := tables.filterMap datasetOf
   let sets := (known.map (·.1)).eraseDups
   sets.zipIdx.flatMap fun (d, k) =>
     (if k = 0 then [] else ["UNION ALL"]) ++
-      ["SELECT c.table_catalog, c.table_schema, c.table_name, c.column_name, c.ordinal_position, c.is_nullable, c.data_type, c.collation_name, f.field_collations",
+      ["SELECT c.table_catalog, c.table_schema, c.table_name, c.column_name, c.ordinal_position, c.is_nullable, c.data_type, c.collation_name, f.field_collations, t.table_type",
        "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS` AS c",
        "LEFT JOIN (SELECT table_name, column_name, ARRAY_AGG(STRUCT(field_path, collation_name)) AS field_collations",
        "  FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` WHERE field_path != column_name AND data_type LIKE '%STRING%' GROUP BY table_name, column_name) AS f",
        "ON f.table_name = c.table_name AND f.column_name = c.column_name",
+       "LEFT JOIN `" ++ d ++ ".INFORMATION_SCHEMA.TABLES` AS t ON t.table_name = c.table_name",
        "WHERE c.table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
 
 /-- A step the reader can take now.

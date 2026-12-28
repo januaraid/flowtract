@@ -997,7 +997,9 @@ formal model. What it rests on and does not establish:
   without a collation has none and that no field inside a STRUCT has one: a declaration has
   no place to state a collation there (`Schema.Field`). No real table is read. A
   declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
-  the metadata it was given. The mode `REQUIRED` of a column the value model keeps is a
+  the metadata it was given. Of an external table (`Schema.Table.external`) BigQuery stores no row: that its files, or the system behind it, can be read whenever a
+  statement reads them, that every row fits the declared columns, and that nothing changes there while the statement reads, are outside premises
+  (`Translate.externalAsk`); the model has no failure of the reading. Which formats have the pseudo column `_FILE_NAME` is a list taken from the documentation (`Schema.namingFormats`). The mode `REQUIRED` of a column the value model keeps is a
   premise of every proof goal (`Verify.InputRow`, `Verify.inputsConform`) and
   of the theorems about the run (`Verify.Setting`): if a real table holds NULL in
   such a column, a verification says nothing about it. BigQuery enforces that mode when a

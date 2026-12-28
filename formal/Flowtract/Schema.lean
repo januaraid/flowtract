@@ -289,6 +289,10 @@ structure Table where
 
   意味: どの行が、古さによって、いつとは分からない時点で消えうるか。分割の期限があるか、ワイルドカードテーブルで、名前の合うテーブルに期限があるとき。 -/
   expires : Expiry := .never
+  /-- The rows are read from files or another system by every statement, and BigQuery stores none of them (an external table).
+
+  意味: 外部テーブルであること。行は BigQuery に保存されておらず、読む文のたびに、ファイルかほかのシステムから読まれる。 -/
+  external : Bool := false
   deriving DecidableEq
 
 /-- How a declared column is shown when a value is printed for inspection: its name, the
@@ -299,7 +303,7 @@ instance : Repr Column where
   reprPrec c _ := repr (c.name, c.type.name, c.mode, c.params, c.collation, c.pseudo)
 
 instance : Repr Table where
-  reprPrec t _ := repr (t.table, t.columns, t.expires)
+  reprPrec t _ := repr (t.table, t.columns, t.expires, t.external)
 
 /-- 意味: 名前を比べるときの形。文字の並びにして、ASCII の英字を小文字にそろえたもの
 （大文字と小文字を区別しないで比べるため）。
@@ -470,14 +474,35 @@ def Column.markOk (wild : Bool) (c : Column) : Bool :=
       (decide (c.mode ≠ .repeated) && (wild || decide (nameKey c.name ≠ nameKey "_TABLE_SUFFIX")))
   else !reservedName c.name
 
+mutual
+/-- 意味: 型の中の、REQUIRED と宣言された項目の一覧。項目ごとに、外側からの名前の並び。STRUCT でない型には無い。 -/
+def ColType.requiredPaths : ColType → List (List String)
+  | .struct fs => Field.requiredPaths fs
+  | _ => []
+/-- 意味: STRUCT の項目の並びの中の、REQUIRED と宣言された項目の一覧（入れ子の中を含む）。 -/
+def Field.requiredPaths : List Field → List (List String)
+  | [] => []
+  | .mk n t m :: fs =>
+    (if m = .required then [[n]] else []) ++ t.requiredPaths.map (n :: ·) ++ Field.requiredPaths fs
+end
+
+/-- 意味: BigQuery が保存する行の約束を、外部テーブルの宣言が述べていないこと。REQUIRED の列も、STRUCT の中の REQUIRED の項目も無い。ファイルの行について、BigQuery は
+それを保証しないからである。値が NULL でないことが証明に要るなら、前提として書く。名前は `*` で終わらない。ワイルドカードは、外部テーブルを読めないからである。 -/
+def Table.filesOk (t : Table) : Bool :=
+  !t.external || (!t.wildcard && t.columns.all fun c => decide (c.mode ≠ .required) && c.type.requiredPaths.isEmpty)
+
+/-- 意味: 行がファイルかほかのシステムから読まれると、宣言が述べていること。`external` と書いてあるか、外部テーブルにしか無い疑似列 `_FILE_NAME` がある。 -/
+def Table.fromOutside (t : Table) : Bool := t.external || t.columns.any fun c => c.pseudo && decide (nameKey c.name = nameKey "_FILE_NAME")
+
 /-- 意味: テーブルの宣言が形として正しいこと。テーブル名を `.` で区切ったどの部分も、空でも空白
 だけでもなく、名前は逆引用符の間にそのまま書けて（`readableName`）、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
-重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。
+重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。外部テーブルの宣言は、REQUIRED を持たない
+（`Table.filesOk`）。
 
 例: `order_id` と `ORDER_ID` の 2 列を持つ宣言も、`É` と `é` の 2 列を持つ宣言も正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
 def Table.wellFormed (t : Table) : Bool :=
   (partsNotBlank t.table.toList false && readableName t.table) && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
-    t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard)
+    t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard) && t.filesOk
 
 #guard let ok (table column : String) := Table.wellFormed { table, columns := [{ name := column, type := .int64 }] }
   ok "p.raw.orders" "id" && ok "p.raw.events_*" "注文 id" && !ok "p.raw.order\\x73" "id" && !ok "p.raw.orders" "i\\x64" && !ok "p.raw.orders" "i\nd"
@@ -518,10 +543,29 @@ theorem wellFormed_pseudo {ts : List Table} (h : wellFormed ts = true) : ∀ t �
   unfold wellFormed at h
   have h1 := List.all_eq_true.1 ((Bool.and_eq_true_iff.1 h).1) t ht
   unfold Table.wellFormed at h1
-  exact Column.markOk_pseudo (List.all_eq_true.1 ((Bool.and_eq_true_iff.1 h1).2) c hc)
+  exact Column.markOk_pseudo (List.all_eq_true.1 ((Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h1).1).2) c hc)
+
+/-- 題名: 受け入れた宣言では、外部テーブルに、REQUIRED の列も、STRUCT の中の REQUIRED の項目も無い
+
+**No proof takes a value of an external table to be not NULL because of its declaration**: BigQuery wrote no such row.
+
+変数:
+* `ts` — 宣言の一覧
+* `t` — その 1 つで、外部テーブル。例: `p.raw.rates`
+* `c` — その列。例: `rate` -/
+theorem wellFormed_external {ts : List Table} (h : wellFormed ts = true) :
+    ∀ t ∈ ts, t.external = true → ∀ c ∈ t.columns, c.mode ≠ .required ∧ c.type.requiredPaths = [] := by
+  intro t ht he c hc
+  unfold wellFormed at h
+  have h1 := List.all_eq_true.1 ((Bool.and_eq_true_iff.1 h).1) t ht
+  unfold Table.wellFormed at h1
+  have h2 := (Bool.and_eq_true_iff.1 h1).2
+  unfold Table.filesOk at h2
+  simp only [he, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h2
+  exact h2.2 c hc
 
 /-- The text that says what `wellFormed` requires, for a refusal. -/
 def wellFormedRule : String :=
-  "a table name with an empty or blank part, a table or column name with a backquote, a backslash or a control character, a table name with $ or with * before its end, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
+  "a table name with an empty or blank part, a table or column name with a backquote, a backslash or a control character, a table name with $ or with * before its end, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark; or a table with external := true that has a REQUIRED column or field (BigQuery does not ensure it of rows it reads from files; state it as an assumption where a proof needs it) or a name that ends with * (a wildcard does not read external tables)"
 
 end Flowtract.Schema
