@@ -106,6 +106,7 @@ import Flowtract.Describe.Check
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
 import Flowtract.GoogleSql.Tree.Script.Refilled
+import Flowtract.GoogleSql.Tree.Script.Objects
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations

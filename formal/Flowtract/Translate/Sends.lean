@@ -267,9 +267,11 @@ theorem step_named (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
   obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, hnames, -, ⟨-, hdecl, -⟩, -⟩ := run_assembled (step_done h)
   subst hd
   intro n hn
-  obtain ⟨e, he, e'⟩ := List.mem_map.1 (show n.name ∈ p.done.map (·.raw.name) by
-    rw [← (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1]; exact List.mem_map_of_mem hn)
-  exact e' ▸ outerFault_plain (Option.or_eq_none_iff.1 hdecl).2 e he
+  have hx : (n.name, n.source) ∈ treesOf p.done := by
+    have := (assembled_nodes (sha := sha) (i := i) (f := f) (p := p) (cs := cs) hnames).2
+    rw [treesOf, ← this]; exact List.mem_map.2 ⟨n, hn, rfl⟩
+  obtain ⟨e, he, e'⟩ := List.mem_map.1 hx
+  exact (Prod.mk.inj e').1 ▸ outerFault_plain (Option.or_eq_none_iff.1 hdecl).2 e he
 
 /-- The rows of the table of an update, before a run in which it is there, are as they were stored. -/
 theorem step_fits (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) {n : CoreNode} (hn : n ∈ d.nodes)
