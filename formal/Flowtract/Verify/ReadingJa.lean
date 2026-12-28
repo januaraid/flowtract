@@ -65,10 +65,12 @@ def settingTexts : List (String × String) :=
      "表に、field に書かれた名前で、宣言された data_type とちょうど同じ型（書かれていなければ date）の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、この句の付いた作成の文を解析器に渡すが、型を自分では比べていない。"),
     ("The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract gives the statement that creates the table to the analyzer with this clause, but does not compare the types itself.",
      "表に、ここに書かれた名前で、BigQuery がクラスタ化に使える型の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、この句の付いた作成の文を解析器に渡すが、型を自分では比べていない。"),
-    ("Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it.",
-     "使っている dbt-bigquery も、表に書き込むときに動くマクロも、このキーを読まないこと。調べた版（dbt-core " ++ Studied.Product.dbtCore.version ++ "、dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ "）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、dbt-bigquery の版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
-    ("The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts.",
-     "使っている dbt-bigquery が、このモデルについて、このキーを読まないこと。調べた版（dbt-core " ++ Studied.Product.dbtCore.version ++ "、dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ "）は、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ、このキーを読む。ただし、dbt-bigquery の版は成果物に書かれていない。"),
+    ("Nothing of the installed dbt reads this key: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but dbt may be another version 1, and the version of its adapter is not in the artifacts. What the compiled SQL took from the key is already in it.",
+     "使っている dbt のどこも、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core " ++ Studied.Product.dbtCore.version ++ "、dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ "）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
+    (Dbt.laterKeyPremise,
+     "使っている dbt のどこも、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core " ++ Studied.Product.dbtCore.version ++ "、dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ "）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。この名前は dbt 2 が定めているので、dbt 2 に上げると、キーの意味が変わる。dbt 2 の成果物では、値が空でなければ、Flowtract はこのキーを断る。"),
+    ("Nothing of the installed dbt reads this key for this model: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but dbt may be another version 1, and the version of its adapter is not in the artifacts.",
+     "使っている dbt のどこも、このモデルについて、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core " ++ Studied.Product.dbtCore.version ++ "、dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ "）は、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ、このキーを読む。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。"),
     ("The options, the partitioning and the clustering of the existing materialized view are those declared here; otherwise dbt leaves it as it is (continue) or fails (fail). With max_staleness or hours_to_expiration dbt finds a difference in every run after the creation, so that fail then always fails.",
      "既に在るマテリアライズドビューのオプション、パーティション、クラスタ化が、ここに宣言したものであること。そうでないと、dbt は、それをそのまま残す（continue）か、失敗する（fail）。max_staleness か hours_to_expiration が在ると、dbt は、作成の後のどの実行でも違いを見つけるので、fail なら必ず失敗する。"),
     ("BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile.",
@@ -103,7 +105,7 @@ def warningTexts : List (String × String) :=
     (Translate.jobsNotice,
      "このノードは、文をいくつものジョブに分けて送ることがある。書かれたままの文のどの結果も証明目標が許すことは、説明書の挙げる形のスクリプトについて、すべての文が 1 つのジョブで送られるときにだけ証明してある。このノードについて証明してあるのは、Flowtract の読んだとおりの文を、ジョブの順に行うときのことである。このノードは、証明目標を見て確かめること。"),
     (Dbt.headerPremise,
-     "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。"),
+     "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。これは dbt 1 について調べた。dbt 2 については、一時的なモデルとは何かからの推論である。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。dbt 2 では、dbt がそれを実行しないことも確認する。"),
     (pointerElsewherePremise,
      "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),
     (Dbt.pointerNamePremise,
@@ -160,8 +162,10 @@ def warningTexts : List (String × String) :=
      "このモデルは、作り直さないと宣言されていて（full_refresh: false）、明示的な全件更新のコンパイル結果は渡されていない。実行にこの指定があると、dbt は、このようなモデルの本文も、flags.FULL_REFRESH を立てて展開する。Flowtract の外で確認すること：このモデルの SQL が、実行の全件更新の指定に依存しないこと。（--compiled-full-refresh を渡すと、この指定のもとでの展開の 1 つと比べる。それだけでは、このことは決まらない。）"),
     ("The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state.",
      "このモデルは、作り直さないと宣言されている（full_refresh: false）。そのコンパイル済みのコードは、全件更新の指定のもとでの展開の 1 つとだけ比べた。そのコンパイル結果を作ったときのウェアハウスの状態は記録されておらず、このようなモデルでは、指定のもとでの展開は、表が在るかどうかにも依存する。Flowtract の外で確認すること：どちらの状態でも、このモデルの SQL が、実行の全件更新の指定に依存しないこと。"),
-    ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
-      "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。外部で確認すること: この SQL が実行されたことに頼るものが無い。"),
+    (Dbt.ephemeralKeyPremise,
+      "一時的（ephemeral）なモデルは、自分の文を送らない（dbt 1 について調べた。dbt 2 については調べておらず、一時的なモデルとは何かからの推論である）。dbt は、その SQL を、使う側のモデルのコンパイル済みのコードに埋め込み、Flowtract が読むのは、そのコードである。外部で確認すること: このキーが影響するのは、そのコードを通してか、成果物のほかの記載を通してだけである。"),
+    ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it.",
+      "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。これは dbt 1 について調べた。dbt 2 については、一時的なモデルとは何かからの推論である。外部で確認すること: この SQL が実行されたことに頼るものが無い。dbt 2 では、dbt がそれを実行しないことも確認する。"),
     ("dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
      "dbt は、BigQuery では、表、ビュー、増分のモデルについて、transaction: false のフックを実行しない。Flowtract の外で確認すること：この SQL が実行されたことに、何も依存していないこと。"),
     ("The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (" ++ Studied.Product.dbtCore.version ++ "). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one.",
@@ -176,7 +180,7 @@ def readingTexts : List (String × String) := settingTexts ++ warningTexts
 
 #guard
   let known := (Dataform.allFields ++ Dbt.allFields).flatMap fun fs => fs.filterMap fun f => match f.cls with | .premise _ t => some t | _ => none
-  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.elsewhereKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
+  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.elsewhereKeyPremise, Dbt.laterKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
     known.all fun t => settingTexts.any (·.1 == t)
 #guard Dbt.snapshotFacts.all fun t => warningTexts.any (·.1 == t)
 

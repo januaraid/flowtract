@@ -176,8 +176,10 @@ private theorem commands_rest {s : Scope} {place : Option String} {joined : List
     Draws s.readables (r.commands s place joined) := by
   unfold RawStmt.commands
   split
-  case h_7 =>
+  case h_7 c =>
     intro r h
+    split at h
+    · exact passOver_functions (s := { s with copied := s.copied ++ c.source?.toList }) _ h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_functions b h1
   case h_8 => exact absurd rfl (h _)

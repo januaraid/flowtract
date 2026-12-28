@@ -63,7 +63,8 @@ reading_phrase adapterClauseColumns (s : String) : "句の文字列{s}が並べ�
 reading_phrase dataformUsesUpdateOperations (v : String) : "Dataform Core の版{v}の文書で、更新の前後に、更新用の前後の処理を実行するかどうか" := Adapter.Dataform.usesUpdateOperations v
 reading_phrase dbtModelPremises (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定が伴う、確認する事実の一覧（設定と文、規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelPremises custom e
 reading_noun dbtCustomKeyPremise : "規則の知らないキーについて確認を求める文" := Adapter.Dbt.customKeyPremise
-reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
+reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}の版が1.x の系列で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
+reading_phrase dbtIsLineOne (v : String) : "dbt の版{v}が、1.x の系列のものか" := Adapter.Dbt.isLineOne v
 reading_phrase dbtContextCustom (c : Adapter.Dbt.Context) : "{c}で、規則が知らない設定を受け入れてよいか" := c.custom
 reading_phrase dbtContextOf (m : Adapter.Json) (r : Option Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈（作成の状態の実行結果は{r}）" := Adapter.Dbt.contextOf m r
 reading_phrase warningNode (w : Adapter.Warning) : "{w}が関わるノードの名前" := w.node

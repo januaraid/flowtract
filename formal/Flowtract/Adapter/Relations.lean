@@ -142,7 +142,9 @@ theorem besideNodes_relation {files sources : List String} {writers : List Write
 theorem linked_relation {r : Reading} (hs : ∀ n ∈ r.extraction.content.nodes, n.unsupported = [] → n.RelationNames) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes)
     (h : n.unsupported = []) : n.RelationNames := by
   obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
-  exact (besideNodes_relation (fun _ => linkFunctions_relation hs) h1 (withReasons_nil h)).of_eq rfl rfl rfl
+  exact (besideNodes_relation (fun _ => linkFunctions_relation (nodes := impliedNodes r.extraction.content.sources r.extraction.content.nodes) (fun _ hm hu => by
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hm
+    exact (hs n0 h0 hu).of_eq rfl rfl rfl)) h1 (withReasons_nil h)).of_eq rfl rfl rfl
 
 theorem settled_relation {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
     (hu : n.unsupported = []) : n.RelationNames := by

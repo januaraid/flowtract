@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.GroupingTotal
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Listed
@@ -116,6 +117,25 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
   · exact key "if" (by decide +kernel) h
   · exact key "$case_with_value" (by decide +kernel) h
   · exact key "error" (by decide +kernel) h
+  · exact key "rand" (by decide +kernel) h
+  · exact key "$less" (by decide +kernel) h
+
+/-- 題名: 総計の行があるかどうかの判定に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+What the row of a grand total is asked with are functions of GoogleSQL that have a semantics, too: `GoogleSql.Tree.openTotal_iff` holds in every case of a translation.
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_totals (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).TotalsOwn := by
+  intro e he hm
+  have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
+  simp only [GoogleSql.Tree.totalNames, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h
+  · exact key "min" (by decide +kernel) h
+  · exact key "$greater" (by decide +kernel) h
   · exact key "rand" (by decide +kernel) h
   · exact key "$less" (by decide +kernel) h
 

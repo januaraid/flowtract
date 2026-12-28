@@ -80,8 +80,12 @@ External obligations (not established by Lean):
                            behaviour the contract permits, and a result that rests on a contract is
                            reported with it. The contract itself is confirmed outside. A contract covers
                            the calls of the declared function and no other construct.
-* Capacity of the engine: that the counts and lengths the queries compute fit the types BigQuery gives
-                           them (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
+* Capacity of the engine: that the counts, row numbers and lengths fit INT64 wherever the engine may evaluate them in the run: in every
+                           permitted order, also on rows that a condition or a join drops, whichever permitted result the engine
+                           chooses (RAND, ANY_VALUE, LIMIT without a total order), and for every permitted answer of an
+                           external call (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a
+                           goal; that the two are about the same sizes is `Verify.fits_iff_listed`, and that the sentence has a phrase
+                           for every way in which two permitted runs differ is `GoogleSql.Core.Freedom.complete` with `Verify.size_everywhere`).
                            Flowtract adds these premises itself, only for operations the closure uses, and
                            lists them. It adds none about the values of the data.
 * Moment of the run      : that every statement that uses the current date or time, and the one that makes the target, begins from
@@ -456,11 +460,13 @@ External obligations (not established by Lean):
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
-    of a dbt node is accepted for the examined version with a warning that names it
-    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there, but the version of
-    dbt-bigquery is not in the artifacts, so that the installed one and the macros that run do not read
-    it is an outside confirmation. For another version it is refused, because the artifacts do not tell such
-    a key from a setting of the adapter. The tables are the implementer's
+    of a dbt model is accepted for the versions 1 of dbt with a warning that names it
+    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there (other versions 1 were not examined), and the warning
+    says so where dbt 2 defines the name (`Dbt.laterKeys`). That the installed dbt, its adapter and the macros that run do not
+    read it, and that it does not decide whether, when, from what or as what the table is built, is an outside confirmation. For another
+    line of versions an unknown key is refused, because the artifacts do not tell a key of the project from a setting nobody examined; a name that dbt 2 defines says nothing there without a value. An ephemeral model is the exception: it sends no statement of its own,
+    and a key nobody knows is accepted for it with every version and a warning (`Dbt.ephemeralTable`); that it sends none was examined for dbt 1; for dbt 2 it is an argument, also for its hooks,
+    its header and the known settings. The tables are the implementer's
     judgement from the artifacts of the versions of Dataform core, dbt-core and dbt-bigquery
     that `Flowtract.Studied` names; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
@@ -994,7 +1000,7 @@ formal model. What it rests on and does not establish:
   row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
   in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
   a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
-  empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
+  empty one and an array with a NULL element is not stored. So is that no array has more elements than INT64 can count (the limit on the size of a row). A table never holds a FLOAT64 -0.0 (documentation; that
   0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE). The model does the same
   with the rows of a table node (`GoogleSql.Core.Row.write`), and takes no row of an external input or of an existing table to hold -0.0
   (`GoogleSql.Core.Row.Stored`). A target that is a logical view stores nothing: its rows stay as another statement reads them, a NULL array and a -0.0
