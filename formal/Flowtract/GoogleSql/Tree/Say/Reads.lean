@@ -329,8 +329,11 @@ theorem scanArms_gives : ∀ a ∈ scanArms env e s, ∀ x b, a.rule.parse x = .
       (h0 _))))) hp
     unfold matched at hb
     dsimp only at hb
+    split at hb
+    · cases hb
+    rename_i hn
     split at hb <;> cases hb
-    rename_i hn; exact .setOp (Decidable.not_not.1 hn) fun i m => (hi i m).1
+    rename_i ha; exact .setOp (Decidable.not_not.1 hn) (Bool.not_eq_false _ ▸ ha) fun i m => (hi i m).1
   · obtain ⟨⟨h, i, as, es, o, j, b⟩, rfl, hh, hi, ha, _, _, hj, _⟩ := arm_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg?_gives hs) (and_gives (fMsgs_gives he)
       (and_gives (h0 _) (and_gives (h0 _) (and_gives (fMsg?_gives he) (h0 _)))))))) hp
     exact .array hh hi ha hj

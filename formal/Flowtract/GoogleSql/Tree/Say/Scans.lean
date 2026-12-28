@@ -153,7 +153,7 @@ theorem scanArms_says {inner} {nd} : (choice "AnyResolvedScanProto" (scanArms en
     · cases hb
     · rename_i hn
       obtain rfl : n = [] := by simpa using hn
-      cases hb
+      split at hb <;> cases hb
       rw [hk, Say.scan, Say.setOperation, say_items]
       by_cases h : (m, p) = ("BY_POSITION", "STRICT")
       · cases h; simp [armIf]

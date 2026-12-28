@@ -113,6 +113,9 @@ reading_phrase keysAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.WinG
 reading_phrase keysReadAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、{s}の行のキー{ks}ごとの集計{as}を、解析木にした走査"
   note "書かれたとおりの走査。必要なら、組を表す文字列をキーにした走査を添える。" := Tree.readAggregate h s ks as
+reading_phrase keysSetKinds : "重複する行を 1 つにする集合演算の種類" := Tree.setKinds
+reading_phrase keysSetApart (h : Tree.Head) (k : String) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の集合演算{k}を、読み取れるかどうか"
+  note "値の等しさで組にできない型の列のある DISTINCT では、列を番号で見分けられ、どの列の型にも値の意味があり、列の数がそろっていることを求める。" := Tree.setApart h k is
 reading_phrase keysReadSetOp (h : Tree.Head) (k : String) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の集合演算{k}を、解析木にした走査"
   note "書かれたとおりの走査。値の等しさで組にできない型の列があって、UNION、INTERSECT、EXCEPT の DISTINCT なら、組を表す文字列をキーにした走査を添える。" := Tree.readSetOp h k is
 reading_phrase keysReadAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.WinGroup) : "{h}を渡す、{s}の行の上の窓関数{gs}を、解析木にした走査"

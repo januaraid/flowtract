@@ -752,10 +752,11 @@ theorem readPivot_eq (h : Head) (i : Scan) (ks : List (Col × Expr)) (calls : Li
     · exact .inl rfl
   · exact .inl rfl
 
-/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
+/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。値の等しさで組にできない型の列のある DISTINCT で、書き直せない入力は断る（`setApart`）。 -/
 def matched : Head × String × List (Scan × List Col) × String × String → V Scan
   | (h, k, is, m, p) =>
     if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
+    else if setApart h k is = false then refuse (.value "ResolvedSetOperationScanProto" "input_item_list" "rows whose equal values differ, with columns that cannot be told apart by their numbers or have no value here" "columns with numbers of their own and with values")
     else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
 /-- 意味: 再帰する問い合わせの走査。基底と再帰のそれぞれの部分を `UNION ALL` でつなぐもの。文書が認めるつなぎ方はこれだけである。 -/
@@ -1151,6 +1152,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
         · cases hb
         · rename_i hn
           obtain rfl : n = [] := by simpa using hn
+          split at hb
+          · cases hb
           by_cases e : (m, p) = ("BY_POSITION", "STRICT")
           · cases e; cases hb
             rcases readSetOp_eq ⟨c, o, []⟩ k is with e | ⟨b, e⟩ <;> simp only [↓reduceIte, e]

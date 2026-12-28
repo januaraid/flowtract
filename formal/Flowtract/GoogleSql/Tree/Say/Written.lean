@@ -64,7 +64,7 @@ inductive Scan.Written : Scan → Prop
       Scan.Written (.grouping h i ks as gs cs (groupingBody h i ks as gs cs))
   | analytic {h : Head} {i : Scan} {gs : List WinGroup} : h.Written → Scan.Written i → (∀ g ∈ gs, WinGroup.Written g) → Scan.Written (readAnalytic h i gs)
   /-- `m` and `p`: how the columns were matched, a note of the scan where it is not by position. -/
-  | setOp {h : Head} {k : String} {is : List (Scan × List Col)} {m p : String} : h.notes = [] → (∀ i ∈ is, Scan.Written i.1) →
+  | setOp {h : Head} {k : String} {is : List (Scan × List Col)} {m p : String} : h.notes = [] → setApart h k is = true → (∀ i ∈ is, Scan.Written i.1) →
       Scan.Written (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
   | array {h : Head} {i : Option Scan} {as : List Expr} {es : List Col} {off : Option Col} {on : Option Expr} {out : Bool} : h.Written → (∀ s, i = some s → Scan.Written s) →
       (∀ a ∈ as, Expr.Written a) → (∀ x, on = some x → Expr.Written x) → Scan.Written (readArray h i as es off on out)

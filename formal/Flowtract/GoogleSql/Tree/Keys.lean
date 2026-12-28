@@ -155,6 +155,12 @@ def Agg.marked : Agg → Agg
 def readAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
   if keys.any (·.1.inexact) then .keyed h (.aggregate h i keys aggs) (keyedAggregate h i keys aggs) else .aggregate h i keys aggs
 
+/-- 意味: 重複する行を 1 つにする集合演算の種類。 -/
+def setKinds : List String := ["UNION_DISTINCT", "INTERSECT_DISTINCT", "EXCEPT_DISTINCT"]
+
+/-- 意味: 集合演算を読み取れること。重複する行を 1 つにする演算で、値の等しさで組にできない型の列があれば、書き直してよい入力であること（`setFits`）。 -/
+def setApart (h : Head) (kind : String) (is : List (Scan × List Col)) : Bool := !(setKinds.contains kind && h.all.any Col.inexact) || setFits h is
+
 /-- 意味: 集合演算の走査についての、同じもの。 -/
 def readSetOp (h : Head) (kind : String) (is : List (Scan × List Col)) : Scan :=
   if kind = "UNION_DISTINCT" ∧ h.all.any Col.inexact = true then .keyed h (.setOp h kind is) (keyedUnion h is)

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.GroupingMean
+import Flowtract.GoogleSql.Tree.KeyedSet
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Listed
@@ -152,6 +153,22 @@ theorem case_keys (d : Delivered) (cs : List ContractDecl) (p : String → Googl
   refine (known_no_contract [] cs (f := GoogleSql.Tree.addedFn n) ?_ :)
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
   rcases hn with rfl | rfl <;> decide +kernel
+
+/-- 題名: INTERSECT と EXCEPT の DISTINCT の書き方に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_flags (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).FlagsOwn := by
+  intro kind
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun h => ?_
+  have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
+  unfold GoogleSql.Tree.sourceFn at h
+  split at h
+  · exact key "logical_or" (by decide +kernel) h
+  · exact key "logical_and" (by decide +kernel) h
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 

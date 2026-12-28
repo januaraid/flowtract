@@ -471,7 +471,7 @@ theorem say_kind {b : Scan} (hb : b.Written) : ∃ m, Say.scan R b = any "AnyRes
   | aggregate _ _ _ _ _ => rw [tag_readAggregate]; exact ⟨_, say_readAggregate hR _ _ _ _⟩
   | grouping _ _ _ _ _ _ => exact ⟨_, say_grouping hR _ _ _ _ _ _ _⟩
   | analytic _ _ _ => rw [tag_readAnalytic]; exact ⟨_, say_readAnalytic hR _ _ _⟩
-  | setOp hn _ => rw [tag_readSetOp]; exact ⟨_, say_readSetOp hR hn _ _ _ _⟩
+  | setOp hn _ _ => rw [tag_readSetOp]; exact ⟨_, say_readSetOp hR hn _ _ _ _⟩
   | array _ _ _ _ => rw [tag_readArray]; exact ⟨_, say_readArray hR _ _ _ _ _ _ _⟩
   | withs hn _ _ => exact ⟨_, say_withs hR hn _ _ _⟩
   | pivot _ _ _ _ _ _ => rw [tag_readPivot]; exact ⟨_, say_readPivot hR _ _ _ _ _ _ _⟩
@@ -630,7 +630,7 @@ theorem setOp_only {h : Head} {k : String} {is : List (Scan × List Col)} {m p :
     OnlyS R (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is) := fun b hb e => by
   have hk := same_kind hR ha hb e
   kinds hb hk
-  case setOp h' k' is' m' p' hn' hi' =>
+  case setOp h' k' is' m' p' hn' _ hi' =>
     rw [say_readSetOp hR hn, say_readSetOp hR hn'] at e
     have e := (any_inj.1 e).2
     cases headOf_inj (.inl hn) (.inl hn') (field e "parent")
@@ -840,7 +840,7 @@ theorem scan_unique {a : Scan} : a.Written → OnlyS R a
   | .aggregate h hg hi hk ha => aggregate_only hR (.aggregate h hg hi hk ha) h (scan_unique hi) (fun k m => expr_unique (hk k m)) fun a m => agg_unique (ha a m)
   | .grouping h hn hg hi hk ha => grouping_only hR (.grouping h hn hg hi hk ha) hn h (scan_unique hi) (fun k m => expr_unique (hk k m)) fun a m => agg_unique (ha a m)
   | .analytic h hi hg => analytic_only hR (.analytic h hi hg) h (scan_unique hi) fun g m => group_unique (hg g m)
-  | .setOp hn hi => setOp_only hR (.setOp hn hi) hn fun i m => scan_unique (hi i m)
+  | .setOp hn ha hi => setOp_only hR (.setOp hn ha hi) hn fun i m => scan_unique (hi i m)
   | .array h hi ha ho => array_only hR (.array h hi ha ho) h (fun s e => scan_unique (hi s e)) (fun a m => expr_unique (ha a m)) fun x e => expr_unique (ho x e)
   | .withs hn he hq => withs_only hR (.withs hn he hq) hn (fun e m => scan_unique (he e m)) (scan_unique hq)
   | .withRef h => withRef_only hR (.withRef h) h
