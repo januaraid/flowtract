@@ -106,13 +106,13 @@ theorem JobIn.begun {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j
 /-! ## The delivered translation -/
 
 theorem begunFault?_none {done : List Done} (h : begunFault? done = none) {d : Done} (hd : d ∈ done) (hp : Adapter.isPastName d.raw.name = true) (hb : d.raw.begun = true) :
-    (∀ e ∈ done, d.raw.name ∈ e.reads → BegunBefore done (Adapter.pastTable d.raw.name) e.raw.name) ∧
+    (∀ e ∈ done, e.touches d.raw.name = true → BegunBefore done (Adapter.pastTable d.raw.name) e.raw.name) ∧
       ∀ e ∈ done, e.raw.name = Adapter.pastTable d.raw.name → queryOnly e.raw = true → ∀ a ∈ done, ∀ r ∈ a.replaced, r.1 = Adapter.pastTable d.raw.name → r.2.isSome = true ∧ e.form = r.2 := by
   have := List.findSome?_eq_none_iff.1 h d hd
   simp only [hp, hb, Bool.not_true, Bool.false_eq_true, ite_false, Option.or_eq_none_iff, Option.map_eq_none_iff, List.find?_eq_none] at this
   refine ⟨fun e he hr => ?_, fun e he hn hq a ha r hr ht => ?_⟩
   · have := this.1 e he
-    rw [List.contains_iff_mem.2 hr] at this
+    rw [hr] at this
     exact begunBy_sound _ (List.contains_iff_mem.1 (by simpa using this))
   · have := this.2 e he
     simp only [hn, beq_self_eq_true, hq, Bool.true_and, List.any_eq_true, not_exists, not_and] at this
@@ -151,7 +151,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_begun {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       (∀ p ∈ done, Adapter.isPastName p.raw.name = true → p.raw.begun = true →
-        (∀ e ∈ done, p.raw.name ∈ e.reads → BegunBefore done (Adapter.pastTable p.raw.name) e.raw.name) ∧
+        (∀ e ∈ done, e.touches p.raw.name = true → BegunBefore done (Adapter.pastTable p.raw.name) e.raw.name) ∧
         ∀ e ∈ done, e.raw.name = Adapter.pastTable p.raw.name → queryOnly e.raw = true → ∀ a ∈ done, ∀ r ∈ a.replaced, r.1 = Adapter.pastTable p.raw.name → r.2.isSome = true ∧ e.form = r.2) ∧
       ∀ a ∈ done, queryOnly a.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw ∧
         ∀ t ∈ a.begun, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables a.raw) (aroundTables a.raw tables) a.raw path before texts →

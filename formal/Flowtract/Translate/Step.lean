@@ -3221,6 +3221,9 @@ def shownFault? (target : String) (done : List Done) : Option (String × String 
 def begunBy (t : String) (done : List Done) : List String :=
   done.foldl (fun vs d => if d.begun.contains t || d.raw.declaredDeps.any vs.contains then vs ++ [d.raw.name] else vs) []
 
+/-- 意味: 読み終えたノードの文が、ほかのノードのテーブル `t` を読むこと。結果に残らない文が読むもの（`Done.visits`）も数える。 -/
+def Done.touches (x : Done) (t : String) : Bool := x.reads.contains t || (x.raw.name != t && x.visits.any fun v => GoogleSql.Tree.current v.1 == t)
+
 /-- **The first run finds a table without rows only if every reader is behind the statement that makes it.** The text of the project proposed this when the node for the earlier contents was
 made (`Adapter.pastNodes`); here it is compared with what the statements do. The node that makes the table replaces the one that the statement made, which BigQuery refuses for another partitioning.
 The scripts of that node are compared by `splitFault?`; a node of one query has its form in `Done.form`.
@@ -3234,7 +3237,7 @@ def begunFault? (done : List Done) : Option (String × String × String) :=
     if !d.raw.begun then
       (done.find? (·.begun.contains t)).map fun e => (e.raw.name, "the contents of earlier runs", "CREATE TABLE IF NOT EXISTS of " ++ t ++
         " in a statement that was not found when the project was read. Write it as one statement with the name of the dataset and of the table")
-    else ((done.find? fun e => e.reads.contains d.raw.name && !vs.contains e.raw.name).map fun e =>
+    else ((done.find? fun e => e.touches d.raw.name && !vs.contains e.raw.name).map fun e =>
         (e.raw.name, "the contents of earlier runs", "it reads what earlier runs left in " ++ t ++ ", and no CREATE TABLE IF NOT EXISTS of that table is sure to run before the read in every run, " ++
           "although the project has such a statement. Write it before the first statement of this node that reads the table, outside IF and outside a transaction, or make this node depend on one that begins with it")).or
       ((done.find? fun e => e.raw.name == t && queryOnly e.raw && done.any fun a => a.replaced.any fun r => r.1 == t && (r.2.isNone || decide (e.form ≠ r.2))).map fun e =>

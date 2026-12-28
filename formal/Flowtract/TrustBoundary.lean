@@ -152,7 +152,8 @@ External obligations (not established by Lean):
 * **Nodes that run at the same time.** The tools start a node when its dependencies have ended, and nodes without an order between them may overlap. That evaluating them one after another
   loses nothing is proved (`Translate.step_parallel`), of statements that read what the tables hold when the statement begins and whose writes appear together when it ends, whose result
   depends only on the tables it reads, and of a tool that keeps the declared order. All of this is trusted; the first is what BigQuery documents of a query and of a DML statement, the last what
-  Dataform and dbt document of dependencies. That an intermediate table of one node is touched by no other node is a hypothesis of the theorem.
+  Dataform and dbt document of dependencies. The theorem is about any statements with these properties; that the converted statements of a closure are such ones and compute what the model says of
+  their nodes, so that `Verify.verified_run` speaks about every parallel run, is not proved. Every closure with nodes without an order between them rests on this. That an intermediate table of one node is touched by no other node is a hypothesis of the theorem.
 * **What earlier runs left** (`Adapter.pastName`). A node that reads a table which is written only after it, by the declared order, finds what the table held when the run began: proved of the
   elements of the project (`Adapter.past_sound`, `Translate.past_untouched`). Where the table is missing, it finds one without rows only if a `CREATE TABLE IF NOT EXISTS` surely ran before
   (`Translate.step_begun`, `GoogleSql.Tree.begun_script`); otherwise the reader fails. Which elements write the table is read from their SQL (`Adapter.Writer`). An element whose statements cannot all be seen (a procedure

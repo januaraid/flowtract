@@ -106,5 +106,13 @@ reading_names Flowtract.GoogleSql.Tree.begun_script : "E" => "前の有無", "E'
 reading_names Flowtract.Translate.step_begun : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "p" => "残した内容のノード", "e" => "読むか作るノード", "a" => "送るノード", "r" => "求めるもの", "t" => "作るテーブル", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲",
   "texts" => "送る文字列", "z" => "作る文"
+reading_phrase orDoneTouches (d : Translate.Done) (t : String) : "ノード{d}の文が、ほかのノードのテーブル{t}を読むかどうか"
+  note "結果に残らない文が読むものも数える。" := d.touches t
+reading_phrase orOpening (s : GoogleSql.Tree.Scope) : "{s}のうち、前までの実行が残した内容を読むテーブル" := s.opening
+reading_phrase orScopeBegun (s : GoogleSql.Tree.Scope) : "{s}のうち、無ければ作る文を、もう送ってあるテーブル" := s.begun
+reading_phrase orOpeningName (o : GoogleSql.Tree.Opening) : "{o}の名前" := o.name
+reading_phrase orMeantBy (o : GoogleSql.Tree.Opening) (n : String) : "{n}が、テーブル{o}か、前までの実行がそこに残した内容の名前かどうか" := o.meantBy n
+reading_names Flowtract.GoogleSql.Tree.item_finds : "env" => "木の外の情報", "s" => "文の前の範囲", "it" => "読む文", "m" => "解析器の答え", "x" => "読んだ結果", "c" => "挙げる所",
+  "n" => "挙げられた名前", "o" => "以前の内容の表", "k" => "読み取った文", "n'" => "読まれる名前"
 
 end Flowtract.Words
