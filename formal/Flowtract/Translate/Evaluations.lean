@@ -26,10 +26,16 @@ def aggName : AggFn → String
   | .of _ a => aggName a
   | a => GoogleSql.Tree.aggText a
 
-/-- 意味: モデルの中のテーブルの名前 `n` を、SQL に書かれた名前で示したもの。スクリプトの文の後の版の印は付けない。スクリプトの一時テーブルは、その名前だけを示す。 -/
+/-- 意味: ウィンドウ関数の、SQL での名前。モデルは、TABLESAMPLE を、行ごとの RAND の値による絞り込みで書くので、RAND は、そのどちらかである。 -/
+def winName : GoogleSql.Core.WinFn → String
+  | .pos (.fresh .rand) _ _ _ => "RAND or TABLESAMPLE"
+  | f => GoogleSql.Tree.winText f
+
+/-- 意味: モデルの中のテーブルの名前 `n` を、SQL に書かれた名前で示したもの。スクリプトの文の後の版と、MERGE や UPDATE の途中の表の印は付けない。スクリプトの一時テーブルは、その名前だけを示す。 -/
 def plainTable (n : String) : String :=
-  let whole := n.toList.takeWhile (· != '@')
-  let last := ((n.toList.reverse.takeWhile (· != '/')).reverse).takeWhile (· != '@')
+  let written := fun c : Char => c != '@' && c != '#'
+  let whole := n.toList.takeWhile written
+  let last := ((n.toList.reverse.takeWhile (· != '/')).reverse).takeWhile written
   String.ofList (if last.isEmpty then whole else last)
 
 /-- The columns `S` that are read of the query `q`, each asked for once (`thaw_freeze`: they are the same columns). -/
@@ -44,7 +50,7 @@ def unfixed (m : Marks) (R : Columns) : Rel → List (String × List String)
   | .join _ wl _ on l r => unfixed m (kept l (fun i => R i || on.sees i)) l ++ unfixed m (kept r (fun i => R (wl + i) || on.sees (wl + i))) r
   | .agg keys aggs q => ((aggs.zipIdx.filter fun a => R (keys.length + a.2) && !a.1.fn.steady m.same).map fun a => (aggName a.1.fn, q.tables)) ++
       unfixed m (kept q (GoogleSql.Core.readInGroups keys aggs R)) q
-  | .window part _ f args q => (if f.steady m.same then [] else [(GoogleSql.Tree.winText f, q.tables)]) ++
+  | .window part _ f args q => (if f.steady m.same then [] else [(winName f, q.tables)]) ++
       unfixed m (kept q (fun i => R i || (GoogleSql.Core.Expr.seesAny i part || GoogleSql.Core.Expr.seesAny i args))) q
   | .unnest e _ q => unfixed m (kept q (fun i => R i || e.sees i)) q
   | .union l r => unfixed m R l ++ unfixed m R r

@@ -168,7 +168,7 @@ theorem Den.recur_perm {d : Bool} {b b' : Den} {step step' : Nat → List Row �
 
 /-! ## Two evaluations -/
 
-private theorem subVal_masks {k : SubKind} {d d' : Den} (ho : d.ok = true) (ho' : d'.ok = true) (h : (d.rows.map (mask k.reads)).Perm (d'.rows.map (mask k.reads))) :
+theorem subVal_masks {k : SubKind} {d d' : Den} (ho : d.ok = true) (ho' : d'.ok = true) (h : (d.rows.map (mask k.reads)).Perm (d'.rows.map (mask k.reads))) :
     (Den.subVal k d).val = (Den.subVal k d').val := by
   unfold Den.subVal
   simp only [ho, ho', Bool.not_true, Bool.false_eq_true, ↓reduceIte]

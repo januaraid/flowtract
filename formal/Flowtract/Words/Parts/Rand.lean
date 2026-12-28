@@ -38,7 +38,13 @@ reading_phrase raCrossedIn (c : Callee → Bool) (us : ViewMarks) (es : Stages) 
 reading_phrase raPromises (cs : List Translate.ContractDecl) (f : Callee) : "契約の並び{cs}が、相手{f}について、同じ引数に同じ結果を約束しているかどうか" := Translate.promises cs f
 reading_phrase raPremises (cs : List Translate.ContractDecl) (es : Stages) : "処理の並び{es}についての、行を 1 回だけ計算するという前提と、ノードの名前の一覧（契約は{cs}）" := Translate.evaluationPremises cs es
 reading_phrase raWritten (vs : Views) (y y0 : Core.Place) : "計画の所{y}は、文に書かれた所{y0}の、ビュー{vs}を開き、条件を下の場所に置いたものである" := Translate.WrittenAt vs y y0
-reading_phrase raNames (d : Translate.Delivered) (pre : Stages) (y : Core.Place) : "変換{d}の前提が、計画の所{y}を、文に書かれた所として、処理の並び{pre}の中のノードか、そのすぐ後のノードの名前とともに挙げている" := Translate.Delivered.Names d pre y
+reading_phrase raNames (d : Translate.Delivered) (pre : Stages) (n : String) (q : Rel) (y : Core.Place) :
+  "変換{d}の前提が、処理の並び{pre}の後のノード{n}の{q}か、それが開くビューに書かれた、計画の所{y}のもとの所を、書かれたノードの名前とともに挙げている" := Translate.Delivered.Names d pre n q y
+reading_phrase raComputes (es fs : Stages) (n m : String) (q r : Rel) :
+  "処理の並び{es}の後のノード{n}の{q}を計算するとき、処理の並び{fs}の後のノード{m}の{r}も、そのものとしてか、開いたビューとして計算する" := Translate.OpensTo es n q fs m r
+reading_phrase raPlaceAt (R : Columns) (i : Nat) (q : Rel) : "演算{q}の{i}番目（先頭が 0）の入力を読む所（結果のうち読まれる列は{R}）" := Rel.placeAt R i q
+reading_phrase raMask (R : Columns) (r : Row) : "行{r}の、列{R}の値だけを残したもの" := mask R r
+reading_phrase raOther (y : Core.Place) : "{y}で並べて読むもの" := y.other
 reading_phrase raHow (y : Core.Place) : "{y}での読まれ方" := y.how
 reading_phrase raQuery (y : Core.Place) : "{y}で読まれる問い合わせ" := y.query
 reading_phrase raReads (y : Core.Place) : "{y}で、いくつもの行に読まれる列" := y.reads

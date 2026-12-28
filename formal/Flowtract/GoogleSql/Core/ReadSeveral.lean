@@ -138,35 +138,37 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
 /-- 題名: 入力の行をいくつもの行が読みうる所は、どれも数えてある
 
+その所は、その入力そのものを読む所である（`Rel.placeAt`）。同じ問い合わせを読む別の所ではない。
+
 変数:
 * `p` — 演算。例: 結合、`UNNEST`
 * `R` — 演算の結果のうち、読まれる列
 * `w`、`db`、`ch`、`s`、`out` — 外部の答え、テーブルの内容、エンジンの選択、計画の中の場所、外側の行
 * `y` — 入力と、その番号と場所 -/
 theorem Rel.shared_of {p : Rel} (R : Columns) {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} (ok : (p.den w db ch s out).ok = true) :
-    ∀ y ∈ p.inputs s, ¬ p.Once w db ch s out y.2.1 → ∃ x ∈ p.sharedIn R, x.query = y.1 := by
+    ∀ y ∈ p.inputs s, ¬ p.Once w db ch s out y.2.1 → ∃ x ∈ p.sharedIn R, p.placeAt R y.2.1 = some x ∧ x.query = y.1 := by
   intro y hy h
   cases p with
   | join k wl wr on l r =>
     simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hy
     rcases hy with rfl | rfl
-    · refine ⟨⟨.join, l, fun i => R i || on.sees i, r.tables⟩, List.mem_append_left _ ?_, rfl⟩
+    · refine ⟨⟨.join, l, fun i => R i || on.sees i, some r⟩, List.mem_append_left _ ?_, rfl, rfl⟩
       rw [ite_eq_right fun x => h ?_]
       · exact List.mem_singleton.2 rfl
       · simp only [Rel.Once, ↓reduceIte]; exact Rel.single_rows x
-    · refine ⟨⟨.join, r, fun i => R (wl + i) || on.sees (wl + i), l.tables⟩, List.mem_append_right _ ?_, rfl⟩
+    · refine ⟨⟨.join, r, fun i => R (wl + i) || on.sees (wl + i), some l⟩, List.mem_append_right _ ?_, rfl, rfl⟩
       rw [ite_eq_right fun x => h ?_]
       · exact List.mem_singleton.2 rfl
       · simp only [Rel.Once, Nat.one_ne_zero, ↓reduceIte]; exact Rel.single_rows x
-  | unnest e o q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
-  | rowwise f cs is n q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
+  | unnest e o q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl, rfl⟩
+  | rowwise f cs is n q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl, rfl⟩
   | apply k n sub q =>
     rw [List.mem_singleton.1 hy]
     by_cases ha : sub.closed = true
     · refine (h ⟨?_, fun _ _ _ _ => Rel.den_alone ha⟩).elim
       simp only [Rel.kept, Rel.den, Den.apply] at ok ⊢
       exact append_front ok
-    · exact ⟨⟨.subquery, q, sub.looks, sub.tables⟩, by simp [Rel.sharedIn, ha], rfl⟩
+    · exact ⟨⟨.subquery, q, sub.looks, some sub⟩, by simp [Rel.sharedIn, ha], rfl, rfl⟩
   | scan n =>
     refine (h fun t ht => ?_).elim
     simp only [Rel.kept, Rel.den, ht]
@@ -230,7 +232,7 @@ theorem Rel.inputs_node {p : Rel} {s : Site} : ∀ y ∈ p.inputs s, y.2.2.node 
 
 /-- 題名: いくつもの行が読む所の問い合わせは、計算し直すと別の行になりうるものでなければ、何度計算しても、読まれる列に同じ値を持つ行を返す
 
-演算が、入力の 1 つの行を、いくつもの行に、それぞれ別のもの（結合の相手、配列の要素、サブクエリの行、関数の答え）と並べて読ませるなら（`Rel.Once` でないなら）、その入力は `Rel.placesIn` の所である。
+演算が、入力の 1 つの行を、いくつもの行に、それぞれ別のもの（結合の相手、配列の要素、サブクエリの行、関数の答え）と並べて読ませるなら（`Rel.Once` でないなら）、その入力を読む所 `x`（`Rel.placeAt`）は、`Rel.sharedIn` に、したがって `Rel.placesIn` に、数えてある。
 その問い合わせが `Rel.loose` でなければ、入力のどの行 `r` についても、その問い合わせを、エンジンのほかの選択で、同じ実行の同じノードの中でもう 1 度計算した結果の中に、読まれる列の値が `r` と同じ行がある。
 
 変数:
@@ -239,17 +241,32 @@ theorem Rel.inputs_node {p : Rel} {s : Site} : ∀ y ∈ p.inputs s, y.2.2.node 
 * `p` — その中の演算と、その結果のうち読まれる列
 * `y` — `p` の入力と、その番号と場所
 * `same` — 契約が、同じ引数に同じ結果を約束する外部の相手
+* `x` — `p` の、その入力を読む所
 * `r` — 入力の行 -/
 theorem Rel.read_again {q : Rel} {R : Columns} {p : Rel × Columns} (hp : p ∈ q.partsIn R) {D : Decls} {w : World} {db : Database} {same : Callee → Bool} (hw : w.Conforms D.contracts)
     (hs : D.SameFor same) (hdb : D.Given db) {ch : Choice} {s : Site} {o : Row} {os ts : List SqlType} (ho : CellsTyped o.full os) (ok : (p.1.den w db ch s o.full).ok = true)
     {y : Rel × Nat × Site} (hy : y ∈ p.1.inputs s) (hn : ¬ p.1.Once w db ch s o.full y.2.1) (ht : y.1.type? D os = some ts) :
-    ∃ x ∈ q.placesIn R, x.query = y.1 ∧ (x.query.loose ⟨fun _ => false, same⟩ x.reads = false →
+    ∃ x ∈ p.1.sharedIn p.2, x ∈ q.placesIn R ∧ p.1.placeAt p.2 y.2.1 = some x ∧ x.query = y.1 ∧ (x.query.loose ⟨fun _ => false, same⟩ x.reads = false →
       (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).errs = [] → ∀ r ∈ (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).rows,
         ∀ ch' s', s'.node = s.node → (y.1.den w db ch' s' o.full).errs = [] →
           ∃ r' ∈ (y.1.den w db ch' s' o.full).rows, r.length = r'.length ∧ ∀ i, x.reads i = true → r[i]? = r'[i]?) := by
-  obtain ⟨x, hx, e⟩ := Rel.shared_of p.2 ok y hy hn
-  refine ⟨x, List.mem_flatMap.2 ⟨p, hp, hx⟩, e, fun hl he r hr ch' s' hn' h' => ?_⟩
+  obtain ⟨x, hx, ha, e⟩ := Rel.shared_of p.2 ok y hy hn
+  refine ⟨x, hx, List.mem_flatMap.2 ⟨p, hp, hx⟩, ha, e, fun hl he r hr ch' s' hn' h' => ?_⟩
   exact Rel.steady_row hw hs hdb (e ▸ hl) ht ((Rel.inputs_node y hy).trans hn'.symm) ho he h' r hr
+
+/-- 題名: 式の中のサブクエリの値は、外側の行ごとに、別々に計算し直した結果のどんな組み合わせも、許される結果に入る
+
+外側の行 `x` ごとに選択 `c x.2` を好きに決めても、サブクエリを、どの行でもその行の選択で計算した結果を、エンジンの 1 つの選択 `ch` が与える。外側の行を読まないサブクエリも同じである。
+
+変数:
+* `k`、`n`、`sub`、`q` — サブクエリの種類、外側の行の列の数、サブクエリ、外側の行を作る問い合わせ
+* `w`、`db`、`s`、`o` — 外部の答え、テーブルの内容、計画の中の場所、外側の行
+* `c0` — 外側の行を作るときの選択
+* `c` — 外側の行の番号ごとの、サブクエリの選択 -/
+theorem Rel.apply_again {k : SubKind} {n : Nat} {sub q : Rel} {w : World} {db : Database} {s : Site} {o : Row} (c0 : Choice) (c : Nat → Choice) :
+    ∃ ch : Choice, ((Rel.apply k n sub q).den w db ch s o.full).errs = [] → ((Rel.apply k n sub q).den w db ch s o.full).rows =
+      (q.den w db c0 (s.at 0) o.full).rows.zipIdx.map fun x => x.1 ++ [(Den.subVal k (sub.den w db (c x.2) ((s.at 1).at (x.2 + 1)) x.1.full)).val] :=
+  ⟨.node {} fun i => match i with | 0 => c0 | i + 1 => c (i - 1), fun h => (Rel.apply_rows h).2.2⟩
 
 /-! ## What has a type reads no row that is not there -/
 

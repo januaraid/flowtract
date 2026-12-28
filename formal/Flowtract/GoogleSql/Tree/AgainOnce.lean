@@ -343,7 +343,7 @@ theorem fits_facts (hf : againFits h a b (on.getD yes) = true) : h.ordered = fal
 `Tree.AgainPass` は、`RAND` のような関数を呼ぶ項目のある結合を、項目を相手の行ごとに計算し直す形に書き直す（`againJoin`）。
 
 1. 右の項目を計算し直す形は、文書が許す結果とエラー（`Again.Ev`）をすべて持つ。
-2. 左の項目を計算し直す形も、同じである。
+2. 左の項目を計算し直す形も、同じである。2 つの項目がどちらも計算し直すと変わりうる `INNER` の結合では、右の項目について書き直せないときに、この形を使う。
 3. 2 つの項目の結果の行が、どれも、渡す列だけの値を持つなら（`Exact`。変換できた項目では、計画がエラーに出会わない限りそうである：`Exact.converted`）、書き直した結合は、読んだとおりの結合の結果をすべて持つ。
 4. そのうえで、2 つの項目のどちらにも、何らかの結果かエラーがあるなら、読んだとおりの結合が失敗しうるとき、書き直した結合も失敗しうる。エラーの種類は違いうる。
 
@@ -357,7 +357,7 @@ theorem fits_facts (hf : againFits h a b (on.getD yes) = true) : h.ordered = fal
 theorem againJoin_all {va vb : Bool} :
     (vb = true → k = "INNER" ∨ k = "LEFT" → againFits h a b (on.getD yes) = true →
       ∀ res, Again.Ev M x o h a b (on.getD yes) (k = "LEFT") res → Scan.Ev M x o (againJoin va vb h k a b on u) res) ∧
-    (va = true → k = "INNER" ∧ vb = false ∨ k = "RIGHT" → againFits h b a (on.getD yes) = true →
+    (va = true → k = "INNER" ∧ (vb = false ∨ againFits h a b (on.getD yes) = false) ∨ k = "RIGHT" → againFits h b a (on.getD yes) = true →
       ∀ res, Again.Ev M x o h b a (on.getD yes) (k = "RIGHT") res → Scan.Ev M x o (againJoin va vb h k a b on u) res) ∧
     (Exact M x o a → Exact M x o b →
       (∀ l, Scan.Ev M x o (.join h k a b on u) (.ok l) → Scan.Ev M x o (againJoin va vb h k a b on u) (.ok l)) ∧
@@ -370,10 +370,10 @@ theorem againJoin_all {va vb : Bool} :
     simp only [hv, this, hf, Bool.and_self, ↓reduceIte]
     exact againScan_all hf h'
   · intro hv hk hf res h'
-    have h1 : (vb && ["INNER", "LEFT"].contains k) = false := by rcases hk with ⟨-, rfl⟩ | rfl <;> simp
+    have h1 : (vb && ["INNER", "LEFT"].contains k && againFits h a b (on.getD yes)) = false := by rcases hk with ⟨-, e | e⟩ | rfl <;> simp [*]
     have h2 : ["INNER", "RIGHT"].contains k = true := by rcases hk with ⟨rfl, -⟩ | rfl <;> decide
     unfold againJoin
-    simp only [hv, h1, h2, hf, Bool.and_self, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    simp only [hv, h1, h2, hf, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
     exact againScan_all hf h'
   · unfold againJoin
     dsimp only

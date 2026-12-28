@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.ReadDecides
 import Flowtract.GoogleSql.Core.ReadSeveral
 import Flowtract.Translate.Noted
 
@@ -35,22 +36,36 @@ def marksAt (same : Callee → Bool) (pre : Stages) : Marks := ⟨markOf (marksA
 /-! ## WrittenAt places -/
 
 /-- 意味: 計画の所 `y` が、文に書かれた所 `y0` であること。読まれ方は同じで、読まれる問い合わせは、`y0` のもののビュー（`vs` のもの）を開き、条件 `cs` を下の場所に置いたものである。
-`y` で読まれる列は、どれも `y0` でも読まれる。 -/
+`y` で読まれる列は、どれも `y0` でも読まれる。並べて読むものも、`y0` のものの同じビューを開き、条件 `ds` を置いたものである。 -/
 structure WrittenAt (vs : Views) (y y0 : Core.Place) : Prop where
   how : y.how = y0.how
   reads : y.reads.Sub y0.reads
-  query : ∃ m cs, (∀ n r, m n = some r → vs.lookup n = some r) ∧ y.query = (y0.query.inline m).push cs
+  query : ∃ m cs, (∀ n r, m n = some r → vs.lookup n = some r) ∧ y.query = (y0.query.inline m).push cs ∧ ∃ ds, y.other = y0.other.map fun q => (q.inline m).push ds
 
-/-- What `WrittenAt` says before the conditions are moved: at a node of `es`, a place of a statement that can give other values. -/
-private def From (same : Callee → Bool) (es : Stages) (y : Core.Place) : Prop :=
-  ∃ pre n x post, es = pre ++ (n, x) :: post ∧ ∃ q ∈ (runsOf x).flatten, ∃ y0 ∈ q.metBy (marksAt same pre), y.Opened (fun n => (viewsAfter [] pre).lookup n) y0
+/-- 意味: 処理の並び `es` の後のノード `n` の問い合わせ `q` を計算するとき、処理 `before` の後のノード `m` の問い合わせ `r` も計算すること。`r` は `q` そのものか、
+`q` の読むビューの問い合わせか、そのビューがさらに読むビューの問い合わせである。 -/
+inductive OpensTo : Stages → String → Rel → Stages → String → Rel → Prop
+  | self {es : Stages} {n : String} {q : Rel} : OpensTo es n q es n q
+  | view {es before after es' : Stages} {n k m : String} {x : Stage} {q q' r : Rel} : k ∈ q.tables → es = before ++ (k, x) :: after → q' ∈ (runsOf x).flatten →
+      (viewsAfter [] es).lookup k = some ((viewsAfter [] before).plan q') → OpensTo before k q' es' m r → OpensTo es n q es' m r
 
-private theorem From.append {same : Callee → Bool} {es fs : Stages} {y : Core.Place} : From same es y → From same (es ++ fs) y
-  | ⟨pre, n, x, post, e, h⟩ => ⟨pre, n, x, post ++ fs, by simp [e], h⟩
+/-- The node of such a query is the node itself or one before it. -/
+private theorem OpensTo.at {es before : Stages} {n m : String} {q r : Rel} (h : OpensTo es n q before m r) :
+    (before = es ∧ m = n ∧ r = q) ∨ ∃ x after, es = before ++ (m, x) :: after ∧ r ∈ (runsOf x).flatten := by
+  induction h with
+  | self => exact .inl ⟨rfl, rfl, rfl⟩
+  | @view _ _ after' _ _ k _ z _ _ _ _ e hq _ _ ih =>
+    rcases ih with ⟨rfl, rfl, rfl⟩ | ⟨x, after, e', hr⟩
+    · exact .inr ⟨_, _, e, hq⟩
+    · exact .inr ⟨x, after ++ (k, z) :: after', by rw [e, e']; simp, hr⟩
 
-private theorem From.within {same : Callee → Bool} {es : Stages} {y y1 : Core.Place} (hw : y.Within y1) : From same es y1 → From same es y
-  | ⟨pre, n, x, post, e, q, hq, y0, h0, ho⟩ =>
-    ⟨pre, n, x, post, e, q, hq, y0, h0, hw.how.trans ho.how, fun i hi => ho.reads i (hw.reads i hi), ho.query.imp fun _ h => ⟨h.1, hw.query.trans h.2⟩⟩
+/-- What `WrittenAt` says before the conditions are moved: a place, that can give other values, of a query that is computed with `q`. -/
+private def From (same : Callee → Bool) (es : Stages) (n : String) (q : Rel) (y : Core.Place) : Prop :=
+  ∃ before m r, OpensTo es n q before m r ∧ ∃ y0 ∈ r.metBy (marksAt same before), y.Opened (fun n => (viewsAfter [] before).lookup n) y0
+
+private theorem From.within {same : Callee → Bool} {es : Stages} {n : String} {q : Rel} {y y1 : Core.Place} (hw : y.Within y1) : From same es n q y1 → From same es n q y
+  | ⟨before, m, r, hc, y0, h0, ho⟩ => ⟨before, m, r, hc, y0, h0, hw.how.trans ho.how, fun i hi => ho.reads i (hw.reads i hi),
+      ho.query.imp fun _ h => ⟨h.1, hw.query.trans h.2.1, hw.other.trans h.2.2⟩⟩
 
 private abbrev bare (same : Callee → Bool) : Marks := ⟨fun _ => false, same⟩
 
@@ -58,25 +73,29 @@ private abbrev bare (same : Callee → Bool) : Marks := ⟨fun _ => false, same�
 private structure Known (same : Callee → Bool) (es : Stages) : Prop where
   closed : ∀ n r, (viewsAfter [] es).lookup n = some r → r.closed = true
   mark : ∀ n r, (viewsAfter [] es).lookup n = some r → r.loose (bare same) .all = true → markOf (marksAfter same [] es) n = true
-  named : ∀ n r, (viewsAfter [] es).lookup n = some r → ∀ y ∈ r.placesIn .all, y.query.loose (bare same) y.reads = true → From same es y
+  named : ∀ n r, (viewsAfter [] es).lookup n = some r → ∃ before x after q, es = before ++ (n, x) :: after ∧ q ∈ (runsOf x).flatten ∧ r = (viewsAfter [] before).plan q ∧
+    ∀ y ∈ r.placesIn .all, y.query.loose (bare same) y.reads = true → From same before n q y
 
 private theorem Known.opens {same : Callee → Bool} {es : Stages} (h : Known same es) {m : String → Option Rel} (hm : ∀ n r, m n = some r → (viewsAfter [] es).lookup n = some r) :
     Opens (bare same) (marksAt same es) m := ⟨rfl, fun n r e hl => h.mark n r (hm n r e) hl, fun _ _ h => nomatch h⟩
 
-/-- A place of the plan of `q` that can give other values is one that `q` has, or one of a view before it. -/
-private theorem Known.place {same : Callee → Bool} {es : Stages} (h : Known same es) {q : Rel} {y : Core.Place} (hy : y ∈ ((viewsAfter [] es).plan q).placesIn .all)
-    (hl : y.query.loose (bare same) y.reads = true) :
-    (∃ y0 ∈ q.metBy (marksAt same es), y.Opened (fun n => (viewsAfter [] es).lookup n) y0) ∨ From same es y := by
-  rcases Rel.places_inline (R' := .all) h.closed (fun _ h => h) hy with ⟨y0, h0, ho⟩ | ⟨n, r, hr, y1, h1, hw⟩
-  · obtain ⟨m, hm, e⟩ := ho.query
+/-- A place of the plan of `q` that can give other values is one that `q` has, or one of a view that `q` opens. -/
+private theorem Known.place {same : Callee → Bool} {es : Stages} (h : Known same es) {n : String} {q : Rel} {y : Core.Place} (hy : y ∈ ((viewsAfter [] es).plan q).placesIn .all)
+    (hl : y.query.loose (bare same) y.reads = true) : From same es n q y := by
+  rcases Rel.places_inline (R' := .all) h.closed (fun _ h => h) hy with ⟨y0, h0, ho⟩ | ⟨k, hk, r, hr, y1, h1, hw⟩
+  · obtain ⟨m, hm, e, -⟩ := ho.query
     have := Rel.loose_inline (h.opens hm) (fun n r e => h.closed n r (hm n r e)) (e ▸ hl)
-    exact .inl ⟨y0, List.mem_filter.2 ⟨h0, Rel.loose_mono ⟨fun _ h => h, rfl⟩ ho.reads this⟩, ho⟩
-  · exact .inr ((h.named n r hr y1 h1 (hw.query ▸ Rel.loose_mono ⟨fun _ h => h, rfl⟩ hw.reads hl)).within hw)
+    exact ⟨es, n, q, .self, y0, List.mem_filter.2 ⟨h0, Rel.loose_mono ⟨fun _ h => h, rfl⟩ ho.reads this⟩, ho⟩
+  · obtain ⟨before, x, after, q', e, hq', er, hf⟩ := h.named k r hr
+    obtain ⟨b, m, r', hc, hy0⟩ := (hf y1 h1 (hw.query ▸ Rel.loose_mono ⟨fun _ h => h, rfl⟩ hw.reads hl)).within hw
+    exact ⟨b, m, r', .view hk e hq' (er ▸ hr) hc, hy0⟩
 
 private theorem Known.snoc {same : Callee → Bool} {es : Stages} (h : Known same es) {n : String} {x : Stage}
     (hx : ∀ q cols, x = .view q cols ∨ x = .cached q cols → q.closed = true) : Known same (es ++ [(n, x)]) := by
-  have old : ∀ {k r}, (viewsAfter [] es).lookup k = some r → ∀ y ∈ r.placesIn .all, y.query.loose (bare same) y.reads = true → From same (es ++ [(n, x)]) y :=
-    fun hk y hy hl => (h.named _ _ hk y hy hl).append
+  have old : ∀ {k r}, (viewsAfter [] es).lookup k = some r → ∃ before x' after q, es ++ [(n, x)] = before ++ (k, x') :: after ∧ q ∈ (runsOf x').flatten ∧ r = (viewsAfter [] before).plan q ∧
+      ∀ y ∈ r.placesIn .all, y.query.loose (bare same) y.reads = true → From same before k q y := fun hk => by
+    obtain ⟨before, x', after, q, e, h1⟩ := h.named _ _ hk
+    exact ⟨before, x', after ++ [(n, x)], q, by rw [e]; simp, h1⟩
   have opened : ∀ q : Rel, q ∈ (runsOf x).flatten → q.closed = true → viewsAfter [] (es ++ [(n, x)]) = (n, (viewsAfter [] es).plan q) :: viewsAfter [] es →
       marksAfter same [] (es ++ [(n, x)]) = (n, q.loose (marksAt same es) .all) :: marksAfter same [] es → Known same (es ++ [(n, x)]) := fun q hq hc ev em => by
     refine ⟨fun k r hk => ?_, fun k r hk => ?_, fun k r hk => ?_⟩ <;> rw [ev, List.lookup_cons] at hk <;> split at hk
@@ -92,10 +111,9 @@ private theorem Known.snoc {same : Callee → Bool} {es : Stages} (h : Known sam
       simp only [em, markOf, List.lookup_cons, e]
       exact h.mark k r hk hl
     · cases hk
-      intro y hy hl
-      rcases h.place hy hl with ⟨y0, h0, ho⟩ | hf
-      · exact ⟨es, n, x, [], rfl, q, hq, y0, h0, ho⟩
-      · exact hf.append
+      rename_i e
+      obtain rfl := eq_of_beq e
+      exact ⟨es, x, [], q, rfl, hq, rfl, fun y hy hl => h.place hy hl⟩
     · exact old hk
   have same_ : viewsAfter [] (es ++ [(n, x)]) = viewsAfter [] es → marksAfter same [] (es ++ [(n, x)]) = marksAfter same [] es → Known same (es ++ [(n, x)]) := fun ev em =>
     ⟨fun k r hk => h.closed k r (ev ▸ hk), fun k r hk hl => em ▸ h.mark k r (ev ▸ hk) hl, fun k r hk => old (ev ▸ hk)⟩
@@ -128,24 +146,47 @@ private theorem premises_mem {sha : ByteArray → String} {i : StepInput} {forma
   exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
     (List.mem_append_right _ hx)))))
 
-/-- 意味: 計画の所 `y` を、変換 `d` の前提が挙げていること。`pre` までの処理、または `pre` のすぐ後のノードの処理に、`y` のもとになった所が書かれていて、
-そのノードについての、1 回だけ計算するという前提が、その所の文を含む。 -/
-def Delivered.Names (d : Delivered) (pre : Stages) (y : Core.Place) : Prop :=
-  ∃ before m x after, d.stages = before ++ (m, x) :: after ∧ before.length ≤ pre.length ∧ ∃ q ∈ (runsOf x).flatten, ∃ y0 ∈ q.placesIn .all,
-    WrittenAt (viewsAfter [] before) y y0 ∧ ∃ ps, (m, evaluationsPremise ps) ∈ d.statementPremises ∧ placeText (marksAt (promises d.contracts) before) y0 ∈ ps
+/-- 題名: 文に書かれた、計算し直すと値の変わりうる 1 つの行をいくつもの行が読む所は、どれも、1 回だけ計算するという前提が、ノードの名前とともに挙げる
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `pre`、`post` — ノードの前と後の処理の並び
+* `n`、`z` — ノードの名前と処理
+* `q` — そのノードの文の問い合わせ
+* `y` — その中の、いくつもの行が 1 つの行を読む所
+* `ps` — 前提が挙げる所の一覧 -/
+theorem step_places_named {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∀ pre n z post, d.stages = pre ++ (n, z) :: post → ∀ q ∈ (runsOf z).flatten, ∀ y ∈ q.placesIn .all, y.query.loose (marksAt (promises d.contracts) pre) y.reads = true →
+      ∃ ps, (n, evaluationsPremise ps) ∈ d.statementPremises ∧ placeText (marksAt (promises d.contracts) pre) y ∈ ps := by
+  intro pre n z post he q hq y hy hl
+  have ht : placeText (marksAt (promises d.contracts) pre) y ∈ placesOf (promises d.contracts) (marksAfter (promises d.contracts) [] pre) z :=
+    List.mem_flatten.2 ⟨_, List.mem_eraseDups.2 (List.mem_map.2 ⟨q, hq, rfl⟩), List.mem_map.2 ⟨y, List.mem_filter.2 ⟨hy, hl⟩, rfl⟩⟩
+  refine ⟨_, premises_mem h _ (List.mem_map.2 ⟨(n, placesOf (promises d.contracts) (marksAfter (promises d.contracts) [] pre) z), ?_, rfl⟩), ht⟩
+  rw [he]
+  exact crossedIn_mem (List.ne_nil_of_mem ht)
+
+/-- 意味: 計画の所 `y` を、変換 `d` の前提が挙げていること。処理の並び `pre` の後のノード `n` の問い合わせ `q` を計算するときに計算する問い合わせ（`q` か、`q` の開くビューのもの）の 1 つに、
+`y` のもとになった所が書かれていて、それが書かれたノードについての、1 回だけ計算するという前提が、その所の文を含む。 -/
+def Delivered.Names (d : Delivered) (pre : Stages) (n : String) (q : Rel) (y : Core.Place) : Prop :=
+  ∃ before m r, OpensTo pre n q before m r ∧ ∃ y0 ∈ r.placesIn .all, WrittenAt (viewsAfter [] before) y y0 ∧
+    ∃ ps, (m, evaluationsPremise ps) ∈ d.statementPremises ∧ placeText (marksAt (promises d.contracts) before) y0 ∈ ps
 
 private theorem names_of {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
-    {pre before after : Stages} {m : String} {x : Stage} (he : d.stages = before ++ (m, x) :: after) (hb : before.length ≤ pre.length) {q : Rel} (hq : q ∈ (runsOf x).flatten)
-    {y y1 y0 : Core.Place} (hy : y0 ∈ q.metBy (marksAt (promises d.contracts) before)) (ho : y1.Opened (fun n => (viewsAfter [] before).lookup n) y0) (hp : y.Pushed y1) : d.Names pre y := by
-  have ht : placeText (marksAt (promises d.contracts) before) y0 ∈ placesOf (promises d.contracts) (marksAfter (promises d.contracts) [] before) x :=
-    List.mem_flatten.2 ⟨_, List.mem_eraseDups.2 (List.mem_map.2 ⟨q, hq, rfl⟩), List.mem_map.2 ⟨y0, hy, rfl⟩⟩
-  obtain ⟨m', hm, e⟩ := ho.query
-  refine ⟨before, m, x, after, he, hb, q, hq, y0, (List.mem_filter.1 hy).1, ⟨hp.1.trans ho.how, fun i hi => ho.reads i (hp.reads i hi), ?_⟩, _,
-    premises_mem h _ (List.mem_map.2 ⟨(m, placesOf (promises d.contracts) (marksAfter (promises d.contracts) [] before) x), ?_, rfl⟩), ht⟩
-  · obtain ⟨-, cs, -, e'⟩ := hp
-    exact ⟨m', cs, hm, e'.trans (e ▸ rfl)⟩
-  · rw [he]
-    exact crossedIn_mem (List.ne_nil_of_mem ht)
+    {pre post : Stages} {n : String} {z : Stage} (he : d.stages = pre ++ (n, z) :: post) {q : Rel} (hq : q ∈ (runsOf z).flatten) {y y1 : Core.Place}
+    (hf : From (promises d.contracts) pre n q y1) (hp : y.Pushed y1) : d.Names pre n q y := by
+  obtain ⟨before, m, r, hc, y0, hy, ho⟩ := hf
+  obtain ⟨x, after, he, hq⟩ : ∃ x after, d.stages = before ++ (m, x) :: after ∧ r ∈ (runsOf x).flatten := by
+    rcases hc.at with ⟨rfl, rfl, rfl⟩ | ⟨x, after, e, hr⟩
+    · exact ⟨z, post, he, hq⟩
+    · exact ⟨x, after ++ (n, z) :: post, by rw [he, e]; simp, hr⟩
+  obtain ⟨m', hm, e, e2⟩ := ho.query
+  refine ⟨before, m, r, hc, y0, (List.mem_filter.1 hy).1, ⟨hp.1.trans ho.how, fun i hi => ho.reads i (hp.reads i hi), ?_⟩,
+    step_places_named h before m x after he r hq y0 (List.mem_filter.1 hy).1 (List.mem_filter.1 hy).2⟩
+  obtain ⟨-, cs, -, e', ds, e3⟩ := hp
+  exact ⟨m', cs, hm, e'.trans (e ▸ rfl), ds, e3.trans (by rw [e2, Option.map_map]; rfl)⟩
 
 private theorem views_alone {d : Delivered} (h : ∀ p, ∃ D vs, GoogleSql.Core.Closure.typed D vs (d.stages.closure p) = true) :
     ∀ y ∈ d.stages, ∀ q cols, y.2 = .view q cols ∨ y.2 = .cached q cols → q.closed = true := by
@@ -190,13 +231,15 @@ theorem Delivered.promises_same {d : Delivered} {all : List GoogleSql.Core.Contr
 
 渡された変換の、どの文の、実際に計算する計画（ビューを開き、条件を下の場所に置いたもの）の、どの演算 `p` の、どの入力 `y` についても、次のどちらかである。
 * 入力 `y` の行を、いくつもの行が、それぞれ別のものと並べて読むことはない（`Rel.Once`）。
-* `y` は計画の所 `x` で、次のどちらかである。
+* `y` を読む、`p` の所 `x`（`Rel.placeAt`）は、計画の所として数えてあり（`Rel.sharedIn`）、次のどちらかである。
   * `y` のどの行 `r` についても、`y` を、エンジンのほかの選択で計算し直した結果の中に、いくつもの行に読まれる列の値が `r` と同じ行がある。
-  * 変換が示す前提が、文に書かれたその所を、それが書かれたノードの名前とともに挙げる（`Delivered.Names`）。
+  * 変換が示す前提が、文に書かれたその所を、それが書かれたノードの名前とともに挙げる（`Delivered.Names`）。書かれているのは、このノードの文か、それが開くビューである。
 
 所ごとに述べる。ほかの所やほかのノードに前提が示されているかどうかには依らない。演算の種類のすべてについて、既定の場合を置かずに述べる。
 
 述べていないこと: 評価が失敗しうるとき。前提が示されたときに、行が実際に違いうること。所を挙げる文が、同じ書き方の別の所と見分けられること。
+
+契約が同じ引数に同じ結果を約束することは、証明目標の契約 `all` が、変換の読んだ契約と合うという仮定（`Delivered.ContractsOk`）の下で使う。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -209,7 +252,7 @@ theorem Delivered.promises_same {d : Delivered} {all : List GoogleSql.Core.Contr
 * `q` — そのノードの文の問い合わせ
 * `p` — その計画の中の演算と、その結果のうち読まれる列。例: 結合
 * `y` — `p` の入力と、その番号と場所
-* `x` — その入力の、計画の中の所
+* `x` — `p` の、その入力を読む所
 * `D`、`os`、`ts` — 入力の型を決める宣言と、外側の行の型と、入力の行の型
 * `w`、`db` — 文を実行する環境と、読むテーブルの内容
 * `ch`、`s` — エンジンの選択と、計画の中の場所
@@ -221,14 +264,14 @@ theorem step_read_again {sha : ByteArray → String} {i : StepInput} {format : C
       ∀ {D : Decls} {w : World} {db : Database} {os : List GoogleSql.Core.SqlType}, D.contracts = d.contractsOf all → w.Conforms D.contracts → D.Given db →
         ∀ (ch : Choice) (s : Site) (o : Row), GoogleSql.Core.CellsTyped o.full os → (p.1.den w db ch s o.full).ok = true →
           ∀ y ∈ p.1.inputs s, ¬ p.1.Once w db ch s o.full y.2.1 → ∀ ts, y.1.type? D os = some ts →
-            ∃ x ∈ (((viewsAfter [] pre).plan q).push []).placesIn .all, x.query = y.1 ∧
+            ∃ x ∈ p.1.sharedIn p.2, p.1.placeAt p.2 y.2.1 = some x ∧ x.query = y.1 ∧
               (((y.1.den w db (ch.kid y.2.1) y.2.2 o.full).errs = [] → ∀ r ∈ (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).rows,
                   ∀ ch' s', s'.node = s.node → (y.1.den w db ch' s' o.full).errs = [] →
                     ∃ r' ∈ (y.1.den w db ch' s' o.full).rows, r.length = r'.length ∧ ∀ i, x.reads i = true → r[i]? = r'[i]?) ∨
-                d.Names pre x) := by
+                d.Names pre n q x) := by
   intro pre n z post he q hq p hp D w db os hD hw hdb ch s o ho ok y hy hn ts ht
-  obtain ⟨x, hx, e, hr⟩ := Rel.read_again hp hw (d.promises_same (step_checked h).distinct ha hD) hdb ho ok hy hn ht
-  refine ⟨x, hx, e, ?_⟩
+  obtain ⟨x, hs, hx, hpl, e, hr⟩ := Rel.read_again hp hw (d.promises_same (step_checked h).distinct ha hD) hdb ho ok hy hn ht
+  refine ⟨x, hs, hpl, e, ?_⟩
   cases hl : x.query.loose (bare (promises d.contracts)) x.reads with
   | false => exact .inl (hr hl)
   | true =>
@@ -238,9 +281,6 @@ theorem step_read_again {sha : ByteArray → String} {i : StepInput} {format : C
       have := known_after (same := promises d.contracts) (es := []) (fs := pre) ⟨fun _ _ h => (nomatch h), fun _ _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
         fun y hy => views_alone (fun p => ⟨_, _, ((step_checked h).typed.closure p).types⟩) y (he ▸ List.mem_append_left _ hy)
       simpa using this
-    rcases known.place h1 (hp1.loose hl) with ⟨y0, h0, h2⟩ | ⟨before, m, z', after, e', q', hq', y0, h0, h2⟩
-    · exact names_of h he (Nat.le_refl _) hq h0 h2 hp1
-    · refine names_of h (before := before) (after := after ++ (n, z) :: post) (m := m) (x := z') (by rw [he, e']; simp) ?_ hq' h0 h2 hp1
-      rw [e', List.length_append]; exact Nat.le_add_right _ _
+    exact names_of h he hq (known.place h1 (hp1.loose hl)) hp1
 
 end Flowtract.Translate
