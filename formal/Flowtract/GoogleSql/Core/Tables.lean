@@ -20,6 +20,15 @@ def Rel.tables : Rel → List String
   | .apply _ _ sub q => sub.tables ++ q.tables
   | .recur _ b st => b.tables ++ st.tables.filter fun n => decide (n ≠ workName)
 
+/-- **The plan is one line of operations over one table**: no operation of it has two inputs, none computes a query anew for a row or a step, and none hands rows to
+processing outside the model. So nothing in it reads the table a second time.
+
+意味: 計画が、1 つのテーブルを読む所から上へ、入力が 1 つの処理だけを重ねたものであること。結合、UNION、配列の展開、副問い合わせ、再帰、外部の処理は含まない。 -/
+def Rel.oneLine : Rel → Bool
+  | .scan _ => true
+  | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q => q.oneLine
+  | .values _ _ | .join .. | .union .. | .unnest .. | .apply .. | .call .. | .rowwise .. | .table .. | .recur .. => false
+
 /-- **An aggregate, a window function or a table function stands over a reading of the table `n`.** Asked of the recursive term of a query and its reference to itself: "A subquery with a recursive table reference can't invoke aggregate functions", the same
 of window functions, and the reference "can't be used as an operand to a table-valued function" (query-syntax, recursive term rules). The numbering of the calls of `RAND` and the like (`PosFn.fresh`) is no window function of the SQL.
 

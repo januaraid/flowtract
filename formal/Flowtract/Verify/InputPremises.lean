@@ -24,7 +24,7 @@ theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
   simp only [reportItems, printedPremises, List.map_append, List.mem_append, List.mem_map] at h ⊢
   simp [h]
 
-/-- 題名: 1 つの文が 2 度以上参照する外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
+/-- 題名: 1 つの文が何度も読みうる外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
 
 文と文の間に入力の行が変わることは、モデルに含まれるので、前提ではない（`Translate.Delivered.Separate.covers`）。
 

@@ -98,7 +98,7 @@ another environment is a run in which the departure happened.
 ### Open in the statement
 
 1. **`Fits` of what is delivered.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). No theorem says that what the translation accepts meets this. So inside one
-   statement of `one_table_verified`, too, an outcome could be missing beside others. Way out: a computed check of the tree with a refusal, and the totality of the accepted functions.
+   statement of `one_table_verified`, too, an outcome could be missing beside others. What this can and cannot do: "Where an outcome can be missing" below.
 2. `told`: a sentence that has no departure of its own is counted only when it is printed. That it is printed when it is needed is not shown (operations, statements passed over, versions, materialized views, staleness: none of them occurs for the smallest pipeline). `concerned_printed` is about one node; for a view as the target the
    reader's own statement has to be added to what a departure concerns.
 3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).
@@ -118,6 +118,47 @@ another environment is a run in which the departure happened.
 11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
     at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
+
+### Where an outcome can be missing
+
+The rules of the reference meaning are relations. A part without a rule has no outcome, and a claim about every outcome is silent about it.
+
+**The goals cannot lose one.** A goal speaks about the plans (`Verify.postGoal`, `Verify.runGoal`), and there a run is a function (`Closure.run`): for every world, input and choice of the engine there is a result or an error. A goal is
+empty only if nothing meets the premises, and every verification has to show one run that does (`Verify.satGoal`), all contracts included; a contract that permits nothing for some argument has no world and is caught there. So a missing outcome changes no verdict (for the cases of an incremental table the run is not asked for in each: see the end of this section). What it
+can do is make the claim about the statements *as resolved or as written* say less than it seems to.
+
+What has no outcome in the reference meaning, and whether an accepted statement can contain it:
+
+| what | where | in what the conversion accepts |
+|---|---|---|
+| a column that is not there; a name without a table or an entry of WITH | `Scan.Fits`, `InSight` | no: the conversion looks each up (`Tree.Expr.run`, `Tree.Scan.run`) |
+| a LIMIT, OFFSET or number of an aggregate that is no constant; an unknown kind of join or set operation; the wrong number of arguments of IF or CASE; a frame, NULLS or HAVING without a meaning | `Agg.Shaped`, `Win.Shaped`, `lazyShape`, `Scan.Fits` | no: refused (same theorems) |
+| a function, cast, aggregate or window function without a meaning | `Asks.answered` | no. With a meaning, a function has an outcome for every list of values of the length of its arguments (`Tree.meaning`: the value or the error of an operation, the answer of the world) |
+| a table function whose computed argument has the value that stands for an argument left out | `Asks.answered`, field `tvf` | no: the conversion takes constants only (`Tree.constsOf`). The condition, asked for all values, is still false there: it asks too much |
+| INSERT, UPDATE, DELETE, MERGE: a condition or a value on a row on which only an engine that computes early needs it | `Dml.Fits` | no: every condition and value that is no column and no constant is also in a query of its own (`Target.beside`), and that query is converted |
+| the body of a function of the script | `WholeDefs` | no: it stands in the statement when that is converted |
+
+The column on the right is proved for a query as a whole and for each expression in it, on every row with the columns in question (`Tree.Progress`; for what is delivered `step_run`, `verified_run_exists`). **Not proved, only read in the code:** the rows for DML and for
+bodies, and that the premises `Fits` and `answered` follow. No statement was found that `verify` could establish because an outcome is missing. This is a reading of the definitions, not a proof.
+
+To be proved, in this order:
+
+1. What `Scan.conv` accepts fits, and asks for what is answered: `Scan.Fits`, `Scan.Meets (.answered ..)`. The question about table functions has to be narrowed to the constants that are written. Then `Stmt.outcome` holds of every delivered query without a hypothesis of its own.
+2. The same for the parts of a DML statement, from the conversion of the statements that `Command.nodes` makes of it.
+3. The bodies (`WholeDefs`).
+
+**Found: the premises can exclude each other in one case only, and nothing notices.** The goals are about every case of the tables that keep their content (absent, there, full refresh), but a run that meets the premises is asked for only in a case in which all of them are there
+(`Program.satGoal`). In another case the premises can contradict each other. The goals are then empty for that case, and a requirement that every creation breaks counts as proved.
+
+Example, with the program of `Verify.SameRefresh` (`Verify/CaseParts.lean`): the creation of `log` reads `t` once (`t@log/log`), the update twice (`t@log/log(1/2)`, `(2/2)`). The assumption declares `t` and all three readings, so `declaredFault?` accepts its names, and says: `t@log/log` has no rows, and `t` has rows.
+In an update `t` stands for a reading of the update, and there is such a run: `satGoal` holds. In a creation `t` stands for `t@log/log`, and no run meets the premises. Checked in Lean, with the three permitted axioms: `satGoal`, `runGoal`, and `postGoal` for the requirement "`log` was there before the run".
+The example stands at the level of the goals; it was not sent through `verify`.
+
+Two premises can do this, because only they depend on the case: which reading a plain name stands for (`NamedBy (P.amongAt p)`), and the sizes the statements of the case measure (`Model.Fits`; read in the definitions, no example made). An assumption on a table says nothing where the table is absent, and the declarations, the contracts and the clock are the same in every
+case.
+
+Way out, proposed: ask for a run in every case (`∀ p, satGoal (P.at p)`), and derive it from the run in the full case by a theorem wherever a computation shows that neither of the two premises differs between the cases, so that an author writes more only where it matters.
+
 ## 2. The chain that exists
 
 "Delivered" = its hypothesis is `step .. = .done ..` (or the outcome), so it is about the real path.

@@ -79,7 +79,7 @@ reading_phrase rdUnread (i : Verify.Input) : "{i}の、要件の文だけが引�
 reading_phrase rdUnreadNames (c : Checkers) : "{c}で、要件の文だけが引く、SQL の読まないテーブルの名前" := c.unread
 reading_names Flowtract.Verify.declared_held : "d" => "テーブルの宣言"
 reading_phrase rdHolding (db : Database) (x : String) (c : Option Table) : "{db}の、名前{x}の内容だけを{c}に替えたもの" := Verify.holding db x c
-reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が 2 度以上参照する入力の一覧" := d.repeated
+reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が何度も読みうる入力の一覧" := d.repeated
 
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"
 reading_names Flowtract.Verify.unchanged_same : "t" => "テーブル名", "rs" => "読み取りの一覧"

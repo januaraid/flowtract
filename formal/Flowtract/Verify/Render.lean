@@ -1509,7 +1509,7 @@ def premiseJson : OutsidePremise → Json
       ("columns", .arr (t.columns.map Schema.Column.toJson)),
       ("text", .str (Translate.inputSchemaStatement t))]
 
-/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も読みうる入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
 あること、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
@@ -1527,9 +1527,9 @@ inductive PrintedPremise where
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
   T.premises.map (fun p => .environment p.1 p.2) ++ if T.clockNodes.isEmpty then [] else [.clock T.clockNodes]
 
-/-- That an input keeps its rows during a statement: a premise only of the inputs that one statement refers to more than once.
+/-- That an input keeps its rows during a statement: a premise of the inputs that one statement may read more than once (`Delivered.repeated`).
 
-意味: 1 つの文が 2 度以上参照する入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
+意味: 1 つの文が何度も読みうる入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
   if i.translation.repeated.isEmpty then [] else [.inputsUnchanged i.translation.repeated]
 

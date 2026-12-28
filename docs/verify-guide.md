@@ -1446,7 +1446,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
 | `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、結果は既定によらない。それでも、TIMESTAMP を定数で書くか変換する SQL では、時間帯を書かないところがあるときだけ関わる、と述べる弱い項目が残る（見落としが無いことを証明していないため） | 個別 |
 | `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
-| `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
+| `Inputs that one statement may read several times`（1 つの文が何度も読みうる入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
 | `Contents at an earlier point in time`（過去の時点の内容） | 時点がタイムトラベルの期間の中にあり、そのとき、宣言した列を持つテーブルだった | データセットの `maxTimeTravelHours`、テーブルの作成日時と変更の履歴 | 個別 |
 | `Reading the view`（ビューを読む時点） | もとのテーブルが、最後まで終わった 1 回の実行の結果のとき読む。マテリアライズドビューでは、もとのテーブルを、ビューの後に作り直していない | 読む時刻と実行の時刻を比べる。マテリアライズドビューは、一度読んでみて、断られないこと | 個別 |
 | `Contents behind the rows of the view`（ビューが返す行の時点） | 古い内容や、時点の違う内容でも、明示した前提が成り立つ | 前提を 1 つずつ見て、1 行ごとのものか、複数の行やテーブルにわたるものかを分ける。わたるものがあれば、`max_staleness` を外す | 個別 |

@@ -62,6 +62,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- **More inputs are listed as having to stay the same while one statement runs** (`inputsUnchanged` in the report, topic "Inputs that one statement may read several times"). Until now only an input that the
+  query of a statement reads at two places was listed. One that is written once but may be read again and again (in a subquery, EXISTS or IN, in a step of WITH RECURSIVE) was not, although the
+  result rested on it. Now every input is listed unless it is known to be read once: by a table made of one SELECT that names one table and has no join, UNION, UNNEST, subquery or recursion.
+  Verdicts and goals do not change. For a table BigQuery stores nothing has to be done; look at external tables, views over them, wildcards and table functions.
 - **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
   the text `"true"` as `enforced` of a contract or as `quote` of a column, a hook without `sql`, a primary key with `columns: "id"`, and every other member that is read inside
   an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is
