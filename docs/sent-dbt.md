@@ -97,15 +97,25 @@ Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Db
 
 **Hooks with `transaction: false`, per kind.** Snapshot: every such hook refused, empty or not (`Dbt.snapshotHooks`). Seed: any hook refused. Materialized view: every such hook refused, the empty one included (`Dbt.outsideHookProblems`). Functions: any hook refused. Table, view, incremental: dbt never sends them; read as not sent, with the warning `hook_not_run`.
 
-**A hook that makes or drops the target.** dbt fills its cache before on-run-start and does not notice what a hook does. Samples with altered artifacts, `read` only (2026-12-28, not committed): an on-run-start hook that drops, or creates, the target; a pre-hook of the model that does so with its own table; a post-hook of another model that drops the target. **None is refused and none gives a warning**; all end with 0.
+**A hook that makes or drops the target.** dbt fills its cache before on-run-start and does not notice what a hook does. Samples with altered artifacts, `read` only (2026-12-28, not committed): an on-run-start hook that drops, or creates, the target; a pre-hook of the model that does so with its own table; a post-hook of another model that drops the target. All end with 0. (An earlier state of this record said that none gives a warning. That was wrong: the script looked for the warnings in the wrong place of the answer.)
 
-- The model's own pre-hook: Flowtract writes the hook and then the job for the state at the start, which is what dbt does. After a drop the update fails in both. One exception: a pre-hook of a *view* model that drops a table of the same name. dbt still stops (F2); Flowtract takes the run as one that ends.
-- on-run-start and hooks of other nodes are outside the closure. Only the general premise covers them, that nothing outside the closure writes a table of it. It says nothing about *when* the state was looked up.
-- Proposed: the premise below speaks of the state **when the run starts, before every hook**. Also possible: a warning that names a project hook whose text can write the table of a dbt node (`Writer.writes` can tell).
+| Who sends it | What `read` says |
+| --- | --- |
+| on-run-start hook that drops the target | warning `table_written_elsewhere`, "runs before every node" |
+| on-run-start hook `create table if not exists` of the target | no warning. The model's own case "the table is there" is met, with its premise about the columns |
+| post-hook of another model that drops, replaces, renames onto or empties the table | warning `table_written_elsewhere` for every node that reads or makes the table and does not depend on that model, with the order: unknown, or after the node |
+| the same with a text that cannot be read (`EXECUTE IMMEDIATE`, a macro, a `ref` the entry does not declare) | warning `object_perhaps_made_elsewhere` |
+| the model's own pre-hook | no warning: the conversion reads the hook |
+
+The reader of `wip/d20-order` (5dabf9b8) gives the same answers; there the turn comes from `Adapter.turnOf`, and `Adapter.written_told` proves that such an entry is named unless the node depends on it. Where the node does depend on it, the hook belongs to the closure, and the conversion refuses a statement that writes the table of another node; that was read in the code, not run.
+
+- The model's own pre-hook: Flowtract writes the hook and then the job for the state at the start, which is what dbt does. After a drop the update fails in both. One exception: a pre-hook of a *view* model that drops a table of the same name. dbt still stops (F2), so the run fails and leaves no wrong rows; Flowtract takes the run as one that ends. Named by `ViewStands`, which speaks of the state before every hook.
+- on-run-start and hooks of other nodes are outside the closure. The warnings above and the general premise cover them, that nothing outside the closure writes a table of it. Neither says *when* the state was looked up.
+- Proposed: the premise below speaks of the state **when the run starts, before every hook**.
 
 **Queries that only ask for columns** (snapshots, contracts, comparison of columns) are jobs of their own and can fail. They read the same query over the same tables as the job after them, and ask for no row; that they fail only where that job does is the reasoning the product already uses for contracts, not a theorem.
 
-**Proposed sentence for the report** (F2; dbt only, only where a node of the closure is a view): "If something stands under the name of this view when the run starts, before any hook, it is a view, or the run asks for a full refresh." It is a statement about what earlier runs left. For tables that keep their content it should be one sentence with what is said today about the declared partitioning and clustering. Not built: it needs a clause in `Setup.Means`, which is being changed elsewhere.
+**Proposed sentence for the report** (F2; dbt only, only where a node of the closure is a view): "If something stands under the name of this view when the run starts, before any hook, it is a view, or the run asks for a full refresh." It is a statement about what earlier runs left. For tables that keep their content it should be one sentence with what is said today about the declared partitioning and clustering. The definition is `Whole.Dbt.ViewStands`; `view_ends_iff` proves that dbt does not stop by itself exactly when it holds. Printing it, for every view of the closure, and the clause in `Setup.Means` are not built here.
 
 ### Intended, and in the way of "equal up to white space"
 
@@ -153,7 +163,12 @@ Also proved of the definition: over something that is no view and without full r
 
 **Open.** The theorem asked for, "for every node the reader accepts", is **not** reached:
 
-1. No theorem shows `Agrees` or `SameSnapshot` between what `Settings.ofEntry` and what `Adapter.Dbt` read from the same entry. Until then the theorems speak of declarations, not of artifacts; the finite comparison above is no substitute.
+1. **One entry read twice: done for incremental models** (`Whole/SentDbtRead.lean`). `statement_read`: for an entry whose settings the reader accepts, what `Settings.ofEntry` and `Adapter.Dbt.statementOf` read is the same declaration (`Agrees`): strategy, key, predicates, partitioning, the lists of columns, clustering, header, contract. `entry_written` puts it together with `update_written`: the jobs Flowtract writes from the entry are, text by text, those of the definition. It is stated for `merge` and `insert_overwrite`. Its hypotheses are the differences that are left:
+   - I9, a `primary_key` beside a column of an enforced contract: dbt writes it beside the column, Flowtract after the columns; foreign keys are kept apart in Flowtract (`KeysApart`). No lemma.
+   - I10, a `sql_header` of white space only: dbt sends it, Flowtract writes none.
+   - The header of the update is read from the compile result of the update, the rest from that of the creation. The theorem is for one entry with equal headers; that the other settings are equal is what `changedProblems` checks, with no theorem here.
+   - `microbatch`, `copy_partitions`, and snapshots (`SameSnapshot`) are open.
+   - The definition covers a range of `partition_by` only as three numbers; anything else is named as not covered.
 2. No theorem from `DbtUpdate.jobs` to `RawNode.jobs` (hooks, joining the statements of a job).
 3. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1 (views; `Core.Stage` keeps a view as its query and not as a table), I3, I4, I5, the time span of I6, and I7.
 4. Seeds and materialized views are defined, not compared by a theorem.

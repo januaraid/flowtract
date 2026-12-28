@@ -659,6 +659,39 @@ theorem view_goes_on {s : Settings} {w : World} (q : String) (h : w.stands = .ab
   unfold view
   simp [e, Plan.stops_append, hooksInside, only, when_, hg, docs]
 
+/-- **What a run of a view model needs to find.** A statement about what earlier runs left, so one to confirm outside. It speaks of the start of the run, before every hook: dbt looks once, before
+`on-run-start` (dbt/task/run.py:1308-1319). So a pre-hook of the model that drops a table of its name does not help: dbt still stops, and the run fails.
+
+意味: ビューのモデルについて、同じ名前の下に何かがあれば、それがビューであるか、全件更新を求めていること。`w` は、どのフックよりも前の、実行の初めの倉庫。 -/
+def ViewStands (s : Settings) (w : World) : Prop := w.stands = .absent ∨ w.stands = .view ∨ refreshes s w = true
+
+/-- **The premise says exactly when dbt does not stop by itself.** Nothing less is enough, and nothing more is asked.
+
+題名: ビューのモデルで、dbt が自分から止まらないのは、同じ名前の下に何も無いか、ビューがあるか、全件更新を求めているとき、かつそのときだけである
+
+述べていないこと: 送る文が成功すること。
+
+変数:
+* `s` — ビューのモデルの設定
+* `w` — どのフックよりも前の倉庫
+* `q` — クエリ -/
+theorem view_ends_iff {s : Settings} {w : World} (q : String) : (view s w q).stops = none ↔ ViewStands s w := by
+  have hg : ∀ b, (grants s w "view" b).stops = none := fun b => by unfold grants; split <;> rfl
+  constructor
+  · intro h
+    by_cases h1 : w.stands = .absent
+    · exact .inl h1
+    by_cases h2 : w.stands = .view
+    · exact .inr (.inl h2)
+    cases h3 : refreshes s w with
+    | true => exact .inr (.inr h3)
+    | false => have := (view_stops q h1 h2 h3).2; rw [h] at this; cases this
+  · rintro (h | h | h)
+    · exact view_goes_on q (.inl h)
+    · exact view_goes_on q (.inr h)
+    · unfold view
+      cases e : (w.stands != Stands.absent && w.stands != Stands.view) <;> simp [h, Plan.stops_append, hooksInside, only, when_, hg, docs]
+
 /-- 題名: ビューの上に作る増分更新のモデルは、全件更新を求めていなくても、テーブルを作る
 
 変数:

@@ -95,49 +95,75 @@ def optionsOf (e : Json) (isView temporary : Bool) : Read (List (String × Strin
   return common ++ key.toList ++ (filter.map ("require_partition_filter", ·)).toList ++ ((← value "partition_expiration_days").map ("partition_expiration_days", ·)).toList ++
     ((← value "enable_change_history").map ("enable_change_history", ·)).toList
 
+/-- 意味: 整数の範囲。3 つの数でなければ、書いていない場合。 -/
+def rangeOf (p : Json) : Read (Option (String × String × String)) :=
+  match (p.get? "range").filter (!·.isNull) with
+  | none => .ok none
+  | some r => match r.get? "start", r.get? "end", r.get? "interval" with
+    | some (.num a), some (.num b), some (.num c) => .ok (some (a, b, c))
+    | _, _, _ => .error "config.partition_by.range with something other than three numbers"
+
 /-- 意味: 分割の宣言（PART:105-116）と、取り込み時刻での分割であること。文字列の値は小文字にする。 -/
 def partitionOf (e : Json) : Read (Option Partition × Bool) := do
   let some p := setting e "partition_by" | return (none, false)
   let field ← need "config.partition_by without field" (p.getStr? "field")
   let flag (k : String) : Bool := (p.get? k).bind Json.bool? == some true
-  let range ← match (p.get? "range").filter (!·.isNull) with
-    | none => .ok none
-    | some r => (need "config.partition_by.range" (do some (← (r.get? "start").bind jinja, ← (r.get? "end").bind jinja, ← (r.get? "interval").bind jinja))).map some
+  let range ← rangeOf p
   return (some { field := field.toLower, dataType := ((p.getStr? "data_type").getD "date").toLower, granularity := ((p.getStr? "granularity").getD "day").toLower, range, copies := flag "copy_partitions" }, flag "time_ingestion_partitioning")
 
-/-- 意味: 強制される契約（IMPL:1502-1544、dbt-adapters の base/impl.py:1891-2024）。列の中に列のあるものは、書いていない場合。 -/
-def contractOf (e : Json) : Read (Option Contract) := do
-  if ((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true then return none
-  let nonempty (x : Json) (k : String) : Option String := (x.getStr? k).filter (!·.isEmpty)
-  let names (x : Json) (k : String) : List String := ((x.get? k).bind Json.strs?).getD []
-  let trimmed (s : String) : String := s.trimAscii.toString
-  let columns ← (((e.get? "columns").map Json.fields).getD []).mapM fun kv => do
-    let name := (kv.2.getStr? "name").getD kv.1
-    let type ← need "a column of a contract without data_type" (kv.2.getStr? "data_type")
-    if name.contains '.' || type.toLower.startsWith "struct<" then throw "a nested column in a contract"
+/-- 意味: 空でない文字列の項目。 -/
+def nonempty (x : Json) (k : String) : Option String := (x.getStr? k).filter (!·.isEmpty)
+
+/-- 意味: 文字列の一覧の項目。無ければ空。 -/
+def names (x : Json) (k : String) : List String := ((x.get? k).bind Json.strs?).getD []
+
+/-- 意味: 項目 `constraints` の並び。 -/
+def constraints (x : Json) : List Json := ((x.get? "constraints").bind Json.items?).getD []
+
+/-- 意味: 両端の空白を除いた文字列。 -/
+def trimmed (s : String) : String := String.ofList ((s.toList.reverse.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace)
+
+/-- 意味: 列に書かれた制約の、列の宣言に足す文字列。BigQuery で書かれない種類（`unique`、`check`）は空。 -/
+def besideColumn (x : Json) : Read (List String) :=
+  let expression := (x.getStr? "expression").getD ""
+  match x.getStr? "type" with
+  | some "not_null" => .ok [trimmed ("not null " ++ expression)]
+  | some "primary_key" => .ok [trimmed ("primary key " ++ expression) ++ " not enforced"]
+  | some "foreign_key" => match nonempty x "to", names x "to_columns" with
+    | some t, c :: cs => .ok ["references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
+    | _, _ => .ok (if expression.isEmpty then [] else ["references " ++ expression ++ " not enforced"])
+  | some "unique" | some "check" => .ok []
+  | _ => .error "a constraint of the project"
+
+/-- 意味: 契約の列一つ。名前と型と、列の宣言。列の中に列のあるものは、書いていない場合。 -/
+def columnOf (kv : String × Json) : Read ((String × String) × String) := do
+  let name := (kv.2.getStr? "name").getD kv.1
+  let type ← need "a column of a contract without data_type" (kv.2.getStr? "data_type")
+  if name.contains '.' || type.toLower.startsWith "struct<" then .error "a nested column in a contract"
+  else do
     let name := if (kv.2.get? "quote").bind Json.bool? == some true then "`" ++ name ++ "`" else name
-    let parts ← ((((kv.2.get? "constraints").bind Json.items?).getD []).mapM fun x => do
-      let expression := (x.getStr? "expression").getD ""
-      match x.getStr? "type" with
-      | some "not_null" => .ok [trimmed ("not null " ++ expression)]
-      | some "primary_key" => .ok [trimmed ("primary key " ++ expression) ++ " not enforced"]
-      | some "foreign_key" => match nonempty x "to", names x "to_columns" with
-        | some t, c :: cs => .ok ["references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
-        | _, _ => .ok (if expression.isEmpty then [] else ["references " ++ expression ++ " not enforced"])
-      | some "unique" | some "check" => .ok []
-      | _ => .error "a constraint of the project" : Read (List (List String)))
+    let parts ← (constraints kv.2).mapM besideColumn
     return ((name, type), " ".intercalate ((name ++ " " ++ type) :: parts.flatten))
-  let model ← (((e.get? "constraints").bind Json.items?).getD []).mapM fun x => do
-    let start := ((nonempty x "name").map fun n => "constraint " ++ n ++ " ").getD ""
-    let over := "(" ++ ", ".intercalate (names x "columns") ++ ")"
-    match x.getStr? "type" with
-    | some "primary_key" => .ok [start ++ "primary key" ++ ((nonempty x "expression").map (" " ++ ·)).getD "" ++ " " ++ over ++ " not enforced"]
-    | some "foreign_key" => match nonempty x "to", names x "to_columns" with
-      | some t, c :: cs => .ok [start ++ "foreign key " ++ over ++ " references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
-      | _, _ => .ok (((nonempty x "expression").map fun s => start ++ "foreign key " ++ over ++ " references " ++ s ++ " not enforced").toList)
-    | some "unique" | some "check" => .ok []
-    | _ => .error "a constraint of the project"
-  return some { columns := columns.map (·.1), declared := columns.map (·.2) ++ model.flatten, selected := columns.map (·.1.1) }
+
+/-- 意味: モデルに書かれた制約の、列の後に置く文字列。 -/
+def afterColumns (x : Json) : Read (List String) :=
+  let start := ((nonempty x "name").map fun n => "constraint " ++ n ++ " ").getD ""
+  let over := "(" ++ ", ".intercalate (names x "columns") ++ ")"
+  match x.getStr? "type" with
+  | some "primary_key" => .ok [start ++ "primary key" ++ ((nonempty x "expression").map (" " ++ ·)).getD "" ++ " " ++ over ++ " not enforced"]
+  | some "foreign_key" => match nonempty x "to", names x "to_columns" with
+    | some t, c :: cs => .ok [start ++ "foreign key " ++ over ++ " references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
+    | _, _ => .ok (((nonempty x "expression").map fun s => start ++ "foreign key " ++ over ++ " references " ++ s ++ " not enforced").toList)
+  | some "unique" | some "check" => .ok []
+  | _ => .error "a constraint of the project"
+
+/-- 意味: 強制される契約（IMPL:1502-1544、dbt-adapters の base/impl.py:1891-2024）。 -/
+def contractOf (e : Json) : Read (Option Contract) :=
+  if ((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true then .ok none
+  else do
+    let columns ← (((e.get? "columns").map Json.fields).getD []).mapM columnOf
+    let model ← (constraints e).mapM afterColumns
+    return some { columns := columns.map (·.1), declared := columns.map (·.2) ++ model.flatten, selected := columns.map (·.1.1) }
 
 /-- 意味: `snapshot` の設定（GL/materializations/snapshots/strategies.sql:51-190、helpers.sql:1-35）。 -/
 def snapshotOf (e : Json) : Read SnapshotSettings := do
@@ -168,51 +194,87 @@ def named (name x : String) : String := String.ofList (name.toList.dropLast) ++ 
 def hooksOf (e : Json) (k : String) (render : String → String) : List Hook :=
   (((setting e k).bind Json.items?).getD []).map fun h => ⟨(render ((h.getStr? "sql").getD "")).trimAscii.toString, (h.get? "transaction").bind Json.bool? != some false⟩
 
+/-- 意味: ノードの種類。 -/
+def kindOf (e : Json) : Read Kind :=
+  match e.getStr? "resource_type", setting e "materialized" with
+  | some "seed", _ => .ok .seed
+  | some "snapshot", _ => .ok .snapshot
+  | some "model", some (.str "table") => .ok .table
+  | some "model", some (.str "view") => .ok .view
+  | some "model", some (.str "incremental") => .ok .incremental
+  | some "model", some (.str "ephemeral") => .ok .ephemeral
+  | some "model", some (.str "materialized_view") => .ok .materializedView
+  | _, _ => .error "a materialization of the project, or no model, seed or snapshot"
+
+/-- 意味: 記録が、ここに書いた範囲にあること。そうでなければ、書いていない場合の名前。 -/
+def covered (e : Json) (kind : Kind) : Read Unit :=
+  if (e.getStr? "language").getD "sql" != "sql" then .error "a Python model"
+  else match ["catalog_name", "table_format", "file_format", "storage_uri", "catalog"].find? fun k => (setting e k).isSome with
+  | some k => .error ("config." ++ k ++ ": another catalog than that of BigQuery")
+  | none =>
+    if kind == .materializedView then .error "the settings of a materialized view"
+    else if kind == .view && ((setting e "enable_change_history").bind Json.bool?) == some true then .error "enable_change_history of a view, with which dbt stops"
+    else .ok ()
+
+/-- 意味: 更新の方式。書かれていないか、空の文字列なら `merge`。 -/
+def strategyOf (e : Json) (kind : Kind) : Read Strategy :=
+  match setting e "incremental_strategy" with
+  | none | some (.str "") | some (.str "merge") => .ok .merge
+  | some (.str "insert_overwrite") => .ok .insertOverwrite
+  | some (.str "microbatch") => .ok .microbatch
+  | some _ => if kind == .incremental then .error "an incremental_strategy dbt refuses" else .ok .merge
+
+/-- 意味: 更新のキー。 -/
+def keyOf (e : Json) : Read Key :=
+  match setting e "unique_key" with
+  | none | some (.str "") => .ok .none
+  | some (.str s) => .ok (.text s)
+  | some _ => (listSetting e "unique_key").map fun l => if l.isEmpty then .none else .listed l
+
+/-- 意味: 更新先を絞る条件。`predicates` が空なら `incremental_predicates`。 -/
+def predicatesOf (e : Json) : Read (List String) := do
+  let first ← listSetting e "predicates"
+  if first.isEmpty then listSetting e "incremental_predicates" else .ok first
+
+/-- 意味: 権限の宣言。 -/
+def grantsOf (e : Json) : Read (List (String × List String)) :=
+  (((setting e "grants").map Json.fields).getD []).mapM fun kv => match kv.2 with
+    | .str s => .ok (kv.1, [s])
+    | v => (need "config.grants" v.strs?).map fun l => (kv.1, l)
+
+/-- 意味: 列が変わったときにすること。dbt の知らない値は `ignore` になる。 -/
+def onChangeOf (e : Json) : OnChange :=
+  match setting e "on_schema_change" with
+  | some (.str "append_new_columns") => .append
+  | some (.str "sync_all_columns") => .sync
+  | some (.str "fail") => .fail
+  | _ => .ignore
+
 /-- **The settings of an entry.** A seed is taken to have rows.
 
 意味: `manifest.json` のノードの記録 `e` から、dbt の持つ設定を読むこと。`render` は、フックの Jinja を評価すること。種のファイルには、行があるとみなす。 -/
 def Settings.ofEntry (e : Json) (render : String → String) : Read Settings := do
   let this ← need "an entry without relation_name" (((e.getStr? "relation_name").filter fun s => s.endsWith "`"))
-  let kind ← match e.getStr? "resource_type", setting e "materialized" with
-    | some "seed", _ => .ok Kind.seed
-    | some "snapshot", _ => .ok .snapshot
-    | some "model", some (.str "table") => .ok .table
-    | some "model", some (.str "view") => .ok .view
-    | some "model", some (.str "incremental") => .ok .incremental
-    | some "model", some (.str "ephemeral") => .ok .ephemeral
-    | some "model", some (.str "materialized_view") => .ok .materializedView
-    | _, _ => .error "a materialization of the project, or no model, seed or snapshot"
-  if (e.getStr? "language").getD "sql" != "sql" then throw "a Python model"
-  for k in ["catalog_name", "table_format", "file_format", "storage_uri", "catalog"] do
-    if (setting e k).isSome then throw ("config." ++ k ++ ": another catalog than that of BigQuery")
-  if kind == .materializedView then throw "the settings of a materialized view"
-  let isView := kind == .view
-  if isView && (((setting e "enable_change_history").bind Json.bool?) == some true) then throw "enable_change_history of a view, with which dbt stops"
-  let (partition, ingestion) ← partitionOf e
-  let strategy ← match setting e "incremental_strategy" with
-    | none | some (.str "") | some (.str "merge") => .ok Strategy.merge
-    | some (.str "insert_overwrite") => .ok .insertOverwrite
-    | some (.str "microbatch") => .ok .microbatch
-    | some _ => if kind == .incremental then .error "an incremental_strategy dbt refuses" else .ok .merge
-  let key ← match setting e "unique_key" with
-    | none | some (.str "") => .ok Key.none
-    | some (.str s) => .ok (.text s)
-    | some _ => (listSetting e "unique_key").map fun l => if l.isEmpty then .none else .listed l
-  let predicates ← listSetting e "predicates"
-  let grants ← (((setting e "grants").map Json.fields).getD []).mapM fun kv => match kv.2 with
-    | .str s => .ok (kv.1, [s])
-    | v => (need "config.grants" v.strs?).map fun l => (kv.1, l)
-  return { kind, this, temp := named this "__dbt_tmp", header := (← textSetting e "sql_header"), fullRefresh := (setting e "full_refresh").bind Json.bool?, partition, ingestion
-           cluster := (← oneOrMore e "cluster_by"), options := (← optionsOf e isView false), tempOptions := (← optionsOf e isView true), contract := (← contractOf e)
-           requireFilter := (setting e "require_partition_filter").bind Json.bool? == some true, pre := hooksOf e "pre-hook" render, post := hooksOf e "post-hook" render, grants
-           docs := persists e "columns", strategy, key, predicates := (← if predicates.isEmpty then listSetting e "incremental_predicates" else .ok predicates)
-           updateColumns := (← listSetting e "merge_update_columns"), excludeColumns := (← listSetting e "merge_exclude_columns")
-           onChange := match setting e "on_schema_change" with
-             | some (.str "append_new_columns") => .append
-             | some (.str "sync_all_columns") => .sync
-             | some (.str "fail") => .fail
-             | _ => .ignore
-           partitions := (← listSetting e "partitions"), snapshot := (← if kind == .snapshot then (snapshotOf e).map some else .ok none) }
+  let kind ← kindOf e
+  covered e kind
+  let parts ← partitionOf e
+  let strategy ← strategyOf e kind
+  let key ← keyOf e
+  let predicates ← predicatesOf e
+  let updateColumns ← listSetting e "merge_update_columns"
+  let excludeColumns ← listSetting e "merge_exclude_columns"
+  let partitions ← listSetting e "partitions"
+  let cluster ← oneOrMore e "cluster_by"
+  let header ← textSetting e "sql_header"
+  let contract ← contractOf e
+  let options ← optionsOf e (kind == .view) false
+  let tempOptions ← optionsOf e (kind == .view) true
+  let grants ← grantsOf e
+  let snapshot ← if kind == .snapshot then (snapshotOf e).map some else .ok none
+  return { kind, this, temp := named this "__dbt_tmp", header, fullRefresh := (setting e "full_refresh").bind Json.bool?, partition := parts.1, ingestion := parts.2
+           cluster, options, tempOptions, contract, requireFilter := (setting e "require_partition_filter").bind Json.bool? == some true
+           pre := hooksOf e "pre-hook" render, post := hooksOf e "post-hook" render, grants, docs := persists e "columns", strategy, key, predicates
+           updateColumns, excludeColumns, onChange := onChangeOf e, partitions, snapshot }
 
 /-- 意味: 記録に書かれた、コンパイルされたクエリ。 -/
 def codeOf (e : Json) : String := (e.getStr? "compiled_code").getD ""
