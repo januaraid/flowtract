@@ -3,10 +3,10 @@ import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.OnlyTrue
 
 /-!
-# Flowtract.GoogleSql.Tree.Script.Unlost — a run in which nothing is lost is one of the runs in which rows can go
+# Flowtract.GoogleSql.Tree.Script.Unlost — a statement that loses nothing is one of those in which rows can go
 
-`Script.free_of`: where the script changes no table that others write, every run of the statements as they were read is a run of `Script.Free`. With `script_free` and `plan_free`, the
-written statements permit it although Flowtract wrote statements for expiring rows among them.
+`Step.Ev.free`: a step of the statements as they were read is a step of `Script.Free`. `Knows.dated`: the rows that it finds have the form which the rule of an expiration needs, because
+every row has a place for every column (`Firm`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -198,13 +198,6 @@ theorem Step.Ev.free {x : Timed} (hs : A.shares x.read = false) {res} (h : Step.
     | ok s => exact ⟨_, .idle h1⟩
     | error e => exact .refused h1
 
-theorem Known.through_append (ws : List String) (k : Known) (as bs : List Block) : k.through ws (as ++ bs) = (k.through ws as).through ws bs := List.foldl_append
-
-/-- 意味: 文の並びが、読んだ文に付けた時点の名前と、属する SQL の文。 -/
-abbrev Standing := Block × Option Target × List String
-
-abbrev Standing.timed (x : Standing) : Timed := x.1.timed x.2.1 x.2.2
-
 theorem Firm.after (hD : Aging.Free D) {b : Block} (h : Knows A E k C st) (hf : Firm A k st) (hb : EnoughAt A E k b) {s : State}
     (h1 : Step.Worn D E S st b (.ok s)) : Firm A (k.after A.shared b.read) s := by
   refine ⟨fun n t g ht hg => ?_, fun n ha => ?_⟩
@@ -214,38 +207,6 @@ theorem Firm.after (hD : Aging.Free D) {b : Block} (h : Knows A E k C st) (hf : 
       exact (hb.loses l h2).2.2
   · have := Command.leaves_spans hb.sound (Command.lossyAll_assigns.trans (hb.assigns n ha)) (Step.worn_ev hD h1) (h.tracks n ha) (hf.spans n ha)
     rwa [Command.lossyAll_leaves] at this
-
-/-- **A run in which nothing is lost is one of those in which rows can go anywhere**, where the script changes no table that others write.
-
-題名: 読んだ文の並びの、行が 1 つも消えない実行は、どれも、行がどこで消えてもよい実行の 1 つである。書き加えたものが足りていて、ほかの者も書くテーブルの行を、スクリプトが変えなければ
-
-変数:
-* `A` — どのテーブルの行が消えうるか
-* `xs` — 読んだ文のそれぞれに、書き加えるものと、時点の名前と、属する SQL の文を付けたもの
-* `k`、`C`、`st` — 最初の文の前に分かっていることと、テーブルの列と、状態
-* `hf` — 分かっているテーブルの行の長さが、列の数と同じである
-* `ho` — スクリプトの外のテーブルの行は、期限の規則に使える形をしている -/
-theorem Script.free_of (hD : Aging.Free D) (hA : A.Fair S) : ∀ {xs : List Standing} {k : Known} {C : Shapes} {st : State} {res}, Knows A E k C st → Firm A k st → Enough A E k (xs.map (·.1)) →
-    (∀ x ∈ xs, x.1.On W ∧ x.1.read.only (noCopy A.shared) = true ∧ A.shares x.1.read = false ∧ (∀ u, x.2.1 = some u → u.name ∉ A.shared) ∧ A.Outer (S x.1.node)) →
-    Script.EvAt E st (withMoment S (fun m => meaning D (W m) m) (xs.map (·.1.node)) (xs.map (·.1.read))) res → Script.Free D W E S A st C (xs.map Standing.timed) res
-  | [], _, _, _, _, _, _, _, _, h => by cases h; exact .done
-  | x :: xs, k, C, st, res, h, hf, ⟨hb, he⟩, hp, h1 => by
-    obtain ⟨hW, ho, hs, hu, hO⟩ := hp x (.head _)
-    have d1 := h.dated hf hO
-    have meets : A.Meets S st x.timed := fun u a b => absurd b (hu u a)
-    cases h1 with
-    | next h2 h3 =>
-      obtain ⟨C1, h4⟩ := Step.Ev.free (x := x.timed) (A := A) (C := C) hs h2
-      obtain ⟨s, a1, a2, a3, -⟩ := h.step hD hA hb hW ho d1 h4
-      simp only [hs, Bool.false_eq_true, ite_false] at a2
-      subst a2
-      have f1 := hf.after hD h hb a1
-      refine .next d1 meets h4 (a3.dated f1 hO) ?_ (Script.free_of hD hA a3 f1 he (fun y h => hp y (.tail _ h)) h3)
-      unfold Wear.Gap
-      split
-      · rfl
-      · exact fun _ => .inl rfl
-    | stop h2 => exact .stop d1 meets (Step.Ev.free (x := x.timed) (A := A) (C := C) hs h2)
 end
 
 end Flowtract.GoogleSql.Tree
