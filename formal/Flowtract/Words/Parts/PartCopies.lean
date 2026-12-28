@@ -19,6 +19,8 @@ reading_phrase copyKeyAt (k : Tree.CopyKey) : "{k}で読む列の、中間テー
 reading_phrase copyKeyPlace (k : Tree.CopyKey) : "{k}の分割の列の、読む列の中での位置（先頭が 0）" := k.place
 reading_phrase copyKeyCut (k : Tree.CopyKey) : "{k}で、列の値を分割の値にする関数" := k.cut
 reading_phrase copyKeyPart (k : Tree.CopyKey) (r : List Value) : "行{r}の属する分割（決まり方：{k}）" := k.part r
+reading_phrase copyKeyDivides (k : Tree.CopyKey) (x : Tree.ScopeTable) : "{k}の分割が、{x}を作った文の分割の句のものと同じかどうか"
+  note "同じ列を、同じ単位に切り捨てること。DATE の列の日ごとの分割では、列そのものと DATE(列) を同じとみる。" := k.divides x
 reading_phrase copyFormOf (env : Tree.Env) (target source : String) (cs : List Tree.Command) :
     "文の並び{cs}が、テーブル{target}の分割のうち{source}の行の属するものだけを置き換える、決まった形のときの、分割の決まり方（ほかの形なら値なし、読み取りの設定：{env}）"
   note "決まった形とは、変数の宣言、分割の無い行が無いことの確認、分割の一覧を変数に入れる文、結合の条件が FALSE で一覧の分割の行を消して中間テーブルの行を加える MERGE、中間テーブルを消す文が、この順に並ぶものである。" := Tree.copyForm? env target source cs
@@ -27,7 +29,7 @@ reading_phrase replacesParts (D : Tree.Decls) (target source : String) (cs : Lis
   note "複製の一部だけが終わったときは、どの分割も、丸ごと前のものか、丸ごと後のものである。{source}が、実行の前の状態に在るときのことである。" := Tree.ReplacesParts D target source cs k
 reading_phrase hasRows (T : Tree.Tables) (n : String) (m : Nat) (rows : List (List Value)) : "{T}でのテーブル{n}の、先頭の{m}列の行が、並びを別にして{rows}である" := Tree.HasRows T n m rows
 reading_phrase scriptCopiesColumns (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持ち、対象の分割とクラスタ化が作成の後と同じかどうか（読み取りの材料は{t}）" := w.copiesColumns t
-reading_phrase scriptCopiesForm (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の代わりの文が、分割を置き換える決まった形に読めるかどうか（読み取りの材料は{t}）" := w.copiesForm t
+reading_phrase scriptCopiesForm (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の代わりの文が、分割を置き換える決まった形に読め、その分割が対象のテーブルのものと同じかどうか（読み取りの材料は{t}）" := w.copiesForm t
 
 reading_names Flowtract.Adapter.copyAll_part : "part" => "パーティションの決め方", "new" => "中間テーブルの行", "q" => "見るパーティション", "ps" => "終えたパーティションの一覧", "old" => "元の行", "r" => "行"
 reading_names Flowtract.Adapter.copyAll_partly : "part" => "パーティションの決め方", "old" => "更新前の行", "new" => "中間テーブルの行", "final" => "更新後の行", "ps" => "置き換えるパーティションの一覧", "qs" => "終えたパーティションの一覧", "q" => "パーティション", "r" => "行"
@@ -37,7 +39,7 @@ reading_names Flowtract.GoogleSql.Tree.merge_copies : "M" => "関数の意味", 
 reading_names Flowtract.Verify.stopped_admissible : "sha" => "ハッシュ関数", "si" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "T" => "渡された変換", "ts" => "追加の表", "all" => "契約の一覧", "as" => "前提の一覧", "part" => "パーティションの決め方", "db" => "止まった実行の前の入力", "db'" => "続く実行の入力", "s" => "始めの内容", "t" => "完了後の内容", "now" => "停止時の内容", "p" => "続く実行の場合", "u" => "入力テーブル", "a" => "前提"
 reading_names Flowtract.Verify.Program.left_fits : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "u" => "期待するスキーマ", "db" => "入力", "t" => "残した行", "r" => "行", "cols" => "出力の列", "c" => "列"
 reading_names Flowtract.GoogleSql.Tree.copies_run : "D" => "宣言", "target" => "対象のテーブル", "source" => "中間テーブル", "cs" => "文の並び", "k" => "分割の決まり方"
-reading_names Flowtract.Translate.step_copies_read : "sha" => "ハッシュ関数", "i" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "d" => "渡された変換", "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の一覧", "n" => "ノード", "raw" => "成果物のノード", "c" => "作成の文", "u" => "更新の文", "refresh" => "全件更新の文", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "tables" => "宣言した表", "own" => "作成後のテーブル", "texts" => "ジョブの文字列", "before" => "先の文", "seen" => "先の文の後の見えるもの", "copies" => "複製の代わりの文", "after" => "最終の見えるもの", "key" => "分割の決まり方"
+reading_names Flowtract.Translate.step_copies_read : "sha" => "ハッシュ関数", "i" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "d" => "渡された変換", "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の一覧", "n" => "ノード", "raw" => "成果物のノード", "c" => "作成の文", "u" => "更新の文", "refresh" => "全件更新の文", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "tables" => "宣言した表", "own" => "作成後のテーブル", "texts" => "ジョブの文字列", "before" => "先の文", "seen" => "先の文の後の見えるもの", "copies" => "複製の代わりの文", "after" => "最終の見えるもの", "key" => "分割の決まり方", "x" => "複製の前の対象"
 reading_names Flowtract.Verify.Program.after_stopped_runs : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "rd" => "要件の文", "n" => "ノード名", "inv" => "保たれる性質", "start" => "最初の内容の条件", "stop" => "停止時の内容の決め方", "db" => "入力", "s" => "始めの内容", "t" => "内容", "now" => "停止時の内容"
 reading_names Flowtract.Verify.Program.after_partial_copies : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "rd" => "要件の文", "n" => "ノード名", "part" => "パーティションの決め方", "Q" => "パーティション1つの性質", "start" => "最初の内容の条件", "db" => "入力", "p" => "パーティション", "l" => "行の並び", "l'" => "並べ替えた行", "t" => "内容", "r" => "行"
 

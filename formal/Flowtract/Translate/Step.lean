@@ -14,7 +14,7 @@ import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Shared
-import Flowtract.GoogleSql.Tree.Script.CopyForm
+import Flowtract.GoogleSql.Tree.Script.CopyLaid
 import Flowtract.GoogleSql.PartitionBy
 
 /-!
@@ -847,11 +847,11 @@ def Script.copiesColumns (w : Script) (t : Desk) : Bool :=
 /-- **The statements in place of the copy jobs are read as they are written.** Flowtract writes them itself, so nothing is taken for granted about how they are read.
 
 意味: 分割を複製のジョブで置き換えるスクリプト（`source`）で、中間テーブルを作るジョブの次の 1 つのジョブから読んだ文が、分割を置き換える文の決まった形（`GoogleSql.Tree.copyForm?`）で
-あること。ほかのスクリプトでは真。 -/
+あり、置き換える分割が、対象のテーブルの分割と同じ（`GoogleSql.Tree.CopyKey.divides`）こと。ほかのスクリプトでは真。 -/
 def Script.copiesForm (w : Script) (t : Desk) : Bool :=
   w.source.all fun source => match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
     | .ok (.read _ m _) => match t.jobs (w.asked.getD 0 + 1) m ((w.texts.drop (w.asked.getD 0 + 1)).take 1) with
-      | .ok (.read cs _ _) => (GoogleSql.Tree.copyForm? t.env w.before.target source cs).isSome
+      | .ok (.read cs _ _) => (GoogleSql.Tree.copyForm? t.env w.before.target source cs).any fun k => (m.table? w.before.target).any k.divides
       | _ => false
     | _ => false
 
@@ -911,7 +911,7 @@ def Script.copiesText (w : Script) (t : Desk) : String :=
   if w.movedForm t then
     "with copy_partitions dbt copies partitions into the table, and a statement before the copy jobs leaves it with another partitioning or clustering than its creation, or with one that is not known. Do not make the table anew in a hook or in sql_header"
   else if w.copiesColumns t then
-    "with copy_partitions dbt replaces the partitions with copy jobs, and Flowtract writes statements in their place: the list of the partitions of the intermediate table, and a MERGE that replaces the partitions of the list. The analyzer's answer about them is not of the one form whose meaning is proved, so it is not certain that exactly these partitions are replaced. Partition the table by a column of type DATE, DATETIME or TIMESTAMP with the granularity hour, day, month or year, declare no contract for the date functions, ARRAY_AGG or IN UNNEST, or remove copy_partitions from partition_by: dbt then replaces the partitions with a MERGE of its own"
+    "with copy_partitions dbt replaces the partitions with copy jobs, and Flowtract writes statements in their place: the list of the partitions of the intermediate table, and a MERGE that replaces the partitions of the list. The analyzer's answer about them is not of the one form whose meaning is proved, or the partitions they replace are not those of the partitioning the table was created with, so it is not certain that exactly these partitions are replaced. Partition the table by a column of type DATE, DATETIME or TIMESTAMP with the granularity hour, day, month or year, declare no contract for the date functions, ARRAY_AGG or IN UNNEST, or remove copy_partitions from partition_by: dbt then replaces the partitions with a MERGE of its own"
   else "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
     ") and the intermediate table, made from the query of the update, has (" ++ source ++
     "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"

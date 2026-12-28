@@ -760,10 +760,10 @@ theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source 
     exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2, of_decide_eq_true h2⟩
   · cases h
 
-/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブの次のジョブから読んだ文が、分割を置き換える文の決まった形であること。 -/
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブの次のジョブから読んだ文が、分割を置き換える文の決まった形であり、置き換える分割が、対象のテーブルの分割と同じこと。 -/
 theorem Script.Ends.copyForm {w : Script} {desk : String → Desk} {ns s k source} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) :
     ∃ cs m cs' m' key, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ Jobs (desk w.path) (k + 1) m ((w.texts.drop (k + 1)).take 1) cs' m' ∧
-      GoogleSql.Tree.copyForm? (desk w.path).env w.before.target source cs' = some key := by
+      GoogleSql.Tree.copyForm? (desk w.path).env w.before.target source cs' = some key ∧ ∃ x, m.table? w.before.target = some x ∧ key.divides x = true := by
   obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
   have h := (Bool.and_eq_true_iff.1 h).2
   simp only [Script.copiesForm, hk, hs, Option.all_some, Option.getD_some] at h
@@ -771,8 +771,9 @@ theorem Script.Ends.copyForm {w : Script} {desk : String → Desk} {ns s k sourc
   · rename_i hj
     split at h
     · rename_i hj'
-      obtain ⟨key, h⟩ := Option.isSome_iff_exists.1 h
-      exact ⟨_, _, _, _, key, Desk.jobs_ok hj, Desk.jobs_ok hj', h⟩
+      obtain ⟨key, h, h'⟩ := (Option.any_eq_true _ _).1 h
+      obtain ⟨x, hx, h'⟩ := (Option.any_eq_true _ _).1 h'
+      exact ⟨_, _, _, _, key, Desk.jobs_ok hj, Desk.jobs_ok hj', h, x, hx, h'⟩
     · cases h
   · cases h
 

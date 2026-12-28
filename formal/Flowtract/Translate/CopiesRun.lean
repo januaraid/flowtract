@@ -173,12 +173,14 @@ theorem copyAll_perm {α β : Type} [DecidableEq β] {part : α → β} {new new
 /-- **The commands do what the copy jobs do.** Every run of them that ends without an error, in every state in which the intermediate table is there.
 
 意味: 文の並び `cs` を、中間テーブル `source` が在る状態から実行し、エラー無く終わったなら、対象のテーブル `target` の後の行は、前の行 `old` に、中間テーブルの行の分割 `ps` を 1 つずつ複製で
-置き換えたものと同じであること。そのうち `qs` の複製だけが終わったときは、どの分割も、丸ごと前のものか、丸ごと後のものであること。行の分割は `k` が決める。`after` は書いた行、`now` は、
+置き換えたものと同じであること。だから、ほかの分割の行は、前のままである。そのうち `qs` の複製だけが終わったときは、どの分割も、丸ごと前のものか、丸ごと後のものであること。行の分割は `k` が決める。`old` は、文の並びを始める前の
+状態での、対象の行である。対象がその状態に在ればその内容で、無ければ、対象を書き換える文 `m` が、スクリプトの外に見つける内容である。`after` は書いた行、`now` は、
 それをテーブルに書き込んだ後の行。 -/
 def ReplacesParts (D : Decls) (target source : String) (cs : List Command) (k : CopyKey) : Prop :=
   ∀ (node : String) (E : String → Option Bool) (S : Meaning → Tables) (st st' : State) (src : List (List Value)) (ms : List (Meaning × Command)),
     st.lookup source = some (some src) → (∀ p ∈ ms, ∃ w, p.1 = meaning D w node) → ms.map (·.2) = cs → Script.Ev E S st ms (st', none) →
-    ∃ (t : Target) (T : Tables) (old after now : List (List Value)) (ps : List Value), t.name = target ∧ HasRows (st.tables T) target t.cols.length old ∧ stored t.types after = .ok now ∧
+    ∃ (t : Target) (old after now : List (List Value)) (ps : List Value), t.name = target ∧
+      (∃ m ∈ ms, (∃ d, m.2 = .dml t d) ∧ HasRows (st.tables (S m.1)) target t.cols.length old) ∧ stored t.types after = .ok now ∧
       st'.lookup target = some (some now) ∧ ps.Nodup ∧ (∀ p, p ∈ ps ↔ ∃ r ∈ src, k.part (r.take t.cols.length) = p) ∧
       (copyAll k.part (src.map (·.take t.cols.length)) old ps).Perm after ∧
       ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Partly k.part old after (copyAll k.part (src.map (·.take t.cols.length)) old qs)
@@ -289,7 +291,7 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
           fun r hr e => nn r hr (hl.2.2.2.2 r hr e)
         have k12 := k9 pn
         have sw : ∀ qs : List Value, (copyAll k.part new (ts.map t.val) qs).Perm (copyAll k.part (src.map (·.take t.cols.length)) (ts.map t.val) qs) := fun qs => copyAll_perm k8 (.refl _) qs
-        refine ⟨t, S (meaning D w4 node), ts.map t.val, after, now, ps, rfl, ?_, k6, ?_, hl.2.1, fun p => ?_, (sw ps).symm.trans k12, fun qs hq p => ?_⟩
+        refine ⟨t, ts.map t.val, after, now, ps, rfl, ⟨(meaning D w4 node, .dml t d), by simp, ⟨d, rfl⟩, ?_⟩, k6, ?_, hl.2.1, fun p => ?_, (sw ps).symm.trans k12, fun qs hq p => ?_⟩
         · obtain ⟨t1, rows', h4, h5⟩ := k11
           refine ⟨t1, rows', ?_, h5⟩
           simpa only [State.tables, t2] using h4

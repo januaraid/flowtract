@@ -1,0 +1,7 @@
+[catalog]
+title = "Shop: 複製のジョブによる分割の置き換え（変換の見本）"
+about = "架空のオンラインショップ。dbt の copy_partitions のモデル。要件はまだ無い。"
+roots = ["ShopCopies"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopCopies.inputs"
