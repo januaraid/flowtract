@@ -18,7 +18,7 @@ declaration to an INSERT is noticed: `Does` takes the limits from what is seen (
 
 Shared with the reader, so that an error there is not noticed here: the reading of one written length, precision or rounding mode (`columnLimit`, `roundingOf`), how a value is fitted to it (`Limit.rounded`), how the parts of a name become one
 name (`pathName`), the name of the source of LIKE in the copy (`likeWritten`), which names are pseudo columns (`Schema.reservedName`), which tables a query reads (`Scan.only`). What else the statement leaves behind for the next one (default
-values, partitions, clustering, keys, expiry) is not stated here.
+values, partitions, clustering, expiry) is said in `Say/Stands.lean`, keys in `Script/KeysDeclared.lean`; that `columnLimit` reads the marks of a column as they are written, in `Say/Limits.lean`.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Change

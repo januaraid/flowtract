@@ -37,6 +37,10 @@ import Flowtract.GoogleSql.Tree.KeyedWindows
 import Flowtract.GoogleSql.Tree.Say.RawOnly
 import Flowtract.GoogleSql.Tree.Say.ItemDoes
 import Flowtract.GoogleSql.Tree.Say.Makes
+import Flowtract.GoogleSql.Tree.Say.Alters
+import Flowtract.GoogleSql.Tree.Say.Assigns
+import Flowtract.GoogleSql.Tree.Say.Limits
+import Flowtract.GoogleSql.Tree.Say.Stands
 import Flowtract.GoogleSql.Tree.WindowsValued
 import Flowtract.Pipeline
 import Flowtract.Core.Examples
@@ -1685,9 +1689,50 @@ def requirements : List Entry := [
             "列 1 つに書かれた長さ、桁数、丸め方を読むこと（columnLimit、roundingOf）、値をそれに合わせる計算（Limit.rounded）、テーブルの名前の組み立て（pathName）、LIKE の元の名前（likeWritten）、擬似列の名前（Schema.reservedName）、問い合わせの読むテーブル（Scan.only）は、読み取りと同じ定義を使う。それらの誤りには、この条件では気づかない。",
             "LIKE、COPY、CLONE の元について何も分かっていなければ、その列に制限は無いものとする。無いことは、外で確かめる前提として報告に出る。",
             "IF の中の文については、どの変数が条件を表すかを述べる。その変数の値が、書かれた条件の値であることは、別の条件で述べる。",
-            "文の後に残るもののうち、既定の値、分割、クラスタ化、キー、期限については述べない。",
-            "ALTER TABLE、DECLARE、SET については述べない。"]] },
+            "文の後に残るもののうち、既定の値、分割、クラスタ化、期限は、別の条件で述べる。"]] },
         statements := [``Flowtract.GoogleSql.Tree.Change.item_makes] },
+      { title := "スクリプトの CREATE TABLE の後の文には、作ったテーブルの制限、既定の値、分割、クラスタ化、期限が、解析器の答えの言うとおりに見える",
+        description := {
+          summary := "列の NOT NULL、長さ、桁数、丸め方は、列と、その中の要素や欄に書かれたとおり。既定の値は、書かれた式で、その中の現在の時刻は、行が書かれる時点の、分からない値。LIKE、COPY、CLONE で作ったテーブルは、文に書かれていないものを、元のテーブルから引き継ぐ。"
+          scene := some {
+            who := "操作（operations）で表を作るデータ開発者"
+            situation := "ほかの表から LIKE で作った表に、一部の列だけを書いた INSERT を送る"
+            wants := "書かなかった列に、元の表の既定の値が入ることまで含めて、検証されると分かる" }
+          technical := "残るもの（Change.Behind、Change.Leftover）、列の制限（Change.LimitSaid）、既定の値の意味（Change.DefaultSaid）を、読み取りの定義（Scope.createOf、columnLimit、readDefault）を使わずに述べる。元のテーブルが見えなければ、既定の値も設定も無いとし、それは外で確かめる前提として報告に出る。"
+          limits := [.list [
+            "必ず何もしないと分かっている CREATE TABLE IF NOT EXISTS は含まない。",
+            "丸め方として読む文字列（roundingOf）、現在の時刻を使う関数の一覧（nowKinds）、在るタイムゾーンの名前（Core.isZone）、設定の値の定数の読み方は、読み取りと同じ定義を使う。それらの誤りには、この条件では気づかない。",
+            "解析器が既定の値に加える、列の長さか桁数への変換を取り除くことは、BigQuery での有限回の観察による。",
+            "読めない既定の値は、分からないものとし、それを使う文を断る。",
+            "宣言したキーについては述べない。"]] },
+        statements := [``Flowtract.GoogleSql.Tree.Change.item_leaves, ``Flowtract.GoogleSql.Tree.Change.columnLimit_said, ``Flowtract.GoogleSql.Tree.Change.default_said] },
+      { title := "スクリプトの、列を変える ALTER TABLE は、解析器の答えの言うとおりのことを、ちょうど 1 度する",
+        description := {
+          summary := "列を加える、消す、名前か型を変える、NOT NULL を外す、既定の値を決めるか外す操作を、書かれた順に、答えの言うとおりにモデルへ写す。後の文には、そのとおりの列、制限、既定の値を持つテーブルが見える。"
+          scene := some {
+            who := "操作（operations）で表の形を変えるデータ開発者"
+            situation := "列の名前を変える操作と、同じ名前の列を加える操作を、1 つの文に並べた"
+            wants := "どの列に前の値が残るかを取り違えたまま、検証が成立することはないと分かる" }
+          technical := "文のすることは、公式文書から述べた意味（Script/ReferenceAltered.lean の Altered）で述べる。送るコマンドは、書かれた文の残しうるどの内容も残しうる。逆に、コマンドの残しうる内容がどれも書かれた文のものであることは、述べない。"
+          limits := [.list [
+            "対象のテーブルが、文の前に見えていないときについては述べない。",
+            "キー、分割、設定だけを変える操作については述べない。",
+            "列の型を変えた後の既定の値は、公式文書が述べないので、分からないものとする。",
+            "加える列の長さと桁数の読み方（columnLimit）は、別の条件で述べる。名前の組み立て（pathName）と、列の名前の比べ方（sameName）は、読み取りと同じ定義を使う。"]] },
+        statements := [``Flowtract.GoogleSql.Tree.Change.item_alters] },
+      { title := "スクリプトの DECLARE と SET は、解析器の答えの言う問い合わせの値を、名前の指す変数に、その型にして入れる",
+        description := {
+          summary := "どの列の値がどの変数に入るか、後の文にどの変数がどの型で見えるか、変換が失敗しうることを、答えの言うとおりにモデルへ写す。DECLARE で並べた変数の値は、別々に計算する。値を書かない DECLARE の変数は、NULL である。"
+          scene := some {
+            who := "変数を使うスクリプトを書くデータ開発者"
+            situation := "2 つの変数に、1 つの SET で値を入れる"
+            wants := "値が入れ替わる SQL が、正しいものとして検証されないと分かる" }
+          technical := "IF の中の DECLARE では、条件が TRUE でない実行でも変数があり、値は NULL である（Change.Guarded）。書かれた DECLARE と SET の意味そのものは、Script/ReferenceAssign.lean が、公式文書から述べる。"
+          limits := [.list [
+            "値の問い合わせが、番号の違う、値の意味のある列だけを持つこと（Change.Laid）を仮定する。Flowtract の書く文の答えはこの形だが、読み取りは確かめない。",
+            "書かれた SET x = e から、値を尋ねる文を作るところについては述べない。",
+            "変数のテーブルに書いた値が、変数の型の形をしていることについては述べない。"]] },
+        statements := [``Flowtract.GoogleSql.Tree.Change.item_sets, ``Flowtract.GoogleSql.Tree.Change.item_declares, ``Flowtract.GoogleSql.Tree.Change.item_declares_null] },
       { title := "受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている",
         description := {
           summary := "解析器は、文字列から日付や時刻への変換を、答える前に計算してしまうことがある。時間帯の扱いが BigQuery と違うと、誤った定数が入る。そこで、日付か時刻の関わる定数は、UTC と、その時刻での UTC との差が確かな時間帯のほかを名指ししえない書き方のものだけを、計算された値のまま受け入れる。確かでない TIMESTAMP の定数は、文字列の変換に戻して読み、ほかは断る。"

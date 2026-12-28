@@ -84,9 +84,11 @@
 - 2 段目: INSERT・UPDATE・DELETE・MERGE・TRUNCATE について、文のすること（列と値の対応、MERGE の句の当たる行、書かれていない条件）を、読み取りの定義を使わずに述べ（`Change.Does`。Say/Does.lean）、読み取りの作るコマンドがそれであり、
   ほかに無いことを示した（`dml_does`・`does_unique`。文 1 つの読み取りの全体について `item_change`。Say/ItemDoes.lean）。文が値を与えない列の既定の値は、テーブルについて分かっているもの（`ScopeTable.defaults`）を使う（`DefaultIs`）。
   どの既定の値と制限がどの列のものかは、列の位置で述べる（`At`・`LimitIs`）。共有しているのは、値を列の桁数や丸め方に合わせる `Limit.rounded` と、変数の 1 行を足す `sourceWith`。CREATE TABLE・DROP TABLE・ASSERT も同じ（`Change.Makes`・`created`・`makes_unique`・`item_makes`。Say/Makes.lean）。作ったテーブルの列と、NOT NULL・長さ・桁数が、宣言のとおりに後の文から見えることも述べる。共有しているのは、列 1 つの制限の読み取り（`columnLimit`・`roundingOf`）、
-  `Limit.rounded`、`pathName`、`likeWritten`、`Schema.reservedName`、`Scan.only`。**ALTER TABLE・DECLARE・SET と、文の後に覚えておくもののうち既定の値、分割、キー、期限については、まだ無い。**
+  `Limit.rounded`、`pathName`、`likeWritten`、`Schema.reservedName`、`Scan.only`。
+  文の後に覚えておくもののうち、既定の値、分割、クラスタ化、絞り込みの必須化、期限は `item_leaves`（Say/Stands.lean）、キーは `commands_added`・`item_keysLeft`（Script/KeysDeclared.lean）。列 1 つの制限は `columnLimit_said`（Say/Limits.lean）。
+  列を変える ALTER TABLE は `item_alters`（Say/Alters.lean。文の前に見えるテーブルについて）、DECLARE と SET は `item_sets`・`item_declares`・`item_declares_null`（Say/Assigns.lean。値の問い合わせが `Laid` であることのもとで）。**`Laid` であることと、書かれた SET から値を尋ねる文を作るところは、まだ示していない。**
 - 1 つの答えの言う写しは、既定の値の意味を除いて 1 つだけで、読んだものがそれである（`raw_unique`・`raw_as_written`・`raw_only`。Say/RawOnly.lean）。答えの言わない部分は、問い合わせと同じく、読み取りの定義の作るものであることを求める
-  （`RawStmt.Written`）。既定の値の写しは CREATE TABLE と ALTER の答えにあり、その意味は、読み取りの定義 `readDefault` が作る。**写し 1 つに意味が 1 つであることは示していない。**
+  （`RawStmt.Written`）。既定の値の写しは CREATE TABLE と ALTER の答えにあり、その意味は、読み取りの定義 `readDefault` が作り、それが、答えの式の現在の時刻をどの時点の値でもよいとしたものであることは `default_said`（Say/Defaults.lean）が述べる。**写し 1 つに意味が 1 つであることは示していない。**
 
 | 書くもの | 定義 | 定理 | 残り |
 |---|---|---|---|
