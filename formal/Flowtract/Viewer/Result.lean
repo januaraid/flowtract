@@ -1,4 +1,5 @@
 import Flowtract.Viewer.Panel
+import Flowtract.NameLetters
 
 /-!
 # Flowtract.Viewer.Result — saved verification results, counterexamples and premises
@@ -99,10 +100,16 @@ def oddText (s : String) : String :=
       | [] => x
     else x)
 
-/-- Where the output columns of the SQL differ from the stated ones, as the result records it. -/
+/-- Where the output columns of the SQL differ from the stated ones, as the result records it. Which characters of a name may escape
+the eye is computed from the two names shown (`unusualCharacters`) and not taken from the document: the reading of a saved result does not
+compare what it says about them. -/
 def sqlDifferences (sr : Json) : List (Nat × Option (String × String × String) × Option (String × String × String)) :=
-  let side (c : Json) := if J.some? c then some (J.s c "name", J.s c "type", oddText (J.s c "characters")) else none
-  (J.l (J.get (resOf sr) "outputColumns") "differences").map fun d => (J.n d "position", side (J.get d "stated"), side (J.get d "sql"))
+  let side (c other : Json) := if J.some? c then
+      let odd := if J.some? other then unusualCharacters (J.s c "name") (J.s other "name") else ""
+      some (J.s c "name", J.s c "type", if odd == "" then "" else "名前の中の、見えないか見分けにくい文字: " ++ oddText odd)
+    else none
+  (J.l (J.get (resOf sr) "outputColumns") "differences").map fun d =>
+    (J.n d "position", side (J.get d "stated") (J.get d "sql"), side (J.get d "sql") (J.get d "stated"))
 
 /-! ## A counterexample -/
 
@@ -382,8 +389,10 @@ def Ctx.recordView (c : Ctx) (ts sr : Json) : H :=
           else [value (J.get y "current")])] (if J.s y "result" == "equal" then "" else "cdiff")),
     dl ([("保存した実行の終了コード", ([J.s x "exit" ++ if reason != "" then "（" ++ reason ++ "）" else ""] : H)), ("保存したファイル", [code (J.s sr "file")])]
       ++ if revision != "" then [("カタログの版", [code revision])] else [])]
-  ++ when (J.has x "message") [meta' [.text ("保存した実行が表示したメッセージ" ++ if corresponds ts then "" else "（現在の検証対象についての結果ではありません）")],
+  ++ when (J.has x "message") [meta' [.text ("保存した実行が表示したメッセージ" ++ if corresponds ts then "" else "（この結果は、現在の検証結果としては示しません）")],
       el .p [J.s x "message"] "msg" [.english]]
+  ++ when (J.has sr "messageComputed") [meta' ["上のメッセージは、保存された結果の事実からこの版の Flowtract が作る次の文と違います。別の版の言い回しか、保存した後に書き換えられた文です。事実としては、次の文を読んでください。"],
+      el .p [J.s sr "messageComputed"] "msg" [.english]]
 where
   code' (s : String) : Node := el .code [idShort s] "small" [.title s]
 

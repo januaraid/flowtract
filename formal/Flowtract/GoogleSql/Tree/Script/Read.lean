@@ -2527,7 +2527,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
-  if lasting && s.functions.any (sameName · name) then
+  if lasting && (s.functions ++ s.callable).any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   -- the statement is what a contract states; no body of an aggregate is read here
   if aggregate = some true || !parts.isEmpty then
@@ -4280,7 +4280,7 @@ def withoutBeside (os : List Original) : List Original :=
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。定義の後ろには、見える関数の、書かれた定義（`ownedDefs`）が並ぶ。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
 は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。`how` は、結合の項目を計算し直す形で読むかどうかを決める
 （`Script.Item.readAs`）。 -/
 def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
@@ -4289,7 +4289,7 @@ def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : M
   let os := withoutBeside x.1
   if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
     notCovered "ROLLBACK" "a transaction with a statement that changes another table than the one its text names" "statements that change rows, and queries"
-  .ok (os, ds)
+  .ok (os, ds ++ ownedDefs env s.funs)
 
 /-- 意味: 見える変数の、テーブルの名前と型。 -/
 def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.table, v.type)
@@ -5301,24 +5301,27 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
     rw [h9] at h8
     exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
-/-- 意味: 残した呼び出し `sites` と、その定義 `ds` が、順に対応し、名前が互いに違い、どれも、見えていた関数 `fs` の呼び出しで、定義の意味が、その関数の意味（`CallSite.Means`）であること。 -/
+/-- 意味: 定義 `ds` が、残した呼び出し `sites` の定義と、その後ろに並ぶ、見えていた関数 `fs` の、書かれた定義（`ownedDefs`）からなること。呼び出しの定義は、`sites` に順に対応し、名前が互いに違い、
+どの関数の名前とも違う。どれも、`fs` のどれかの呼び出しで、名前からその関数が分かり、定義の意味が、その関数の意味（`CallSite.Means`）である。タイムゾーンが決まっていなければ、定義は、その関数の、
+書かれた定義の、列の番号を付け替えただけのものである。 -/
 def SitesMean (env : Env) (fs : List ScopeFun) (zone : Option ZoneSet) (sites : List CallSite) (ds : List (String × FunDef)) : Prop :=
-  (ds.map (·.1)).Nodup ∧ ds.map (·.1) = sites.map (·.name) ∧ ∀ s ∈ sites, s.From fs zone ∧ ∃ d, (s.name, d) ∈ ds ∧ s.Means env d
+  ∃ ks, ds = ks ++ ownedDefs env fs ∧ (ks.map (·.1)).Nodup ∧ ks.map (·.1) = sites.map (·.name) ∧
+    ∀ s ∈ sites, s.From fs zone ∧ s.namedB (sites.map (·.name)) = true ∧ ∃ d, (s.name, d) ∈ ks ∧ s.Means env d ∧ (s.zone = none → ∃ e π, s.fn.written env = .ok e ∧ d = e.renumber π)
 
 theorem sites_mean {env : Env} {n : Nat} {fs : List ScopeFun} {zone : Option ZoneSet} {sites : List CallSite} {ds : List (String × FunDef)} (h : sitesB env n sites = true)
-    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites ds := by
+    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites (ds ++ ownedDefs env fs) := by
   simp only [sitesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   have e : ds.map (·.1) = sites.map (·.name) := mapV_same (fun s x hx => by
     unfold CallSite.definition at hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     cases hx; rfl) hd
-  refine ⟨e ▸ h.1, e, fun s hs => ⟨hf s hs, ?_⟩⟩
-  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.2 s hs)
+  refine ⟨ds, rfl, e ▸ h.1.1, e, fun s hs => ⟨hf s hs, h.2 s hs, ?_⟩⟩
+  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.1.2 s hs)
   obtain ⟨b, h3, h4⟩ := mapV_to hd s hs
   rw [h1] at h4
   cases h4
-  exact ⟨d, h3, h2⟩
+  exact ⟨d, h3, h2, fun hz => CallSite.stated_same (h.1.2 s hs) hz h1⟩
 
 /-- **Every call of a function of the script that is replaced means what the function means.** `item_rewritten` says that the statement with the bodies put in permits what the statement with the
 calls permits, by the definitions `ds`; this says that each of these definitions is the body of the function, on parameters of the types that the arguments have, under the default time zone that

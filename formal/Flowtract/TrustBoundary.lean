@@ -116,7 +116,10 @@ External obligations (not established by Lean):
   `digest_sensitive` says no more than: different closures give different values provided
   the hash does not collide on them. Deliberately outside the roots: the generation of
   proof goals and the decisions of acceptance (goals are generated anew and compared at
-  every run); the concrete goals a run of `verify` checks proofs against
+  every run; for a saved result, which was made by the rules of the version that wrote it, these rules have
+  an identification of their own, `Verify.Saved.Kind.acceptance`: that it covers what decides — the roots
+  `Verifier.Acceptance.roots`, not the reports, the command line or the shell — and that it was computed from the
+  environment the verifier was built from is trusted); the concrete goals a run of `verify` checks proofs against
   (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
   certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
   of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as
@@ -855,7 +858,8 @@ formal model. What it rests on and does not establish:
   the other forms it is not proved (docs/script-forms.md). For blocks, handlers that always fail, CASE x WHEN, SET of several variables, statements with checks, functions, loops and transactions the same is proved on the premise that what was read has the shape of
   `GoogleSql.Tree.Reference.Told` (`Translate.step_told_run`, `Translate.step_shown_run`); that a delivered translation has this shape is not proved. For a computed text, `Matched` takes as a premise that the statement read for it is the parse of that text. That a later statement never
   starts at an earlier time is a premise about the clock of BigQuery: its pages do not say it, and here it is assumed (`GoogleSql.Tree.Reference.Rises`). Open, too: `Matched` asks that a read statement sees the variables and
-  functions of the script as they are (`GoogleSql.Tree.Reference.VarTypes.Sees`), and that is shown only where the body of no function calls another function of the script (`GoogleSql.Tree.Reference.VarTypes.Sees.flat`). What a script means as it is written is `GoogleSql.Tree.Reference.Code.Run`; that the whole reading of a script agrees with it is not proved.
+  functions of the script as they are (`GoogleSql.Tree.Reference.VarTypes.Sees`), and that is shown only where the body of no function calls another function of the script and no default time zone is set (`GoogleSql.Tree.Reference.VarTypes.Sees.flat`, for every delivered translation `Translate.step_functions_said`; a function in JavaScript and a built-in function known by its properties only are among them). For a CALL of processing
+  outside the script, or a computed text, that rests on contracts, the statements read for it permit what the processing can do if that keeps its contracts (`GoogleSql.Tree.Reference.outside_matched`); that it keeps them is confirmed outside, and that the statements of a delivered translation have the form the lemma asks for is not proved. What a script means as it is written is `GoogleSql.Tree.Reference.Code.Run`; that the whole reading of a script agrees with it is not proved.
   Trusted of `Code.Run`: that its rules say what the pages of BigQuery say, and that where these are silent it permits everything BigQuery does (the head of `Tree.Script.Reference` lists both). It gives a choice without
   any outcome the outcome `unknown`, but only between statements: inside one expression or query such a choice is dropped beside one that has an outcome, as everywhere in `Tree.Sem`. `GoogleSql.Tree.Stmt.outcome` names what a
   query has to meet so that it has an outcome, whatever the values are; that the statements of a script meet it is no part of a verification, and for a statement that changes rows no such theorem exists.

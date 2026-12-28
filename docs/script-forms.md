@@ -102,9 +102,9 @@
 | `INTO x` | `intoPieces`、`ItemKind.into` | 済\* | 列の型は、変数の型と同じでなければ断る（4）。公式文書は同じ型を求め、違う型のとき、変換するか失敗するかを述べていない（観測では、INT64 から FLOAT64 は変換し、試したほかの組は失敗した） |
 | `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（どちらも読み取りが断る） |
 | 文字列が `SET @@time_zone` | `zoneItem` | 済\* | `SET` と同じ。時間帯は、その後に残る。公式文書が、同じスクリプトの中で前に設定した時間帯は、すべての日付と時刻の式に及ぶと述べる（観測も同じ） |
-| 計算できない文字列（契約） | `effectPieces` | 葉 | 参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
+| 計算できない文字列（契約） | `effectPieces` | 済\* | 書かれた文を、契約の 1 つの効果（`World.outside`）を持つ処理として述べる。補題 `outside_matched` と、読んだ文から条件を計算する検査 `servesB`（`Said/Outside.lean`、`Said/Serves.lean`）。前提は、処理が契約のとおりにすること（`World.Keeps`。外で確かめる）、トランザクションが開いていないこと、既定の時間帯が設定されていないこと。引数と、値を受け取る変数に、配列と FLOAT64 が無いこと。書かれる行が、そこまでにテーブルの内容について分かっていること（`Scene.holds`）に反しないこと。残り: 渡された変換が `servesB` に合うこと。`Says` の構成子。`flowtract_into_…` の名前の一時テーブルを、変数のテーブルと同じに扱うこと |
 | スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。設定した後の CALL と、手続きの中の設定は、読み取りが断る（4）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
-| 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 葉 | 契約のある EXECUTE IMMEDIATE と同じ |
+| 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 済\* | 契約のある EXECUTE IMMEDIATE と同じ |
 | `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 済\* | 前提は、本体の検査で断られないこと（`World.refuses`）。下の「失敗の扱い」 |
 
 ## トランザクション
@@ -125,22 +125,22 @@
 | `DROP TABLE [IF EXISTS]` | `drop` | 済\* | |
 | 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
 | 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと。葉は `checked_matched`（`Said/Checks.lean`）。キーの検査にいつも結果があることは `keyChecks_weigh` で、キーのあるテーブルとその指すテーブルの行に、値の意味を持つどの列の値もあること（`Scope.Full`、`Stocked`）を前提とする。既定の値の検査は `tried_weighs` |
-| `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、式ごとの条件（`VarTypes.Sees`）で、渡された変換について示すことは残る。部品に `Tree.item_rewritten`、`item_inner` |
-| `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
+| `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、渡された変換のどの文についても示した（`step_functions_said`、`step_makes_said`）。ただし、本体が別の関数を呼ぶものと、既定の時間帯を設定した後は、含まない |
+| `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 済\* | `CREATE FUNCTION` と同じ。契約の述べること（同じ結果、失敗しないことなど）より多くは使わない。計算した引数が `WITH(…)` に包まれる呼び出しは、含まない |
 | `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 済\* | 書かれた文の意味は `Altered`（ReferenceAlter.lean）。読んだ文（内容を作り直す `CREATE OR REPLACE TABLE`、変わらなければ無し）がそのすることをすることは `altered_read`、読み取りとの結び付きは `alterOf_replaced`、葉は `sim_altered`。条件: 前後のどの列の型にも値の意味があること、`W.refuses` でないこと、トランザクションの外であること |
 | `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。期限を付ける `SET OPTIONS` の後に、行が後から消えることは、参照の意味に無く、前提の文（`fadeNote`）が言う。既定の値などを後の文が使うことは、読んだ木の側にある |
 | `GRANT` | `access false` | 済\* | 同上。葉は `passed_matched`（`Said/Checks.lean`）で、対象についての前提の文が、少なくとも 1 つあることは `silent_asks`（文のどの部分も挙げてあることは、述べない）。トランザクションの中は、読み取りが断る |
-| 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 葉 | 契約の効果の一部。部品に `item_refilled` |
+| 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 済\* | 契約の効果の一部として、`outside_matched` に含む。条件は、契約による `CALL` と同じ |
 
 ## どの形にも付く条件
 
 「済\*」の形にも、次のどれかに当たるものは、まだ含まれない。
 
-1. 関数の本体が別の関数を呼ぶとき（`VarTypes.Sees` を示していない）。
+1. 関数の本体が別の関数を呼ぶとき（検査 `functionsB` が受け付けない）。
 2. 関数の本体がテーブルを読むとき。
 3. なし（変数の型が FLOAT64 を含むものは、読み取りが断る。`arrayInside`。変数の表に書くと `-0` が `0` になり、BigQuery の変数では符号が残るため）。
 4. 文書が型変換を定めていない組（`Takes`）。NULL の配列は、含む。変数に入れると、NULL のままか、空の配列になり、どちらになるかは入れるたびに決まるとして、書かれた文の意味（`Stored`）も、読んだ文の意味（`Rests`、`heldValue`）も、両方を許す。
-5. 契約の関数と、結果が全部は決まらない組み込み関数（`Core.BuiltinFn.rests`）を使うとき。`World.Agrees` は使えず、`timely_all` で述べる。
+5. 契約の関数と、結果が全部は決まらない組み込み関数（`Core.BuiltinFn.rests`）を使うとき。式の意味は `functions_matched` が含む。実行の全体は、`World.Agrees` が使えず、`timely_all` で述べる。
 6. 読むビューが、スクリプトの書くテーブルに依存するとき（`World.Still`）。
 7. 参照に結果の無い文に行き着く実行（`Outcome.unknown`）。
 8. ほかの者も書くテーブルの写しで働きうるスクリプトで、期限で行が消える実行（P1-3 で扱う）。
