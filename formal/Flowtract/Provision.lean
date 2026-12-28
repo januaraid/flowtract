@@ -197,6 +197,13 @@ def Step.fetches : Step → Bool
   | .elanInstall | .download => true
   | _ => false
 
+/-- Whether a step removes something that was there before it.
+
+意味: 前からあるものを消す手順かどうか。 -/
+def Step.removes : Step → Bool
+  | .makeStaging | .removeDamaged | .cleanStaging => true
+  | _ => false
+
 /-- What is in the working directory.
 
 意味: 作業用ディレクトリの状態。無い、setup が作ったのではないものがある、空、書庫がある、確かめた書庫がある、展開済み。 -/
@@ -306,11 +313,11 @@ theorem plan_nil_iff (f : Facts) : plan f = [] ↔ f.ready = true ∨ (route f).
   · repeat' split
     all_goals simp_all [Route.steps, Route.refused]
 
-/-- 題名: setup が行えないと答えるのは、使えるツールチェーンが無く、次のどれかのときに限る。書庫を決めていない種類の計算機である。取得するプログラムも渡された書庫も無い。setup のものではないツールチェーンが壊れている。setup が作ったのではないものが、作業する場所にある
+/-- 題名: setup が行えないと答えるのは、使えるツールチェーンが無く、次のどれかのときに限る。書庫を決めていない種類の計算機で、elan に取得させられない（書庫を渡されたか、elan が無いか、elan がこの版のディレクトリを既に持つ）。取得するプログラムも渡された書庫も無い。setup のものではないツールチェーンが壊れている。setup が作ったのではないものが、作業する場所にある
 
 **When `setup` refuses.** -/
 theorem refused_only (f : Facts) (h : (route f).refused = true) :
-    f.ready = false ∧ (f.platform = .other ∨ f.broken = true ∨ f.foreign = true ∨
+    f.ready = false ∧ ((f.platform = .other ∧ (f.handed = true ∨ f.elan = false ∨ f.elanHolds = true)) ∨ f.broken = true ∨ f.foreign = true ∨
       (f.curl = false ∧ f.handed = false ∧ (f.elan = false ∨ f.elanHolds = true))) := by
   have hp : (archive f.platform).isNone = true → f.platform = .other := by cases f.platform <;> simp [archive]
   revert h
