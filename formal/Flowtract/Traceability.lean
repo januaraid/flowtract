@@ -37,6 +37,7 @@ import Flowtract.Whole.Slice
 import Flowtract.Whole.NotEmpty
 import Flowtract.Whole.Occurs
 import Flowtract.Whole.Independent
+import Flowtract.Whole.EveryPart
 import Flowtract.GoogleSql.Tree.KeyedPivot
 import Flowtract.GoogleSql.Tree.KeyedWindows
 import Flowtract.GoogleSql.Tree.Say.RawOnly
@@ -4598,8 +4599,8 @@ def requirements : List Entry := [
             situation := "並べ替えや集約のほかに、珍しい関数も使っている"
             wants := "変換が通ったなら、どの部分も意味が分かったうえで検証されると知る" }
           outOfScope := "対応している書き方のすべてを、1 つの条件として述べること。どの構文を読むかは読み取りの規則の表が決める。意味を持つ SQL でも、副問い合わせの置き場所などによっては変換が断るので、「ちょうどそのとき」とは述べない。関数の呼び出しについては、受け付ける型の組を過不足なく述べる（REQ-33）。"
-          technical := "許される実行があることは step_run、どの場合の処理にも型が付くことは step_checked、どのノードの問い合わせが呼ぶ外部の処理にも契約があることは step_contracted が述べる。形式モデルの実行について示したことが、SQL の許すどの実行にも成り立つことは step_preserved が、書かれたとおりに実行した形式モデルの結果とエラーが、SQL の許すものでもあることは step_realized と step_failed が述べる。複数の文を送るノード（増分更新、前後に SQL を実行するテーブル）については、変換が文を直した木の並びについて述べる。直した木が元の文と同じ意味を持つことは、この条件では述べない。" },
-        statements := [``Flowtract.Translate.step_run, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracted, ``Flowtract.Translate.step_contracts, ``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_realized, ``Flowtract.Translate.step_failed] },
+          technical := "許される実行があることは step_run、実行がどのノードに達しても、書き直した文のどの部分にも結果かエラーがあって、抜けた結果が無いことは step_whole、どの場合の処理にも型が付くことは step_checked、どのノードの問い合わせが呼ぶ外部の処理にも契約があることは step_contracted が述べる。形式モデルの実行について示したことが、SQL の許すどの実行にも成り立つことは step_preserved が、書かれたとおりに実行した形式モデルの結果とエラーが、SQL の許すものでもあることは step_realized と step_failed が述べる。複数の文を送るノード（増分更新、前後に SQL を実行するテーブル）については、変換が文を直した木の並びについて述べる。直した木が元の文と同じ意味を持つことは、この条件では述べない。" },
+        statements := [``Flowtract.Translate.step_run, ``Flowtract.Whole.step_whole, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracted, ``Flowtract.Translate.step_contracts, ``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_realized, ``Flowtract.Translate.step_failed] },
       { title := "依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない", description := { summary := "閉包のどこかのノードに、意味を定めていない更新方式や、型の付かないクエリがある場合を含む。",
                                                                          scene := some {
                                                                            who := "最終テーブルの検証を急いでいるデータ開発者"

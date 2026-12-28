@@ -324,6 +324,9 @@ structure OrderedPlan where
 /-- The columns `cols` of a row; the others stay in the row without a name. -/
 def shown (cols : List Col) (cur : Slots) : Slots := cur.map fun s => s.filter fun c => cols.contains c
 
+/-- 意味: 上に渡す列が、どれも、読める列の中にあること。 -/
+def headIn (cols : List Col) (cur : Slots) : Bool := cols.all fun c => cur.contains (some c)
+
 /-- 意味: `ARRAY(SELECT … ORDER BY …)` の値。`j` 番目の列の値を、並べた順に集める。行が無ければ、空の配列。 -/
 def arrayBy (t : SqlType) (r : OrderedPlan) (j : Nat) : Rel :=
   over (.ifNull (.col 0) (.lit t (some (.arr [])))) [⟨.arrayAggBy none (r.order.map (·.2)), .col j :: r.order.map (·.1)⟩] r.rel
@@ -331,6 +334,13 @@ def arrayBy (t : SqlType) (r : OrderedPlan) (j : Nat) : Rel :=
 /-! ## Columns -/
 
 def bad {β : Type} (what detail : String) : V β := refuse (.inconsistent what detail)
+
+/-- A test that refuses, in front of the rest. -/
+@[simp] theorem bad_else {c : Prop} [Decidable c] {r r' : String} {β γ : Type} {f : γ → V β} {y : V β} {b : β} :
+    (if c then (bad r r' >>= f) else y) = .ok b ↔ ¬ c ∧ y = .ok b := by
+  split
+  · rename_i h; exact ⟨fun h' => by rw [bind_ok] at h'; obtain ⟨_, h', _⟩ := h'; simp [bad, refuse] at h', fun h' => absurd h h'.1⟩
+  · rename_i h; exact ⟨fun h' => ⟨h, h'⟩, fun h' => h'.2⟩
 
 /-- 意味: 列の出現の位置。その番号の列があって、しかも同じ記述であるときだけ。 -/
 def place (cur : Slots) (c : Col) : V Nat :=
@@ -505,6 +515,7 @@ def aggMods (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : 
   let max ← havingOf having
   let dirs ← order.mapM dirOf
   let n ← limitOf limit
+  if width < order.length + having.toList.length then bad "ResolvedAggregateFunctionCall" "fewer expressions than the keys of its order and its HAVING"
   if ignore = false ∧ max = none ∧ dirs = [] ∧ n = none then .ok none
   else .ok (some ⟨width - order.length - having.toList.length, distinct, ignore, max, dirs, n⟩)
 
@@ -1024,17 +1035,20 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     if !h.ordered then bad "ResolvedOrderByScan" "not ordered"
     let q ← i.conv D W o
     let os ← orderExprs o (slots q.cols) is
+    if !headIn h.cols (slots q.cols) then bad "ResolvedOrderByScan" "a column is not in the input"
     .ok ⟨shown h.cols (slots q.cols), q.rel, os⟩
   | .limit h i c off => do
     if !h.ordered then bad "ResolvedLimitOffsetScan" "not ordered"
     let n ← limitSpan c off
     let r ← i.sorted D W o
+    if !headIn h.cols r.cur then bad "ResolvedLimitOffsetScan" "a column is not in the input"
     .ok ⟨shown h.cols r.cur, .limit r.order n r.rel, r.order⟩
   | .project h cs i => do
     if !h.ordered then bad "ResolvedProjectScan" "not ordered"
     let r ← i.sorted D W o
     let (es, hs) ← Computed.conv D W o r.cur cs
     if !distinctIds (cs.map (·.1)) || !separateIds (r.cur.filterMap id) (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
+    if !headIn h.cols (r.cur ++ slots (cs.map (·.1))) then bad "ResolvedProjectScan" "a column is neither in the input nor computed"
     .ok ⟨shown h.cols (r.cur ++ slots (cs.map (·.1))),
       .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩
   | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .pivot .. | .unpivot .. | .sample .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef ..

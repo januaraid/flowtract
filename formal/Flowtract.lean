@@ -178,6 +178,8 @@ import Flowtract.Translate.OwnForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
+import Flowtract.GoogleSql.Tree.Script.ReferenceConverted
+import Flowtract.GoogleSql.Tree.Script.PipelineWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
 import Flowtract.GoogleSql.Tree.Script.ReferenceChain
 import Flowtract.Translate.ReferenceNodes
@@ -459,6 +461,7 @@ import Flowtract.Whole.SentDbtRead
 import Flowtract.Whole.SentDbtWritten
 import Flowtract.Whole.Texts
 import Flowtract.Whole.Independent
+import Flowtract.Whole.EveryPart
 import Flowtract.Assess.Cause
 import Flowtract.Assess.Roots
 import Flowtract.Purposes

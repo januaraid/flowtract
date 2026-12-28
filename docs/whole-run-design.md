@@ -97,8 +97,9 @@ another environment is a run in which the departure happened.
 
 ### Open in the statement
 
-1. **`Fits` of what is delivered.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). No theorem says that what the translation accepts meets this. So inside one
-   statement of `one_table_verified`, too, an outcome could be missing beside others. What this can and cannot do: "Where an outcome can be missing" below.
+1. **`Fits` of what is delivered: queries done, statements that change tables open.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). For the query of every node of a delivered
+   translation this is proved in every case of a run (`Whole.step_whole`, Whole/EveryPart.lean): for the statement with its set operations, PIVOT and the like written with the other scans, which permits exactly the same (`Tree.Stmt.Whole`). Open: the same for INSERT, UPDATE, DELETE, MERGE and the other statements of a script before they are turned into queries
+   (`Dml.Fits`), and the use of `step_whole` in `one_table_verified`, whose statement does not ask for it yet. What a missing outcome can and cannot do: "Where an outcome can be missing" below. Way out: `Dml.Fits` from the reading of the statements, by the same traversal.
 2. `told`: a sentence that has no departure of its own is counted only when it is printed. That it is printed when it is needed is not shown (operations, statements passed over, versions, materialized views, staleness: none of them occurs for the smallest pipeline). `concerned_printed` is about one node; for a view as the target the
    reader's own statement has to be added to what a departure concerns.
 3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).

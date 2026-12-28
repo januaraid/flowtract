@@ -2,10 +2,12 @@ import Flowtract.GoogleSql.Tree.WrittenForm
 import Flowtract.GoogleSql.Tree.Script.ReferenceParts
 
 /-!
-# Flowtract.GoogleSql.Tree.FormsAll — the traversal of a statement overlooks no function that can fail
+# Flowtract.GoogleSql.Tree.FormsAll — the traversal of a query overlooks no function that can fail
 
 `WrittenForm.folds` is computed by walking over the tree. A place the walk forgot would mean a premise that is missing from an established verification. That none is forgotten is said here with the meaning of the statement and not with a second list of places: where the walk finds nothing, **the functions
 that can fail have no say in the outcome**. Whatever they are taken to give, the statement permits the same results (`Stmt.Ev.unfolded`). A call at any place that counts for the result would break this.
+
+The theorem is about one query (`Stmt`). It says nothing of the other parts of a script: which queries a DML statement, an assignment or a condition has, and that each of them is walked over.
 
 A place the walk leaves out on purpose (the number of rows after LIMIT, the bounds of a frame, the labels of UNPIVOT) holds constants and parameters, which call nothing; the meaning reads them so.
 -/

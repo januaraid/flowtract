@@ -4,6 +4,7 @@ import Flowtract.Translate.Told
 import Flowtract.Translate.MadeFirst
 import Flowtract.GoogleSql.Tree.Placed
 import Flowtract.GoogleSql.Tree.FormsAll
+import Flowtract.Whole.EveryPart
 
 /-!
 # Flowtract.Words.Parts.Sound — words for what a node uses and who makes it, and for the order of the columns of a call
@@ -171,5 +172,15 @@ reading_names Flowtract.Translate.step_written_told : "sha" => "SHA-256の計算
   "m" => "ほかのノード", "input" => "入力かどうか", "live" => "ビュー化の可能性", "mid" => "途中の要素"
 reading_names Flowtract.Translate.step_written_later : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "前提の挙げる名前", "t" => "入力", "y" => "読み取り"
 reading_names Flowtract.Translate.step_made_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "c" => "変換済みのノード", "u" => "更新", "n" => "持ち越すノード", "x" => "閉包の外の要素"
+/-! ## A meaning in every part of what is accepted (`Whole.EveryPart`) -/
+
+reading_noun soItem : "ノードの残したもの" note "テーブルなら計算した行の並び、ビューなら問い合わせ文。" := Tree.Item
+reading_phrase soNodesEvAt (T : String → Tree.Tables) (M : String → Tree.Meaning) (its : List (String × Tree.Item)) (ns : List Tree.Node) (r : Except Core.Err (List (String × Tree.Item))) :
+    "名前と残したものの組{its}に続けて{ns}を順に、文ごとの入力テーブル{T}とノードごとの解析木の意味{M}で実行すると、{r}が許される" := Tree.Nodes.EvAt T M its ns r
+reading_phrase soSeen (T : Tree.Tables) (M : Tree.Meaning) (its : List (String × Tree.Item)) : "{T}に、名前と残したものの組{its}を加えた、文から見えるテーブルの内容（ビューを読む意味：{M}）" := Tree.seen T M its
+reading_phrase soNodeWhole (E : List Tree.Extern) (M : Tree.Meaning) (T : Tree.Tables) (x : Tree.Node) :
+    "{T}と{M}のもとで、{x}の文も、条件が閉じているときに代わりに読む文も、書き直して同じ結果を許し、そのどの部分にも、使うどの関数にも、結果かエラーがある（外部の関数：{E}）" := Tree.Node.Whole E M T x
+reading_names Flowtract.Whole.step_whole : "sha" => "SHA-256の計算", "i" => "渡されたもの", "format" => "出力の形式", "toFile" => "書き出しの有無", "d" => "渡された変換", "cs" => "契約の一覧", "p" => "ノードの場合", "E" => "実行の世界",
+  "U" => "対応外の列の中身の型", "H" => "見つける入力テーブル", "before" => "前のノード", "after" => "後のノード", "x" => "達したノード", "its" => "前のノードの残したもの", "n" => "計算するノード"
 
 end Flowtract.Words
