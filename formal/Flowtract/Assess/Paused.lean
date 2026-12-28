@@ -221,6 +221,12 @@ structure Stopped where
   place : Place
   read : List ReadAnswer
 
+/-- 意味: スクリプトを最初の文から読んで、止まれば、止まったものと、そこで要る要求。止まらなければ空。 -/
+def stopped (t : Desk) (s : Scope) (texts : List String) : List (Stopped × List Translate.Request) :=
+  match stopJobs t 0 s texts [] with
+  | (some (p, rs), read) => [(⟨t.path, p, read⟩, rs)]
+  | (none, _) => []
+
 /-- 意味: ノードの、止まっているスクリプト。`desk` は、答えと実行の種類から、読み取りに渡すものを作る。`places` は、実行の種類ごとの、止まった場所。 -/
 structure Paused where
   desk : List Response → String → Desk
@@ -236,6 +242,6 @@ def Stopped.next (t : Desk) (x : Stopped) : Option (Stopped × List Translate.Re
 最初から読み直す。 -/
 def Paused.next (w : Paused) (responses : List Response) : Option (Paused × List Translate.Request) :=
   if w.places.isEmpty then none else
-  (w.places.mapM fun x => x.next (w.desk responses x.path)).map fun l => ({ w with places := l.map (·.1) }, l.flatMap (·.2))
+  (w.places.mapM fun (x : Stopped) => x.next (w.desk responses x.path)).map fun l => ({ w with places := l.map (·.1) }, l.flatMap (·.2))
 
 end Flowtract.Assess

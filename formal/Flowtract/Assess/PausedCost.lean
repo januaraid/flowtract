@@ -1,4 +1,5 @@
 import Flowtract.Assess.Paused
+import Std.Data.String.ToNat
 
 /-!
 # Flowtract.Assess.PausedCost — every answer of a script is read once, however many rounds it takes
@@ -56,8 +57,8 @@ theorem scriptId_inj {node path : String} {j j' : Nat} {o o' : Option Nat} (h : 
   · simp at h
   · simp at h
   · simp only [List.append_cancel_left_eq] at h
-    obtain ⟨h1, h2⟩ := colon_split (digits _) (digits _) (by simpa using h)
-    exact ⟨toString_inj h1, by rw [toString_inj h2]⟩
+    obtain ⟨h1, h2⟩ := colon_split (digits _) (digits _) h
+    exact ⟨toString_inj h1, congrArg some (toString_inj h2)⟩
 
 theorem encodeRequest_id {ds id entry m r} (h : encodeRequest ds id entry m = .ok r) : r.id = id := by
   unfold encodeRequest at h
@@ -65,13 +66,19 @@ theorem encodeRequest_id {ds id entry m r} (h : encodeRequest ds id entry m = .o
   · cases h; rfl
   · unfold stopFailed at h; cases h
 
-theorem parse_id {t : Desk} {j : Nat} {text : String} {r : Request} (h : t.parse j text = .ok r) : r.id = scriptId t.node t.path j none := encodeRequest_id h
+theorem parse_id {t : Desk} {j : Nat} {text : String} {r : Translate.Request} (h : t.parse j text = .ok r) : r.id = scriptId t.node t.path j none := encodeRequest_id h
 
-theorem statement_id {t : Desk} {j k : Nat} {s : Scope} {it} {r : Request} (h : t.statement j k s it = .ok r) : r.id = scriptId t.node t.path j (some k) := by
+private theorem stopAsk_ne {α : Type} {n : String} {l : List AskRefusal} {a : α} : stopAsk n l ≠ (.ok a : M α) := by
+  unfold stopAsk stopUnsupported stopInput
+  dsimp only
+  repeat' split
+  all_goals nofun
+
+theorem statement_id {t : Desk} {j k : Nat} {s : Scope} {it} {r : Translate.Request} (h : t.statement j k s it = .ok r) : r.id = scriptId t.node t.path j (some k) := by
   unfold Desk.statement at h
   dsimp only at h
   repeat' split at h
-  all_goals first | exact encodeRequest_id h | (unfold stopUnsupported at h; cases h) | (unfold stopAsk at h; dsimp only at h; repeat' split at h; all_goals cases h)
+  all_goals first | exact encodeRequest_id h | (unfold stopUnsupported at h; cases h) | exact absurd h stopAsk_ne
 
 /-! ## What was read -/
 
@@ -90,7 +97,7 @@ theorem answerOf_given {ds rs node r say m payload} (h : answerOf ds rs node r s
     · cases h
     · rename_i hr
       split at h
-      · cases h; exact hr ▸ hf
+      · cases h; have hr : reply = _ := hr; subst hr; exact hf
       · split at h <;> cases h
     · cases h
     · split at h <;> cases h
@@ -103,13 +110,13 @@ theorem answerOf_unread {ds rs node r say} (h : answerOf ds rs node r say = .ok 
 def Before (j k : Nat) (j' : Nat) (o : Option Nat) : Prop := j' < j ∨ j' = j ∧ ∀ k', o = some k' → k' < k
 
 /-- 意味: `read` が、`rs` にある答えだけを、どれも 1 回だけ持ち、そのどれもが、`j` 番目のジョブの構文木とその初めの `k` 文か、それより前のジョブのものであること。 -/
-structure Once (node path : String) (rs : List Response) (j k : Nat) (read : List ReadAnswer) : Prop where
+structure ReadBefore (node path : String) (rs : List Response) (j k : Nat) (read : List ReadAnswer) : Prop where
   given : ∀ x ∈ read, Given rs x
   nodup : (read.map (·.1)).Nodup
   before : ∀ x ∈ read, ∃ j' o, x.1 = scriptId node path j' o ∧ Before j k j' o
 
-theorem Once.add {node path rs j k read j' k' o b} (h : Once node path rs j k read) (hg : Given rs (scriptId node path j' o, b)) (hn : ¬ Before j k j' o)
-    (hb : Before j' k' j' o) (hm : ∀ i o, Before j k i o → Before j' k' i o) : Once node path rs j' k' ((scriptId node path j' o, b) :: read) where
+theorem ReadBefore.add {node path rs j k read j' k' o b} (h : ReadBefore node path rs j k read) (hg : Given rs (scriptId node path j' o, b)) (hn : ¬ Before j k j' o)
+    (hb : Before j' k' j' o) (hm : ∀ i o, Before j k i o → Before j' k' i o) : ReadBefore node path rs j' k' ((scriptId node path j' o, b) :: read) where
   given := List.forall_mem_cons.2 ⟨hg, h.given⟩
   nodup := by
     refine List.nodup_cons.2 ⟨fun hx => ?_, h.nodup⟩
@@ -123,7 +130,7 @@ theorem Once.add {node path rs j k read j' k' o b} (h : Once node path rs j k re
 def ReadOnce (rs : List Response) (read : List ReadAnswer) : Prop := (∀ x ∈ read, Given rs x) ∧ (read.map (·.1)).Nodup
 
 theorem stopItems_once {t : Desk} {j : Nat} {texts : List String} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {read : List ReadAnswer},
-    Once t.node t.path t.responses j k read → ∃ k', Once t.node t.path t.responses j k' (stopItems t j texts k s its read).2
+    ReadBefore t.node t.path t.responses j k read → ∃ k', ReadBefore t.node t.path t.responses j k' (stopItems t j texts k s its read).2
   | [], k, s, read, h => ⟨k, h⟩
   | it :: its, k, s, read, h => by
     unfold stopItems
@@ -132,7 +139,7 @@ theorem stopItems_once {t : Desk} {j : Nat} {texts : List String} : ∀ {its : L
       obtain ⟨r, h1, h2⟩ := bind_ok ha
       have hg := answerOf_given h2
       rw [statement_id h1] at hg
-      have h' : Once t.node t.path t.responses j (k + 1) ((scriptId t.node t.path j (some k), payload) :: read) :=
+      have h' : ReadBefore t.node t.path t.responses j (k + 1) ((scriptId t.node t.path j (some k), payload) :: read) :=
         h.add hg (by simp [Before]) (.inr ⟨rfl, fun _ e => by cases e; omega⟩) fun i o hb => hb.imp id fun hb => ⟨hb.1, fun k' e => by have := hb.2 k' e; omega⟩
       split
       · exact stopItems_once h'
@@ -141,7 +148,7 @@ theorem stopItems_once {t : Desk} {j : Nat} {texts : List String} : ∀ {its : L
     · exact ⟨k, h⟩
 
 theorem stopJobs_once {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope} {read : List ReadAnswer},
-    (∃ i k, Once t.node t.path t.responses i k read ∧ i < j) ∨ read = [] → ReadOnce t.responses (stopJobs t j s texts read).2
+    (∃ i k, ReadBefore t.node t.path t.responses i k read ∧ i < j) ∨ read = [] → ReadOnce t.responses (stopJobs t j s texts read).2
   | [], j, s, read, h => h.elim (fun ⟨_, _, h, _⟩ => ⟨h.given, h.nodup⟩) fun h => by subst h; simp [stopJobs, ReadOnce]
   | text :: texts, j, s, read, h => by
     have h0 : ReadOnce t.responses read := h.elim (fun ⟨_, _, h, _⟩ => ⟨h.given, h.nodup⟩) fun h => by subst h; simp [ReadOnce]
@@ -153,7 +160,7 @@ theorem stopJobs_once {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scop
       · rename_i m payload h2
         have hg := answerOf_given h2
         rw [parse_id h1] at hg
-        have h' : Once t.node t.path t.responses j 0 ((scriptId t.node t.path j none, payload) :: read) := by
+        have h' : ReadBefore t.node t.path t.responses j 0 ((scriptId t.node t.path j none, payload) :: read) := by
           rcases h with ⟨i, k, h, hi⟩ | rfl
           · exact h.add hg (by rintro (h | h) <;> omega) (.inr ⟨rfl, nofun⟩) fun i' o hb => .inl (by rcases hb with hb | hb <;> omega)
           · exact ⟨by simpa using hg, by simp, by simpa using ⟨j, none, rfl, .inr ⟨rfl, nofun⟩⟩⟩
@@ -161,7 +168,7 @@ theorem stopJobs_once {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scop
         · exact ⟨h'.given, h'.nodup⟩
         · rename_i its _
           obtain ⟨k', h''⟩ := stopItems_once (texts := texts) (its := its) (s := s) h'
-          change Once _ _ _ _ _ (stopItems t j texts 0 s its ((parseId t.node t.path j, payload) :: read)).2 at h''
+          change ReadBefore _ _ _ _ _ (stopItems t j texts 0 s its ((parseId t.node t.path j, payload) :: read)).2 at h''
           split
           · rename_i e; rw [e] at h''; exact ⟨h''.given, h''.nodup⟩
           · rename_i e; rw [e] at h''; exact stopJobs_once (.inl ⟨j, k', h'', by omega⟩)
@@ -267,7 +274,7 @@ theorem Rounds.stop_size {t : Desk} {s texts rs rs' x l} (h : Rounds t s texts r
 
 theorem items_exchanges {t : Desk} {j : Nat} {texts : List String} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {read cs s' ex},
     t.items j k s its [] = .ok (.read cs s' ex) → stopItems t j texts k s its read = (.inr s', (ex.map fun e => (e.1.id, e.2.1)).reverse ++ read)
-  | [], k, s, read, cs, s', ex, h => by simp only [Desk.items, List.isEmpty_nil, if_true] at h; cases h; rfl
+  | [], k, s, read, cs, s', ex, h => by simp only [Desk.items, List.isEmpty_nil, ite_true] at h; cases h; rfl
   | it :: its, k, s, read, cs, s', ex, h => by
     have h := h
     simp only [Desk.items] at h
@@ -286,7 +293,8 @@ theorem items_exchanges {t : Desk} {j : Nat} {texts : List String} : ∀ {its : 
         · cases h
           unfold stopItems
           have h2' : (t.statement j k s it).bind (answerOf t.ds t.responses t.node ·) = _ := bind_ok_iff.2 ⟨r, h1, Desk.answer_ok.1 h2⟩
-          simp only [h2', h3, items_exchanges h4, List.map_cons, List.reverse_cons, List.append_assoc, List.singleton_append, statement_id h1, scriptId]
+          simp only [h2', h3, items_exchanges h4, List.map_cons, List.reverse_cons, List.append_assoc, List.singleton_append, statement_id h1]
+          rfl
 
 theorem jobs_exchanges {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope} {read cs s' ex},
     t.jobs j s texts = .ok (.read cs s' ex) → stopJobs t j s texts read = (none, (ex.map fun e => (e.1.id, e.2.1)).reverse ++ read)
@@ -309,7 +317,8 @@ theorem jobs_exchanges {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Sco
           · cases h
             unfold stopJobs
             simp only [h1, h2, h3, items_exchanges h4, jobs_exchanges h5, List.map_cons, List.map_append, List.cons_append, List.reverse_cons, List.reverse_append,
-              List.append_assoc, List.singleton_append, parse_id h1, scriptId]
+              List.append_assoc, parse_id h1]
+            rfl
 
 /-- 題名: スクリプトを最初から最後まで 1 回読むと、どの答えも多くても 1 回しか読まれず、その大きさの合計は、渡された答えの大きさの合計を超えない
 
@@ -459,7 +468,7 @@ theorem items_batch {t : Desk} {j : Nat} : ∀ {its : List GoogleSql.Tree.Script
 * `p`、`p'` — 前の段と、この段で止まった場所
 * `l`、`l'` — そこで要る要求
 * `read`、`read'` — 前の段までと、この段までに読んだ答え -/
-theorem Place.next_open {t : Desk} {rs rs' p p' l l' read read'} (ha : p.Asks { t with responses := rs } l) (ho : p.Open t.node t.path rs) (hr : Replied rs l rs')
+theorem Place.next_open {t : Desk} {rs rs' : List Response} {p p' : Place} {l l' : List Translate.Request} {read read' : List ReadAnswer} (ha : p.Asks { t with responses := rs } l) (ho : p.Open t.node t.path rs) (hr : Replied rs l rs')
     (h : p.stop { t with responses := rs' } read = (some (p', l'), read')) : p'.Open t.node t.path rs' := by
   obtain ⟨h1, h2, -⟩ := Place.stop_ahead h
   intro j o hp
@@ -533,7 +542,7 @@ theorem tail_unread {t : Desk} {j : Nat} : ∀ {its : List GoogleSql.Tree.Script
     | error e => rfl
     | ok r =>
       have none_ (t : Desk) (h : t.responses.find? (·.id == r.id) = none) : t.answer it r = .ok none := by
-        simp only [Desk.answer, answerOf, h]
+        simp only [Desk.answer, answerOf, h, Option.map_none]
       have e1 := none_ t (statement_id h1 ▸ h k (Nat.le_refl _))
       have e2 := none_ { t with responses := [] } rfl
       simp only [bind, Except.bind, e1, e2, tail_unread (its := its) (k := k + 1) (s := s) fun k' hk => h k' (by omega)]

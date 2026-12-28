@@ -1323,6 +1323,28 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
 
 /-! ## The rounds -/
 
+/-- 意味: 依存先が `tables` のノード `n` のスクリプトを、`desk` で最初から読んで、止まったものと、そこで要る要求。作成の文が止まればそれだけ、読み終えていれば、更新と全件更新の
+文のうち止まったもの。 -/
+def stopsOf (n : RawNode) (tables : List Schema.Table) (desk : String → Translate.Desk) : List (Stopped × List Translate.Request) :=
+  let sent := if n.kind.computed then { n with contract := [] } else n
+  let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
+  let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
+  let creation := texts [] .create
+  match stopped (desk "create") start creation with
+  | [] =>
+    match (desk "create").jobs 0 start creation with
+    | .ok (.read cs s _) =>
+      match s.table? n.name with
+      | none => []
+      | some own =>
+        let cols := own.cols.map (·.1)
+        let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
+        if n.kind == .operation then if Translate.keepsOwn n cs then stopped (desk "incremental") there creation else []
+        else stopped (desk "incremental") there (texts cols .incremental) ++
+          (if texts cols .refresh = creation then [] else stopped (desk "refresh") start (texts cols .refresh))
+    | _ => []
+  | l => l
+
 /-- **Where the scripts of a node wait** after `diagnoseNode` asked for `requests`. The next rounds go on from there (`Paused.next`)
 and read the node as a whole again only when a script ends or is refused: every report is one of `diagnoseNode`. Answers are found by the
 name of a request, so another request under the same name would give `diagnoseNode` a wrong answer. That is why the requests of the places are
@@ -1338,27 +1360,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
-  let sent := if n.kind.computed then { n with contract := [] } else n
-  let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-  let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
-  let creation := texts [] .create
-  let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List (Stopped × List Translate.Request) :=
-    let x := stopJobs (desk responses path) 0 s texts []
-    (x.1.map fun y => (⟨path, y.1, x.2⟩, y.2)).toList
-  let found : List (Stopped × List Translate.Request) := match stop "create" start creation with
-    | [] =>
-      match (desk responses "create").jobs 0 start creation with
-      | .ok (.read cs s _) =>
-        match s.table? n.name with
-        | none => []
-        | some own =>
-          let cols := own.cols.map (·.1)
-          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
-          if n.kind == .operation then if Translate.keepsOwn n cs then stop "incremental" there creation else []
-          else stop "incremental" there (texts cols .incremental) ++
-            (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))
-      | _ => []
-    | l => l
+  let found := stopsOf n tables (desk responses)
   if found.flatMap (fun x => x.2.map asked) = requests.map asked then some ⟨desk, found.map (·.1)⟩ else none
 
 /-- 意味: 診断の途中の状態。診断の終わったノードと、まだのノード（依存の順）、まだのノードのうち、スクリプトが答えを待って止まっているもの。 -/

@@ -361,6 +361,7 @@ import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
 import Flowtract.Assess.PausedCost
+import Flowtract.Assess.SessionCost
 import Flowtract.Assess.Refused
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
