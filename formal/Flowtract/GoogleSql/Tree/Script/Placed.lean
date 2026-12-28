@@ -177,6 +177,13 @@ def zoneRead (z : Msg) (m : Msg) : Msg :=
 /-- 意味: スクリプトの関数の定義。作ったときの本体を、引数の列の上で読んだもの。引数の列の番号は、本体の番号のすぐ後から始まる。 -/
 def ScopeFun.written (env : Env) (f : ScopeFun) : V FunDef := f.stated env (lastColumn f.body + 1) f.body
 
+/-- **What the script as it is written has for its functions**: one definition for each, under its own name.
+
+意味: 関数 `fs` の、読める定義を、関数の名前（`functionOwn`）で並べたもの。 -/
+def ownedDefs (env : Env) (fs : List ScopeFun) : List (String × FunDef) := fs.filterMap fun f => match f.written env with
+  | .ok d => some (functionOwn f.name, d)
+  | .error _ => none
+
 /-- 意味: `ScopeFun.written` と同じ定義に、既定のタイムゾーンを、最後の引数として加えたもの。本体の `@@time_zone` は、その引数を読む。 -/
 def ScopeFun.writtenIn (env : Env) (f : ScopeFun) : V FunDef := do
   let text := ty.write (.simple "STRING")
@@ -268,6 +275,22 @@ theorem CallSite.stated_means {env : Env} {n : Nat} {s : CallSite} (h : s.stated
           · simpa only [FunDef.ev_renumber] using (FunDef.zoned_held (M := M) (FunDef.zonedB_without h hn) vs v hl' res).2 ⟨hM, nofun⟩
       · cases h
 
+/-- 題名: タイムゾーンの決まっていない所の、検査を通った呼び出しの定義は、呼ばれる関数の定義の、列の番号を付け替えただけのものである
+
+変数:
+* `env` — 本体を読むときに尋ねること
+* `n` — 検査の深さの上限
+* `s` — 残した呼び出し
+* `d` — その定義 -/
+theorem CallSite.stated_same {env : Env} {n : Nat} {s : CallSite} {nm : String} {d : FunDef} (h : s.statedB env n = true) (hz : s.zone = none) (hd : s.definition env = .ok (nm, d)) :
+    ∃ e π, s.fn.written env = .ok e ∧ d = e.renumber π := by
+  unfold CallSite.statedB at h
+  rw [hd, hz] at h
+  dsimp only at h
+  split at h
+  · rename_i e he; exact ⟨e, _, he, (FunDef.sameB_eq h).symm⟩
+  · cases h
+
 /-! ## Every replaced call -/
 
 mutual
@@ -355,7 +378,11 @@ theorem keepCall_hands {fs : List ScopeFun} {zone : Option ZoneSet} {once : Msg 
     rw [show (fun y : ((Msg × (String × Ty)) × Nat) => y.1.2.1) = (fun q : Msg × (String × Ty) => q.2.1) ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst,
       show (fun q : Msg × (String × Ty) => q.2.1) = Prod.fst ∘ Prod.snd from rfl, ← List.map_map, List.map_snd_zip (Nat.le_of_eq hl.symm)]
 
-/-- 意味: 残した呼び出し `sites` のどれもが `CallSite.statedB` を通り、名前が互いに違うことの検査。 -/
-def sitesB (env : Env) (n : Nat) (sites : List CallSite) : Bool := decide (sites.map (·.name)).Nodup && sites.all (·.statedB env n)
+/-- 意味: 残した呼び出しの名前が、スクリプトの関数の呼び出しを表し、呼ばれる関数の名前（`functionOwn`）を取り出せて、その文のどの呼び出しの名前 `names` も、それと違うこと。 -/
+def CallSite.namedB (names : List String) (s : CallSite) : Bool :=
+  decide (calledOwn s.name = functionOwn s.fn.name) && calledPrefix.toList.isPrefixOf s.name.toList && names.all (· ≠ functionOwn s.fn.name)
+
+/-- 意味: 残した呼び出し `sites` のどれもが、名前から呼ばれる関数が分かり、 `CallSite.statedB` を通り、名前が互いに違うことの検査。 -/
+def sitesB (env : Env) (n : Nat) (sites : List CallSite) : Bool := decide (sites.map (·.name)).Nodup && sites.all (·.statedB env n) && sites.all (·.namedB (sites.map (·.name)))
 
 end Flowtract.GoogleSql.Tree

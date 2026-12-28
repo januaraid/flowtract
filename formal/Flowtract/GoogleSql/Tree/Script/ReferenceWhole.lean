@@ -1106,15 +1106,15 @@ theorem define_outcome : ∀ {F : List (String × FunDef)} (_ : WholeDefs M F) {
     ∃ res, (M.define F).scalar f ps d.type vs res
   | [], _, f, d, hd, _, _, _ => by unfold definition at hd; split at hd <;> cases hd
   | (n, e) :: F, h, f, d, hd, ps, vs, hl => by
-    by_cases hn : f.name = n
-    · have h1 : definition [(n, e)] f = some d := by simpa [definition, List.lookup_cons, hn] using hd
+    by_cases hn : answersTo n f.name = true
+    · have h1 : definition [(n, e)] f = some d := by simpa [definition, List.find?_cons, hn] using hd
       have h2 : e = d := by unfold definition at h1; split at h1 <;> simp [hn] at h1; exact h1
       subst h2
       obtain ⟨res, h3⟩ := h.1.outcome hl
       exact ⟨res, (reading_scalar (V := ⟨_, [(n, e)]⟩) h1).2 ⟨rfl, h3⟩⟩
-    · have hb : (f.name == n) = false := by simpa using hn
-      have h1 : definition [(n, e)] f = none := by unfold definition; split <;> simp [List.lookup_cons, hb]
-      have h2 : definition F f = some d := by simpa [definition, List.lookup_cons, hb] using hd
+    · have hb : answersTo n f.name = false := by simpa using hn
+      have h1 : definition [(n, e)] f = none := by unfold definition; split <;> simp [List.find?_cons, hb]
+      have h2 : definition F f = some d := by simpa [definition, List.find?_cons, hb] using hd
       obtain ⟨res, h3⟩ := define_outcome h.2 h2 (ps := ps) hl
       exact ⟨res, by simpa only [Meaning.define, Meaning.reading, (definition_ok hd).1, h1] using h3⟩
 
