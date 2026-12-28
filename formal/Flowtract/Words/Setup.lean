@@ -29,14 +29,14 @@ reading_phrase suInitNeed (r : Release) (root : String) : "{r}について、根
 reading_noun suAnswer : "init や upgrade の答え"
   note "終了コード、標準出力の文、標準エラーの 1 行、書くファイル（相対パスと内容の組）の一覧。" := Answer
 reading_phrase suAnswerFiles (a : Answer) : "{a}が書くファイルの一覧" := a.files
-reading_phrase suInitAnswer (r : Release) (inv : Cli.Invocation) (existing : List String) :
-    "{r}の実行ファイルが、既にあるパスを{existing}として{inv}に返す init の答え" := initAnswer r inv existing
+reading_phrase suInitAnswer (r : Release) (inv : Cli.Invocation) (existing : List String) (found : Found) :
+    "{r}の実行ファイルが、既にあるパスを{existing}、モジュールの置き場所の調査結果を{found}として{inv}に返す init の答え" := initAnswer r inv existing found
 reading_noun suProjectFiles : "upgrade がプロジェクトで見つけたもの"
   note "lakefile.toml と lean-toolchain の内容（無ければ値なし）と、lakefile.lean があるかどうか。" := ProjectFiles
 reading_phrase suLakefileToml (p : ProjectFiles) : "{p}のうち lakefile.toml の内容"
   note "ファイルが存在しなければ値なし。" := p.lakefileToml
-reading_phrase suUpgradeAnswer (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) :
-    "{r}の実行ファイルが、{p}について{inv}に返す upgrade の答え" := upgradeAnswer r inv p
+reading_phrase suUpgradeAnswer (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found : Found) :
+    "{r}の実行ファイルが、{p}について、モジュールの置き場所の調査結果を{found}として{inv}に返す upgrade の答え" := upgradeAnswer r inv p found
 reading_phrase suLinesOf (s : String) : "{s}を改行で区切った行の一覧"
   note "行末の復帰文字（CR）は、その行に残る。" := linesOf s
 reading_phrase suTextOf (ls : List String) : "{ls}を改行で結合した文字列" := textOf ls
@@ -65,6 +65,22 @@ reading_phrase suStepsFrom (build : Option Nat) : "開発ビルド{build}のプ�
 reading_noun suUpgradeFiles : "upgrade が書き換えてよいファイル（lakefile.toml と lean-toolchain）" := Effects.upgradeFiles
 reading_phrase suAmendProject (project name : String) : "ディレクトリ{project}の Lean プロジェクトのファイル{name}を、更新した内容で置き換えること" :=
   Effects.Effect.amendProject project name
+reading_noun suPackagePlace : "形式パッケージのコンパイル済みのモジュールを置くこと"
+  note "init が作るプロジェクトと、--apply yes を付けた upgrade のプロジェクトの、パッケージのディレクトリに置く。" := Effects.EffectClass.packagePlace
+reading_phrase suPlacePackage (project : String) : "ディレクトリ{project}の Lean プロジェクトに、形式パッケージのコンパイル済みのモジュールを置くこと" :=
+  Effects.Effect.placePackage project
+reading_noun suCompiledDir : "形式パッケージのコンパイルの結果のディレクトリ"
+  note "プロジェクトのパッケージのディレクトリの中の flowtract-formal の、.lake/build。" := Setup.compiledDir
+reading_noun suPartDir : "置く前に写しておくディレクトリ"
+  note "写している途中で止まっても、写し終えたものと取り違えないための、別の名前。.lake/build-part。" := Setup.partDir
+reading_phrase suAsideDir (tag : String) : "以前のコンパイルの結果を移す先（リリース{tag}に上げるとき）" := Setup.asideDir tag
+reading_noun suFound : "モジュールの置き場所の調査結果"
+  note "リリースに、置けるモジュールがあるかと、置く場所に関わるパスのうち、既にあるもの。" := Setup.Found
+reading_phrase suFoundPresent (f : Setup.Found) : "{f}のうち、既にあるパスの一覧" := f.present
+reading_noun suPlacement : "モジュールの置き方" := Setup.Placement
+reading_phrase suPlacementInto (p : Setup.Placement) : "{p}で、モジュールを置くディレクトリ" := p.into
+reading_phrase suPlacementAside (p : Setup.Placement) : "{p}で、先にあるディレクトリを移す先（移すものが無ければ値なし）" := p.aside
+reading_phrase suAnswerPlace (a : Setup.Answer) : "{a}でのモジュールの置き方（置かないなら値なし）" := a.place
 reading_noun suOperationInit : "プロジェクトを作る操作（init）" := Cli.Operation.init
 reading_noun suOperationUpgrade : "プロジェクトを更新する操作（upgrade）" := Cli.Operation.upgrade
 reading_noun suOptApply : "書き換えの同意のオプション" note "--apply。値は yes だけで、upgrade がファイルを書き換えるのは、これがあるときだけ。" := Cli.Opt.apply
@@ -76,14 +92,17 @@ reading_phrase suSublist {α : Type} (l m : List α) : "{l}は{m}の部分列で
 reading_noun suDirective : "作業の規則" note "作業パッケージと describe が、作業の種類ごとに挙げる規則の一つ。" := Assist.Directive
 
 
-reading_names Flowtract.Setup.init_writes_nothing_over : existing => "既存のパスの一覧", inv => "呼び出し", "f" => "ファイル"
-reading_names Flowtract.Setup.init_all_or_nothing : existing => "既存のパスの一覧", inv => "呼び出し"
-reading_names Flowtract.Setup.upgrade_without_apply_writes_nothing : inv => "呼び出し", "p" => "見つけたプロジェクトのファイル"
-reading_names Flowtract.Setup.upgrade_files_named : inv => "呼び出し", "p" => "見つけたプロジェクトのファイル", "f" => "ファイル", text => "設定ファイルの内容", tag => "リリースのタグ"
+reading_names Flowtract.Setup.init_writes_nothing_over : existing => "既存のパスの一覧", found => "置き場所の調査結果", inv => "呼び出し", "f" => "ファイル"
+reading_names Flowtract.Setup.init_all_or_nothing : existing => "既存のパスの一覧", found => "置き場所の調査結果", inv => "呼び出し"
+reading_names Flowtract.Setup.upgrade_without_apply_writes_nothing : found => "置き場所の調査結果", inv => "呼び出し", "p" => "見つけたプロジェクトのファイル"
+reading_names Flowtract.Setup.upgrade_files_named : found => "置き場所の調査結果", inv => "呼び出し", "p" => "見つけたプロジェクトのファイル", "f" => "ファイル", text => "設定ファイルの内容", tag => "リリースのタグ"
 reading_names Flowtract.Setup.upgrade_edits_named : tag => "リリースのタグ", ls => "設定ファイルの行", "e" => "行の変更", hd => "見出しの位置", "l" => "変える行"
 reading_names Flowtract.Setup.upgrade_lakefile_keeps : es => "行の変更の一覧", ls => "設定ファイルの行"
 reading_names Flowtract.Setup.upgrade_steps_complete : build => "プロジェクトの使う開発ビルドの番号", "m" => "手順", last => "手順の要る最後の開発ビルド", "n" => "番号"
 reading_names Flowtract.Setup.textOf_linesOf : "s" => "文字列"
+reading_names Flowtract.Setup.init_places_fresh : existing => "既存のパスの一覧", found => "置き場所の調査結果", inv => "呼び出し", "p" => "置き方"
+reading_names Flowtract.Setup.upgrade_places_keeping : found => "置き場所の調査結果", inv => "呼び出し", "p" => "見つけたプロジェクトのファイル", "q" => "置き方", text => "設定ファイルの内容", tag => "リリースのタグ"
+reading_names Flowtract.Effects.place_only_init_upgrade : project => "プロジェクトのディレクトリ"
 reading_names Flowtract.Effects.amend_only_upgrade_apply : project => "プロジェクトのディレクトリ", name => "ファイル名"
 
 end Flowtract.Words

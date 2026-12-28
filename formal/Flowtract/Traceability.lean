@@ -3213,6 +3213,17 @@ def requirements : List Entry := [
           ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
           ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps, ``Flowtract.Setup.upgrade_steps_complete,
           ``Flowtract.Setup.textOf_linesOf, ``Flowtract.Effects.amend_only_upgrade_apply] },
+      { title := "init と --apply yes を付けた upgrade は、リリースに入っている形式パッケージのコンパイル済みのモジュールを、何も無い場所にだけ置く。以前のリリースのためにコンパイルされたものは、置き換えも削除もせず、使われていない名前に移す",
+        description := {
+          summary := "最初の検証で、形式パッケージをコンパイルし直す数分を待たなくて済む。"
+          scene := some {
+            who := "Flowtract を入れたばかりのデータ開発者"
+            situation := "最初の検証を、普通のノートパソコンで動かそうとしている"
+            wants := "長いコンパイルを待たずに結果を得て、それでも、自分がコンパイルした結果を黙って消されない" }
+          technical := "置くかどうかは `Flowtract.Setup.placement` が決め、置くのはシェルである（信頼境界）。別の名前のディレクトリに写し終えてから、名前を変えて置く。途中のディレクトリがリンクのときと、写せなかったときは、置かない。置いたモジュールを使うかどうかは lake が決める。今のソース、設定、ツールチェーンのものと記録が合わないモジュール、欠けているモジュールは、ソースからコンパイルする。"
+          limits := "置いただけでは、何も検証したことにならない。読み込んだモジュールがこのツールのものであることの確認、意味論のダイジェストの計算、証明の検査は、どの実行でも、利用者がコンパイルしたモジュールと同じに行う。配布されたモジュールが公開されたソースのコンパイル結果であることは、リリースの作成への信頼である。壊れたファイルがあると、ビルドがエラーで終わる。`.lake/packages/flowtract-formal/.lake/build` を削除して実行し直すと、ソースからコンパイルする。" },
+        statements := [``Flowtract.Setup.init_places_fresh, ``Flowtract.Setup.upgrade_places_keeping,
+          ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Effects.place_only_init_upgrade] },
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {
           summary := "別の書き方で指定しても、同じ場所なら同じ場所として扱う。"

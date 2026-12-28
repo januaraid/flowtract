@@ -15,6 +15,12 @@
 //!   new file `<name>.flowtract-upgrade` beside it and renaming it over the old one; when such a file is there
 //!   before the run writes anything, nothing is written and the run ends with 3 (the file is not the run's own,
 //!   and it is left alone).
+//! * both: it looks whether the release carries compiled modules of the formal package (`lib/package` beside `bin`), whether
+//!   the way to their place in the project is made of directories only (no link), and which of the paths the translator names
+//!   are there. After the files of the answer are written it places the modules as the answer says: it copies them into the
+//!   directory `part`, moves the directory that is there to the name `aside`, and renames `part`. When a step fails, it undoes
+//!   what it did, says so, and prints the answer the translator gives without a placement: `lake` then compiles the package.
+//!   A run that is killed can leave `part`; the next run names it.
 //! Writes that are not in the answer, and so outside `Flowtract.Effects` (a trust boundary of this shell): the
 //! removal of the files `init` created in the same run when it stops, and the temporary file of `upgrade`
 //! beside the file it replaces, which the rename consumes or which is removed after a failed write; both
@@ -60,6 +66,29 @@ struct Answer {
     stdout: String,
     stderr: String,
     files: Vec<(String, String)>,
+    place: Option<Place>,
+}
+
+/// Where the compiled modules go (`Setup.Placement`), as relative paths of the project.
+struct Place {
+    into: String,
+    part: String,
+    aside: Option<String>,
+}
+
+fn place_of(v: &Value) -> Option<Option<Place>> {
+    let path = |k: &str| v.get(k)?.str().filter(|p| plain(p)).map(str::to_string);
+    match v {
+        Value::Null => Some(None),
+        _ => Some(Some(Place {
+            into: path("into")?,
+            part: path("part")?,
+            aside: match v.get("aside")? {
+                Value::Null => None,
+                _ => Some(path("aside")?),
+            },
+        })),
+    }
 }
 
 fn answer_of(v: &Value) -> Option<Answer> {
@@ -71,7 +100,115 @@ fn answer_of(v: &Value) -> Option<Answer> {
     for f in v.get("files")?.arr() {
         files.push((f.get("name")?.str()?.to_string(), f.get("content")?.str()?.to_string()));
     }
-    Some(Answer { exit, stdout: v.get("stdout")?.str()?.to_string(), stderr: v.get("stderr")?.str()?.to_string(), files })
+    Some(Answer { exit, stdout: v.get("stdout")?.str()?.to_string(), stderr: v.get("stderr")?.str()?.to_string(), files, place: place_of(v.get("place")?)? })
+}
+
+/// The compiled modules this release carries, in the layout of the build directory of the package: `lib/package` beside
+/// the directory of the programs; none in a build that is no release.
+fn shipped(translator: &Path) -> Option<PathBuf> {
+    let dir = translator.parent()?.parent()?.join("lib").join("package");
+    dir.is_dir().then_some(dir)
+}
+
+/// The first thing on the way from `project` to `rel` (itself excluded) that is there and is no directory of its own.
+fn not_a_directory(project: &Path, rel: &str) -> Option<PathBuf> {
+    let mut at = project.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for part in &parts[..parts.len() - 1] {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Ok(m) if m.is_dir() => {}
+            _ => return Some(at),
+        }
+    }
+    None
+}
+
+/// What the shell found for the placement (`Setup.Found`), for the paths the translator named; and what to say when the
+/// release carries modules that cannot be placed.
+fn found_value(project: &Path, translator: &Path, answer: &Value) -> Option<(Value, Option<String>)> {
+    let paths = answer.get("place")?.arr().iter().map(|p| p.str().filter(|p| plain(p))).collect::<Option<Vec<&str>>>()?;
+    let blocked = paths.iter().find_map(|p| not_a_directory(project, p));
+    let ships = shipped(translator).is_some();
+    let present = paths.iter().filter(|p| fs::symlink_metadata(project.join(p)).is_ok()).map(|p| Value::s(p)).collect();
+    let why = blocked.as_ref().filter(|_| ships).map(|b| format!("{} is no directory (a link, perhaps)", b.display()));
+    Some((found(ships && blocked.is_none(), present), why))
+}
+
+fn found(shipped: bool, present: Vec<Value>) -> Value {
+    Value::Obj(vec![("shipped".into(), Value::Bool(shipped)), ("present".into(), Value::Arr(present))])
+}
+
+/// Copies the files and directories below `from` into the new directory `to`; anything else there is an error.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (kind, target) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &target)?;
+        } else {
+            return Err(std::io::Error::other(format!("{} is neither a file nor a directory", entry.path().display())));
+        }
+    }
+    Ok(())
+}
+
+/// Places the modules as the answer says, or leaves the project as it was.
+fn place(project: &Path, from: &Path, p: &Place) -> std::io::Result<()> {
+    let (into, part) = (project.join(&p.into), project.join(&p.part));
+    if let Some(parent) = part.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if fs::symlink_metadata(&part).is_ok() {
+        return Err(std::io::Error::other(format!("{} appeared", part.display())));
+    }
+    let undo = |e: std::io::Error| {
+        // this run made it: it was not there a moment ago
+        let _ = fs::remove_dir_all(&part);
+        Err(e)
+    };
+    if let Err(e) = copy_tree(from, &part) {
+        return undo(e);
+    }
+    let aside = p.aside.as_ref().map(|a| project.join(a));
+    // a rename onto a name that is taken: refused by looking first (on Unix an empty directory would be replaced)
+    if let Some(taken) = std::iter::once(&into).filter(|_| aside.is_none()).chain(&aside).find(|d| fs::symlink_metadata(d).is_ok()) {
+        return undo(std::io::Error::other(format!("{} appeared", taken.display())));
+    }
+    if let Some(a) = &aside {
+        if let Err(e) = fs::rename(&into, a) {
+            return undo(e);
+        }
+    }
+    if let Err(e) = fs::rename(&part, &into) {
+        if let Some(a) = &aside {
+            let _ = fs::rename(a, &into);
+        }
+        return undo(e);
+    }
+    Ok(())
+}
+
+/// The end of a run whose files are written: the modules are placed as the answer says. `again` asks for the answer
+/// without a placement, which is what is printed when the placement fails.
+fn finish(op: &str, project: &Path, translator: &Path, answer: Answer, why_not: Option<String>, again: impl Fn() -> Result<Value, Outcome>) -> Outcome {
+    let (answer, why_not) = match &answer.place {
+        None => (answer, why_not),
+        Some(p) => match shipped(translator).ok_or_else(|| std::io::Error::other("the modules are gone")).and_then(|from| place(project, &from, p)) {
+            Ok(()) => (answer, why_not),
+            Err(e) => match again().map(|v| answer_of(&v)) {
+                Ok(Some(a)) => (a, Some(e.to_string())),
+                Ok(None) => return Outcome::Failed(format!("flowtract-translate --{} gave an answer that cannot be read", op)),
+                Err(o) => return o,
+            },
+        },
+    };
+    let note = why_not.map(|w| format!("flowtract {}: the compiled modules of the package were not placed ({}); lake compiles them (some minutes, once)\n", op, w));
+    Outcome::Final { code: answer.exit, stdout: Some(answer.stdout), stderr: note.unwrap_or_default() + &answer.stderr }
 }
 
 /// A relative path of plain names separated by `/` (the shell checks again what `Effects.safePath` permits).
@@ -104,7 +241,7 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
         Err(o) => return o,
     };
     let opts = options_value(&options);
-    let first = Value::Obj(vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Null)]);
+    let first = Value::Obj(vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Null), ("found".into(), Value::Null)]);
     let need = match ask(translator, "--init", "init", first) {
         Ok(v) => v,
         Err(o) => return o,
@@ -125,8 +262,14 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
         return Outcome::Failed(format!("flowtract-translate --init named a file that is not a plain relative path: {}", p));
     }
     let existing: Vec<Value> = paths.iter().filter(|p| fs::symlink_metadata(out.join(p)).is_ok()).map(|p| Value::s(p)).collect();
-    let second = Value::Obj(vec![("options".into(), opts), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Arr(existing))]);
-    let answer = match ask(translator, "--init", "init", second).map(|v| answer_of(&v)) {
+    let Some((found_there, why_not)) = found_value(&out, translator, &need) else {
+        return Outcome::Failed("flowtract-translate --init gave an answer that cannot be read".into());
+    };
+    let second = |found: Value| {
+        let input = vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Arr(existing.clone())), ("found".into(), found)];
+        ask(translator, "--init", "init", Value::Obj(input))
+    };
+    let answer = match second(found_there).map(|v| answer_of(&v)) {
         Ok(Some(a)) => a,
         Ok(None) => return Outcome::Failed("flowtract-translate --init gave an answer that cannot be read".into()),
         Err(o) => return o,
@@ -168,7 +311,8 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
             }
         }
     }
-    Outcome::Final { code: answer.exit, stdout: Some(answer.stdout), stderr: answer.stderr }
+    let why_not = why_not.filter(|_| answer.exit == 0);
+    finish("init", &out, translator, answer, why_not, || second(found(false, Vec::new())))
 }
 
 /// The text of a file, none if it is not there; an error if it is there and cannot be read as text.
@@ -210,14 +354,25 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
         // no project: the translator refuses the command line (2)
         (None, None, false)
     };
-    let input = Value::Obj(vec![
-        ("options".into(), options_value(&options)),
-        ("tag".into(), tag_value(tag)),
-        ("lakefileToml".into(), opt_value(&toml)),
-        ("lakefileLean".into(), Value::Bool(lean)),
-        ("toolchain".into(), opt_value(&chain)),
-    ]);
-    let answer = match ask(translator, "--upgrade", "upgrade", input).map(|v| answer_of(&v)) {
+    let asked = |found: Value| {
+        let input = Value::Obj(vec![
+            ("options".into(), options_value(&options)),
+            ("tag".into(), tag_value(tag)),
+            ("lakefileToml".into(), opt_value(&toml)),
+            ("lakefileLean".into(), Value::Bool(lean)),
+            ("toolchain".into(), opt_value(&chain)),
+            ("found".into(), found),
+        ]);
+        ask(translator, "--upgrade", "upgrade", input)
+    };
+    let first = match asked(Value::Null) {
+        Ok(v) => v,
+        Err(o) => return o,
+    };
+    let Some((found_there, why_not)) = found_value(&project, translator, &first) else {
+        return Outcome::Failed("flowtract-translate --upgrade gave an answer that cannot be read".into());
+    };
+    let answer = match asked(found_there).map(|v| answer_of(&v)) {
         Ok(Some(a)) => a,
         Ok(None) => return Outcome::Failed("flowtract-translate --upgrade gave an answer that cannot be read".into()),
         Err(o) => return o,
@@ -261,5 +416,6 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
             return Outcome::Failed(format!("writing {} failed: {} (the files named before it in the answer may have been written)", path.display(), e));
         }
     }
-    Outcome::Final { code: answer.exit, stdout: Some(answer.stdout), stderr: answer.stderr }
+    let why_not = why_not.filter(|_| answer.exit == 0 && option(&options, "apply") == Some("yes"));
+    finish("upgrade", &project, translator, answer, why_not, || asked(found(false, Vec::new())))
 }

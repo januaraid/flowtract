@@ -1481,7 +1481,7 @@ def main (args : List String) : IO UInt32 := do
           ("results", .str t), ("status", .str st)])
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
-      ("lean", .str Verifier.Kernel.compiledLean)])
+      ("lean", .str Verifier.Kernel.compiledLean), ("semanticsModules", Reader.strs Verifier.semanticsModules)])
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => fail e

@@ -83,7 +83,7 @@ def renewPackages : String := "Then have lake take up the change: if the package
 as `renewPackages`, without the build.
 
 意味: プロジェクトがまだコンパイルできないとき（仕様の移行の途中）に、パッケージだけを取り替える手順の文。 -/
-def updatePackage : String := "If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only"
+def updatePackage : String := "If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to). Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only"
 
 /-- The step after `init`: the project is new and has no packages directory. -/
 def firstPackage (dir : String) : String :=

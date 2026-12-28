@@ -808,7 +808,8 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found
       let others := (ls.filter fun l => l.trimAscii.copy == "[[require]]").length > 1
       let message :=
         (if noRev then "the requirement of the formal package in lakefile.toml names no rev, so upgrade does not change it (deleting its subDir alone would require the root of the repository): write rev = \"" ++ packageTag tag ++ "\" in it and delete its line subDir yourself. " else "") ++
-        (if changes.isEmpty then "Nothing differs from " ++ tag ++ " in what upgrade changes. NOTHING WAS CHANGED."
+        (if changes.isEmpty then "Nothing differs from " ++ tag ++ " in what upgrade changes." ++
+            (if (upgradePlace r apply p found).toOption.isNone then " NOTHING WAS CHANGED." else "")
          else if apply then "CHANGED to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) written; no other line of lakefile.toml was changed."
          else "change to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) to make; NOTHING WAS CHANGED (give --apply yes to write them).") ++
         (if others && toolchainChanges r p then " The project requires other packages: their revisions are not changed and must suit the toolchain " ++ r.toolchain ++ " too (for Mathlib, a revision made for that toolchain)." else "") ++

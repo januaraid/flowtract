@@ -1419,6 +1419,20 @@ formal model. What it rests on and does not establish:
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.
+* **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
+  compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what
+  it compiled for the package (`Setup.placement`). `lake` uses such a module when its record names the hash of the
+  source, options, toolchain and imports it finds, and unpacks it without compiling; it does not compile it to compare.
+  So **that these modules are what the published source compiles to is no longer re-derived on the user's computer** at
+  the first run, as it was while every project compiled them; it rests on the build of the release, like the programs of
+  the release itself, which were compiled from the same modules. Unchanged, in every run: every loaded module of the
+  package has the size and the 64-bit hash of the one the verifier was built with (`Generator.Formal.check`; not a
+  cryptographic hash), the semantics digest is computed from what was loaded and compared with the tool's, the kernel
+  checks again every declaration a theorem or a goal refers to, and the axioms are collected. Anyone can derive the
+  modules again: remove `.lake/packages/flowtract-formal/.lake/build` of a project and run `lake build` there — `lake`
+  then compiles the package from the source at its tag —, and the next `flowtract verify` accepts them only if they are,
+  by size and hash, the modules the tool was built with. The shell copies them under another name and renames that when
+  all are there; that it looks at the paths and moves the directories as `Setup` says is trusted.
 * **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
   modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
   `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory

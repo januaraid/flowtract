@@ -6,6 +6,14 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## Next development build (not published)
+
+- The release carries the compiled modules of the Flowtract Lean package that a verification reads. `flowtract init` and
+  `flowtract upgrade --apply yes` place them in the project, so that the first verification need not compile the package
+  (some minutes). What was compiled for the earlier release is moved to `build-before-<version>` beside it, never
+  deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
+  `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
+
 ## v0.1.0-dev.6
 
 Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
