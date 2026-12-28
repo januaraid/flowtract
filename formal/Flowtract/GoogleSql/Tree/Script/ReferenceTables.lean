@@ -58,6 +58,17 @@ in which only the names are right would be false (a table with one column could 
 def _root_.Flowtract.GoogleSql.Tree.Command.Leaves (wr : Writes) (c : Command) : Prop :=
   (∀ n ∈ c.dropped, wr n none) ∧ ∀ (M : Meaning) (T : Tables) rs, Command.Ev M T c (.ok rs) → ∀ p ∈ c.writes.zip rs, wr p.1 (some p.2)
 
+/-- **A condition on the tables at a place of the script**, by name. It is asked of every name, also of one the script has not written: whether it has is a part of what is known at the place.
+
+意味: テーブルの名前と、スクリプトがそこまでに書いた内容についての条件。書いていなければ「なし」、消したなら、内容が「なし」。 -/
+def AtPlace := String → Option (Option (List (List Value))) → Prop
+
+/-- 意味: 状態 `st` で、どの名前についても、条件が成り立つこと。 -/
+def AtPlace.Met (J : AtPlace) (st : State) : Prop := ∀ n, J n (st.lookup n)
+
+/-- 意味: 条件のうち、文が書いた直後の内容についての部分。 -/
+def AtPlace.written (J : AtPlace) : Writes := fun n c => J n (some c)
+
 /-- 補助定理: 条件が名前だけについてのものなら、文の書く名前と消す名前がそれに当たればよい。 -/
 theorem leaves_named {p : String → Prop} {c : Command} (h : ∀ n ∈ c.writes ++ c.dropped, p n) : c.Leaves fun n _ => p n :=
   ⟨fun n hn => h n (List.mem_append_right _ hn), fun _ _ _ _ x hx => h x.1 (List.mem_append_left _ (List.of_mem_zip hx).1)⟩
@@ -234,6 +245,26 @@ theorem command_wrote {E : String → Option Bool} {N : Meaning} {T : Tables} {s
     split at hn
     · rename_i e; cases hn; exact hw.1 n (by simp [Command.dropped, beq_iff_eq.1 e])
     · exact hs n k hn
+
+/-- 補助定理: 文が残す内容が条件に当たるなら、文の後にも条件が成り立つ。書かない名前の内容は、変わらない。 -/
+theorem command_met {J : AtPlace} {E : String → Option Bool} {N : Meaning} {T : Tables} {st t : State} (hs : J.Met st) {c : Command} (hw : c.Leaves J.written) (h : Step.Ev N E T st c (.ok t)) : J.Met t := by
+  intro n
+  cases h with
+  | run h1 h2 =>
+    rw [List.lookup_append]
+    cases e : (c.writes.zip _).lookup n with
+    | none => exact hs n
+    | some y =>
+      have h3 := mem_of_lookup e
+      rw [List.zip_map_right] at h3
+      obtain ⟨p, h4, h5⟩ := List.mem_map.1 h3
+      cases h5; exact hw.2 _ _ _ h2 p h4
+  | keep => exact hs n
+  | drop =>
+    rw [List.lookup_cons]
+    split
+    · rename_i e; exact hw.1 n (by simp [Command.dropped, beq_iff_eq.1 e])
+    · exact hs n
 
 theorem steps_same (hS : W.Still rd wr S) : ∀ (cs : List Command), (∀ c ∈ cs, c.Meets (.within rd) ∧ c.Leaves wr) → ∀ st, Wrote wr st →
     ∀ r, W.Steps M m cs st r → (W.frozen S).Steps M m cs st r ∧ ∀ t, r = some (.ok t) → Wrote wr t

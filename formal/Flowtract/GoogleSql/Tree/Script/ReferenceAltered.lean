@@ -830,7 +830,7 @@ theorem sim_altered {α : Type} {W : World} {S : Meaning → Tables} {P : String
     (hs : Γ.saved = none) (hq : ∀ m, ¬ W.refuses m (.altered name acts))
     (hW : W.Timely Γ (fun k M => ∀ a ∈ as, Can a k M) fun N m => Altered (m.meaning N) (S N) name before acts m.tables)
     (hc : CoversBy S W.there I (fun M N st => Altered M (S N) name before acts st) cs')
-    (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs') (hu : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds) :
+    (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs') (hu : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.alter name before acts) (as.foldr .stmt .done) := by
   refine sim_covered (Q := fun m M => told (Altered (m.meaning M) (W.before m.tables M) name before acts m.tables)) hP (fun {n m _} hm => ?_) (fun {m N r} h => ?_) hW hc hi hr hu
   · have hk : ¬ (m.saved.isSome = true ∨ W.refuses m (.altered name acts)) := fun h => h.elim (fun h => by rw [hm, hs] at h; cases h) (hq m)

@@ -469,7 +469,7 @@ theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (
 * `Γ`、`Γ'` — 前と後に見える変数。それまでに書いたテーブルの内容には、まだ何も条件を置いていない
 * `f` — `r` に、場所の印を付けたもの -/
 theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
-    (h : Says W role P Γ code p r Γ') (hh : ∀ n c, Γ.holds n c) : ∀ (f : Flow (List Nat × Reading α)), f.map (·.2) = r → (∀ a ∈ r.places, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
+    (h : Says W role P Γ code p r Γ') (hh : ∀ n x, Γ.holds n x) : ∀ (f : Flow (List Nat × Reading α)), f.map (·.2) = r → (∀ a ∈ r.places, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
   have sees : ∀ {Γ : Scene} {a : α} {x : Reading α}, Stands Γ a x → VarTypes.Sees x.vars Γ := fun h => h.2.2.2
   have can : ∀ {Γ : Scene} (a : List Nat × Reading α), a.2.on = true → Γ.zone = none → ∀ j k, (Γ.saved = none → j = k) → Can a j (W.meaning j k Γ.zone) :=
     fun a ha hz j k _ => by rw [hz]; exact hC a j k ha
@@ -484,7 +484,7 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     have u := (hu a.2 List.mem_cons_self h3).2.1 _ h5
     refine .seq (f := .stmt a .done) (.tables (as := [a]) (I := fun _ _ _ => True) ?_ ?_ (hb.imp_right fun h c hc => by cases List.mem_singleton.1 hc; exact h) ?_ (Covers.refl _) (fun _ _ _ _ => trivial) ?_) (ih hh _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
     · intro c hc; cases List.mem_singleton.1 hc; exact u
-    · intro c hc; cases List.mem_singleton.1 hc; exact ⟨u.2, leaves_any hh _⟩
+    · intro c hc; cases List.mem_singleton.1 hc; exact ⟨u.2, leaves_any (fun n c => hh n (some c)) _⟩
     · exact timely_all (W := W.frozen S) fun j k h b hb => by cases List.mem_singleton.1 hb; exact can _ h3 h1.2.2.1 j k h
     · exact ⟨⟨sees h1, h5, h6⟩, trivial⟩
   | @set Γ _ a0 _ x _ n u _ e _ _ hg hn hp _ ih =>

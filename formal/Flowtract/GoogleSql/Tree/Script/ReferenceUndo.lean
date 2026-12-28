@@ -9,7 +9,7 @@ import Flowtract.GoogleSql.Tree.Script.Undone
   (they are as they are, or as they were at BEGIN) makes no difference, because the reader accepts no statement inside that changes one that was there before (`Skirts`, and the premises on `Γ'`).
 
 **A premise on the tables**: the rows a table holds at BEGIN fit the columns by which it was read, or reading it fails (`rows_begun`). For a table the script wrote before, this follows from the statement that wrote it: `Undoes.written` asks it of
-`Γ.holds`, the condition on the written tables at BEGIN, which every statement up to there has to keep (`Command.Leaves`, `Matched.holds`). For a table from before the script it is the outside premise on its columns, and that it holds one certain content (`Undoes.before`). Neither is asked of states in which only the names
+`Γ.holds`, the condition on the written tables at BEGIN, which every statement up to there has to keep (`Command.Leaves`, `Matched.holds`). For a table that the script may not have written by then it is the outside premise on its columns, and that it holds one certain content (`Undoes.before`). Neither is asked of states in which only the names
 of the written tables are right: no script comes to them, and there it is false.
 -/
 
@@ -70,21 +70,22 @@ theorem store_inj {r r' : List Value} (h : store r = store r') : r = r' := List.
 * `m` — 書かれたスクリプトの状態
 * `s` — 読んだものの状態
 * `t` — テーブル -/
-theorem rows_begun {t : Target} (hm : Like W S P wr Γ m s) (hP : P t.name = false) (hw : ∀ K, Γ.holds t.name (some K) → t.Fits K) (hb : Stood W S t) :
+theorem rows_begun {t : Target} (hm : Like W S P wr Γ m s) (hP : P t.name = false) (hw : ∀ K, Γ.holds t.name (some (some K)) → t.Fits K) (hb : Γ.holds t.name none → Stood W S t) :
     Fails S s t ∨ ∃ K, t.Fits K ∧ (s.lookup t.name = some (some K) ∨ (s.lookup t.name = none ∧ W.there t.name = some true ∧ ∀ M r, S M t.name r ↔ r = .ok (K.map store))) := by
   have old : (∀ M r, State.tables (S M) s t.name r ↔ S M t.name r) → Fails S [] t → Fails S s t := fun e h M N => (h M N).imp fun _ h => put_same (fun r => (e M r).symm) h
-  rcases hm.tables t.name with e | ⟨_, h⟩ | ⟨_, h1, rows, h2, h3⟩
+  have hh := hm.holds t.name
+  rcases hm.tables t.name with e | ⟨_, h⟩ | ⟨h1, _, rows, h2, h3⟩
   · cases h : m.tables.lookup t.name with
     | none =>
-      rw [h] at e
-      exact hb.imp (old fun M r => by unfold State.tables; rw [e]) fun ⟨K, h1, h2, h3⟩ => ⟨K, h1, .inr ⟨e, h2, h3⟩⟩
+      rw [h] at e hh
+      exact (hb hh).imp (old fun M r => by unfold State.tables; rw [e]) fun ⟨K, h1, h2, h3⟩ => ⟨K, h1, .inr ⟨e, h2, h3⟩⟩
     | some c =>
-      rw [h] at e
+      rw [h] at e hh
       cases c with
-      | some K => exact .inr ⟨K, hw K (hm.holds _ _ h), .inl e⟩
+      | some K => exact .inr ⟨K, hw K hh, .inl e⟩
       | none => exact .inl fun M N => ⟨.argument, .error .argument, .err (.tableErr (by simp [Ctx.tables, State.tables, e])), rfl⟩
   · rw [hP] at h; cases h
-  · refine hb.imp (old fun M r => ?_) fun ⟨K, h4, _, h5⟩ => ⟨K, h4, .inl ?_⟩
+  · refine (hb (h1 ▸ hh)).imp (old fun M r => ?_) fun ⟨K, h4, _, h5⟩ => ⟨K, h4, .inl ?_⟩
     · unfold State.tables; rw [h2]; exact (h3 M r).symm
     · have e : rows.map store = K.map store := Except.ok.inj ((h5 (W.meaning 0 0 none) _).1 ((h3 _ _).2 rfl))
       rw [h2, (List.map_inj_right fun _ _ => store_inj).1 e]
@@ -243,14 +244,14 @@ theorem ends_skirts {E : String → Option Bool} {n : String} : ∀ {f : Flow α
 
 /-- **What the reader adds to a transaction that ends with ROLLBACK.** `ss`: the tables that are put back.
 
-意味: 文 `as` が、`ss` のテーブルの行を控え、文 `bs` が、それを元に戻すもので、中の文 `f` が、`ss` のほかのテーブルにも、控えにも、前からある変数にも書かないこと。スクリプトが `ss` のテーブルに書くどの行も、前からある行も、テーブルの列に合うこと。 -/
+意味: 文 `as` が、`ss` のテーブルの行を控え、文 `bs` が、それを元に戻すもので、中の文 `f` が、`ss` のほかのテーブルにも、控えにも、前からある変数にも書かないこと。`BEGIN` までにスクリプトが `ss` のテーブルに書いた行は、`BEGIN` での列に合い、書いていないかもしれないテーブルでは、前からある行が合うこと。 -/
 structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (R : Parts α) (Γ : Scene) (ss : List Tree.Saved) (as bs : List α) (f : Flow α) : Prop where
   fine : Tree.Saved.Fine ss
   saves : Each (fun a x => R.stmt a = .other x.save) as ss
   backs : Each (fun a x => R.stmt a = .other x.back) bs ss
   held : ∀ x ∈ ss, P x.kept = true ∧ x.kept ∉ Γ.vars.map (·.1) ∧ P x.target.name = false
-  written : ∀ x ∈ ss, ∀ K, Γ.holds x.target.name (some K) → x.target.Fits K
-  before : ∀ x ∈ ss, Stood W S x.target
+  written : ∀ x ∈ ss, ∀ K, Γ.holds x.target.name (some (some K)) → x.target.Fits K
+  before : ∀ x ∈ ss, Γ.holds x.target.name none → Stood W S x.target
   still : ∀ n, n ∉ ss.map (·.target.name) → P n = false → Skirts R n f
   kept : ∀ x ∈ ss, Skirts R x.kept f
   vars : ∀ x ∈ Γ.vars, Skirts R x.1 f

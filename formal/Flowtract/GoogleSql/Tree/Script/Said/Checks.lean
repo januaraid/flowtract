@@ -412,14 +412,15 @@ def Tree.Scope.Full (s : Tree.Scope) (T : Tables) : Prop :=
 * `T` — スクリプトの前のテーブルの内容
 * `n` — テーブル
 * `cols` — その列
-* `hw` — 書いたものが、どれも `J` に当たること
+* `hw` — 途中の状態で、`J` が成り立つこと
 * `hk` — `J` に当たる行に、値の意味を持つどの列の値もあること
-* `hb` — スクリプトの前のテーブルについての、同じこと -/
-theorem stocked_state {st : State} {n : String} {cols : List (String × Option Ty)} {J : Writes} (hw : Wrote J st) (hk : ∀ K, J n (some K) → ∀ r ∈ K, ∀ i, Valued cols i → i < r.length) (hb : st.lookup n = none → Stocked T n cols) :
+* `hb` — そこまでに書いていないかもしれないなら、スクリプトの前のテーブルについての、同じこと -/
+theorem stocked_state {st : State} {n : String} {cols : List (String × Option Ty)} {J : AtPlace} (hw : J.Met st) (hk : ∀ K, J n (some (some K)) → ∀ r ∈ K, ∀ i, Valued cols i → i < r.length) (hb : J n none → Stocked T n cols) :
     Stocked (st.tables T) n cols := by
   unfold Stocked State.tables
+  have hh := hw n
   cases h : st.lookup n with
-  | none => exact hb h
+  | none => exact hb (h ▸ hh)
   | some c =>
     cases c with
     | none => exact ⟨⟨_, rfl⟩, nofun⟩
@@ -427,7 +428,7 @@ theorem stocked_state {st : State} {n : String} {cols : List (String × Option T
       refine ⟨⟨_, rfl⟩, fun K' h' r hr i hi => ?_⟩
       cases h'
       obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
-      exact ⟨_, List.getElem?_eq_getElem (hk K (hw _ _ h) x hx i hi)⟩
+      exact ⟨_, List.getElem?_eq_getElem (hk K (h ▸ hh) x hx i hi)⟩
 
 /-- 題名: 文の後に加えるキーの確かめには、どれにも、いつも結果がある -/
 theorem keyChecks_weigh (hM : Totals M) {s s' : Tree.Scope} {cs : List Command} (hF : Tree.Scope.Full s' T) : ∀ c ∈ s.keyChecks s' cs, Weighs M T c := fun c hc => by
@@ -479,13 +480,13 @@ theorem Covers.checked {E : String → Option Bool} {I : Meaning → Meaning →
 * `ks`、`ls` — 前と後の確かめ
 * `cs` — 書かれた文
 * `cs'` — 確かめのほかに読んだ文 -/
-theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds)
+theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written)
     (hb : Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone)) (h : Covers S W.there I cs cs')
     (hi : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hk : ∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c)
     (hl : ∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) (hks : ∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) (hr : Reads (places α) Γ P as (ks ++ (cs' ++ ls))) :
     Matched W S P rd wr Can (places α) Γ (.tables cs) (as.foldr .stmt .done) Γ :=
   .tables hu (fun c hc' => by
-      have no : c ∈ ks ++ ls → c.Leaves wr ∧ c.Leaves Γ.holds := fun h => ⟨leaves_nothing (hks c h), leaves_nothing (hks c h)⟩
+      have no : c ∈ ks ++ ls → c.Leaves wr ∧ c.Leaves Γ.holds.written := fun h => ⟨leaves_nothing (hks c h), leaves_nothing (hks c h)⟩
       rcases List.mem_append.1 hc' with h1 | h1
       · exact no (List.mem_append_left _ h1)
       · exact (List.mem_append.1 h1).elim (hv c) fun h2 => no (List.mem_append_right _ h2))

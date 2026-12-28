@@ -9,7 +9,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
 * `inside_matched` — a statement on tables where a transaction may be open.
 
 **What is asked beyond the reading**, by name: the rows that a table that is put back got from the script before BEGIN fit the columns it has at BEGIN (`hw`, a condition on `Γ.holds`, which belongs to the place: a script may
-make the table again, or add a column, before BEGIN); the table as it was before the script has rows that fit too and one certain content, or reading it fails (`Stood`). The second is the outside premise on the columns of a table.
+make the table again, or add a column, before BEGIN); a table that the script may not have written before BEGIN has rows from before the script that fit too and one certain content, or reading it fails (`Stood`; the premise falls away where `Γ.holds` says that it was written). The second is the outside premise on the columns of a table.
 
 The names of the copies (`Saved.nameAt`) have to be among the names `P` that no written table has. `isScriptVar` does not hold of them.
 -/
@@ -58,7 +58,7 @@ theorem committed_matched {β : Type} {R : Parts β} {Can : β → Nat → Meani
 * `a` — 場所と、読んだもの
 * `c` — 文 -/
 theorem inside_matched {a : List Nat × Reading α} {c : Command} (hc : a.2.stmt = .other c) (hv : VarTypes.Sees a.2.vars Γ) (hb : Γ.saved = none ∨ c.barred = some false) (hP : ∀ n ∈ c.writes ++ c.dropped, P n = false)
-    (hu : a.2.Uses rd wr) (on : a.2.on = true) (hC : ∀ j k, (Γ.saved = none → j = k) → Can a j (W.meaning j k Γ.zone)) (hh : c.Leaves Γ.holds) :
+    (hu : a.2.Uses rd wr) (on : a.2.on = true) (hC : ∀ j k, (Γ.saved = none → j = k) → Can a j (W.meaning j k Γ.zone)) (hh : c.Leaves Γ.holds.written) :
     Matched W S P rd wr Can (places α) Γ (.tables [c]) (.stmt a .done) Γ := by
   have u := (hu on).2.1 c hc
   refine .tables (as := [a]) (cs' := [c]) (I := fun _ _ _ => True) (fun d hd => ?_) (fun d hd => ?_) (hb.imp id fun h d hd => ?_) (timely_all (W := W.frozen S) fun j k h b hb => ?_) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨hv, hc, hP⟩, trivial⟩
@@ -104,7 +104,7 @@ theorem each_of_map {β γ δ : Type} {Q : γ → δ → Prop} {g : β → γ} :
 
 /-- 題名: 変えるテーブルの行を控え、中の文を行い、控えた行を戻すと読んだものは、`ROLLBACK` で終わるトランザクションに対応する
 
-仮定 `hw` は、`BEGIN` までにスクリプトがそのテーブルに書いた行が、`BEGIN` でのテーブルの列に合うことで（`Γ.holds`）、`hb` は、スクリプトの前のテーブルについての、同じことである。
+仮定 `hw` は、`BEGIN` までにスクリプトがそのテーブルに書いた行が、`BEGIN` でのテーブルの列に合うことで（`Γ.holds`）、`hb` は、`BEGIN` までに書いていないかもしれないテーブルの、スクリプトの前の内容についての、同じことである。
 
 変数:
 * `W` — スクリプトの周り
@@ -119,7 +119,7 @@ theorem each_of_map {β γ δ : Type} {Q : γ → δ → Prop} {g : β → γ} :
 * `as`、`f`、`bs` — 行を控える文と、中の文と、行を戻す文の場所
 * `p` — 中の文 -/
 theorem undone_matched {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
-    (hs : Γ.saved = none) (hc : Γ.callers = []) {J : Writes} (hw : ∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some K) → s.target.Fits K) (hb : ∀ s ∈ ss, Stood W S s.target)
+    (hs : Γ.saved = none) (hc : Γ.callers = []) {J : AtPlace} (hw : ∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) (hb : ∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target)
     (hp : ∀ v, Matched W S P rd wr Can (places α) { Γ with saved := some v } p f { Γ with vars := V, saved := some v, holds := J }) :
     Matched W S P rd wr Can (places α) Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ with vars := V } := by
   have kept : ∀ s ∈ ss, s.kept ∉ ss.map (·.target.name) := fun s hs hk => by

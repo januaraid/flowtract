@@ -93,12 +93,12 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | block {Γ Γ' : Scene} {N : Scope} {p : Code} {f : Flow α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → Matched W S P rd wr Can R Γ (.block p) f { Γ' with vars := Γ.vars }
   | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
   | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
-  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds) →
+  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) →
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
   | alter {Γ : Scene} {as : List α} {name : String} {before : List HeldColumn} {acts : List Alteration} {cs' : List Command} {I : Meaning → Meaning → State → Prop} : rd name → (∀ K, wr name (some K)) →
-      (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds) → Γ.saved = none → (∀ m, ¬ W.refuses m (.altered name acts)) →
+      (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) → Γ.saved = none → (∀ m, ¬ W.refuses m (.altered name acts)) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Altered (m.meaning N) (S N) name before acts m.tables) → CoversBy S W.there I (fun M N st => Altered M (S N) name before acts st) cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.alter name before acts) (as.foldr .stmt .done) Γ
   | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Given N m u l e (some r)) →
@@ -175,8 +175,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       Matched W S P rd wr Can R Γ (.procedure n .replace d.params d.body) .done { Γ with procs := (n, d) :: Γ.procs }
   | outside {Γ : Scene} {name : String} {args : List Expr} {ts ns : List String} {f : Flow α} :
       Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.outside name args ts ns) f → Matched W S P rd wr Can R Γ (.outside name args ts ns) f Γ
-  | holds {Γ Γ' : Scene} {p : Code} {f : Flow α} {J : Writes} : Matched W S P rd wr Can R Γ p f Γ' →
-      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → p.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → Wrote J t.tables) → Matched W S P rd wr Can R Γ p f { Γ' with holds := J }
+  | holds {Γ Γ' : Scene} {p : Code} {f : Flow α} {J : AtPlace} : Matched W S P rd wr Can R Γ p f Γ' →
+      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → p.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Matched W S P rd wr Can R Γ p f { Γ' with holds := J }
   | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'
 
 /-- The conditions of `test_like` are asked where nothing that was there before changes. -/
@@ -472,7 +472,7 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
 theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) :=
-  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, nofun⟩, Nat.le_refl _, Nat.le_refl _⟩
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => trivial⟩, Nat.le_refl _, Nat.le_refl _⟩
 
 /-! ## The list without branches -/
 

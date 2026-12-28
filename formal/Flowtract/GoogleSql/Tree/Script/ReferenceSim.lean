@@ -409,7 +409,7 @@ abbrev Scope := List (String × Ty × Core.Conv)
 意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
 def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
 
-/-- **Where a script stands**, as far as it can be told from what is written before. `holds`: a condition on the tables that the script has written up to here, by name, such as that their rows fit the columns they have here. It belongs to the place: a script may make a
+/-- **Where a script stands**, as far as it can be told from what is written before. `holds`: a condition on what the script has written up to here into the tables, by name, such as that it has written a table, and that the rows fit the columns the table has here. It belongs to the place: a script may make a
 table again with other columns, and no condition for the whole script holds of both contents. `callers` and `depth`: the call or the computed text it is in.
 
 意味: スクリプトのある所で、書かれたものから決まること。見える変数、作った関数と手続き、設定した既定の時間帯（無ければ NULL）、呼び出しの深さ、呼び出した側の変数、開いているトランザクション（始まりの内容は、実行ごとに違う）。 -/
@@ -421,7 +421,7 @@ structure Scene where
   depth : Nat := 0
   callers : List (List Var) := []
   saved : Option Saved := none
-  holds : Writes := fun _ _ => True
+  holds : AtPlace := fun _ _ => True
 
 /-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
 what is written (`World.Still`).
@@ -505,7 +505,7 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : 
   saved : m.saved = Γ.saved
   zone : m.zone = Γ.zone
   wrote : m.Wrote wr
-  holds : Wrote Γ.holds m.tables
+  holds : Γ.holds.Met m.tables
 
 theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
   ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
