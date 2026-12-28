@@ -797,7 +797,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
   増分更新のテーブルの結果は、モデルの中では `<テーブル>@after` という名前を持つ。もとの名前は、実行の前の内容を指す。
   複数の文で作るテーブルでは、途中の文にも名前が付く。どれも、生成されたモジュールに書いてある。
   MERGE や INSERT の行を扱う補題と、証明の例は 5.3 節にある。
-- 入力の行が宣言スキーマに合うことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す。得られるのは、行ごとの `InputRow` で、列の型と、REQUIRED の列が NULL でないこと（`InputRow.notNull`）を述べる。
+- 入力の行が宣言スキーマに合うことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す。得られるのは、行ごとの `InputRow` で、列の型と、REQUIRED の列が NULL でないこと（`InputRow.notNull`）を述べる。外部テーブルのファイルの行（`<テーブル>@@files`）については、NULL でないことは述べない。`InputRow.modes` を直接使う証明では、ファイルの行でないことを `(by decide)` で渡す。
 - **充足可能性の証人**には、`satShown … .filled`（行のある入力テーブルで示した、の意）を勧める。空のテーブルだけの証人（`satShown_nil`）も受け入れられるが、
   報告は、行のある入力で両立することは示されていないと補足する。増分更新のテーブルがあれば、**そのすべてが在る場合**で示す（`Flowtract.Verify.Program.satShown <Goals>.program …`）。テーブルがまだ無い場合だけの証人は、受け入れられない。`.filled` では、その内容にも行が要る。契約があれば、守れることも示す（`Contract.realizable_of_row` など）。
 

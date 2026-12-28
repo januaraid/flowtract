@@ -115,6 +115,7 @@ theorem sales_goal {as : List AssumptionDef} (d : ReqDef)
   replace ho : db ordersOfSales = some orders := ho
   have hr : ∀ r ∈ orders, Order r := fun r hm => by
     obtain ⟨hs, hn⟩ := hrows r hm
+    replace hn := hn (by decide)
     have ht : r.Typed [.int64, .int64, .int64, .bool] := hs.typed
     match r, ht, hn with
     | [a, b, c, d], ht, hn =>
