@@ -42,6 +42,7 @@ reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts :
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
 reading_phrase diAddedWarning (n : String) : "ノード{n}に、行を変える文を書き加えうるという警告" := Translate.addedWarning n
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
+reading_phrase diJobsWarning (n : String) : "ノード{n}が、文をいくつものジョブに分けて送りうるという警告" := Translate.jobsWarning n
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
 reading_phrase diDueOf (ages : List Schema.Table) (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) :

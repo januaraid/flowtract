@@ -144,6 +144,7 @@ import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
+import Flowtract.Translate.OneJob
 import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
 import Flowtract.Translate.NamesColumns
@@ -2177,14 +2178,16 @@ def requirements : List Entry := [
             "スクリプトの文のノードの名前が、ほかのノードの名前と違うことは、変換が確かめる（GoogleSql.Tree.Stages.signed）。"]]
           limits := [.list [
             "書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（Outcome.unknown）は、成功にも失敗にも数えず、何も述べない。",
-            "スクリプトが 1 つのジョブで送られること。いくつものジョブに分かれるノードについては、述べない。",
+            "スクリプトのどの文も、入力のテーブルに同じ行を見つけること。文と文の間に、だれかが入力のテーブルを書く実行については、述べない。",
+            "スクリプトが 1 つのジョブで送られること。いくつものジョブに分かれるノードについては、述べない。答えの警告（several_jobs）が、それがありうるノードの名前を挙げる。",
+            "外の処理の答えが、宣言した数の列を持つことと、Flowtract が変数に付ける名前を持つテーブルが無いこと。",
             "Flowtract の加える文が、最初の文の前と最後の文の後の、キーの確認だけであること。行が期限で消えうるときと、ほかの者も書くテーブルを変えるときは、行を変える文を加えるので、含まない。答えの警告（statements_added）が、そのノードの名前を挙げる。",
             "スクリプトの読むビューが、スクリプトの書くテーブルに依存しないこと（World.Still）。変換は確かめていない。",
             "書かれたスクリプトの時刻と、外の処理の答えが、製品の 1 つの世界のものであること。契約で扱う処理について、これは証明しておらず、次の条件にしてある。",
             "パイプラインが失敗しえないこと。検証が成立したときに成り立つことを、この定理にはつないでいない。",
             "配列の変数、型の合わない定数、いくつもの文として読んだ文は、含まない。形ごとの状態は docs/script-forms.md にある。"]]
           trust := "解析器の答えが、書かれた文の構文と式の意味を表すこと。書かれたスクリプトの意味の規則が公式文書のとおりで、文書が述べないところでは BigQuery のすることをどれも許すこと。" },
-        statements := [``Flowtract.Translate.step_said_run] },
+        statements := [``Flowtract.Translate.step_said_run, ``Flowtract.Translate.step_one_job] },
       { title := "書かれたスクリプトの中の、契約で扱う処理の答えは、どの時刻のものも、検証の対象にした 1 つの世界の答えに入る",
         description := {
           summary := "契約で扱う関数を、スクリプトの中で何度も呼ぶとき、呼ぶたびに違う答えが返りうる。そのどれもが、検証の対象に入っていることを求める。"

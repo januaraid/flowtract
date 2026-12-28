@@ -3526,12 +3526,16 @@ def addedWarning (n : String) : Adapter.Warning := { code := "statements_added",
 /-- 意味: `heldNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
 def heldWarning (n w : String) : Adapter.Warning := { code := "earlier_content_read", subject := n ++ ": reads " ++ w, confirm := heldNotice, node := n }
 
+/-- 意味: `jobsNotice` を載せる警告。 -/
+def jobsWarning (n : String) : Adapter.Warning := { code := "several_jobs", subject := n, confirm := jobsNotice, node := n }
+
 /-- What is known of a translation only when it is put together: for which nodes the theorems about the statements of a script do not speak, and which tables beside the pipeline are read.
 
 意味: 渡す変換 `d` に加える警告。`ages` は期限つきで宣言されたテーブル、`done` は読み終えたノード。 -/
 def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Delivered) : List Adapter.Warning :=
   ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
-    done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)
+    ((done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)) ++
+      (done.filter (·.raw.manyJobs)).map fun e => jobsWarning e.raw.name)
 
 /-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered

@@ -981,6 +981,7 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 * `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある
 * `beside` — そのテーブルを、書かないノードは、証明目標のパイプラインでどの名前でも読まない
 * `held` — 書くノードが、書く文のほかでそのテーブルを読むなら、渡された警告にある
+* `jobs` — いくつものジョブを送りうるノードは、渡された警告にある
 * `made` — `done` のそれぞれは、渡されたノードの 1 つと、名前と、木と、読むものが同じで、その木は、`Done.tables` を宣言して得た答えから来る（`NodeFacts`） -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
   fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
@@ -997,6 +998,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   steady : ∀ w ∈ d.steady, ∃ e ∈ done, w ∈ e.raw.beside ∧ e.raw.kind ≠ .operation ∧ ofStatements e.source = true ∧ relies e.raw.name e.source w = true
   beside : d.keepsBeside (done.map fun e => (e.raw.name, e.raw.beside)) = true
   held : ∀ e ∈ done, ∀ w ∈ e.raw.beside, ∀ m ∈ d.goal.nodes, m.name = e.raw.name → m.stage.keepsOut (d.besideNames w) = true ∨ heldWarning e.raw.name w ∈ d.warnings
+  jobs : ∀ e ∈ done, e.raw.manyJobs = true → jobsWarning e.raw.name ∈ d.warnings
   made : ∀ e ∈ done, (∃ n ∈ d.nodes, n.name = e.raw.name ∧ n.source = e.source ∧ n.reads = e.reads) ∧
     ∃ g x snap, (x.node, x.sql) ∈ f.static.sqls ∧ NodeFacts snap ds rs f (d.treeDecls f.contracts).env g x e
 
@@ -1075,7 +1077,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         have hd : p0.done = added := by simpa using hd
                         refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames,
                           (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ hx)))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
-                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.1.2.2.2) he, fun w hw => ?_, (keepsBeside_told _ _ _).trans kb, fun e he w hw m hm hx => ?_, fun e he => ⟨?_, ?_⟩⟩
+                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.1.2.2.2) he, fun w hw => ?_, (keepsBeside_told _ _ _).trans kb, fun e he w hw m hm hx => ?_,
+                          fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩))), fun e he => ⟨?_, ?_⟩⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk
@@ -1099,8 +1102,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           rw [besideNames_told]
                           cases hk : m.stage.keepsOut (Delivered.besideNames _ w) with
                           | true => exact .inl rfl
-                          | false => exact .inr (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw,
-                              List.any_eq_true.2 ⟨m, hm, by simp [hx, hk]⟩⟩, rfl⟩⟩)))
+                          | false => exact .inr (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw,
+                              List.any_eq_true.2 ⟨m, hm, by simp [hx, hk]⟩⟩, rfl⟩⟩))))
                         · obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 he
                           have hk' : k < (assembled sha i f (p0.settled f.static.tr.name) cs).nodes.length := by simp only [assembled, List.length_zipWith]; omega
                           refine ⟨_, List.getElem_mem hk', ?_⟩

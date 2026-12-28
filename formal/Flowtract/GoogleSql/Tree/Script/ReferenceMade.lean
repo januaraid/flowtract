@@ -28,6 +28,13 @@ def Asks (t what name : String) : Prop := (∃ effect, t = passedNote what name 
 意味: 前提の文の並び `ts` が成功すると言う文は、どの状態でも断られないこと。 -/
 def World.Confirmed (W : World) (ts : List String) : Prop := ∀ what name, (∃ t ∈ ts, Asks t what name) → ∀ m, ¬ W.refuses m (.passed what name)
 
+/-- **The premise on statements that change columns.** `ts` are the sentences that were delivered.
+
+意味: 前提の文の並び `ts` が、列を変える文が成功すると言うテーブルでは、列を変える文が、どの状態でも断られないこと。外で決まること（権限、行の流し込み、ポリシー、キーと分割とクラスタ化の列）についてだけ言う。
+列そのもののための失敗は、書かれた文の意味（`Altered`）にあり、この前提には入らない。 -/
+def World.Alterable (W : World) (ts : List String) : Prop :=
+  ∀ name, (∃ t ∈ ts, ∃ what cast known, t = alterNote what name cast known) → ∀ m acts, ¬ W.refuses m (.altered name acts)
+
 /-- 題名: 何もしない文は、断られないなら、読んだ側に何も無くてよい
 
 変数:
