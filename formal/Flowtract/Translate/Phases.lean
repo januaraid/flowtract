@@ -540,14 +540,27 @@ theorem encodeAnalysis_ok {ds : Descriptors} {id rest : String} {m : Msg} {r : R
 
 /-- 意味: 宣言されていない依存先 `x` を読むノードに見える内容（`Adapter.Sight`）を述べ、直し方を添える、断る文の続き。 -/
 def sightText (x : String) : Option Adapter.Sight → String
-  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. Reading the contents of earlier runs is not supported in this place"
+  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. To verify under what you know of those contents, declare their columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs, and state the premises about that table. The first run fails, so that normal execution and with it a verification cannot be established, unless a CREATE TABLE IF NOT EXISTS of the table is sent before the read"
   | some (.either partway) => ", which is not among its declared dependencies, and no declared order says which of the two runs first: the node may find what earlier runs left there, no table, or what this run makes" ++
-      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node"
+      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node. " ++
+      "To verify for either contents instead, where the reader and " ++ x ++ " are both tables made by one query alone, declare the columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs. In a first run the reader fails if it comes first, so that normal execution and with it a verification cannot be established then"
   | _ => ", which is not among its declared dependencies"
 
 /-- 意味: プロジェクト `c` で、ノードがテーブルを読むときに見える内容。断る理由の文にだけ使う。 -/
 def seenIn (c : Content) (n t : String) : Option Adapter.Sight :=
   (Adapter.Order.of c.nodes c.sources).sight n t (c.nodes.find? (·.name == t))
+
+/-- 意味: どのノードの名前でもなく、宣言されたソースの名前でもない `r` と、大文字と小文字だけが違うか、前の部分（プロジェクトなど）が無いだけの、プロジェクトの名前。 -/
+def nearName? (g : Dependency.Graph) (r : String) : Option String :=
+  let k := LetterCase.letterKey r
+  (g.nodes.map (·.name) ++ g.sources).find? fun x => let y := LetterCase.letterKey x; y == k || ('.' :: k).isSuffixOf y
+
+/-- 意味: 近い名前 `x` を読めば見える内容を述べる文。`nearName?` の見つけた名前に続ける。 -/
+def nearText (x : String) : Option Adapter.Sight → String
+  | some .thisRun => ", which the declared order makes before the node: under that name the node reads what this run makes"
+  | some .input => ", a declared source"
+  | some .own => ", the table of the node itself"
+  | s => sightText x s
 
 /-- 意味: 依存閉包の検査（`Dependency.checkClosure`）が通らないとき、最初に見つかる食い違いを述べた文。
 判定には使わない（判定は検査そのもの）。`seen` は、ノードがテーブルを読むときに見える内容。 -/
@@ -561,7 +574,10 @@ def closureDiagnosis (seen : String → String → Option Adapter.Sight) (g : De
           | none =>
             some (if (g.candidates r).isEmpty then
                 "the SQL of node " ++ n ++ " mentions the table " ++ r ++
-                  ", which is neither a node nor a declared source of the project under that name (a table is named by its full name project.dataset.table, in the same letter case)"
+                  ", which is neither a node nor a declared source of the project under that name (a table is named by its full name project.dataset.table, in the same letter case)" ++
+                    match nearName? g r with
+                    | some x => ". The project has " ++ x ++ nearText x (seen n x)
+                    | none => ""
               else "the SQL of node " ++ n ++ " mentions " ++ r ++ ", which names more than one node or source")
           | some x =>
             if x == n then some ("the query of node " ++ n ++ " reads its own table")
@@ -609,14 +625,26 @@ def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
     stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
   else .ok ()
 
+/-- 意味: 前までの実行が残した内容の、作者の宣言（名前が `Adapter.pastName` の形のもの）。 -/
+def pastsOf (declared : List Schema.Table) : List Schema.Table := declared.filter (Adapter.isPastName ·.table)
+
+/-- 意味: 宣言の文書 `schemas` にある `pastsOf`。文書を読めなければ空で、`declaredSchemas` が断る。 -/
+def pastsIn (schemas : Json) : List Schema.Table :=
+  match Schema.ofJson schemas with
+  | .ok declared => pastsOf declared
+  | .error _ => []
+
+/-- 意味: 操作 `read` に渡すもの。渡された成果物と、前までの実行が残した内容の宣言。宣言が、渡されたスキーマのものであることは、`declaredSchemas` が確かめる。 -/
+def StepInput.readInput (i : StepInput) : Adapter.ReadInput :=
+  { operation := Cli.Operation.read.name, options := readOptions i.read.options
+    artifacts := i.read.artifacts, declared := i.read.declared }
+
 /-- The answer of the operation `read` on the artifacts of the hand-over.
 
 意味: 渡された成果物とコマンドラインについての、操作 `read` の答え。`translate` と `verify` は、
 成果物を必ずこの答えを通して読む。 -/
 def StepInput.reading (i : StepInput) : Answer :=
-  Adapter.readAnswer
-    { operation := Cli.Operation.read.name, options := readOptions i.read.options
-      artifacts := i.read.artifacts }
+  Adapter.readAnswer i.readInput
 
 /-- Step 2: the report and the target of a delivered reading; any other answer of `read`
 ends the run as it is. -/
@@ -746,10 +774,12 @@ def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Cont
       stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
         " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
         i.schemasSha256)
+    else if i.read.declared ≠ pastsOf declared then
+      stopFailed "the contents of earlier runs that were handed over to the reading are not those the declared schemas have"
     else if !Schema.wellFormed declared then
       stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
     else
-      match declared.find? fun t => content.names.contains t.table with
+      match declared.find? fun t => content.names.contains t.table && !(Adapter.isPastName t.table && !t.expires.loses) with
       | some t =>
         stopInput ("a schema is declared for " ++ t.table ++
           ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
@@ -769,6 +799,8 @@ theorem declaredSchemas_once {sha : ByteArray → String} {i : StepInput} {conte
   · split at h <;> cases h
   · rename_i ts hts
     simp only at h
+    split at h
+    · cases h
     split at h
     · cases h
     · split at h
@@ -804,6 +836,8 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
     dsimp only at h
     split at h
     · cases h
+    split at h
+    · cases h
     · split at h
       · cases h
       · split at h
@@ -817,27 +851,9 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
             refine ⟨e, fun a ha n hn => ⟨fun hc => ?_, ?_⟩⟩
             · rw [e] at ha
               have := List.find?_eq_none.1 h1 a (List.mem_filter.1 ha).1
-              exact this (by simpa [hc] using hn)
+              exact this (by rw [hc, List.contains_iff_mem.2 hn, (List.mem_filter.1 ha).2]; simp)
             · have := Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 a (e ▸ ha))
               simpa using List.find?_eq_none.1 this n hn
-
-/-- No accepted declaration is of a node of the project. -/
-theorem declaredSchemas_free {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
-    (h : declaredSchemas sha i content = .ok (declared, digest)) : ∀ t ∈ declared, t.table ∉ content.names := by
-  unfold declaredSchemas at h
-  split at h
-  · split at h <;> cases h
-  · dsimp only at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-        · rename_i h1
-          split at h <;> cases h
-          intro t ht hc
-          exact absurd (List.find?_eq_none.1 h1 t ht) (by simpa using hc)
 
 theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
     (h : declaredSchemas sha i content = .ok (declared, digest)) {a b : Schema.Table} (ha : a ∈ declared) (hb : b ∈ declared) (hn : a.table = b.table) : a = b := by
@@ -846,6 +862,8 @@ theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {con
     split at h
     · split at h <;> cases h
     · dsimp only at h
+      split at h
+      · cases h
       split at h
       · cases h
       · split at h
@@ -1015,8 +1033,11 @@ structure Mentioned where
 どの実行の種類でも前後の文が作り直してから書くほかのテーブル（`RawNode.beside` にあって、依存先に無いもの）である。作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
 def madeByNode (n : RawNode) (t : String) : Bool := !queryOnly n && (!t.toList.contains '.' || (n.beside.contains t && !n.declaredDeps.contains t))
 
+/-- 意味: SQL の挙げる名前の、ノードにとって表すもの（`Adapter.RawNode.meant`）。 -/
+def Mentioned.reads (x : Mentioned) : List String := x.names.map x.node.meant
+
 /-- 意味: 宣言された依存と照合する名前。同じノードの前の文が作るテーブル（`madeByNode`）を除く。 -/
-def Mentioned.refs (x : Mentioned) : List String := x.names.filter (!madeByNode x.node ·)
+def Mentioned.refs (x : Mentioned) : List String := x.reads.filter (!madeByNode x.node ·)
 
 /-- Answers must belong to requests of this run. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do

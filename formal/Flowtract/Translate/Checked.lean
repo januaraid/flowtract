@@ -24,8 +24,10 @@ open GoogleSql.Core (Rel)
 def lastingTable (t : Schema.Table) : Schema.Table := { t with expires := .never }
 
 theorem tableEntries_lasting (ts : List Schema.Table) : tableEntries (ts.map lastingTable) = tableEntries ts := by
+  have h : ∀ n : String, (ts.map lastingTable).any (fun x => x.table == n) = ts.any fun x => x.table == n := fun n => by rw [List.any_map]; rfl
   unfold tableEntries
   rw [List.mapM_map]
+  simp only [h]
   rfl
 
 theorem ask_lasting (s) (ts : List Schema.Table) (cs sql) : ask s (ts.map lastingTable) cs sql = ask s ts cs sql := by

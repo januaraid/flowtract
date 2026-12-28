@@ -138,7 +138,7 @@ def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.sequenc
 /-- **What a pipeline is told about a run besides its statements.** It only explains readings.
 
 意味: 読み取りを説明するのに使う、文の並びのほかの事実。`waits` は、ノードが待つ、閉包のほかのノード。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。
-`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
+`outside` は、ノードとテーブルについての、閉包の外の要素で、そのテーブルを書くもののうち、ノードより先に動くものと、先かどうかが分からないもの（`Adapter.writersBeside`）。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれないもの。`others` は、閉包のノードが書くテーブルを、ほかに書くか、書くのとは区別できない所で名指しする要素。 -/
 structure ReadContext where
   waits : String → List String := fun _ => []
   lines : String → Nat → String → List String := fun _ _ _ => []
@@ -147,11 +147,11 @@ structure ReadContext where
   others : String → List String := fun _ => []
 
 /-- 意味: ノード `n` が `t` を読むとき、同じ実行で、その前に `t` に書いているほかのノードと、それより先かどうかが分からないまま書くもの。`around` にある、閉包の外の要素も数える。対象のビューを実行の後に
-読む者は、すべてのノードを待つ。 -/
+読む者（`Tree.readerName`）は、すべてのノードを待つ。 -/
 def writtenByOthers (around : ReadContext) (es : Tree.Stages) (n t : String) : List String × List String :=
   let ws := (es.filter fun e => e.1 != n && changesTable e.1 e.2 t).map (·.1)
-  if n == GoogleSql.Tree.readerName then (ws, []) else
-    let out := around.outside n (GoogleSql.Tree.current t)
+  let out := around.outside n (GoogleSql.Tree.current t)
+  if n == GoogleSql.Tree.readerName then ((ws ++ out.1).eraseDups, out.2) else
     ((ws.filter (around.waits n).contains ++ out.1).eraseDups, ((ws.filter fun w => !(around.waits n).contains w && !(around.waits w).contains n) ++ out.2).eraseDups)
 
 /-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`around` にある、テーブルを書く文の最初の行の並びは、数が合わなければ
@@ -210,6 +210,51 @@ def namesOf (around : ReadContext) (steady inputs : List String) (es : Tree.Stag
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
 def inputReaders (around : ReadContext) (es : Tree.Stages) (target t : String) : List NodeReads :=
   nodeReads around (es.withReader target) target (allReadings (es.withReader target)) t
+
+/-- The word for a reading keeps what the others have written before the node that reads. -/
+theorem nodeReads_written {around : ReadContext} {es : Tree.Stages} {target t : String} {all : List Reading} {y : String × ReadPlace} (h : y ∈ namedReadings t (nodeReads around es target all t)) :
+    ∃ e ∈ es, y.2.node = wordOf es target e.1 ∧ y.2.statement.written.earlier = (writtenByOthers around es e.1 t).1 ∧ y.2.statement.written.perhaps = (writtenByOthers around es e.1 t).2 := by
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.1 h
+  obtain ⟨r, hr, hz⟩ := List.mem_flatMap.1 hz
+  obtain ⟨e, he, hr⟩ := List.mem_filterMap.1 hr
+  obtain ⟨-, hr⟩ := Option.ite_none_right_eq_some.1 hr
+  cases Option.some.inj hr
+  obtain ⟨⟨b, k⟩, hb, hz⟩ := List.mem_flatMap.1 hz
+  obtain ⟨⟨s, j⟩, hs, rfl⟩ := List.mem_map.1 hz
+  refine ⟨e, he, rfl, ?_⟩
+  obtain ⟨c, -, rfl⟩ := List.mem_map.1 (List.fst_mem_of_mem_zipIdx hb)
+  obtain ⟨x, -, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 (List.fst_mem_of_mem_zipIdx hs))
+  dsimp only
+  split <;> exact ⟨rfl, rfl⟩
+
+/-- What the list of names keeps of a reading that is looked at. -/
+theorem namesOf_written {around : ReadContext} {steady inputs : List String} {es : Tree.Stages} {target t : String} (ht : t ∈ inputs) (hv : varies steady inputs t = true ∨ steady.contains t = true)
+    {y : String × ReadPlace} (hy : y ∈ namedReadings t (inputReaders around es target t)) {n : String} (hn : n = t ∨ (varies steady inputs t = true ∧ y.1 = n)) {kept : List (String × WrittenInRun)}
+    (h : ∀ w ∈ rowsBefore (namesOf around steady inputs es target) kept n, w.untouched = true) :
+    y.2.statement.written.writers = [] ∧ (varies steady inputs t = true → y.2.statement.written.own = false) := by
+  have hx := List.mem_map_of_mem (f := fun t => if varies steady inputs t then { inputNames t (inputReaders around es target t) with others := around.others t } else
+      (⟨t, [t], [], [], if steady.contains t then (inputNames t (inputReaders around es target t)).written.map fun x => (t, x.2.1, { x.2.2 with own := false }) else [], []⟩ : InputNames)) ht
+  have hx : _ ∈ namesOf around steady inputs es target := hx
+  have hm := List.mem_map_of_mem (f := fun x : String × ReadPlace => (x.1, readerText (inputReaders around es target t) x.2, x.2.statement.written)) hy
+  have found : ∀ {x : InputNames} {a b} {w : WrittenInRun}, x ∈ namesOf around steady inputs es target → (a, b, w) ∈ x.written → x.table = n ∨ a = n → w.untouched = true := by
+    intro x a b w hx hw e
+    refine h w (List.mem_append_left _ (List.mem_map.2 ⟨(b, w), List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨x, hx, ?_⟩), rfl⟩))
+    split
+    · exact List.mem_map.2 ⟨_, hw, rfl⟩
+    · rename_i hne
+      exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hw, beq_iff_eq.2 (e.resolve_left fun e => hne (beq_iff_eq.2 e))⟩, rfl⟩
+  have both : ∀ {w : WrittenInRun}, w.untouched = true → w.writers = [] ∧ w.own = false := fun {w} h => by
+    simp only [WrittenInRun.untouched, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
+    exact h.symm
+  cases hc : varies steady inputs t with
+  | true =>
+    rw [ite_eq_left hc] at hx
+    obtain ⟨h1, h2⟩ := both (found hx hm (hn.imp Eq.symm And.right))
+    exact ⟨h1, fun _ => h2⟩
+  | false =>
+    rw [ite_eq_right (by rw [hc]; decide), ite_eq_left (hv.resolve_left (by rw [hc]; decide))] at hx
+    refine ⟨?_, nofun⟩
+    exact (both (found (a := t) (w := { y.2.statement.written with own := false }) hx (List.mem_map.2 ⟨_, hm, rfl⟩) (.inl (hn.resolve_right (by rw [hc]; exact nofun)).symm))).1
 
 /-- 題名: 渡される読み取りの名前の一覧では、複数の文が読む入力のテーブル名だけの名前は、どの読み取りの名前でもない。対象のビューを実行の後に読む者の読み取りも、文の読み取りに数える
 

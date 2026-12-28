@@ -156,6 +156,16 @@ External obligations (not established by Lean):
   that is a finite comparison, not a proof, and it did not cover failures inside multi-statement scripts
   or the atomicity of `CREATE OR REPLACE TABLE … AS`. An update for which the tool's statements cannot be written from the
   artifact is UNSUPPORTED (`Adapter.UpdateStatement.unknown`).
+* **Nodes that run at the same time.** The tools start a node when its dependencies have ended, and nodes without an order between them may overlap. That evaluating them one after another
+  loses nothing is proved (`Translate.step_parallel`), of statements that read what the tables hold when the statement begins and whose writes appear together when it ends, whose result
+  depends only on the tables it reads, and of a tool that keeps the declared order. All of this is trusted; the first is what BigQuery documents of a query and of a DML statement, the last what
+  Dataform and dbt document of dependencies. The theorem is about any statements with these properties; that the converted statements of a closure are such ones and compute what the model says of
+  their nodes, so that `Verify.verified_run` speaks about every parallel run, is not proved. Every closure with nodes without an order between them rests on this. That an intermediate table of one node is touched by no other node is a hypothesis of the theorem.
+* **What earlier runs left** (`Adapter.pastName`). A node that reads a table which is written only after it, by the declared order, finds what the table held when the run began: proved of the
+  elements of the project (`Adapter.past_sound`, `Translate.past_untouched`). Where the table is missing, it finds one without rows only if a `CREATE TABLE IF NOT EXISTS` surely ran before
+  (`Translate.step_begun`, `GoogleSql.Tree.begun_script`); otherwise the reader fails. Which elements write the table is read from their SQL (`Adapter.Writer`). An element whose statements cannot all be seen (a procedure
+  call, dynamic SQL) and which may run before the read is named in the report (`Adapter.past_unclear`). That none of these and nothing outside the project writes it in
+  between, that it has the declared columns, and every assumption about its rows are confirmed outside; so is that nobody has left there, outside the project, a view or an external table over what this run writes (an element of the project that can do so is refused: `Adapter.Writer.shows`); nothing about them is derived from the SQL of this run, since earlier SQL may have written them.
 * **Which errors are possible.** BigQuery is trusted to return the result the SQL means; which errors a run
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
@@ -190,7 +200,10 @@ External obligations (not established by Lean):
   goal quantifies over is not established by Lean. A proof under an
   assumption about that state says nothing about whether the state in fact satisfies it. What the creation establishes and
   every run preserves holds after every sequence of runs (`Verify.Program.after_every_run`), provided that every one of
-  these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside.
+  these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside. Where one statement
+  writes the target, runs that stop partway are covered too (`Verify.Program.after_every_stop_once`), provided that a statement writes
+  all it writes or nothing, which is trusted, and that no statement of a stopped run ends after the next run began, which is
+  confirmed outside.
 * **Schema of the existing table of an incremental node**, and of an operation that keeps its own table (owner decision 2026-12-13,
   seventh directive). Which table must have which schema is derived from what the node makes: the types and the
   names of its output columns (`Pipeline.expectedTables`, `Pipeline.expectedTables_complete`). It is a premise of

@@ -37,7 +37,7 @@ reading_phrase soMakes (x : Adapter.Maker) (o : Adapter.Made) : "{x}が、{o}を
 reading_phrase soUses (ms : List Adapter.Maker) (own : List Adapter.Made) (o : Adapter.Made) : "{own}を直接に使うものが、{ms}の作るものを通して、{o}を使うことになりうること"
   note "使う関数の本体や、読むビューが、また使うものを、深さを問わずに数える。" := Adapter.Uses ms own o
 reading_phrase soBefore (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Maker) : "プロジェクトのノード{ns}の宣言された依存から、{x}の処理が、{n}より先に終わると分かること"
-  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。" := Adapter.Before ns n x
+  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。順序の決まっていない読み取りは、待つことに数えない。" := Adapter.Before ns n x
 reading_phrase soMakers (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (k : String → List Adapter.Made) : "成果物の要素{ws}と、ノード{ns}（使うものとして{k}を加える）を合わせた、作り手の一覧"
   note "加えるものは、変換が知った、契約の答えたものである。" := Adapter.makers ws ns k
 reading_phrase soViewNames (ns : List Adapter.RawNode) : "{ns}のうちビューのものの名前" := Adapter.viewNames ns
@@ -56,7 +56,22 @@ reading_phrase soAnswersOf (ds : List Translate.Done) (n : String) : "読み終�
 reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adapter.Made) (es : List String) : "要素{es}が、{n}の使う{os}かテーブル{ts}を変えうるという警告" := Adapter.hiddenWarning n ts os es
 reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
 reading_phrase soSent (x : Adapter.Writer) : "{x}の送る文の語の並び" note "SQL の文字列のそれぞれと、その中の、定数だけから作る EXECUTE IMMEDIATE の文。" := x.sent
-reading_phrase soReads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (b : String) : "{n}が、{ns}の宣言された依存だけをたどって、名前{b}のものを待つこと" note "順序だけの依存（アサーションを通るもの）は、たどらない。待つものは、どれも一緒に検証する。" := Adapter.Reads ns n b
+reading_phrase soReads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (b : String) : "{n}が、{ns}の宣言された依存だけをたどって、名前{b}のものを待つこと" note "順序だけの依存（アサーションを通るもの）と、順序の決まっていない読み取りは、たどらない。待つものは、どれも一緒に検証する。" := Adapter.Reads ns n b
+reading_noun soWriter : "成果物の要素" note "送る SQL と、どのモデルよりも先か後に動くかどうかを持つ。" := Adapter.Writer
+reading_phrase soSenders (ws : List Adapter.Writer) : "{ws}と、その作る手続きを呼ぶ要素" note "呼ぶ要素は、呼ぶ手続きの本体の文も送るものとして数える。" := Adapter.senders ws
+reading_noun soWrittenInRun : "同じ実行の書き込み" note "読む前に、だれが書くか、書いたかもしれないか。" := Translate.WrittenInRun
+reading_noun soReadPlace : "読み取りの場所" note "ノード、実行の場合の番号、文。" := Translate.ReadPlace
+reading_phrase soAfter (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Writer) : "ノード{ns}の宣言された依存から、{x}が、{n}よりも必ず後に動くと決まること"
+  note "どのモデルよりも後に動く要素（dbt の on-run-end）は、後に動くとする。" := Adapter.After ns n x
+reading_phrase soWrittenWarning (n : Adapter.RawNode) (t x : String) (i : Bool) (u : Adapter.Turn) (l : Bool) (b : List String) : "{n}の読むか作るテーブル{t}に、要素{x}が書きうるという警告（入力かどうかは{i}、動く順は{u}、ビューか外部テーブルにしうるかは{l}、間に入る要素は{b}）" := Adapter.writtenWarning n t x i u l b
+reading_phrase soShows (x : Adapter.Writer) (w : String) : "{x}が、名前{w}を、ビューか外部テーブルにしうるかどうか" note "そこを読む文は、保存された行ではなく、読む時点で見えるものを見つける。" := x.shows w
+reading_phrase soMayMake (x : Adapter.Writer) (w : String) : "{x}が、名前{w}のテーブルかビューを、無ければ作りうるかどうか" note "CREATE TABLE IF NOT EXISTS も、行を入れて作る文も数える。" := x.mayMake w
+reading_phrase soNames (d : Translate.Delivered) (n t : String) (y : String × Translate.ReadPlace) : "{d}で、名前{n}が、入力{t}の読み取り{y}を指しうること"
+  note "入力の名前そのものは、そのどの読み取りも指す。版の決まった過去の内容は、入力に数えない。" := d.PointsTo n t y
+reading_phrase soOutside (d : Translate.Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : "{r}の要素か、要素の作る手続きを呼ぶもの{x}が、{d}のどのノードのものでもないこと" := d.Outside r x
+reading_phrase soWrittenLater (d : Translate.Delivered) (r : Adapter.Reading) (t : String) (p : Translate.ReadPlace) : "{d}で、入力{t}に見える形で書きうる、ノードの文か{r}の要素が、どれも、{p}の読み取りより後に、行を書くこと"
+  note "同じノードの前の文、ほかのノード、どのノードのものでもない要素について言う。ビューか外部テーブルにしうる要素は、後に動いても、これを満たさない。" := d.WrittenLater r t p
+reading_phrase soKeptLater (d : Translate.Delivered) (r : Adapter.Reading) (n : String) : "名前{n}が{d}のノード自身のテーブルなら、それに見える形で書きうる{r}の要素が、どれも、そのノードより後に、行を書くこと" note "閉包のノードの要素については言わない。閉包のほかのノードが書く対象は、変換が断る。ビューか外部テーブルにしうる要素は、これを満たさない。" := d.KeptLater r n
 reading_phrase soMadeWarning (n : Adapter.RawNode) (o : Adapter.Made) (x : String) (t : Adapter.Turn) : "{n}の使う{o}を、要素{x}（動く順は{t}）が作るか、変えるか、消しうるという警告" := Adapter.madeWarning n o x t
 reading_phrase soChanges (s : Tree.RawStmt) : "{s}が作るか、変えるか、消す関数、手続き、モデルと、その名前の前に書く語" note "テーブルとビューだけに関わる文では、無い。" := s.changes
 reading_phrase soNamedIn (o : Adapter.Made) (ws : List Adapter.Word) : "{ws}のどこかに、{o}を指しうる名前か、名前かどうか読めないものが、その種類の語に続いて書かれ、使われるだけだとは分からないこと" := Adapter.NamedIn o ws
@@ -141,5 +156,10 @@ reading_phrase soMoved (M : Tree.Meaning) (mv : Tree.Moves) : "{M}で、{mv}が�
 reading_phrase soPlaced (mv : Tree.Moves) (s : Tree.Stmt) : "{s}の、どの深さにあるテーブル関数の呼び出しも、{mv}で列を並べ替えた関数の呼び出しに書き直した文"
   note "呼び出しは、同じ列を、新しい位置で取り出す。ほかは変わらない。" := s.placed mv
 reading_names Flowtract.GoogleSql.Tree.Stmt.placed_ev : "M" => "関数の意味", "mv" => "列の並べ替え", "tables" => "テーブル", "s" => "文", "res" => "結果"
+
+reading_names Flowtract.Translate.step_written_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "読むノード", "x" => "書く要素", "t" => "書かれるテーブル",
+  "m" => "ほかのノード", "input" => "入力かどうか", "live" => "ビュー化の可能性", "mid" => "途中の要素"
+reading_names Flowtract.Translate.step_written_later : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "前提の挙げる名前", "t" => "入力", "y" => "読み取り"
+reading_names Flowtract.Translate.step_made_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "c" => "変換済みのノード", "u" => "更新", "n" => "持ち越すノード", "x" => "閉包の外の要素"
 
 end Flowtract.Words

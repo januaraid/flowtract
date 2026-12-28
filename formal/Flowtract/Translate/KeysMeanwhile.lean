@@ -282,7 +282,7 @@ theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : 
 
 題名: 在ると数えるキーのうち、パイプラインの書くテーブルに関わるものは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
 
-在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、次のどれかである。キーを行が守ることを、前提に挙げるだけ、という場合は無い。
+在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、`e` は、キーのテーブルと指すテーブルの、この実行が書く前の内容を読まず（`leansOnOld`）、次のどれかである。キーを行が守ることを、前提に挙げるだけ、という場合は無い。
 * `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`KeyStanding`。数えないキーは `step_keys_hold` に挙げてある）。契約の述べるプログラムが書くテーブルに残るキーと、1 つの問い合わせで作り直すテーブルのキーについては、何も述べない。後者は、作り直すとなくなる。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
 * `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
 * `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてあるか、そのキーは無い（`KeyEnded`）。指すテーブルが先に作り直されたために、始まりにもう無いと扱った外部キー（`RawNode.gone`。`Adapter.ended_entries` が、順序から言えるものだけであることを述べる）なら、作り直すとキーが無くなるという前提（`GoogleSql.endedText`）が、答えに必ず挙がっている。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
@@ -300,7 +300,8 @@ theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : 
 theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → leansOn (e.nears done) t k = true →
-        (e.writesTo t = true ∧ InReach done e t k ∧
+        leansOnOld (e.olds done) t k = false ∧
+        ((e.writesTo t = true ∧ InReach done e t k ∧
           ∀ p w, Runs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w →
             HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
         (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
@@ -313,17 +314,19 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
               ∀ path begins texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path begins texts →
                 (∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k) ∨
                 (KeyEnded (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k ∧
-                  (t = a.raw.name → k ∈ a.raw.gone → ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises)))))) := by
+                  (t = a.raw.name → k ∈ a.raw.gone → ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises))))))) := by
   obtain ⟨f, ds, done, h1, h2, -, -, -, -, -, -, h4⟩ := step_keys_told h
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
   have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
   dsimp only at h5
   rw [hw, ite_eq_right (by decide)] at h5
-  have hx : ((e, e.nears done), before.length) ∈ (done.map fun d => (d, d.nears done)).zipIdx := List.mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_map, show done[before.length]? = some e by rw [hd]; simp]; rfl)
+  have hx : ((e, e.nears done, e.olds done), before.length) ∈ (done.map fun d => (d, d.nears done, d.olds done)).zipIdx := List.mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_map, show done[before.length]? = some e by rw [hd]; simp]; rfl)
   have h6 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h5) _ hx
   dsimp only at h6
   rw [show done.take before.length = before by rw [hd]; exact List.take_left' rfl, hn] at h6
-  simp only [Bool.and_true, Bool.not_eq_true', Bool.not_eq_false] at h6
+  simp only [Bool.and_true, Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_true, Bool.not_eq_false] at h6
+  obtain ⟨h0, h6⟩ := h6
+  refine ⟨h0, ?_⟩
   unfold keyAsked at h6
   split at h6
   · rename_i hq

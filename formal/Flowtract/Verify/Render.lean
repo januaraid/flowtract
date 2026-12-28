@@ -715,9 +715,19 @@ def expiringTables (i : Input) : List String :=
 def expiredRowsText : String :=
   " Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. A row that is gone for one statement can be there again for a later one; once BigQuery has deleted a row, a later statement that reads the present table does not find it again, unless a statement writes it. This report does not show whether the counterexample rests on that; its evidence in Lean does. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: "
 
-/-- 意味: この反例の、実行時の文脈の文。行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
+/-- 意味: 順序の決まっていない読み取りで、互いに結び付けていないものがあるとき、反例の実行時の文脈に加える文の前半。後に、読み取りの見る内容の名前が続く。 -/
+def untiedText : String :=
+  " Readings without a declared order: what each of them finds, the contents from before the run or those that this run makes, is chosen in the model for each on its own, although one run ties them. So this counterexample may rest on a combination that no run has, and then it does not show that a run violates the requirement. This report does not show whether it does; its evidence in Lean does. A declared order between the nodes removes the choice. The readings that are not tied: "
+
+/-- 意味: 順序の決まっていない読み取りの見る内容のうち、ほかの読み取りの見る内容と結び付けていないもの（`Translate.untied`）の名前。 -/
+def Input.untied (i : Input) : List String :=
+  let deps := i.translation.nodes.map fun n => (n.name, n.dependencies)
+  (deps.map (·.1)).filter fun n => Adapter.isSeenName n && !(Translate.untied deps n).isEmpty
+
+/-- 意味: この反例の、実行時の文脈の文。結び付けていない読み取りがあれば、それを、行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
 def Input.contextText (i : Input) : String :=
-  executionContextText ++ (if (expiringTables i).isEmpty then "" else expiredRowsText ++ ", ".intercalate (expiringTables i) ++ ".")
+  executionContextText ++ (if i.untied.isEmpty then "" else untiedText ++ ", ".intercalate i.untied ++ ".") ++
+    (if (expiringTables i).isEmpty then "" else expiredRowsText ++ ", ".intercalate (expiringTables i) ++ ".")
 
 /-- **The columns in which the input of a candidate has a value the declared table cannot hold** (table,
 column): a value of another type, a NULL where the declaration says REQUIRED, a NULL array or an array with a NULL
@@ -1120,8 +1130,8 @@ def readBy (i : Input) (c : Case) (n : String) : Option String :=
         else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows of any of the readings). The readings of this case: " ++ ", ".intercalate happen)
     else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
 
-/-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
-def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema then a.declared.take 1 else a.declared
+/-- 意味: 前提の行に書くテーブル。入力と、実行の前の状態のスキーマの前提は、そのテーブルだけを書く。複数の文が読む入力と、前までの実行が残した内容では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
+def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema || a.origin = some .stateSchema then a.declared.take 1 else a.declared
 
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
@@ -1397,11 +1407,10 @@ def writesInput (d : Translate.Delivered) (t : String) : Bool :=
 
 /-- **The moments an assumption about a table can be about.**
 
-意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、プロジェクトのほかの要素が
-書いた後か前かが分からない時点、`version` は、書いた後か、そうかもしれない時点に、過去の版を読むこと。 -/
+意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`perhaps` は、実行するもののすべては成果物から分からない要素が、もう書いた後かもしれない時点、`version` は、そのような時点に、過去の版を
+読むこと。文が書くと分かるテーブルについての前提は、断る（`writtenFault?`）。 -/
 inductive RowsAt where
   | beforeRun
-  | afterWrite
   | perhaps
   | version
   deriving DecidableEq, Repr
@@ -1412,7 +1421,7 @@ def readsAt (d : Translate.Delivered) (t : String) : List (RowsAt × String) :=
   match Translate.writtenBefore d.readings t with
   | [] => [(.beforeRun, "")]
   | ws => (ws.map fun w =>
-      (if w.2.before || w.2.open? then if GoogleSql.Tree.current v != v then .version else if w.2.before then .afterWrite else .perhaps else .beforeRun, w.1)).eraseDups
+      (if w.2.unseen.isEmpty then .beforeRun else if GoogleSql.Tree.current v != v then .version else .perhaps, w.1)).eraseDups
 
 /-- 意味: `readsAt` の時点だけ。 -/
 def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt := ((readsAt d t).map (·.1)).eraseDups
@@ -1427,7 +1436,6 @@ def nameAt (d : Translate.Delivered) (k : RowsAt) (t : String) : String :=
 /-- 意味: 時点ごとの、前提に添える文。 -/
 def RowsAt.text : RowsAt → String
   | .beforeRun => Translate.stateBeforeRunText
-  | .afterWrite => Translate.stateAfterWriteText
   | .perhaps => Translate.statePerhapsWrittenText
   | .version => Translate.statePastVersionText
 
@@ -1443,7 +1451,7 @@ def stateTables (i : Input) (row : AssumptionRow) : List String :=
 
 /-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも、文の場所を添えて入る（`nameAt`）。 -/
 def stateGroups (i : Input) (row : AssumptionRow) : List (List String × RowsAt) :=
-  ([RowsAt.beforeRun, .afterWrite, .perhaps, .version].map fun k =>
+  ([RowsAt.beforeRun, .perhaps, .version].map fun k =>
     (((stateTables i row).filter fun t => (rowsAt i.translation t).contains k).map (nameAt i.translation k), k)).filter fun x => !x.1.isEmpty
 
 /-- 意味: `stateTables` があるときに、前提に添える文。どの時点の行についての前提かを、時点ごとに、テーブルを挙げて述べる。 -/
@@ -2844,7 +2852,8 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
-  (if i.model.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
+  (if i.translation.goal.tied.isEmpty then "" else "What earlier runs left in a table that keeps its rows has a name of its own, and `among` ties it to the table: before the run both\nhave the same rows (" ++ ", ".intercalate (i.translation.goal.tied.map fun x => inComment x.1) ++ "). An assumption about one is one about the other.\n") ++
+  (if i.translation.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
   (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
     ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
   (match i.model.nodes.flatMap Translate.conditionLines with

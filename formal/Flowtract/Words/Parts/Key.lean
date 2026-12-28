@@ -148,6 +148,9 @@ reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノー�
 reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
 reading_phrase kyNears (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、読むか書くテーブル" := d.nears done
+reading_phrase kyOlds (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、この実行の書く前の内容を読みうるテーブル"
+  note "作者の宣言した、前までの実行の内容か、順序の決まっていない読み取りの見る内容を読むもの。" := d.olds done
+reading_phrase kyLeansOnOld (olds : List String) (t : String) (k : TableKey) : "この実行の書く前の内容を読むテーブル{olds}の中に、テーブル{t}か、キー{k}の指すテーブルがあるかどうか" := Translate.leansOnOld olds t k
 reading_phrase kyLeansOn (near : List String) (t : String) (k : TableKey) : "テーブル{near}を読むか書くノードの文が、テーブル{t}のキー{k}に頼りうるかどうか" := Translate.leansOn near t k
 reading_phrase kyInReach (done : List Translate.Done) (a : Translate.Done) (t : String) (k : TableKey) :
     "ノード{a}の書くテーブル{t}のキー{k}に、スクリプトについて証明したことが及ぶ（読み終えたノードは{done}）" note "ほかの要素も書く、前後の文のテーブルと、行が期限で消えうる参照先を自分で書く場合は除く。" := Translate.InReach done a t k

@@ -578,8 +578,14 @@ theorem Delivered.Separate.tables {d : Delivered} {cs : List ContractDecl} (hs :
   · rw [h]; exact hn
   · exact h
 
+theorem Delivered.tied_one {d : Delivered} {x : String × List String} (hx : x ∈ d.tied) {m : String} (hm : m ∈ x.2) : x = (x.1, [m]) := by
+  obtain ⟨t, ht, hx⟩ := List.mem_filterMap.1 hx
+  split at hx
+  · cases hx; rw [List.mem_singleton.1 hm]
+  · cases hx
+
 /-- 意味: 1 回の実行で、文ごとに見つける入力の内容 `H` が、起こりうるものであること。どの文も、宣言のとおりのテーブルを見つける。違ってよいのは外部の入力の内容だけで、実行の前の状態と、
-1 つに決まった過去の時点の版は、どの文にも同じである。1 つの SQL の文は、いくつかの問い合わせになっていても、1 つの時点の内容を見つける。
+1 つに決まった過去の時点の版は、どの文にも同じである。1 つの SQL の文は、いくつかの問い合わせになっていても、1 つの時点の内容を見つける。前までの実行が残した内容の名前（`Delivered.tied`）は、それを残したテーブルの、実行の前の行を持つ。
 
 例: 文 `mart.a` は、朝の `raw.orders` を、文 `mart.b` は、行の加わった昼の `raw.orders` を見つける。 -/
 structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branch) {U : Type} (H : String → FullTables U) : Prop where
@@ -587,6 +593,7 @@ structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branc
   absent : ∀ k, ∀ t ∈ d.states, (p t.table).present = (H k t.table).isSome
   same : ∀ k k' m, varies d.steady (d.inputs.map (·.table)) m = false → H k m = H k' m
   one : ∀ k k', d.trees.sameStatement p k k' → H k = H k'
+  tied : ∀ k, ∀ x ∈ d.tied, ∀ m ∈ x.2, (H k).kept x.1 = (H k).kept m
 
 /-- The reader of a target that is a view is a statement of its own. -/
 theorem Delivered.finder_same (d : Delivered) {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {α : Type} {H : String → α}
@@ -880,7 +887,8 @@ theorem Delivered.Separate.named_any {d : Delivered} {cs : List ContractDecl} (h
 * `U` — 値の意味を持たない列の値 -/
 theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
     {p : String → GoogleSql.Core.Branch} {U : Type} {F : FullTables U} (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
-    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (ho : ∀ n, n ∉ (d.goal.inputs ++ d.goal.states).map (·.table) → F n = none) :
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (ho : ∀ n, n ∉ (d.goal.inputs ++ d.goal.states).map (·.table) → F n = none)
+    (hk : ∀ x ∈ d.tied, ∀ m ∈ x.2, F.kept x.1 = F.kept m) :
     ∃ H : String → FullTables U, d.Holds p H F ∧ d.History p H := by
   obtain ⟨H, h1, h2, h3⟩ := hs.good.back hs.settled p F
   have facts : ∀ a ∈ d.readers.added, d.goal.inputs = d.goalInputs d.readers ∧ d.goal.states = d.states ∧ a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
@@ -933,7 +941,7 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
     simp only [varies, Bool.and_eq_true, List.contains_iff_mem] at hv
     rw [List.map_append] at hn
     exact (List.nodup_append.1 hn).2.2 _ hv.1.2 _ (List.mem_map_of_mem ht) rfl
-  refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_, fun k k' h => by rw [h3 k k' h]⟩⟩
+  refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_, fun k k' h => by rw [h3 k k' h], fun k x hx m hm => ?_⟩⟩
   · dsimp only
     split
     · exact h1 k m hk.1 hk.2
@@ -967,5 +975,13 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
   · split
     · rename_i hm; rw [still m hm hv k, still m hm hv k']
     · rfl
+  · obtain ⟨h1', -, h3'⟩ := d.tied_states x hx
+    have at' : ∀ n ∈ d.states.map (·.table), (if n ∈ (d.inputs ++ d.states).map (·.table) then H k n else none) = F n := fun n hn => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+      rw [ite_eq_left (List.mem_map_of_mem (List.mem_append_right _ ht)), state t ht k]
+    have := hk x hx m hm
+    simp only [FullTables.kept] at this ⊢
+    rw [at' _ h1', at' _ (h3' m hm)]
+    exact this
 
 end Flowtract.Translate

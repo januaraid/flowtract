@@ -42,18 +42,20 @@ theorem names_printed {t : String} (h : t = Adapter.plainObjectsPremise ∨ t = 
 set_option maxRecDepth 4000 in
 /-- **What stands under a name is asked wherever the tool looks before it writes.** For every delivered translation, of any shape: the names of the nodes stand beside the sentence.
 
-題名: ツールが名前に在るものを見てから作るどのノードについても、在ってよいものを述べる文が、ノードの名前とともに報告に載る -/
+A node that stands for a content in the model only (`Adapter.pastName`, `Adapter.seenName`) sends nothing, so nothing is asked of its name.
+
+題名: ツールが名前に在るものを見てから作るどの実際のノードについても、在ってよいものを述べる文が、ノードの名前とともに報告に載る -/
 theorem objects_printed {sha : ByteArray → String} {si : StepInput} {format toFile} (h : Translate.step sha si = .done format toFile i.translation) :
-    ∃ rep, si.reading.report = some rep ∧ ∀ n ∈ i.translation.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
+    ∃ rep, si.reading.report = some rep ∧ ∀ n ∈ i.translation.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (Adapter.isPastName n.name = false → Adapter.isSeenName n.name = false →
       (rep.reading.extraction.framework ≠ .dbt → raw.standsByName = true → ∃ ns, .reading Adapter.plainObjectsPremise ns ∈ printedPremises i r ∧ n.name ∈ ns) ∧
-      (rep.reading.extraction.framework = .dbt → raw.kind = .view → ∃ ns, .reading Adapter.viewOverViewPremise ns ∈ printedPremises i r ∧ n.name ∈ ns) := by
+      (rep.reading.extraction.framework = .dbt → raw.kind = .view → ∃ ns, .reading Adapter.viewOverViewPremise ns ∈ printedPremises i r ∧ n.name ∈ ns)) := by
   obtain ⟨rep, _, _, h1, -, -, -, h2, -⟩ := Translate.step_premises_kept h
   refine ⟨rep, h1, fun n hn => ?_⟩
   obtain ⟨raw, a1, a2, a3, -⟩ := h2 n hn
-  refine ⟨raw, a1, a2, fun hf hs => ?_, fun hf hs => ?_⟩
-  · obtain ⟨b1, b2⟩ := a3 Adapter.plainObjectsPremise (by simp only [Adapter.outsidePremises, ite_eq_right hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
+  refine ⟨raw, a1, a2, fun z1 z2 => ⟨fun hf hs => ?_, fun hf hs => ?_⟩⟩
+  · obtain ⟨b1, b2⟩ := a3 Adapter.plainObjectsPremise (by simp only [Adapter.outsidePremises, ite_eq_right hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, a2, z1, z2, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or, Bool.not_false])
     exact ⟨_, names_printed (.inl rfl) b1, a2 ▸ b2⟩
-  · obtain ⟨b1, b2⟩ := a3 Adapter.viewOverViewPremise (by simp only [Adapter.outsidePremises, ite_eq_left hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true])
+  · obtain ⟨b1, b2⟩ := a3 Adapter.viewOverViewPremise (by simp only [Adapter.outsidePremises, ite_eq_left hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, a2, z1, z2, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.not_false])
     exact ⟨_, names_printed (.inr rfl) b1, a2 ▸ b2⟩
 
 theorem statement_printed {n t : String} (h : (n, t) ∈ i.translation.statementPremises) : .statementSuccess n t ∈ printedPremises i r :=

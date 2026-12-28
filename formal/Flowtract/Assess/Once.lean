@@ -86,6 +86,8 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) extends Turned 
   tree : Proto.Msg
   notes : List String
   noted : notes = notesOf cs sql tree
+  form : Option GoogleSql.Tree.SplitForm
+  formed : form = Translate.formWritten tree
   decoded : GoogleSql.Analyzer.Entry.analyze.decode ds payload = .ok tree
   listed : ∀ n ∈ answerNames sql tree, (tableOf layouts n).isSome = true
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
@@ -210,6 +212,7 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
         if hl : (answerNames sql m).all (fun n => (tableOf tables n).isSome) = true then
         some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
                notes := notesOf cs sql m
+               form := Translate.formWritten m, formed := rfl
                noted := rfl, decoded := hd, listed := List.all_eq_true.1 hl
                understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl (fun _ _ => rfl) hu (hx ▸ hc), converted := hx ▸ hc
                written := (fading s q).bind fun (fades, own) => (Turned.of cs ((s.lossy fades).loseRows own) tables).map fun t => ⟨fades, own, t.1, t.2⟩ }
@@ -366,6 +369,7 @@ structure Answered (ds : Proto.Descriptors) (cs : List ContractDecl) where
   columns : List (String × SqlType)
   plan : Rel
   notes : List String
+  form : Option GoogleSql.Tree.SplitForm
   once : Option (Once ds cs)
   same : ∀ o ∈ once, o.stmt = stmt
 
@@ -377,7 +381,7 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
   | .ok (some (m, payload)) =>
     match Translate.understood (declared cs visible fun _ => true) node sql m with
     | .error e => .error e
-    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, notesOf cs sql m, none, by simp⟩)
+    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, notesOf cs sql m, Translate.formWritten m, none, by simp⟩)
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
@@ -386,13 +390,13 @@ def answered (once : String → Option (Once ds cs)) (look : String → Option R
   match once node, look r.id with
   | some o, some ⟨_, .answer 0 payload⟩ =>
     if sameBytes o.payload payload = true ∧ o.sql = sql ∧ r.entry = .analyze ∧ o.fits visible (fun _ => true) = true then
-      .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, o.notes, some o, by simp⟩)
+      .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, o.notes, o.form, some o, by simp⟩)
     else plainly responses visible node sql r say
   | _, _ => plainly responses visible node sql r say
 
 /-- What of an answer the conversion uses. -/
-def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel × List String :=
-  (a.payload, a.stmt, a.columns, a.plan, a.notes)
+def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel × List String × Option GoogleSql.Tree.SplitForm :=
+  (a.payload, a.stmt, a.columns, a.plan, a.notes, a.form)
 
 theorem answered_eq (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
     (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) (say : String → String) :
@@ -411,8 +415,7 @@ theorem answered_eq (once : String → Option (Once ds cs)) {look : String → O
       unfold plainly
       rw [this]; dsimp only
       rw [← h2, Once.understood_eq h4]
-      exact congrArg (fun n => (.ok (some (o.payload, o.stmt, o.columns, o.plan, n)) :
-        M (Option (ByteArray × Stmt × List (String × SqlType) × Rel × List String)))) o.noted
+      simp only [Except.map, Option.map, Answered.said, ← o.noted, ← o.formed]
     · rfl
   · rfl
 
@@ -425,7 +428,7 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
     | .ok none => Translate.answerOf ds responses node r say = .ok none
     | .ok (some a) => ∃ m, Translate.answerOf ds responses node r say = .ok (some (m, a.payload)) ∧
         Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) ∧
-        a.notes = notesOf cs sql m := by
+        a.notes = notesOf cs sql m ∧ a.form = Translate.formWritten m := by
   have key := answered_eq once hl visible node sql r say
   revert key
   generalize answered once look responses visible node sql r say = y
@@ -455,8 +458,8 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
         | .ok (some a) =>
           intro key
           simp only [Except.map, Option.map, Answered.said, Except.ok.injEq, Option.some.injEq, Prod.mk.injEq] at key
-          obtain ⟨h1, h2, h3, h4, h5⟩ := key
-          exact ⟨m, by rw [h1], by rw [h', h2, h3, h4], h5⟩
+          obtain ⟨h1, h2, h3, h4, h5, h6⟩ := key
+          exact ⟨m, by rw [h1], by rw [h', h2, h3, h4], h5, h6⟩
 
 /-- `Translate.Looked`, with the conversion that was used. -/
 inductive Seen (ds : Proto.Descriptors) (cs : List ContractDecl) where
@@ -592,7 +595,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         else .ok (.done
             { done := { raw := x.node, sql := x.sql, tables
                         source := a.stage x.node tables p.moved (a.kept x.node tables p.moved)
-                        calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
+                        calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node, form := a.form
                         made := [], answered := [], unread := [], keys := []
                         visits := a.stmt.scan.mentions.eraseDups.map (·, .query false a.stmt)
                         plain := if Translate.rewrites x.node tables a.stmt then some a.plan else none }
@@ -627,8 +630,8 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
       cases y with
       | none => intro h; rw [show Translate.answerOf ds responses x.node.name r (Translate.queryPlaces x.node x.sql) = .ok none from h]; rfl
       | some a =>
-        rintro ⟨m, h, h', hn⟩
-        rw [h]; dsimp only; rw [h']; dsimp only; rw [hn]
+        rintro ⟨m, h, h', hn, hf'⟩
+        rw [h]; dsimp only; rw [h']; dsimp only; rw [hn, hf']
         split
         · rfl
         · split
@@ -662,7 +665,7 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
     (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)
     (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
   let declaredDeps := x.node.declaredDeps.filter (¬ f.external.contains ·)
-  let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.names.filterMap resolve).contains else declaredDeps
+  let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.reads.filterMap resolve).contains else declaredDeps
   if !declaredDeps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap (Translate.foundTable p.tables)
@@ -956,7 +959,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
           (Translate.pastFault? (Translate.usedInputs f p.plain.done ++ p.plain.done.flatMap fun d => Translate.leftTables d.raw.name d.source) (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
-        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or ((Translate.crossFault? f.static.drops f.static.files f.static.report.reading.writers f.static.content.nodes f.contracts p.plain.done cl).or (Translate.makerFault? f.static.report.reading.writers f.static.content.nodes p.plain.done)) with
+        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or ((Translate.crossFault? f.static.tr.name f.static.drops f.static.files f.static.report.reading.writers f.static.content.nodes f.contracts p.plain.done cl).or (Translate.makerFault? f.static.report.reading.writers f.static.content.nodes p.plain.done)) with
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl

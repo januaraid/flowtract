@@ -1,7 +1,8 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
-import Flowtract.Adapter.Order
+import Flowtract.Adapter.Logs
+import Flowtract.Adapter.Drawn
 import Flowtract.Adapter.OneName
 import Flowtract.Ask
 
@@ -141,6 +142,8 @@ structure ReadInput where
   operation : String
   options : List (String × String)
   artifacts : List ArtifactIn
+  /-- 意味: 作者が Lean で宣言したスキーマ。前までの実行が残した内容を読むこと（`pastNodes`）を認めるのに使う。操作 `read` には渡されないので、空。 -/
+  declared : List Schema.Table := []
 
 /-- 意味: 成果物（ディレクトリ）から、dbt のコンパイル結果一つ分を取り出す。`manifest.json` と
 `run_results.json` が無い・JSON として解釈できないことは、欠陥として記録する。 -/
@@ -162,7 +165,7 @@ def Reading.made (r : Reading) : List (String × String) :=
   r.extraction.content.nodes.map (fun n => (n.name, n.name)) ++ r.pointers ++ r.fileTables.map fun t => (t.name, t.name)
 
 /-- 意味: `Reading.linked` のノード。 -/
-def Reading.linkedNodes (r : Reading) : List RawNode :=
+def Reading.linkedNodes (r : Reading) (declared : List Schema.Table) : List RawNode :=
   let ws := unsureTables r.made
   let made := (r.extraction.content.nodes.flatMap fun n => n.name :: n.writesBeside.map (·.1)).eraseDups
   let names := (made ++ r.extraction.content.sources).eraseDups
@@ -170,7 +173,9 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+  let implied := impliedNodes r.extraction.content.sources r.extraction.content.nodes
+  let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions
+    (drawnNodes r.extraction.content.sources (senders r.writers) declared implied (pastNodes r.extraction.content.sources (senders r.writers) declared implied)))
   let beside := ns.flatMap (·.beside)
   let starts := if byEntry.isEmpty then [] else byEntry.map (·.1) ++ ns.map (·.origin)
   let turns := turnsOf r.writers (edges r.order) starts
@@ -183,9 +188,10 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。
-SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。 -/
-def Reading.linked (r : Reading) : Reading :=
-  let nodes := r.linkedNodes
+SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。前までの実行が残した内容を読むと
+作者が宣言したものには、それを表すノードを加える（`pastNodes`。`declared` は、作者の宣言したスキーマ）。順序の決まっていない読み取りにも、見る内容を表すノードを加える（`drawnNodes`）。 -/
+def Reading.linked (r : Reading) (declared : List Schema.Table) : Reading :=
+  let nodes := r.linkedNodes declared
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
            warnings := r.warnings ++ makerWarnings r.writers r.extraction.content.sources nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
@@ -196,10 +202,11 @@ def Reading.linked (r : Reading) : Reading :=
 
 変数:
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `declared` — 作者の宣言したスキーマ
 * `p` — ノードのほかに書かれるビューの名前と、もとのノード。例: `p.mart.orders` と `p.mart.orders_v2`
 * `n` — 読み取ったノード。例: 名前 `p.mart.orders` のモデル -/
-theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
-    (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
+theorem pointer_taken_unsupported (r : Reading) (declared : List Schema.Table) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
+    (hn : n ∈ (r.linked declared).extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
@@ -211,11 +218,12 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
 
 変数:
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `declared` — 作者の宣言したスキーマ
 * `w` — 作られるテーブルの名前と、それを作るもの。例: `p.raw.order\x73`
 * `n` — 読み取ったノード
 * `d` — `n` か、`n` が依存すると宣言されたテーブルか、`n` のスクリプトが書いてよい途中のテーブルの名前。例: `p.raw.orders` -/
-theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
-    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
+theorem unsure_writer_unsupported (r : Reading) (declared : List Schema.Table) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
+    (hn : n ∈ (r.linked declared).extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
@@ -251,7 +259,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
         match f.json with
         | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
-          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j).linked
+          if (j.get? "dataformCoreVersion").isSome then .ok ((Dataform.read j).linked i.declared)
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
       | _ => .error "--compiled: exactly one file is expected"
     else if a.kind == "directory" then
@@ -262,7 +270,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
             second wantFullRefresh "compiled-full-refresh" with
         | .error msg, _ => .error msg
         | .ok _, .error msg => .error msg
-        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr).linked
+        | .ok inc, .ok fr => .ok ((Dbt.read (compiledOf a) inc fr).linked i.declared)
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 
@@ -316,8 +324,8 @@ def noInterferenceAsks : List Ask :=
   [
     { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function. Excepted are a function, a procedure or a model that an external contract describes and that the closure does not make itself, and every one that the SQL reaches only through such a one, with or without a contract of its own: for these, only the next condition is asked."
       ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。ただし、外部契約が述べ、依存閉包が自分で作らない関数、手続き、モデルと、SQL がそれらを通してだけ使うもの（それ自身の契約の有無によらない）は除く。これらについては、次の条件だけを求める。"
-      more := "With a masking, a later statement would read other values than were written. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" },
+      more := "With a masking, a later statement would read other values than were written. An input that somebody made outside the project as a view or an external table over what this run writes counts as written by the run. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。入力が、この実行の書くものを見せるビューか外部テーブルとして、プロジェクトの外で作ってあれば、この実行が書くのと同じである。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" },
     { en := "A function, a procedure or a model that an external contract describes and that the closure does not make itself is there before every run of the closure, the first included, and nothing creates, replaces, alters or drops it, or one that the SQL reaches only through it, during a run or while a view of the closure is read. Every version of it that a run or such a reading meets satisfies the contract: the columns and types of its results and whatever else the contract promises. A function that a hook makes before the models of every run (dbt: on-run-start) need not be there before the run, and that hook may create or replace it then; the premise that names the function and its hook asks that the hook does."
       ja := "外部契約が述べ、依存閉包が自分で作らない関数、手続き、モデルは、初回を含むどの実行の前からも在り、実行の間と、依存閉包のビューを読む間は、何物も、それと、SQL がそれを通してだけ使うものを、作ったり、置き換えたり、変えたり、消したりしない。実行かビューの読み取りが使うどの版も、契約を満たす（結果の列と型と、契約が約束するほかのすべて）。フックが、どの実行でもモデルより先に作る関数（dbt の on-run-start）は、実行の前から在る必要がなく、そのフックが、そこで作ったり置き換えたりしてよい。フックが作ることは、その関数とフックを名指しする前提が求める。"
       more := "Between runs it may be replaced, for example when a model is trained again: a proof holds for every behaviour that the contract permits, chosen anew in every run, and no contract promises equal results in two runs."
@@ -335,8 +343,8 @@ def standardStatementsAsks : List Ask :=
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "A table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none. This matters where Dataform replaces the table, and where a statement around the query of an incremental run drops, renames or converts one of its columns."
       ja := "依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。関係するのは、Dataform がテーブルを置き換えるときと、増分の実行の、クエリの前後の文が、そのテーブルの列を消すか、名前を変えるか、別の型にするときである。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version " ++ Studied.Product.dbtBigquery.version ++ "). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version " ++ Studied.Product.dbtBigquery.version ++ "). A node that reads the table without a declared order can fail in between; the premise about that reading then asks for this confirmation. One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。順序を宣言せずにそのテーブルを読むノードは、その間に失敗しうる。そのときは、その読み取りについての前提が、この確認を求める。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
@@ -550,10 +558,10 @@ def RawNode.standsByName (n : RawNode) : Bool := n.kind == .table || n.kind == .
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
 def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise]
 
-/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
+/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`）と、順序の決まっていない読み取りが見る内容を表すノード（`seenNode`。どちらもモデルの中だけのもので、実際には何も送らない）では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
-  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view
+  !isPastName n.name && !isSeenName n.name && (p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
+    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view)
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1464,7 +1472,7 @@ theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ⟨-, ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 

@@ -1083,10 +1083,10 @@ def statementsBehind : String := "DECLARE, SET, INSERT, UPDATE, DELETE, MERGE, T
 
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。残りの文は、読んだ後に、行わないことにできるかを確かめる（`Script.Item.behind`）。 -/
 def Cut.allowed (c : Cut) : V Unit :=
-  let needsChoice (what : String) : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") statementsBehind)
+  let needsChoice (what : String) (also : String := "") : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") (statementsBehind ++ also))
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
-  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER"
+  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER" "; or a CREATE TABLE IF NOT EXISTS outside the branches, where every run reaches it"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.tableFunction ..), some _ => needsChoice "CREATE TABLE FUNCTION"

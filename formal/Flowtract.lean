@@ -52,6 +52,8 @@ import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
+import Flowtract.Words.Parts.Order
+import Flowtract.Words.Parts.Halted
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Branches
@@ -135,11 +137,13 @@ import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Checked
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Ended
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Ntile
 import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Core.Keeps
+import Flowtract.GoogleSql.Core.Drawn
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.UniqueFixed
@@ -363,6 +367,7 @@ import Flowtract.Translate.Hooks
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
+import Flowtract.Translate.Unordered
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability
@@ -380,6 +385,8 @@ import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Halted
+import Flowtract.ParallelStopped
 import Flowtract.Verify.Branches
 import Flowtract.Verify.Reads
 import Flowtract.Verify.Toolbox
@@ -400,6 +407,7 @@ import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Accepted
+import Flowtract.Verify.Before
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts
