@@ -140,7 +140,7 @@ reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s :
   note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
-reading_phrase pcMayLoseRows (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
+reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
 reading_phrase pcLosing (n : Adapter.RawNode) (ts : List Schema.Table) (s : Tree.Stmt) : "{n}の問い合わせ文{s}に、期限で行が消えることを書き加えたもの（読めるテーブル：{ts}）"
   note "期限のあるテーブルを読む走査では、消えうる行が欠けていてもよい。ノードが自分のテーブルに期限を設定するなら、結果からも、消えうる行が欠けていてもよい。" := Translate.losing n ts s
 reading_phrase pcNodeTable (n : Adapter.RawNode) (cs : List (String × SqlType)) : "{n}の出力を、それを読む文の解析のために宣言した表（列：{cs}）" := Translate.nodeTable n cs
