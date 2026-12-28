@@ -53,15 +53,16 @@ theorem filterSettled_some {ds : List Done} {w v : Adapter.Warning} (h : filterS
 * `w` — 読み取りの警告。例: `mart.daily` の `expirationDays` についてのもの
 * `x` — 渡された変換の警告
 * `s` — 対象に付く列の名前
-* `t` — 絞り込みを要求するテーブル
+* `r` — 成果物から読み取った、絞り込みを要求するテーブルのノード
 * `n` — そのテーブルを読むノード
-* `c` — 分割の列 -/
+* `c` — 成果物が宣言する、そのテーブルの分割の列 -/
 theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.reading.report = some rep ∧
     ∀ w ∈ rep.reading.warnings, w.node = "" ∧ w.code ∉ Adapter.flagCodes ∨ w.node ∈ d.nodes.map (·.name) → w.code ≠ "disabled_table_is_input" →
       (∃ x ∈ d.warnings, x.code = w.code ∧ (∃ s, x.subject = w.subject ++ s) ∧ (x.confirm = w.confirm ∨ w.confirm = Adapter.filterPremise)) ∨
-        ∃ t, w = Adapter.filterReader w.node t ∧ (w.node ≠ t → ∃ n ∈ d.nodes, n.name = w.node ∧ ((∃ c, n.source.pruned t (some c) = true) ∨ n.source.onlyCopies t = true)) := by
+        ∃ r ∈ rep.reading.extraction.content.nodes, w = Adapter.filterReader w.node r.name ∧ ∃ c, r.filterOn = some c ∧
+          (w.node ≠ r.name → ∃ n ∈ d.nodes, n.name = w.node ∧ (n.source.pruned r.name (some c) = true ∨ n.source.onlyCopies r.name = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -78,14 +79,14 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
   · exact .inl ⟨w, mem (by rw [hin]; rfl), rfl, ⟨"", by simp⟩, .inl rfl⟩
   · cases hv : filterSettled p.done w with
     | none =>
-      obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hv
-      refine .inr ⟨_, ew, fun hne => ?_⟩
+      obtain ⟨y, hym, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hv
       obtain ⟨c, hcol⟩ := Option.isSome_iff_exists.1 hy
+      refine .inr ⟨y.raw, hraw y hym, ew, c, hcol, fun hne => ?_⟩
       have hg := pruned_of_filtered (d := y) hx (by rw [hxa]; exact hne) (hxa ▸ hxn)
       rw [hcol] at hg
       obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
       have hl : k < cl.length := by omega
-      exact ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg.imp (⟨c, ·⟩) id⟩
+      exact ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, hg⟩
     | some v =>
       have e := filterSettled_some hv
       have placed : (v.placed f.static.tr.closure).code = v.code ∧ (v.placed f.static.tr.closure).subject = v.subject ∧
@@ -108,7 +109,7 @@ theorem step_version_told (h : step sha i = .done format toFile d) : ∃ rep, i.
       ∃ x ∈ d.warnings, x.code = "version_not_confirmed" ∧ (∃ s, x.subject = w.subject ++ s) := by
   obtain ⟨rep, hr, hw⟩ := step_warned h
   refine ⟨rep, hr, fun w hm hc hn => ?_⟩
-  rcases hw w hm (.inl ⟨hn, by rw [hc]; decide⟩) (by rw [hc]; decide) with ⟨x, hx, h1, h2, -⟩ | ⟨t, ht, -⟩
+  rcases hw w hm (.inl ⟨hn, by rw [hc]; decide⟩) (by rw [hc]; decide) with ⟨x, hx, h1, h2, -⟩ | ⟨t, -, ht, -⟩
   · exact ⟨x, hx, h1.trans hc, h2⟩
   · rw [ht] at hc
     have e : ∀ n t, (Adapter.filterReader n t).code ≠ "version_not_confirmed" := fun _ _ => by simp [Adapter.filterReader]

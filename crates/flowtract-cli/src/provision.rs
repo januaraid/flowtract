@@ -324,7 +324,7 @@ impl Setup {
                     }
                 }
             });
-            let ended = bounded::run(cmd, Vec::new(), Some(&self.bounds)).map(Ended::limit_named);
+            let ended = bounded::run(cmd, Vec::new(), Some(&self.bounds)).map(|ended| ended.limit_named(&[]));
             over.store(true, std::sync::atomic::Ordering::Relaxed);
             ended
         });

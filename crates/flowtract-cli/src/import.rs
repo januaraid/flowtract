@@ -53,7 +53,7 @@ pub fn import_bq_schema(args: &[String], translator: &Path) -> Outcome {
 /// `Flowtract.Cli.parse` (2 for wrong use) and prints `Flowtract.SelfDescription.text` or `.json` of
 /// `Flowtract.Cli.describe` and `Flowtract.Assist.workDescription`, the definitions run as they are (the
 /// obligation OBL-CLI-004). Nothing is decided here: the output and the exit class come back. It reads no
-/// file, writes none and connects to nothing; the limits are the defaults.
+/// file, writes none and connects to nothing; the limits are those of the options, by default the defaults.
 pub fn describe(args: &[String], translator: &Path) -> Outcome {
     let options = match crate::read::options_of("describe", args) {
         Ok(o) => o,

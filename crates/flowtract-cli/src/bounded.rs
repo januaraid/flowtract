@@ -40,7 +40,9 @@
 //! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is reported in the
 //! same way: the job object says afterwards how much memory the largest program in it had committed at its
 //! peak, and whether an allocation was refused at the limit (also one large allocation far below it), and a
-//! program that failed after one of the two counts as stopped by the limit (`Ended::limit_named`). The memory of this program itself is not bounded. For `lake`, which starts the
+//! program that failed after one of the two counts as stopped by the limit (`Ended::limit_named`), except where it
+//! ended with a status that states a judgement of its own (2 or 3 of a Lean program of Flowtract, 3 of `lake --no-build`):
+//! that end stays, with its message. The memory of this program itself is not bounded. For `lake`, which starts the
 //! compilers, the caller reads the same fact (`Ended::Exited::over_memory`), so that a build that failed because a compiler was refused memory is
 //! reported as a limit that was reached and not as a build that failed. The class of the end is the rule
 //! `Flowtract.Cli.buildOutcome`, which has no operating system in it; which limits can be seen differs: on
@@ -125,12 +127,21 @@ pub(crate) enum Ended {
     Stopped(Stopped),
 }
 
+/// The statuses with which a Lean program of Flowtract states a judgement: wrong use and unusable input.
+const VERDICTS: [i32; 2] = [2, 3];
+
+/// Whether a program ended without success and without one of the `verdicts`.
+fn broken_off(status: &ExitStatus, verdicts: &[i32]) -> bool {
+    !status.success() && !status.code().is_some_and(|c| verdicts.contains(&c))
+}
+
 impl Ended {
-    /// A program that failed after it had reached the memory limit was stopped by the limit: the cause is known and
-    /// is named, and the failure says nothing about the program itself.
-    pub(crate) fn limit_named(self) -> Ended {
+    /// A program that failed after it had reached the memory limit was stopped by the limit, and the limit is named.
+    /// An end with one of the `verdicts` stays what it is, with what the program said: with these statuses the program
+    /// states a judgement of its own, so it went on after the refusal.
+    pub(crate) fn limit_named(self, verdicts: &[i32]) -> Ended {
         match self {
-            Ended::Exited { status, over_memory: true, .. } if !status.success() => Ended::Stopped(Stopped::Memory),
+            Ended::Exited { status, over_memory: true, .. } if broken_off(&status, verdicts) => Ended::Stopped(Stopped::Memory),
             ended => ended,
         }
     }
@@ -277,7 +288,7 @@ pub(crate) fn run(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std:
 /// `run` for a Lean program of Flowtract, which is started with the shared libraries of the Lean toolchain
 /// (`toolchain`).
 pub(crate) fn run_lean(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> Result<Ended, NotStarted> {
-    let ended = run_started(cmd, input, bounds, toolchain::spawn)?.limit_named();
+    let ended = run_started(cmd, input, bounds, toolchain::spawn)?.limit_named(&VERDICTS);
     if let Ended::Exited { status, stderr, .. } = &ended {
         if let Some(not_loaded) = toolchain::not_loaded(status, stderr) {
             return Err(not_loaded);
@@ -316,7 +327,7 @@ pub(crate) enum Watched<T> {
 /// limits as `run_lean`. A run a limit stops does not wait for the end of the conversation.
 pub(crate) fn converse_lean<T: Send + 'static>(cmd: Command, bounds: Option<&Bounds>, talk: impl FnOnce(ChildStdin, ChildStdout) -> T + Send + 'static) -> Result<Watched<T>, NotStarted> {
     let ended = watched(cmd, bounds, toolchain::spawn, talk)?;
-    if matches!(&ended, Watched::Exited { status, over_memory: true, .. } if !status.success()) {
+    if matches!(&ended, Watched::Exited { status, over_memory: true, .. } if broken_off(status, &VERDICTS)) {
         return Ok(Watched::Stopped(Stopped::Memory));
     }
     if let Watched::Exited { status, stderr, .. } = &ended {

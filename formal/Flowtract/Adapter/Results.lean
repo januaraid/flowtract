@@ -80,7 +80,7 @@ theorem version_warning_whole (c : Compiled) (i f : Option Compiled) (m : Json)
 * `code` — `_dbt_max_partition` を使うかどうかを調べる、コンパイル済みのクエリ -/
 theorem creation_job_written (ctx : Context) (fr : Option Json) (e : Json) :
     ∀ path ∈ [RunPath.create, .refresh], ∃ (header code : Option String),
-      (header = sentHeader e ∧ code = e.getStr? "compiled_code" ∨
+      (¬ (kindOf e = .incremental ∧ path = .refresh) ∧ header = sentHeader e ∧ code = e.getStr? "compiled_code" ∨
         kindOf e = .incremental ∧ path = .refresh ∧ header = (otherEntry fr (idOf e)).bind headerOf ∧ code = incrementalCode fr (idOf e)) ∧
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++
         [((batchDeclarations e ++ if (configOf e).getStr? "materialized" == some "incremental" then
@@ -100,9 +100,10 @@ theorem creation_job_written (ctx : Context) (fr : Option Json) (e : Json) :
     have hk' : kindOf e = .incremental := by simpa using hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨_, _, .inl ⟨rfl, rfl⟩, by rw [← job]; rfl⟩
+    · exact ⟨_, _, .inl ⟨(fun h => nomatch h.2), rfl, rfl⟩, by rw [← job]; rfl⟩
     · exact ⟨_, _, .inr ⟨hk', rfl, rfl, rfl⟩, by rw [← job]; rfl⟩
-  · exact ⟨_, _, .inl ⟨rfl, rfl⟩, by rw [← job]; cases path <;> rfl⟩
+  · rename_i hk
+    exact ⟨_, _, .inl ⟨fun h => hk (by simpa using h.1), rfl, rfl⟩, by rw [← job]; cases path <;> rfl⟩
 
 end Flowtract.Adapter.Dbt
 

@@ -186,7 +186,7 @@ pub(crate) fn starts(prefix: &Path, bounds: &bounded::Bounds) -> Result<bool, bo
         for variable in ["LEAN_SYSROOT", "LEAN_PATH", "LAKE", "LAKE_HOME", "LEAN", "LAKE_OVERRIDE_LEAN", "ELAN_TOOLCHAIN"] {
             cmd.env_remove(variable);
         }
-        match bounded::run(cmd, Vec::new(), Some(bounds)).map(bounded::Ended::limit_named) {
+        match bounded::run(cmd, Vec::new(), Some(bounds)).map(|ended| ended.limit_named(&[])) {
             // (its answer too: macOS hands an empty file to the shell, which ends with 0)
             Ok(bounded::Ended::Exited { status, stdout, .. }) if status.success() && String::from_utf8_lossy(&stdout).contains(version) => {}
             Ok(bounded::Ended::Stopped(limit)) => return Err(limit),

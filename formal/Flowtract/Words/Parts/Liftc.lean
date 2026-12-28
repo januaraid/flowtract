@@ -46,11 +46,13 @@ reading_names Flowtract.SelfDescription.notes_printed : "w" => "作業の説明"
 reading_phrase lcAttempt (P : Verify.Program) (E : GoogleSql.Core.RunWorld) : "{P}の、{E}での実行を、場合と入力とエンジンの選択から結果を決めるものとして見たもの" := P.attempt E
 reading_phrase lcPassedAsWritten (sp : GoogleSql.Tree.Spellings) (m : Proto.Msg) : "{sp}のもとで、{m}のどの呼び出しも、契約によって型の違う位置の引数を、書かれたままの型で渡している" := GoogleSql.Tree.PassedAsWritten sp m
 reading_names Flowtract.Verify.postGoal_partial : "P" => "パイプライン", "all" => "契約の全体", "rd" => "要件の文", "as" => "前提の一覧"
-reading_phrase lcWithOne (i : Verify.Input) (e : Spec.Evidence) (x : Option Verify.EvidenceFact) : "{i}に証拠{e}と、それについて確かめた事実{x}を 1 件足した入力" := i.withOne e x
+reading_phrase lcMore (i : Verify.Input) (cs : List Spec.ConstInfo) : "{i}の、名前で挙げられた定数の表に{cs}を足した入力" := i.more cs
+reading_phrase lcNamed (i : Verify.Input) : "{i}の要件体系と証拠が名前で挙げている定数の一覧" := i.named
+reading_phrase lcUnanswered (x : Option Verify.EvidenceFact) : "{x}のうちに、カーネルが答えを返さなかった問いのあること" := Verify.Unanswered x
 reading_phrase lcOne (i : Verify.Input) (e : Spec.Evidence) (x : Option Verify.EvidenceFact) : "証拠{e}と、それについて確かめた事実{x}から、{i}の実行で決まること" := i.one e x
 reading_phrase lcSameAnswers (n o : Verify.Entry) : "{n}と{o}が同じ定理を挙げているなら、その定理について確かめた答えも同じこと"
   note "公理の確認、同じ目標の証明としての受理、同じ前提の並びの両立の証明としての受理のそれぞれについて述べる。違う定理を挙げていれば、何も求めない。" := Verify.Entry.SameAnswers n o
-reading_names Flowtract.Verify.run_one_more_unstated : "i" => "検証の入力", "L" => "ライブラリ", "e" => "足す証拠", "f" => "確かめた事実", "q" => "足す証拠の命題", "a" => "仕様外の前提", "o" => "元の証拠", "p" => "仕様の命題"
+reading_names Flowtract.Verify.run_one_more_unstated : "i" => "検証の入力", "cs" => "足す定数", "c" => "足した定数", "n" => "挙げる名前", "e" => "足す証拠", "f" => "確かめた事実", "q" => "足す証拠の命題", "a" => "仕様外の前提", "o" => "元の証拠", "p" => "仕様の命題"
 
 reading_names Flowtract.Adapter.Dbt.creation_job_written : "ctx" => "文脈", "fr" => "全件更新のマニフェスト", "e" => "モデルの要素", "path" => "実行の種類", "header" => "先頭のSQL", "code" => "コンパイル済みのクエリ"
 reading_names Flowtract.Assess.counts_shown : "b" => "診断の始まり", "r" => "渡された結果", "s" => "位置づけ", "more" => "続きの文", "fields" => "出力の項目", "counts" => "最終テーブルの件数", "all" => "全テーブルの件数"
