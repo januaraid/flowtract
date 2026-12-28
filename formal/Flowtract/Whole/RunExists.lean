@@ -233,7 +233,7 @@ theorem Reached.step {s : Site} {look : Look} {ns past : List Node} {r : Record}
     | some c => obtain ⟨m, hm, e'⟩ := h.only _ _ e; exact absurd e' (hnew m hm)
   -- the record of the new node, whatever its end
   have of (c : Course) (hb : c.begins = t) (hcl : c.clock = fun _ => t) (hf : c.finds = fun _ => w) (he : ∀ e l, c.fate = .ended e l → t < e)
-      (hd : match c.fate with | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i ≤ e | .stopped => n.Did s look c none | .underway => True) :
+      (hd : match c.fate with | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i < e | .stopped => n.Did s look c none | .underway => True) :
       c.Of s look ns (r.with n.name c) n := by
     refine ⟨fun m hm => ?_, by rw [hb, hcl]; exact Nat.le_refl _, fun i j _ => by rw [hcl]; exact Nat.le_refl _, fun i x => ?_, fun _ _ _ i => by rw [hcl, hf]; exact ⟨rfl, rfl⟩, hd⟩
     · obtain ⟨x, hx, rfl⟩ := hafter m hm
@@ -287,7 +287,7 @@ theorem Reached.step {s : Site} {look : Look} {ns past : List Node} {r : Record}
     let c : Course := ⟨t, fun _ => t, fun _ => w, .ended (t + 1) l⟩
     have he : ∀ e l', c.fate = .ended e l' → t < e := fun e l' h => by cases h; exact Nat.lt_succ_self t
     have hd : n.Did s look c (some (l, i)) := ho
-    have hof := of c rfl rfl rfl he ⟨i, hd, Nat.le_succ t⟩
+    have hof := of c rfl rfl rfl he ⟨i, hd, Nat.lt_succ_self t⟩
     have few : l.Few := by
       unfold Node.Did at hd
       split at hd

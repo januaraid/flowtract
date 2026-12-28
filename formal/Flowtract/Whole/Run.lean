@@ -289,7 +289,7 @@ def Node.Did (s : Site) (look : Look) (n : Node) (c : Course) (o : Option (Store
 * `from`、`forward` — 文の時刻は、始まりより早くなく、番号の順に後戻りしない
 * `sees` — どの文も、その時刻に見つけてよいものを見つける
 * `still` — 消す文のほかには文が 1 つしか無いノード（`Once`）では、どの番号も、その文の時刻と、その文が見つけたものを指す。だから、その文が失敗しても、記録は、いつ、何を読んだかを述べる。その前の消す文が見るのは、自分のテーブルの名前だけで、それを変える者はほかにいない
-* `did` — 普通に終わったなら、残したものは、ジョブが残したもので、終わりは、最後の文より早くない。普通に終わらなかったなら、ジョブにそういう実行がある -/
+* `did` — 普通に終わったなら、残したものは、ジョブが残したもので、終わりは、最後の文より後である。普通に終わらなかったなら、ジョブにそういう実行がある -/
 structure Course.Of (s : Site) (look : Look) (ns : List Node) (r : Record) (n : Node) (c : Course) : Prop where
   ready : ∀ m ∈ n.after, ∃ c' e l, r m = some c' ∧ c'.fate = .ended e l ∧ e ≤ c.begins
   from_ : c.begins ≤ c.clock 0
@@ -297,7 +297,7 @@ structure Course.Of (s : Site) (look : Look) (ns : List Node) (r : Record) (n : 
   sees : ∀ i x, r.Shown s look ns n.name (c.clock i) x (c.finds i x)
   still : ∀ js, n.sends look = some js → Once js → ∀ i, c.clock i = c.clock 0 ∧ c.finds i = c.finds 0
   did : match c.fate with
-    | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i ≤ e
+    | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i < e
     | .stopped => n.Did s look c none
     | .underway => True
 
