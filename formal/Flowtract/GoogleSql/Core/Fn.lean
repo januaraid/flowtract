@@ -174,7 +174,8 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
     | _ => .error .typeMismatch
   | .struct names => fun vs => if vs.length = names.length then .ok (some (.struct vs)) else .error .typeMismatch
   | .arrayLength => strict1 fun
-    | .arr xs => size? .length xs.length
+    -- the length of an array is part of its type (`Datum.HasType`), so what builds an array measures it and nothing is left to suppose here
+    | .arr xs => if InInt64 xs.length then .ok (some (.int xs.length)) else .error .typeMismatch
     | _ => .error .typeMismatch
   | .offset => strict2 fun
     | .arr xs, .int i => if 0 ≤ i then match xs[i.toNat]? with
@@ -229,7 +230,7 @@ def Fn.total : Fn → Bool
   | .builtin f => f.entry.total
   | .now
   | .eq | .lt | .le | .not | .isNull | .is _ | .concat | .dateDiff | .dateTruncMonth | .extract _
-  | .currentDate | .toFloat | .field _ | .struct _ => true
+  | .currentDate | .toFloat | .field _ | .struct _ | .arrayLength => true
   | _ => false
 
 theorem builtin_sound {env : Env} {f : BuiltinFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u)
@@ -295,7 +296,8 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
            | exact int64?_ok hw
            | exact size?_ok hw
            | exact date?_ok hw
-           | (cases hw; exact hasType_some.2 trivial))
+           | (cases hw; exact hasType_some.2 trivial)
+           | (split at hw <;> cases hw; exact hasType_some.2 ‹_›))
     | (obtain ⟨a, rfl, ha⟩ := typed_one ht
        simp only [Fn.app] at h
        (try split at h) <;> cases h
@@ -366,6 +368,7 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
             · cases x <;> simp only [Datum.HasType] at hx
               first
                 | exact ⟨_, rfl⟩
+                | exact ⟨_, ite_eq_left hx.1⟩
                 | exact date?_total ⟨dateMin_le_truncMonth hx.1, Int.le_trans (truncMonth_le _) hx.2⟩
                 | (have := civil_range hx
                    exact int64?_total (by simp only [InInt64, int64Min, int64Max]; split <;> omega))))
@@ -375,7 +378,7 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
 意味: 関数の結果が表す「大きさ」の種類。結果が INT64 に収まることを、環境の前提とする。 -/
 def Fn.measures : Fn → Option SizeKind
   | .lib f => Family.measures f
-  | .length | .arrayLength => some .length
+  | .length => some .length
   | _ => none
 
 /-- Functions whose only possible error, on arguments of a signature, is a size beyond INT64. -/

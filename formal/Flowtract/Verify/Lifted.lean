@@ -510,7 +510,9 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
 
 **`verified_run` for every history.** Nothing is supposed of a database of the goals: it is there for every way the inputs can change between the statements (`Delivered.History`), if what every
 statement finds keeps to the declarations. What stays a hypothesis is what is confirmed outside: the contracts, the capacity of the environment, the moment of the run, and the assumptions the
-requirement system states; they are said of the readings, each of which is what some statement found.
+requirement system states; they are said of the readings, each of which is what some statement found. The moments are asked for only of the statements the run executes
+(`Model.RunClockFits`). A requirement may name a moment of a statement that does not run: for it the theorem speaks of a world `E'` that is `E` for every statement of the run
+and gives each other statement the moment of one that runs.
 
 述べていないこと: `verified_run` と同じ。
 
@@ -524,6 +526,8 @@ requirement system states; they are said of the readings, each of which is what 
 * `F` — 読み取りの名前ごとに、その内容を持つデータベース
 * `k` — 実行する文の名前
 * `E` — 実行日と、外部の処理の答え
+* `E'` — この実行の文については `E` と同じで、実行しない文にも時点を与えた世界
+* `n`、`m` — 文の名前と、その時点を与える、この実行の文の名前
 * `res` — 許される結果
 * `p`、`rd` — 事後条件の命題と、その文の定義
 * `a`、`d` — 明示された前提の参照と、その定義 -/

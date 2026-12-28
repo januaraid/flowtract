@@ -44,11 +44,16 @@ def Expr.sizesAll : List Expr → List SizeKind
   | e :: es => e.sizes ++ Expr.sizesAll es
 end
 
-/-- 意味: 集計関数が測る大きさ。COUNT は行数、ARRAY_AGG は配列の長さ。 -/
+/-- 意味: `LIMIT` の数があり、INT64 に収まること。そのとき、`ARRAY_AGG` の作る配列の長さは、その数を超えないので、前提は要らない。 -/
+def limited (limit : Option Nat) : Bool := limit.any fun n => decide (InInt64 n)
+
+/-- 意味: 集計関数が測る大きさ。COUNT は行数、ARRAY_AGG は配列の長さ。`LIMIT` のある ARRAY_AGG の長さは、`LIMIT` の数を超えないので、入らない。 -/
 def AggFn.sizes : AggFn → List SizeKind
   | .countStar | .count | .countDistinct => [.count]
-  | .arrayAgg | .arrayAggBy .. => [.length]
+  | .of m .arrayAgg => if limited m.limit then [] else [.length]
   | .of _ a => a.sizes
+  | .arrayAgg => [.length]
+  | .arrayAggBy limit _ => if limited limit then [] else [.length]
   | .lib f => f.entry.sizes
   | _ => []
 
@@ -213,18 +218,70 @@ theorem extErrs_sized {S : List SizeKind} (o : Except Err Table) : Sized S (Den.
   · exact .nil
   · exact .single nofun
 
+theorem inInt64_le {a b : Nat} (h : a ≤ b) (hb : InInt64 b) : InInt64 a := by
+  simp only [InInt64, int64Min, int64Max] at *; omega
+
+theorem AggMods.cut_length {d i : Bool} {n : Nat} {rows : List Row} : (AggMods.cut d i (some n) rows).length ≤ n := List.length_take_le _ _
+
+/-- An array of at most `n` rows, where `n` fits, has no size left to suppose. -/
+theorem AggFn.arrayAgg_short {w : World} {s : Site} {ord : Shuffle Row} {rows : List Row} {n : Nat} (h : rows.length ≤ n) (hn : InInt64 n) :
+    (AggFn.arrayAgg.run w s ord rows).errs = [] := by
+  simp only [AggFn.run]
+  split
+  · rfl
+  · rw [ite_eq_left (inInt64_le (by simpa [firstCol, (ord.perm rows).length_eq] using h) hn)]; rfl
+
+theorem limited_some {limit : Option Nat} (h : limited limit = true) : ∃ n : Nat, limit = some n ∧ InInt64 n := by
+  cases limit with
+  | none => cases h
+  | some n => exact ⟨n, rfl, of_decide_eq_true h⟩
+
 theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (a : AggFn) :
     Sized a.sizes (a.run w s ord rows).errs := by
-  induction a generalizing ord rows <;> simp only [AggFn.run, AggFn.sizes]
+  induction a generalizing ord rows
   case of m a ih =>
-    split
-    · exact .single nofun
-    · exact .append (ih _ _) (.flatMap fun _ _ => ih _ _)
+    by_cases hb : a = .arrayAgg ∧ limited m.limit = true
+    · obtain ⟨rfl, hl⟩ := hb
+      obtain ⟨n, hl, hn⟩ := limited_some hl
+      have short : ∀ rs, rs.length ≤ n → Sized (AggFn.sizes (.of m .arrayAgg)) (AggFn.arrayAgg.run w s ord.still rs).errs := fun rs h => by
+        rw [AggFn.arrayAgg_short h hn]; exact .nil
+      simp only [AggFn.run]
+      split
+      · exact .single nofun
+      · refine .append (short _ ?_) (.flatMap fun g hg => short _ ?_)
+        · unfold AggMods.apply; rw [hl]; exact AggMods.cut_length
+        · unfold AggMods.tried at hg
+          simp only at hg
+          split at hg
+          · obtain ⟨r, -, rfl⟩ := List.mem_map.1 hg
+            rw [hl]; exact AggMods.cut_length
+          · cases hg
+    · have e : AggFn.sizes (.of m a) = a.sizes := by
+        cases a <;> first | rfl | (simp only [true_and] at hb; simp only [AggFn.sizes, hb, Bool.false_eq_true, ↓reduceIte])
+      rw [e]
+      simp only [AggFn.run]
+      split
+      · exact .single nofun
+      · exact .append (ih _ _) (.flatMap fun _ _ => ih _ _)
+  all_goals simp only [AggFn.run, AggFn.sizes]
   case lib f => exact fun k hk => f.ok.sized _ _ k hk
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _
   case min | max | anyValue | stringAgg => exact .nil
-  case arrayAgg | arrayAggBy =>
+  case arrayAggBy limit dirs =>
+    by_cases hl : limited limit = true
+    · obtain ⟨n, rfl, h⟩ := limited_some hl
+      have hn : InInt64 ((orderedCol dirs (some n) (ord.run rows)).length : Nat) := inInt64_le (List.length_take_le _ _) h
+      rw [ite_eq_left hl]
+      simp only [hn, ↓reduceIte]
+      split <;> exact .nil
+    · rw [ite_eq_right hl]
+      split
+      · exact .nil
+      · split
+        · exact .nil
+        · intro k hk; simpa using hk
+  case arrayAgg =>
     split
     · exact .nil
     · split
