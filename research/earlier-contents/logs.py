@@ -17,3 +17,18 @@ go('l_makes',[Fr],[op('mart.w',['CREATE OR REPLACE VIEW {raw.log} AS SELECT 1 AS
 go('l_free',[Fr],meta=m)
 FI=inc('mart.final','SELECT order_id, amount FROM {raw.log}','SELECT order_id, amount FROM {raw.log}',['raw.log'])
 go('l_state',[FI],[op('mart.w',['DELETE FROM {mart.final} WHERE order_id = 1'],[],False)],meta=m)
+# a later entry that makes the name a view, an external table or a stored copy; `mart.a` holds rows of this run
+def late(n,sql,deps=['mart.final']): go(n,[Fr,table('mart.a',src,D)],[op('mart.w',[sql],deps,False)],meta=m)
+late('l_vlate','CREATE OR REPLACE VIEW {raw.log} AS SELECT order_id, amount FROM {mart.a}')
+late('l_xlate',"CREATE OR REPLACE EXTERNAL TABLE {raw.log} OPTIONS (format = 'CSV', uris = ['gs://demo-bucket/a.csv'])")
+late('l_clate','CREATE OR REPLACE TABLE {raw.log} CLONE {mart.a}')
+# only the form with a list of columns leaves a table without rows
+late('l_clone','CREATE TABLE IF NOT EXISTS {raw.log} CLONE {mart.a}',[])
+late('l_copy','CREATE TABLE IF NOT EXISTS {raw.log} COPY {mart.a}',[])
+late('l_as','CREATE TABLE IF NOT EXISTS {raw.log} AS SELECT order_id, amount FROM {mart.a}',[])
+late('l_cols','CREATE TABLE IF NOT EXISTS {raw.log} (order_id INT64, amount INT64)',[])
+# another entry makes the table of a node that keeps its content
+def ahead(n,t,sql,deps=[]): go(n,[t],[op('mart.w',[sql],deps,False)],meta=m)
+mk='CREATE TABLE IF NOT EXISTS {mart.final} '
+ahead('l_mcols',FI,mk+'(order_id INT64, amount INT64)'); ahead('l_mas',FI,mk+'AS SELECT 1 AS order_id, 2 AS amount')
+ahead('l_mlate',FI,mk+'(order_id INT64, amount INT64)',['mart.final']); ahead('l_mfull',Fr,mk+'(order_id INT64, amount INT64)')

@@ -156,13 +156,13 @@ theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
       ∀ x ∈ Adapter.senders rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.writes t = true →
         (∀ m ∈ rep.reading.extraction.content.nodes, m.name = t → m.origin ≠ x.name) →
-        ∃ input turn, Adapter.writtenWarning n t x.name input turn ∈ d.warnings := by
+        ∃ input turn live mid, Adapter.writtenWarning n t x.name input turn live mid ∈ d.warnings := by
   obtain ⟨rep, ss, hrep, hk⟩ := step_makers_named h
   refine ⟨rep, hrep, fun c hc => ?_⟩
   obtain ⟨n, hn, e, keep⟩ := hk c hc
   refine ⟨n, hn, e, fun x hx ho hb t ht hs hw hm => ?_⟩
-  obtain ⟨turn, h⟩ := Adapter.written_told hn hx ht hs hw hm ho hb
-  exact ⟨_, turn, keep _ h rfl (.inr (.inr rfl))⟩
+  obtain ⟨turn, live, mid, h⟩ := Adapter.written_told hn hx ht hs hw hm ho hb
+  exact ⟨_, turn, live, mid, keep _ h rfl (.inr (.inr rfl))⟩
 
 /-- 意味: 名前 `n` が、入力 `t` の、名前と場所が `y` の読み取りを指しうること。`t` の名前そのものか、`y` の名前である。版の決まった過去の内容（`t@past:<n>`）は、入力に数えない。
 
@@ -177,24 +177,32 @@ structure Delivered.PointsTo (d : Delivered) (n t : String) (y : String × ReadP
 def Delivered.Outside (d : Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : Prop :=
   x ∈ Adapter.senders r.writers ∧ ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name
 
-/-- 意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に書くこと。読むノードについて、3 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
-`t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動く。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/
+/-- **A later run is no help where a view stands.** An entry that makes the name a view after the reading lets the next run read, through it, rows that this next run has already written elsewhere. A node of the closure
+cannot do so: CREATE VIEW among its statements is refused.
+
+意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に、行を書くこと。読むノードについて、3 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
+`t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動き、`t` をビューにも外部テーブルにもしない（`Adapter.Writer.shows`）。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/
 def Delivered.WrittenLater (d : Delivered) (r : Adapter.Reading) (t : String) (p : ReadPlace) : Prop :=
   ∃ e ∈ d.trees.withReader d.target, p.node = wordOf (d.trees.withReader d.target) d.target e.1 ∧
     (varies d.steady (d.inputs.map (·.table)) t = true → p.statement.written.own = false) ∧
     (∀ c ∈ d.trees.withReader d.target, c.1 ≠ e.1 → changesTable c.1 c.2 t = true → e.1 ≠ GoogleSql.Tree.readerName ∧ e.1 ∈ d.waits c.1) ∧
-    ∀ x, d.Outside r x → x.writes (GoogleSql.Tree.current t) = true → ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x
+    ∀ x, d.Outside r x → x.writes (GoogleSql.Tree.current t) = true → ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x ∧ x.shows (GoogleSql.Tree.current t) = false
 
-/-- 意味: `n` がノード自身のテーブルなら、どのノードのものでもない要素で、`n` に書きうるものは、どれも、そのノードより後に動くこと。 -/
+/-- Of the nodes of the closure this says nothing: a node that writes the table of another one is refused (`besideFault?`, `elsewhereFault?`).
+
+意味: `n` が閉包のノード自身のテーブルなら、閉包の外の要素で、`n` に書きうるものは、どれも、そのノードより後に動き、`n` をビューにも外部テーブルにもしないこと。閉包のほかのノードについては、何も言わない。 -/
 def Delivered.KeptLater (d : Delivered) (r : Adapter.Reading) (n : String) : Prop :=
-  ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.writes n = true → Adapter.After r.extraction.content.nodes m x
+  ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.writes n = true → Adapter.After r.extraction.content.nodes m x ∧ x.shows n = false
 
 /-- **An assumption that is accepted is about rows from before the run.** The hypothesis on the name is what `verify`, `instruct` and `check` ask of every name an assumption declares
 (`Verify.fault_none_given`; joined in `Verify.accepted_before`).
 
-題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、そのテーブルに見える形で書きうるものは、どれも、その読み取りより後に書く
+題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、そのテーブルに見える形で書きうるものは、どれも、その読み取りより後に、行を書く
 
-述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。版の決まった過去の内容。`t (before)` の形の名前は、`Adapter.past_sound` が述べる。
+「行を書く」とは、その名前をビューにも外部テーブルにもしないことである。後に動く要素がビューを作れば、次の実行は、それを通して、その実行の行を読みうるからである。
+ノードが実行をまたいで持つ自身のテーブルについては、閉包の外の要素についてだけ述べる。閉包のほかのノードがそれを書く変換は、渡されない。
+
+述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。プロジェクトの外でそこに作られたビュー。閉包の外の要素か、アサーションを通る順序が、選んだ要素だけの実行で保たれること。版の決まった過去の内容。`t (before)` の形の名前は、`Adapter.past_sound` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -286,5 +294,42 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
       (List.mem_filter.2 ⟨hb, by simp [e4]⟩), by simp⟩, rfl⟩)))
     rw [WrittenInRun.writers] at this
     exact List.not_mem_nil (this ▸ h5)
+
+/-- **Nobody outside the closure makes a table that keeps its content before its node does.** So the case "the table is absent" of the goals is the case of a first run, as far as the project goes. What a node of the
+closure does to the table is read from its statements (`step_begun`).
+
+題名: 渡された変換で、実行をまたいで中身を持つノードのテーブルを、どのノードのものでもない要素が、無ければ作りうるなら、その要素は、宣言された依存から、そのノードより必ず後に動く
+
+「無ければ作りうる」（`Adapter.Writer.mayMake`）は、`CREATE TABLE IF NOT EXISTS` も、行を入れて作る文も数える。毎回作り直すテーブルについては、述べない。
+
+述べていないこと: 文からは作ると分からない要素（`step_told` が挙げる）。プロジェクトの外の誰かが作ること（予定する列を持つことは、外部で確認する前提である）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `c` — 渡された変換のノード
+* `u` — その更新
+* `n` — それを読み取った、成果物のノード
+* `x` — 作る要素。例: `CREATE TABLE IF NOT EXISTS p.mart.final (id INT64)` を送る `on-run-end` のフック -/
+theorem step_made_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∀ u, c.stage = .update u → ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
+      ∀ x, d.Outside rep.reading x → x.mayMake n.name = true → Adapter.After rep.reading.extraction.content.nodes n x := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  refine ⟨_, hf.report, fun c hc u hu => ?_⟩
+  obtain ⟨e, he, hen⟩ := hd.named c hc
+  obtain ⟨sql, hs, -⟩ := hd.read e he
+  obtain ⟨cs, hx, hcs, -⟩ := hd.fits
+  obtain ⟨k, hk, hkc⟩ := List.mem_map.1 (hcs ▸ List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.stage)) hc)
+  obtain ⟨k1, k2⟩ := Prod.mk.inj hkc
+  unfold crossFault? at hx
+  simp only [Option.or_eq_none_iff] at hx
+  obtain ⟨-, -, -, -, -, -, -, ⟨-, -, -, hx⟩, -⟩ := hx
+  refine ⟨e.raw, (hf.nodes _ hs).1, hen, fun x ⟨hxm, ho⟩ hw => aheadFault?_none hx he hk (k1.trans hen.symm) (k2.trans hu) hxm (fun e' he' => ?_) hw⟩
+  obtain ⟨n, hn, h1, -⟩ := hd.made e' he'
+  obtain ⟨_, hs', -⟩ := hd.read e' he'
+  exact ho e'.raw (hf.nodes _ hs').1 (h1 ▸ List.mem_map_of_mem hn)
 
 end Flowtract.Translate

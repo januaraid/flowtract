@@ -147,8 +147,8 @@ theorem implied_beside {sources : List String} {nodes : List RawNode} (hs : ∀ 
 
 /-- 意味: 読み取ったノードに、待ち合わせ、前までの内容、順序の決まらない読み取りについての段を通した後のノード。 -/
 abbrev Reading.staged (r : Reading) (declared : List Schema.Table) : List RawNode :=
-  drawnNodes r.extraction.content.sources r.writers declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes)
-    (pastNodes r.extraction.content.sources r.writers declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+  drawnNodes r.extraction.content.sources (senders r.writers) declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes)
+    (pastNodes r.extraction.content.sources (senders r.writers) declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
 
 theorem linked_staged {r : Reading} {declared : List Schema.Table} (hs : ∀ n ∈ r.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) {n : RawNode}
     (hn : n ∈ (r.linked declared).extraction.content.nodes) (h : n.unsupported = []) :
@@ -163,7 +163,7 @@ theorem linked_from {r : Reading} {declared : List Schema.Table} (hs : ∀ n ∈
     (hn : n ∈ (r.linked declared).extraction.content.nodes) (h : n.unsupported = []) :
     (∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0) ∨ FromPast declared n := by
   obtain ⟨n', h', h5, e⟩ := linked_staged hs hn h
-  have key : ∀ m ∈ pastNodes r.extraction.content.sources r.writers declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes), m.unsupported = [] → n.SettledBy m →
+  have key : ∀ m ∈ pastNodes r.extraction.content.sources (senders r.writers) declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes), m.unsupported = [] → n.SettledBy m →
       (∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0) ∨ FromPast declared n := by
     intro m hm hu hs1
     rcases pastNodes_from hm with ⟨m', hm', rs, rfl⟩ | hm | ⟨t, ht, hp, b, may, mid, rfl⟩
@@ -786,7 +786,7 @@ theorem looked_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogni
       n.Looked (r0.linked i.declared).writers := by
     intro r0 h0 n hn
     obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes i.declared from hn)
-    have h1' := past_plain (sources := r0.extraction.content.sources) (writers := r0.writers) (declared := i.declared) (nodes := impliedNodes r0.extraction.content.sources r0.extraction.content.nodes) (by
+    have h1' := past_plain (sources := r0.extraction.content.sources) (writers := senders r0.writers) (declared := i.declared) (nodes := impliedNodes r0.extraction.content.sources r0.extraction.content.nodes) (by
       intro n hn
       obtain ⟨n', h', _, _, _, rfl⟩ := implied_from hn
       exact h0 n' h')

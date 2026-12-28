@@ -72,8 +72,8 @@ theorem RawNode.SendsAs.trans {a b c : RawNode} (h : a.SendsAs b) (g : b.SendsAs
 theorem staged_kept {r : Reading} {declared : List Schema.Table} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) :
     ∃ k ∈ r.staged declared, k.SendsAs n ∧ k.kind = n.kind ∧ k.name = n.name := by
   obtain ⟨a, h1, e1, e2, e3⟩ := implied_kept (sources := r.extraction.content.sources) hn
-  obtain ⟨b, h2, f1, f2, f3⟩ := past_kept (sources := r.extraction.content.sources) (writers := r.writers) (declared := declared) h1
-  obtain ⟨c, h3, g1, g2, g3⟩ := drawn_kept (sources := r.extraction.content.sources) (writers := r.writers) (declared := declared)
+  obtain ⟨b, h2, f1, f2, f3⟩ := past_kept (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared) h1
+  obtain ⟨c, h3, g1, g2, g3⟩ := drawn_kept (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared)
     (nodes0 := impliedNodes r.extraction.content.sources r.extraction.content.nodes) h2
   exact ⟨c, h3, g1.trans (f1.trans e1), g2.trans (f2.trans e2), g3.trans (f3.trans e3)⟩
 

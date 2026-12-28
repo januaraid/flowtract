@@ -146,6 +146,7 @@ def behind (nodes : List RawNode) (x : String) : Std.HashSet String := reached (
 * `n` がビューなら、読まれるたびに計算されるので、それを開いて読むどのノードも、`t` へ書くものより先に終わらなければならない。
 * `t` がビューなら、前までの実行が残したのは、行ではなく、古い定義である。
 * 行が期限で消えるテーブルは、1 回の実行の中でも内容が変わる。
+* 要素のどれかが、`t` をビューか外部テーブルにしうる（`Writer.shows`）なら、後の実行は、そのビューを通して、その実行の行を読みうる。
 * ほかに `t` へ書く要素があれば、それも、読むノードの後でなければならない。
 * `t` を、無いときにだけ作る文（`Writer.fills`）は、読むノード自身か、その依存閉包のノードのものでもよい。そのとき、何を作るかを、変換が読む。 -/
 def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) : Option String :=
@@ -153,6 +154,8 @@ def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (ma
   else if d.expires.loses || maker.any (·.expires.loses) then some "it loses rows by age, so that its contents can change while the node reads them"
   else if d.columns.isEmpty || d.columns.any fun c => c.pseudo || c.collation.isSome || c.tooFine then
     some ("the declaration of " ++ d.table ++ " has a pseudo column, a collation or a TIMESTAMP finer than microseconds, or no column at all")
+  else if let some w := writers.find? (·.shows t) then
+    some (w.name ++ " can make a view or an external table of this name. A later run then reads through it what it has itself written, whichever of the two comes first. Let " ++ w.name ++ " store rows there (CREATE TABLE, INSERT), or give the view another name")
   else match runners nodes n with
   | none => some "the node is a view, and which nodes read it could not be found"
   | some xs => ((t, false) :: (writers.filter fun w => w.writes t || w.fills t).map fun w => (w.name, !w.writes t)).findSome? fun (w, fills) =>
@@ -167,12 +170,12 @@ def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (ma
 
 theorem earlierFault_none {nodes nodes' : List RawNode} {sources : List String} {writers : List Writer} {maker : Option RawNode} {d : Schema.Table} {n : RawNode} {t : String}
     (h : earlierFault? (Order.of nodes sources) writers nodes' maker d n t = none) {x : String} (hx : RunsFor nodes' n x) :
-    Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, (w.writes t = true → Earlier (orderEdges nodes) x w.name) ∧
+    Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, w.shows t = false ∧ (w.writes t = true → Earlier (orderEdges nodes) x w.name) ∧
       (w.fills t = true → Earlier (orderEdges nodes) x w.name ∨ x = w.name ∨ Earlier (depEdges nodes') w.name x) := by
   unfold earlierFault? at h
   repeat' split at h
   all_goals first | (cases h; done) | skip
-  rename_i xs hxs
+  rename_i hshow _ xs hxs
   have key : ∀ w ∈ (t, false) :: (writers.filter fun w => w.writes t || w.fills t).map (fun w => (w.name, !w.writes t)),
       Earlier (orderEdges nodes) x w.1 ∨ w.2 = true ∧ (x = w.1 ∨ Earlier (depEdges nodes') w.1 x) := by
     intro w hw
@@ -183,7 +186,7 @@ theorem earlierFault_none {nodes nodes' : List RawNode} {sources : List String} 
     · obtain ⟨h2, h3⟩ := Classical.not_imp.1 (this h1)
       exact .inr ⟨h2, (Classical.not_not.1 h3).imp id fun h3 => reached_sound _ _ _ (fun a ha => .inl (List.mem_singleton.1 ha)) (by simp) _ h3⟩
   have at' : ∀ w ∈ writers, (w.writes t || w.fills t) = true → _ := fun w hw ht => key _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hw, ht⟩)))
-  refine ⟨(key _ List.mem_cons_self).resolve_right (by simp), fun w hw => ⟨fun ht => ?_, fun ht => ?_⟩⟩
+  refine ⟨(key _ List.mem_cons_self).resolve_right (by simp), fun w hw => ⟨Bool.eq_false_iff.2 (List.find?_eq_none.1 (Option.eq_none_iff_forall_not_mem.2 hshow) w hw), fun ht => ?_, fun ht => ?_⟩⟩
   · exact (at' w hw (by simp [ht])).resolve_right (by simp [ht])
   · exact (at' w hw (by simp [ht])).imp id (·.2)
 
@@ -322,7 +325,7 @@ theorem pastNodes_from {sources : List String} {writers : List Writer} {declared
 
 /-- **What this run makes is never taken for the contents of earlier runs.**
 
-題名: 前までの実行の内容を読むとするのは、テーブルを作るノードと、テーブルへ書くプロジェクトのほかの要素のすべてが、宣言された依存をたどって必ず、読む文を実行するノードの後に動き、作者がその内容の列を宣言しているときだけである。ただし、`AS` の無い CREATE TABLE IF NOT EXISTS だけは、読む文を実行するノード自身か、その依存閉包のノードが送ってもよい
+題名: 前までの実行の内容を読むとするのは、テーブルを作るノードと、テーブルへ書くプロジェクトのほかの要素のすべてが、宣言された依存をたどって必ず、読む文を実行するノードの後に動き、作者がその内容の列を宣言しているときだけである。ただし、列の一覧だけで作る CREATE TABLE IF NOT EXISTS だけは、読む文を実行するノード自身か、その依存閉包のノードが送ってもよい
 
 読むノードがビューなら、読む文を実行するのは、それを開いて読むノードのすべてである（`RunsFor`）。
 
@@ -337,7 +340,7 @@ theorem pastNodes_from {sources : List String} {writers : List Writer} {declared
 * `t` — 読むテーブル。例: `p.d.t`。その内容の名前は `p.d.t (before)` -/
 theorem past_sound {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n0 : RawNode} {t : String}
     (h : t ∈ (n0.withPast (n0.pastReads (Order.of nodes sources) writers nodes declared)).past) :
-    (∀ x, RunsFor nodes n0 x → Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, (w.writes t = true → Earlier (orderEdges nodes) x w.name) ∧
+    (∀ x, RunsFor nodes n0 x → Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, w.shows t = false ∧ (w.writes t = true → Earlier (orderEdges nodes) x w.name) ∧
       (w.fills t = true → Earlier (orderEdges nodes) x w.name ∨ x = w.name ∨ Earlier (depEdges nodes) w.name x)) ∧
       ∃ d ∈ declared, d.table = pastName t := by
   obtain ⟨r, hr, h1⟩ := List.mem_filterMap.1 (show t ∈ List.filterMap _ _ from h)

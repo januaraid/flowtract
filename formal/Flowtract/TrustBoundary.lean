@@ -162,7 +162,7 @@ External obligations (not established by Lean):
   elements of the project (`Adapter.past_sound`, `Translate.past_untouched`). Where the table is missing, it finds one without rows only if a `CREATE TABLE IF NOT EXISTS` surely ran before
   (`Translate.step_begun`, `GoogleSql.Tree.begun_script`); otherwise the reader fails. Which elements write the table is read from their SQL (`Adapter.Writer`). An element whose statements cannot all be seen (a procedure
   call, dynamic SQL) and which may run before the read is named in the report (`Adapter.past_unclear`). That none of these and nothing outside the project writes it in
-  between, that it has the declared columns, and every assumption about its rows are confirmed outside; nothing about them is derived from the SQL of this run, since earlier SQL may have written them.
+  between, that it has the declared columns, and every assumption about its rows are confirmed outside; so is that nobody has left there, outside the project, a view or an external table over what this run writes (an element of the project that can do so is refused: `Adapter.Writer.shows`); nothing about them is derived from the SQL of this run, since earlier SQL may have written them.
 * **Which errors are possible.** BigQuery is trusted to return the result the SQL means; which errors a run
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although

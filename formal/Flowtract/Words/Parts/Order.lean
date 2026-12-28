@@ -32,7 +32,7 @@ reading_phrase orPast (n : Adapter.RawNode) : "{n}が、前までの実行の残
 reading_phrase orPastName (t : String) : "前までの実行がテーブル{t}に残した内容を表す名前" := Adapter.pastName t
 reading_phrase orRunsFor (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : String) : "{ns}のうち、{n}の問い合わせを文として実行しうるノードに、{x}がある"
   note "ビューでなければ、そのノード自身。ビューなら、それを直接か、ほかのビューを通して読む、ビューでないノード。" := Adapter.RunsFor ns n x
-reading_phrase orFills (x : Adapter.Writer) (w : String) : "{x}の SQL に、テーブル{w}を作りうる、AS の無い CREATE TABLE IF NOT EXISTS があるかどうか" := x.fills w
+reading_phrase orFills (x : Adapter.Writer) (w : String) : "{x}の SQL に、テーブル{w}を作りうる、列の一覧だけの CREATE TABLE IF NOT EXISTS があるかどうか" := x.fills w
 
 /-! ## Parallel runs (`Parallel`) -/
 

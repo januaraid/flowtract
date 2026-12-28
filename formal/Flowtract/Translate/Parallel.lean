@@ -219,7 +219,7 @@ theorem past_untouched {sources : List String} {writers : List Adapter.Writer} {
   refine filled hn hr hj hf (fun m hm u hu ht => ?_) hx
   rcases hw m hm u hu ht with e | ⟨w, hw, e, h3⟩ | ⟨w, -, -, -, h4⟩
   · exact .inl (e ▸ more h1)
-  · exact .inl (e ▸ more ((h2 w hw).1 h3))
+  · exact .inl (e ▸ more ((h2 w hw).2.1 h3))
   · exact .inr h4
 
 end Flowtract.Translate

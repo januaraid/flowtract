@@ -700,14 +700,17 @@ def readingBefore : List Word → Bool
   | .name _ :: _ => true
   | _ => false
 
-/-- 意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、どこにも `AS` が無いものだと分かること。もう在るテーブルの行を変えない。
-テーブルが無いときに作るものは、多くは空だが、`CLONE`、`COPY`、外部テーブルなら、行を持つ。 -/
+/-- **The one form that changes no row and brings none.** With AS, CLONE or COPY, and as an external table, the statement makes a table with rows where there is none; so do LIKE and AS together.
+
+意味: 名前の前の語 `before`（近い順）と後の語 `after` から、`CREATE TABLE IF NOT EXISTS` の文で、名前のすぐ後に列の一覧があり、どこにも `AS`、`CLONE`、`COPY` が無いものだと分かること。もう在るテーブルの行を変えず、
+無いときに作るテーブルは空である。外部テーブルを作る文と、列の一覧の無い `LIKE` の文は、数えない。 -/
 def keepsRows (before after : List Word) : Bool := match beforePath before with
-  | e :: n :: i :: t :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && !(after.takeWhile (· != .sign ';')).any (·.is "as")
+  | e :: n :: i :: t :: c :: _ => e.is "exists" && n.is "not" && i.is "if" && t.is "table" && (c.is "create" || c.is "temp" || c.is "temporary") && after.head? == some (.sign '(') &&
+      !(after.takeWhile (· != .sign ';')).any fun w => w.is "as" || w.is "clone" || w.is "copy"
   | _ => false
 
 /-- 意味: ここに書いた名前のものは、読まれるだけか、列や変数であるか、行を変えない文のものであると、前の語と後の語から分かること。`before` は、前の語を、近い順に並べたもの、`after` は後の語。`DELETE FROM` の後は、
-そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、`AS` の無い `CREATE TABLE IF NOT EXISTS` の後（`keepsRows`）は、在るテーブルの行を変えない。 -/
+そうでない。後に `.` が続く名前は、列か、もっと長い名前の途中である。権限の文の `ON TABLE` の後と、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS` の後（`keepsRows`）は、在るテーブルの行を変えず、行を加えない。 -/
 def onlyRead (before after : List Word) : Bool := after.head? == some (.sign '.') || keepsRows before after || match beforePath before with
   | .word t :: .word o :: r => t.toLower == "table" && o.toLower == "on" || readingBefore (.word t :: .word o :: r)
   | r => readingBefore r
@@ -768,9 +771,6 @@ def callersIn (writers : List Writer) : List Writer := (writers.map (·.called))
 
 意味: 文を送りうるもののすべて。成果物の要素と、要素の作る手続きを、だれかが呼んで行うもの（`callersIn`）。 -/
 def senders (writers : List Writer) : List Writer := writers ++ callersIn writers
-
-theorem called_mem {writers : List Writer} {y : Writer} (hy : y ∈ writers) (h : y.called.texts ≠ []) : y.called ∈ callersIn writers :=
-  List.mem_filter.2 ⟨List.mem_map_of_mem hy, by simpa [List.isEmpty_iff] using h⟩
 
 theorem anyPlace_some {f : List Word → Word → List Word → Bool} : ∀ {ws before : List Word}, anyPlace f before ws = true → ∃ b, ∃ w ∈ ws, ∃ a, f b w a = true
   | [], _, h => by cases h
@@ -871,10 +871,53 @@ def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (
     gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry turns remade n)
     anytime := ((byEntry.filter fun x => !(x.1 == n.origin || turns.before x.1 n.origin || turns.before n.origin x.1)).map (·.2)) }
 
-/-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
+/-- 意味: 要素の SQL の文字列のどこかに、列の一覧だけで作る `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
   let t := (Word.name w).parts.getLast?.getD []
   x.runs.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
+
+/-- 意味: 近い順に並べた前の語 `before` のうち、同じ文にあるもの。文の終わりと、文の並びを始める語（`BEGIN`、`THEN` など）で止まる。 -/
+def sameStatement (before : List Word) : List Word := before.takeWhile fun w => w != .sign ';' && !["begin", "then", "else", "do", "loop", "repeat"].any (w.is ·)
+
+/-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうり、その文が、ビュー（マテリアライズドビューを含む）か外部のもの（外部テーブル、外部のデータセット）のものか、消したデータセットを戻すものでありうること。
+前の語に `VIEW`、`EXTERNAL`、`UNDROP` のどれかがあれば、数える。 -/
+def showsIn (w : String) (ws : List Word) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  anyPlace (fun before v after => (mayChange d t before v after || mayChangeAll d before v after) && (sameStatement before).any fun u => u.is "view" || u.is "external" || u.is "undrop") [] ws
+
+/-- **A name that stands for a query, and for no stored rows.** Where an entry makes the name a view or an external table, a later run that reads the name finds what the view shows at that moment, also rows this very
+run has written elsewhere. So it does not help that the entry runs after the reading.
+
+意味: 要素の SQL の文字列のどこかで、名前 `w` のものを、読むたびに求めるもの（ビュー、外部テーブル）にしうること（`showsIn`）。
+
+例: `CREATE OR REPLACE VIEW p.raw.log AS SELECT id FROM p.mart.a` は、`p.raw.log` で真。`INSERT INTO p.raw.log …` は偽。 -/
+def Writer.shows (x : Writer) (w : String) : Bool := x.runs.any fun text => showsIn w (wordsOf text)
+
+/-- 意味: 要素 `x` と、その送る SQL の文字列のそれぞれの、語の並び。 -/
+def Writer.spread (x : Writer) : Writer × List (List Word) := (x, x.runs.map wordsOf)
+
+/-- 意味: 語の並び `ts` のどれかで、名前 `w` のテーブルかビューを、無ければ作りうること。`CREATE TABLE` と `CREATE VIEW`（`IF NOT EXISTS` の付くものも、列の一覧だけのものも）と、`LOAD DATA`。一時テーブルと、
+`ON` の後のもの（行アクセスポリシー、索引）は、数えない。 -/
+def mayMakeIn (w : String) (ts : List (List Word)) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  ts.any fun ws => anyPlace (fun before v after => v.mayEnd t && (v.hides || (datasetAt before v).all (· == d)) && (keepsRows before after || !onlyRead before after) &&
+    let s := sameStatement before
+    (s.any (·.is "load") || (s.any (·.is "create") && s.any fun u => u.is "table" || u.is "view")) && !s.any fun u => u.is "temp" || u.is "temporary" || u.is "on") [] ws
+
+/-- 意味: 要素の SQL の文字列のどこかで、名前 `w` のテーブルかビューを、無ければ作りうること（`mayMakeIn`）。 -/
+def Writer.mayMake (x : Writer) (w : String) : Bool := mayMakeIn w x.spread.2
+
+#guard
+  let x (text : String) : Writer := { name := "x", texts := [text] }
+  let same (text : String) := let y := x text; (y.writes "p.l.t", y.fills "p.l.t", y.shows "p.l.t", y.mayMake "p.l.t")
+  same "create table if not exists p.l.t (a int64) partition by a" = (false, true, false, true) ∧ same "create table if not exists p.l.t clone p.m.a" = (true, false, false, true) ∧
+  same "create table if not exists `p.l.t` like p.m.a as select 1" = (true, false, false, true) ∧ same "create external table if not exists p.l.t (a int64) options (x = 1)" = (true, false, true, true) ∧
+  same "insert into l.t select 1; create view p.m.v as select 1" = (true, false, false, false) ∧ same "begin create or replace materialized view my-1.l.t as select 1; end" = (true, false, true, true) ∧
+  same "create view p.m.v as select * from l.t" = (false, false, false, false) ∧ same "create temp table t (a int64)" = (true, false, false, false)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
 def Writer.drops (x : Writer) : Bool := x.runs.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"

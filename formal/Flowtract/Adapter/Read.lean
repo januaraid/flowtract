@@ -175,7 +175,7 @@ def Reading.linkedNodes (r : Reading) (declared : List Schema.Table) : List RawN
   let keys := (byEntry.map (·.2)).eraseDups
   let implied := impliedNodes r.extraction.content.sources r.extraction.content.nodes
   let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions
-    (drawnNodes r.extraction.content.sources r.writers declared implied (pastNodes r.extraction.content.sources r.writers declared implied)))
+    (drawnNodes r.extraction.content.sources (senders r.writers) declared implied (pastNodes r.extraction.content.sources (senders r.writers) declared implied)))
   let beside := ns.flatMap (·.beside)
   let starts := if byEntry.isEmpty then [] else byEntry.map (·.1) ++ ns.map (·.origin)
   let turns := turnsOf r.writers (edges r.order) starts
@@ -324,8 +324,8 @@ def noInterferenceAsks : List Ask :=
   [
     { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
       ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
-      more := "With a masking, a later statement would read other values than were written. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" } ]
+      more := "With a masking, a later statement would read other values than were written. An input that somebody made outside the project as a view or an external table over what this run writes counts as written by the run. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。入力が、この実行の書くものを見せるビューか外部テーブルとして、プロジェクトの外で作ってあれば、この実行が書くのと同じである。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks
