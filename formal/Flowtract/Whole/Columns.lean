@@ -25,7 +25,7 @@ def _root_.Flowtract.GoogleSql.Tree.Stmt.shown (q : Stmt) : Columns := q.output.
 inductive Within (W : World) (known : String → Code → Prop) : Code → Code → Prop
   | tables {cs} : Within W known (.tables cs) (.tables cs)
   | alter {n b as} : Within W known (.alter n b as) (.alter n b as)
-  | outside {x as ts vs} : Within W known (.outside x as ts vs) (.outside x as ts vs)
+  | outside {x e as ts vs} : Within W known (.outside x e as ts vs) (.outside x e as ts vs)
   | rollback : Within W known .rollback .rollback
   | made {x mo ps p} : Within W known (.procedure x mo ps p) (.procedure x mo ps p)
   | seq₁ {p q s} : Within W known p s → Within W known (.seq p q) s
@@ -48,7 +48,7 @@ inductive Within (W : World) (known : String → Code → Prop) : Code → Code 
 def Code.writes : Code → String → Prop
   | .tables cs, n => ∃ c ∈ cs, n ∈ c.writes ∨ ∃ q, c = .drop n q
   | .alter x _ _, n => x = n
-  | .outside _ _ ts _, n => n ∈ ts
+  | .outside _ _ _ ts _, n => n ∈ ts
   | _, _ => False
 
 /-- 意味: スクリプト `c` の中に、名前 `n` のテーブルの行を変えるか、テーブルを作るか、消す文があること。 -/
@@ -71,7 +71,7 @@ def commandsColumns (n : String) : List Command → Option Columns → Option Co
 def Code.sets (n : String) : Code → Option Columns → Option Columns → Prop
   | .tables cs, b, a => commandsColumns n cs b a
   | .alter x before as, b, a => if x = n then (∃ r, Alters before as (some r) ∧ a = some (r.map fun c => (c.name, c.type))) ∨ (¬ ∃ r, Alters before as (some r)) ∨ b ≠ some (before.map fun c => (c.name, c.type)) else a = b
-  | .outside _ _ ts _, b, a => n ∉ ts → a = b
+  | .outside _ _ _ ts _, b, a => n ∉ ts → a = b
   | _, b, a => a = b
 
 /-- 意味: スクリプトが普通に進むなら、書いてある文を、どれも 1 度ずつ、書いてある順に行い、取り消さないこと。 -/
