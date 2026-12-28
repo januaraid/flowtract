@@ -87,8 +87,8 @@ reading_phrase opEffect (st : GoogleSql.Tree.RawStmt) : "{st}が作るか消す�
 reading_phrase opKnows (w : GoogleSql.Tree.Script.Things) (s : GoogleSql.Tree.Scope) : "{s}に残る記録は、どの名前についても、{w}のとおりである" := GoogleSql.Tree.Script.Knows w s
 reading_phrase opPut (w : GoogleSql.Tree.Script.Things) (d : Bool) (n : String) (v : Option String) : "{w}のうち、名前{n}で在るものだけを{v}に替えたもの（データセットの名前であること：{d}）" := GoogleSql.Tree.Script.put w d n v
 
-reading_names Flowtract.GoogleSql.Tree.Script.object_followed : "w" => "文の前に在るもの", "s" => "文の前の範囲", "st" => "文", "place" => "文の場所", "joined" => "別に読む列", "r" => "読んだ結果", "kind" => "種類",
-  "name" => "名前", "f" => "文のすること", "v" => "文の後に在るもの"
+reading_names Flowtract.GoogleSql.Tree.Script.object_followed : "w" => "文の前の状態", "s" => "文の前の範囲", "st" => "文", "place" => "文の場所", "joined" => "文の外の列", "r" => "読んだ結果", "kind" => "種類",
+  "name" => "名前", "f" => "文の効果", "v" => "文の後の状態"
 
 /-! ## Options of external tables, models and datasets -/
 
@@ -108,6 +108,6 @@ reading_names Flowtract.GoogleSql.Tree.asideOf_options : "s" => "文の前の範
 
 /-! ## Rows of files -/
 
-reading_phrase opFromFiles (n : String) : "入力テーブル{n}の行が、外部テーブルのファイルの行であるかどうか" note "名前が @@files で終わるもの。" := GoogleSql.Core.fromFiles n
+reading_phrase opFromFiles (n : String) : "入力テーブル{n}の行が、外部テーブルのファイルの行であるかどうか" note "名前に @@files のあるもの。" := GoogleSql.Core.fromFiles n
 
 end Flowtract.Words
