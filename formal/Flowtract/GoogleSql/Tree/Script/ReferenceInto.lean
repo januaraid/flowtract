@@ -25,16 +25,16 @@ variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} 
 * `vs` — 文字列が見る変数
 * `s` — 読んだ文の状態
 * `j` — 読んだ文の時刻 -/
-theorem Like.both {Γ' : Scene} {m m' : Memory} {vs : List Var} {s : State} {j : Nat} (h : Like W S P wr Γ m s) (h' : Like W S P wr Γ' (m.enter vs) s) (hj : m.Past j) (hc : m.saved = none ∨ W.Lasting) (ha : W.Ages m m') :
-    ∃ st, Lags (W.Off P) (s, j) (st, m'.clock) ∧ Like W S P wr Γ m' st ∧ Like W S P wr Γ' (m'.enter vs) st ∧ m'.Past m'.clock ∧ (m'.saved = none ∨ W.Lasting) := by
-  obtain ⟨st, h1, h2⟩ := h'.ages (ha.with (·.enter vs) (fun _ => ⟨rfl, rfl⟩) fun _ _ _ => rfl) hc
+theorem Like.both {Γ' : Scene} {m m' : Memory} {vs : List Var} {s : State} {j : Nat} (h : Like W S P wr Γ m s) (h' : Like W S P wr Γ' (m.enter vs) s) (hj : m.Past j) (ha : W.Ages m m') :
+    ∃ st, Lags (W.Off P) (s, j) (st, m'.clock) ∧ Like W S P wr Γ m' st ∧ Like W S P wr Γ' (m'.enter vs) st ∧ m'.Past m'.clock := by
+  obtain ⟨st, h1, h2⟩ := h'.ages (ha.with (·.enter vs) (fun _ => ⟨rfl, rfl, rfl⟩) fun _ _ _ => rfl)
   obtain ⟨h3, h4⟩ := Memory.past_ages hj ha
   have h1 : s.Worn (W.Off P m'.clock) st := h1
   have own : ∀ n, P n = true → st.lookup n = s.lookup n := fun n hn => h1.same fun r hr => by rw [hr.1] at hn; cases hn
   have hw := h.wrote.ages ha
   have hh := h.holds.ages ha
-  obtain ⟨k, T, _, _, rfl⟩ := ha
-  exact ⟨st, ⟨h3.1, h1⟩, ⟨h2.tables, h2.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (own _ (h.vars x hx).1).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hw, hh⟩, h2, ⟨Nat.le_refl _, h3.2⟩, hc⟩
+  obtain ⟨k, T, _, _, _, rfl⟩ := ha
+  exact ⟨st, ⟨h3.1, h1⟩, ⟨h2.tables, h2.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (own _ (h.vars x hx).1).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hw, hh⟩, h2, ⟨Nat.le_refl _, h3.2⟩⟩
 
 /-- 題名: 対応する状態では、書かれた問い合わせの結果は、読んだ文での同じ問い合わせにも許される
 
@@ -78,7 +78,7 @@ theorem sim_lookup (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt b .done)) s o
-  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, u, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, u, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
@@ -88,7 +88,7 @@ theorem sim_lookup (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M
   obtain ⟨m2, N, hj, hN, ⟨r, h7, rfl⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  obtain ⟨st, hl1, h6j, h10, hpast⟩ := Like.both h6 h9 h5 hj
   refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have h7 : W.Query N _ q r := h7
   obtain ⟨M, hM, h11⟩ := hW _ _ N h10.zone h10.saved h10.funs hN
@@ -108,7 +108,7 @@ theorem sim_lookup (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M
   cases r with
   | ok rows =>
     cases hw : stored q.types rows with
-    | ok rows' => exact ⟨fun t e => by cases e; exact .inl ⟨_, done (.query ⟨_, h13, by simp [hw, bind, Except.bind]; rfl⟩) rfl, Like.level (s := (st, m2.clock)) h6j hpast hcalm'⟩, fun h => h.elim⟩
+    | ok rows' => exact ⟨fun t e => by cases e; exact .inl ⟨_, done (.query ⟨_, h13, by simp [hw, bind, Except.bind]; rfl⟩) rfl, Like.level (s := (st, m2.clock)) h6j hpast⟩, fun h => h.elim⟩
     | error y => exact .fail (bad (y := y) (.queryErr ⟨_, h13, by simp [hw, bind, Except.bind]⟩))
   | error y => exact .fail (bad (y := y) (.queryErr ⟨_, h13, rfl⟩))
 
@@ -260,7 +260,7 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt x.place .done)) s o
-  rcases execute_enters hS hP ht he hu hd (List.nodup_cons.2 ⟨by simp, .nil⟩) hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd (List.nodup_cons.2 ⟨by simp, .nil⟩) hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   have hol : q.output.length = 1 := by simpa using congrArg List.length hf.cols
@@ -271,7 +271,7 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
   obtain ⟨m2, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  obtain ⟨st, hl1, h6j, h10, hpast⟩ := Like.both h6 h9 h5 hj
   refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have hh : Holds Γ.vars [x.name] [(x.type, x.limit)] := ⟨hx.var, trivial⟩
   obtain ⟨xs, hx1, hx2⟩ := h6j.found hh
@@ -289,7 +289,7 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
     · subst h3; cases h8
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      exact .inl ⟨_, h4, Like.level (s := (_, m2.clock)) (h6j.puts (by simp) (hh.typed (cs := [⟨default, "", "", x.type⟩]) rfl) (by simpa using hx.own) rfl) hpast hcalm'⟩
+      exact .inl ⟨_, h4, Like.level (s := (_, m2.clock)) (h6j.puts (by simp) (hh.typed (cs := [⟨default, "", "", x.type⟩]) rfl) (by simpa using hx.own) rfl) hpast⟩
     · exact .fail h4
   obtain ⟨y, h12, h13⟩ := h7
   match y, h12, h13 with
@@ -494,7 +494,7 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done))) s o
-  rcases execute_enters hS hP ht he hu hd hnd hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd hnd hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   have hol : (rs.map (·.name)).length = q.output.length := by simpa using (congrArg List.length hty).symm
@@ -506,7 +506,7 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
   obtain ⟨m2, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  obtain ⟨st, hl1, h6j, h10, hpast⟩ := Like.both h6 h9 h5 hj
   refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have hh : Holds Γ.vars (rs.map (·.name)) (rs.map fun x => (x.type, x.limit)) := by
     have : ∀ l : List (Receiver α), (∀ x ∈ l, x ∈ rs) → Holds Γ.vars (l.map (·.name)) (l.map fun x => (x.type, x.limit)) := by
@@ -552,7 +552,7 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
     · cases h12 zs h13; cases h8
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      exact .inl ⟨_, Walk.ends_append.2 (.inr ⟨_, h1, h15⟩), Like.level (s := (s', k')) h16 ⟨h14, hpast.2⟩ hcalm'⟩
+      exact .inl ⟨_, Walk.ends_append.2 (.inr ⟨_, h1, h15⟩), Like.level (s := (s', k')) h16 ⟨h14, hpast.2⟩⟩
     · exact .fail ⟨u, Walk.ends_append.2 (.inr ⟨_, h1, h13⟩)⟩
   have indexed : ∀ {Q : Receiver α → Value → Prop} {l : List (Receiver α)} {ws : List Value}, ws.length = l.length → (∀ (i : Nat) (x : Receiver α) (w : Value), l[i]? = some x → ws[i]? = some w → Q x w) → Each Q l ws := by
     intro Q l

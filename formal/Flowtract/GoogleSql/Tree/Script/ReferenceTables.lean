@@ -82,7 +82,7 @@ def AtPlace.written (J : AtPlace) : String → Option (List (List Value)) → Pr
 
 /-- 補助定理: 時間がたって行が消えても、条件は成り立ったままである。 -/
 theorem AtPlace.Met.ages {J : AtPlace} {m m' : Memory} (h : J.Met m.tables) (h' : W.Ages m m') : J.Met m'.tables := fun n => by
-  obtain ⟨_, _, _, h2, rfl⟩ := h'
+  obtain ⟨_, _, _, h2, _, rfl⟩ := h'
   have h1 := h n
   rcases lookup_aged (n := n) h2 with e | ⟨l, l', e1, e2, e3⟩
   · exact e ▸ h1
@@ -140,7 +140,7 @@ def Code.Uses (rd wr : String → Prop) : Code → Prop
 def Memory.Wrote (wr : String → Prop) (m : Memory) : Prop := Reference.Wrote wr m.tables ∧ ∀ s, m.saved = some s → Reference.Wrote wr s.tables
 
 theorem Memory.Wrote.ages {W : World} {m m' : Memory} (h : m.Wrote wr) (h' : W.Ages m m') : m'.Wrote wr :=
-  ⟨fun n hn => h.1 n fun e => hn ((h'.lookup n).2 e), by obtain ⟨_, _, _, _, rfl⟩ := h'; exact h.2⟩
+  ⟨fun n hn => h.1 n fun e => hn ((h'.lookup n).2 e), by obtain ⟨_, _, _, _, _, rfl⟩ := h'; exact h.2⟩
 
 /-- 意味: 終わり方の状態で書いたテーブルの名前が、どれも `wr` に当たること。 -/
 def Outcome.Wrote (wr : String → Prop) : Outcome → Prop
@@ -473,10 +473,10 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     | ok l => exact .rounds (fun _ _ ht => .bound ht fun _ => .withVar ht (step_frozen hS hb p h.2)) l hm
     | error e => rintro _ rfl; exact ⟨rfl, hm⟩
   | .start, _, m, hm => .self fun o ho => by
-    simp only [Code.Step, Started] at ho
+    simp only [Code.Step, World.Started] at ho
     split at ho
     · cases ho; exact hm
-    · obtain ⟨t, _, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
+    · obtain ⟨t, h1, rfl⟩ := ho; have h2 := hm.ages h1; exact ⟨h2.1, fun s hs => by cases hs; exact h2.1⟩
   | .alter n before as, h, m, hm => by
     refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hm fun m hm M => ?_)
     rw [altered_same hS hm.1 h.1]

@@ -390,7 +390,7 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
 theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
     (ht : Texts (W.frozen S) S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
     {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
-    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ (m'.saved = none ∨ W.Lasting) ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧ (∃ N, W.At m' N) ∧
+    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧ (∃ N, W.At m' N) ∧
       Like W S P wr Γ m' u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 ∧
       (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s0.1.lookup n) ∧ match W.read (m'.enter (usingVars us vs)) t with
         | .refused => o = .failed m'
@@ -405,7 +405,7 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
   · have : m.depth = Γ.depth := congrArg (·.2.1) hm.1.choose_spec.2.rest
     omega
   · exact absurd hn h1
-  obtain ⟨st, hl0, hm', hk, hcalm, _⟩ := hm.even ha
+  obtain ⟨st, hl0, hm', hk, _⟩ := hm.even ha
   rcases h1 with ⟨r, h1, h2⟩ | ⟨h1, h2⟩
   · rw [text_same hS hm'.wrote he hu] at h1
     rcases texts_ends (W := W.frozen S) (fun _ => rfl) hP ht (s := (st, m'.clock)) ⟨Like.frozen.1 hm', hk⟩ hM h1 with ⟨vs, u, h3, hl, h4, h5, h6, h7, h8⟩ | ⟨u, h3⟩
@@ -431,7 +431,7 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
           have h11 : m'.depth = Γ.depth := congrArg (·.2.1) hm'.rest
           have h12 : m'.callers = Γ.callers := congrArg (·.2.2) hm'.rest
           simp only [Memory.enter, Scene.inside, h10, h11, h12]
-      exact .inr (.inr ⟨m', _, vs, u, ha, hl0, hcalm, hm', h4, h5, ⟨M, hM⟩, Like.frozen.2 h6, h9, h8, h2⟩)
+      exact .inr (.inr ⟨m', _, vs, u, ha, hl0, hm', h4, h5, ⟨M, hM⟩, Like.frozen.2 h6, h9, h8, h2⟩)
     · exact .inr (.inl (ends_lag_fail World.Off.grows hl0 h3))
   · exact .inl h2
 
@@ -496,7 +496,7 @@ theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ 
 theorem execute_enters {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
     (ht : Prologue W S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
     {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
-    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ (m'.saved = none ∨ W.Lasting) ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧
+    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧
       Like W S P wr Γ m' u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 ∧
       (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s0.1.lookup n) ∧ match W.read (m'.enter (usingVars us vs)) t with
         | .refused => o = .failed m'
@@ -510,11 +510,11 @@ theorem execute_enters {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M
   obtain ⟨bs, cs, rfl, ht, hc⟩ := ht
   have cat : (Flow.stmt a ((bs ++ cs).foldr .stmt .done) : Flow α) = (Flow.stmt a (bs.foldr .stmt .done)).append (cs.foldr .stmt .done) := congrArg _ (foldr_append bs cs)
   rw [cat]
-  rcases execute_texts hS hP ht he hu hd hn hm ho with h | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hcalm, hm', h4, h5, ⟨N, hN⟩, h6, h9, h8, h2⟩
+  rcases execute_texts hS hP ht he hu hd hn hm ho with h | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hm', h4, h5, ⟨N, hN⟩, h6, h9, h8, h2⟩
   · exact .inl h
   · exact .inr (.inl ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩)
   · rcases checks_end (fun c hm => hc c hm _) h9 (N := N) hN h5 with ⟨k', h10, h11⟩ | ⟨w, h10⟩
-    · exact .inr (.inr ⟨m', s0, vs, (u.1, k'), ha, hl0, hcalm, hm', Walk.ends_append.2 (.inr ⟨_, h4, h11⟩), h10, h6, h9, h8, h2⟩)
+    · exact .inr (.inr ⟨m', s0, vs, (u.1, k'), ha, hl0, hm', Walk.ends_append.2 (.inr ⟨_, h4, h11⟩), h10, h6, h9, h8, h2⟩)
     · exact .inr (.inl (ends_lag_fail World.Off.grows hl0 (Walk.ends_append.2 (.inr ⟨_, h4, h10⟩))))
 
 /-- **`EXECUTE IMMEDIATE` of a statement that is no query for INTO.** The text is what the read script asserts it to be, and the statement that BigQuery reads in it is `p` (`hr`, a premise on the parse of the text, which is an
@@ -548,7 +548,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
-  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hcalm, hm', h4, h5, h6, h9, h8, h2⟩
+  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hm', h4, h5, h6, h9, h8, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
@@ -556,7 +556,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
   refine Meets.append (L1 := fun t v => t = m'.enter (usingVars us vs) ∧ v = u) (t := m'.enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
   rw [← flow_append_done f]
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5 hcalm) hb hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm))
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5) hb hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm))
     (fun k1 z t1 w hz h13 h14 o h12 => ?_) h2
   obtain ⟨t2, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
   · match xs, h15, h16 with
@@ -564,13 +564,13 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
       cases h16; subst h17
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      obtain ⟨st, k1, k2, k3, k4, k5⟩ := h14.even hj
+      obtain ⟨st, k1, k2, k3, k5⟩ := h14.even hj
       have own : ∀ x ∈ Γ.vars, P x.1 = true := fun x hx => by
         obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm'.scope.symm ▸ hx : x ∈ m'.vars.map _)
         exact (hm'.vars z hz).1
       have keeps : ∀ x ∈ Γ.vars, st.lookup x.1 = s0.1.lookup x.1 := fun x hx => (k5 _ (own x hx)).trans ((ends_keeps (World.Off.own (own x hx)) (hk x hx) h13).trans
         (h8 _ fun h => ht.fresh h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx)))
-      exact .inl ⟨w, rfl, (Like.level (s := (st, t2.clock)) (hm'.back k2 hf hg (.inl (hz.resolve_left nofun)) (fun _ _ => rfl) keeps) k3 k4).lag k1⟩
+      exact .inl ⟨w, rfl, (Like.level (s := (st, t2.clock)) (hm'.back k2 hf hg (.inl (hz.resolve_left nofun)) (fun _ _ => rfl) keeps) k3).lag k1⟩
     | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
     | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
   · match xs, h15, h16 with

@@ -378,7 +378,11 @@ def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) 
 /-! ### Rows that disappear by their age
 
 A partition whose expiration has passed is deleted "after a delay" ([DDL] `partition_expiration_days`; the page on managing partitioned tables), so a row of a table can disappear at any moment, also between two
-statements and between a condition and the statements below it. What a table loses stays lost. -/
+statements and between a condition and the statements below it. What a table loses stays lost.
+
+**Not between the statements of an open transaction.** [TX] says that a transaction ensures "data integrity through snapshot isolation": its statements find the tables as they were when it began, with what the
+transaction wrote itself. That this holds of a partition that expires meanwhile, too, is what the word says, but no page names the case; `transactionNote` has it for confirmation. The rows can be gone when the
+transaction begins (`World.Started`) and as soon as it has ended. -/
 
 /-- 意味: 行の並びから、`gone` に当たる行のいくつかが消えて、残りが順のとおりに残ること。 -/
 inductive Thinned (gone : List Value → Prop) : List (List Value) → List (List Value) → Prop
@@ -392,8 +396,9 @@ def World.Gone (k : Nat) (n : String) (r : List Value) : Prop := ∃ j, j ≤ k 
 /-- 意味: テーブルの内容 `a` が、時刻 `k` に `b` になっていてよいこと。在るか無いかは変わらない。 -/
 def World.Aged (k : Nat) (a b : String × Option (List (List Value))) : Prop := a = b ∨ ∃ l l', a.2 = some l ∧ b = (a.1, some l') ∧ Thinned (W.Gone k a.1) l l'
 
-/-- 意味: 状態 `m` から時間がたって、`m'` になること。時刻は後戻りせず、期限によって消えてよい行のいくつかが消える。ほかは変わらない。 -/
-def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged s) m.tables T ∧ m' = { m with tables := T, now := s }
+/-- 意味: 状態 `m` から時間がたって、`m'` になること。時刻は後戻りせず、期限によって消えてよい行のいくつかが消える。
+開いているトランザクションの中では、消えない（[TX] の snapshot isolation から）。ほかは変わらない。 -/
+def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged s) m.tables T ∧ (m.saved.isSome = true → T = m.tables) ∧ m' = { m with tables := T, now := s }
 
 /-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
 
@@ -628,10 +633,13 @@ def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
       o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
-/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。 -/
-def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
+/-- 意味: 状態 `m` から、その時刻に、トランザクションが始まった状態。 -/
+def Memory.begun (m : Memory) : Memory := { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, m.now⟩ }
+
+/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。その時刻までに、期限によって消えてよい行のいくつかが消えていてもよい。 -/
+def World.Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
-  | none => ∃ t, m.now ≤ t ∧ o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩, now := t }
+  | none => ∃ m', W.Ages m m' ∧ o = .on m'.begun
 
 /-- 意味: 型を確かめ終わった値 `vs` を、変数 `ns` に 1 つずつ入れるときの、許される値の並びかエラー。制限は、当てはめても、当てはめなくてもよい。 -/
 def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value) := match m.found ns with
@@ -829,7 +837,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
-  | .start, m => Started m
+  | .start, m => W.Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
   | .alter n before as, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.altered n as)) ∧ o = .failed m) ∨

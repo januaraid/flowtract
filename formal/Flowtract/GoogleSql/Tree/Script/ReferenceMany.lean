@@ -160,7 +160,7 @@ theorem sim_covered {p : Code} {Q : Memory → Meaning → Option (Except Err St
   have key : ∀ o, p.Run W n m o → W.During m (fun m M => answered (Q m M) fun r o => o = wrote m r) o := fun _ => hp hL.1.choose_spec.2.saved
   have go : ∀ {m' N r}, W.Ages m m' → W.At m' N → Q m' N (some r) → (∃ t u, r = .ok t ∧ (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) s (.on u) ∧
       Level W S P wr Γ { m' with tables := t } u) ∨ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) s (.fail u) := fun {m' N r} ha h1 h2 => by
-    obtain ⟨⟨st, hw, h⟩, hk, hcalm⟩ := hL.ages ha
+    obtain ⟨⟨st, hw, h⟩, hk⟩ := hL.ages ha
     obtain ⟨M, hM, h3⟩ := hW m' N h.zone h.saved h.funs h1
     have h4 := h3 _ (hQ h2)
     obtain ⟨h5, h6⟩ := did_ends hP hM (m := m') (st := m'.tables) (fun _ h => h) hr hu h hw hk.1
@@ -169,7 +169,7 @@ theorem sim_covered {p : Code} {Q : Memory → Meaning → Option (Except Err St
     | ok t =>
       rcases h7 t h4 with ⟨t', h9, he⟩ | ⟨e, h9⟩
       · obtain ⟨u, h10, ⟨v, h11, h12⟩, h13⟩ := h5 t' h9
-        exact .inl ⟨t, u, rfl, h10, ⟨v, h11, h12.same (m := { m' with tables := t' }) fun n => (he n).symm⟩, ⟨h13, hk.2⟩, hcalm⟩
+        exact .inl ⟨t, u, rfl, h10, ⟨v, h11, h12.same (m := { m' with tables := t' }) fun n => (he n).symm⟩, ⟨h13, hk.2⟩⟩
       · exact .inr (h6 e h9)
     | error e => exact .inr ((h8 e h4).elim fun e' h9 => h6 e' h9)
   constructor

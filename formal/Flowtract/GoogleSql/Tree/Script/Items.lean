@@ -2671,7 +2671,7 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
 
 /-- 意味: トランザクションについて、外で確かめること。 -/
 def transactionNote : String :=
-  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME. That no row of a table disappears by its age between the statements of the transaction is taken from the snapshot isolation BigQuery states for transactions; its documentation does not name this case."
 
 /-! ## What the statements were made from -/
 

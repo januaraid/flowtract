@@ -83,7 +83,8 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
 場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。
 `holds` は、そこまでに書いたテーブルの内容の条件を、置き直すもの。置き直す条件は、書かれた文がそこで普通に終わるときの、どの状態でも成り立つものである。
-契約のある外の処理（`outside`）についてだけは、条件ではなく、読んだ並びが、その処理のすることをすること（`Sim`）を、そのまま求める。形についての補題が示すもので、まだ無い。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
+契約のある外の処理（`outside`）についてだけは、条件ではなく、読んだ並びが、その処理のすることをすること（`Sim`）を、そのまま求める。形についての補題が示すもので、まだ無い。
+`ROLLBACK` で終わるトランザクション（`undone`）の中の文についても、同じように `Sim` を求める。行が期限によって消えない周りでのもので、`straight_sim` から出る。中の文が、その周りでも同じことをすること（`Code.Calm`）は、`Code.Plain.calm` から出る。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
 inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
   | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P rd wr Can R Γ p f Γ1 → Matched W S P rd wr Can R Γ1 q g Γ2 → Matched W S P rd wr Can R Γ (.seq p q) (f.append g) Γ2
@@ -163,10 +164,11 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save → Backs W P Can R Γ Γ' p.params args as'' cs' save outs →
       (∀ C, Matched W S P rd wr Can R (Γ.called hs C) p.body f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → Γ'.zone = none → (∀ x ∈ Γ.vars, Spares R (save x.1) f) →
       Matched W S P rd wr Can R Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs, holds := Γ'.holds }
-  | committed {Γ Γ' : Scene} {p : Code} {f : Flow α} : W.Lasting → Γ.saved = none → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
+  | committed {Γ Γ' : Scene} {p : Code} {f : Flow α} : Γ.saved = none → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
       Matched W S P rd wr Can R Γ (.seq .start (.seq p .commit)) f { Γ' with saved := none }
-  | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} : W.Lasting → Γ.saved = none → Undoes W S P R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
-      Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
+  | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} : Γ.saved = none → Undoes W S P R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
+      Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → p.Calm W Γ.procs →
+      (∀ v, Sim W.still (Level W.still S P wr { Γ with saved := some v }) (Level W.still S P wr { Γ' with saved := some v }) (readsAny Can (W.still.Off P) R W.there S) p f) →
       Matched W S P rd wr Can R Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ' with saved := none, holds := Γ.holds }
   | passed {Γ : Scene} {what name : String} : Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Matched W S P rd wr Can R Γ (.passed what name) .done Γ
   | function {Γ : Scene} {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef} : Creates Γ n mode temp →
@@ -237,8 +239,8 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | into he hu ht hd hr hq hv hW hf hx => exact sim_into hS hP ht he hu hd hr hq hv hW hf hx
   | intos he hu ht hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf => exact sim_intos hS hP ht he hu hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf
   | call hl hd ha hz hu hc hb _ hf hg hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hg hz' hk
-  | committed hL hs _ h1 => exact sim_committed hL hs h1
-  | undone hL hs hu hc hc' hf hz _ h1 => exact sim_undone hL hC hs hu hc hc' hf hz h1
+  | committed hs _ h1 => exact sim_committed hs h1
+  | undone hs hu hc hc' hf hz hq h1 => exact sim_undone hC hs hu hc hc' hf hz hq h1
   | passed hs h => exact sim_passed hs h
   | function hc h => exact sim_function hc h
   | procedure hs h => exact sim_procedure hs h
@@ -495,7 +497,7 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
 
 /-- 題名: スクリプトの始まりでは、まだ何も書いていない -/
 theorem Like.start {F : List (String × FunDef)} : Level W S P wr (.first F) { funs := F } ([], 0) :=
-  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => rfl⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩ (.inl rfl)
+  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F, fun _ => rfl⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
 
 theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o ↔ o = .on m := by cases n <;> exact Iff.rfl
 

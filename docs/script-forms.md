@@ -43,6 +43,9 @@
 「渡された変換について済」の定理の前提: 1 つのジョブであること。スクリプトがテーブルの写しで働かないこと（警告 `works_on_copy` に載らないこと）。書かれたスクリプトの周りで期限によって消える行（`World.gone`）が、期限のあるテーブルの、期限を過ぎた行であること（`Overdue`。写しで働きうるノードでは、消える行の無いこと）。前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消える実行は、述べない。前の文より早い時刻が、後の文に与えられないこと。前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`。読むだけの入力は、文と文の間に変わってよい）。1 つの文を 1 つの文として読んだこと。書かれたスクリプトの時刻と外の答えが、製品の 1 つの世界のものであること。
 読むビューが、書くテーブルに依存しないこと（`World.Still`）。パイプラインが失敗しえないこと（検証が成立したときに成り立つ）。
 結論に例外は無い。検証の対象にした文の並びが失敗しえないなら、書かれたスクリプトの成功する実行はどれもその並びに許され、書かれたスクリプトは失敗しない。書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（`Outcome.unknown`）は、成功にも失敗にも数えず、何も述べない。
+ブロック、必ず失敗するハンドラー、`CASE x WHEN`、いくつもの変数の `SET`、検査の付く文、関数、繰り返し、トランザクション、最後の `RETURN` についても、同じ結論を、渡された変換のノードについて証明した（`step_told_run`。ビューについての前提と、読み書きする名前を変換から求めたものは `step_shown_run`）。
+ただし、読んだものが `Told`（`Said/Told.lean`）の形であることが前提で、渡された変換がその形を持つことは証明していない。だから、上の表では「条件を仮定して済」のままである。`EXECUTE IMMEDIATE`、`CALL`、`SET @@time_zone`、列を変える `ALTER`、`CREATE PROCEDURE`、本体が必ず失敗する `WHILE` は、`Told` に入っていない。
+`ROLLBACK` のあるスクリプトでは、行の控えの名前（`heldName`）を持つテーブルが前から無いことも前提で、変換は確かめていない。
 スクリプトの文のノードの名前が、前のノードの名前と違うことは、前提ではない。変換が、プロジェクトのノードについて確かめる（`Stages.signed`、`step_lines_run`）。通らないのは、ほかのノードの名前に `@` と番号（か `@after@` と番号）を付けた名前のノードだけである。
 
 ## 形ごとの詳しい状態（手で書いたもの）
@@ -140,7 +143,7 @@
 6. 読むビューが、スクリプトの書くテーブルに依存するとき（`World.Still`）。
 7. 参照に結果の無い文に行き着く実行（`Outcome.unknown`）。
 8. 前のノードの書いた行か、スクリプトの前から在る行が、文と文の間に期限で消える実行と、ほかの者も書くテーブルの写し（P1-3 で扱う）。
-9. トランザクションの中で、期限で行が消える実行。`Matched.committed` と `Matched.undone` は、どの行も消えないこと（`World.Lasting`）を仮定する。
+9. なし（トランザクションの中で期限を過ぎる行は、含む。始まりの前と終わりの後には消えてよく、中では消えない。中で消えないことは、公式文書のスナップショット分離から取った。この場合を名指しする文は無いので、`transactionNote` が、確かめることとして挙げる）。
 
 ## 失敗の扱い
 
@@ -201,7 +204,9 @@
 - 状態の対応 `Level` は、読んだ側の状態から `World.Off` の行が消えたものが `Like` で対応すること、と読む。葉の補題は `Like` のままで述べ、`Level.even`、`Meets.lag`、`Level.map`（`ReferenceLag.lean`、`ReferenceSim.lean`）でつなぐ。
 - `readsAny` は、時刻ごとに消えてよい行 `g` を受け取る。`World` の値を作るときは、欄 `gone` を与える（消えないなら `fun _ _ _ => False`）。
 - `execute_enters` は、本体の始まりの状態を、消えた後のものとして返す。
-- `Matched.committed` と `Matched.undone` は、`W.Lasting` を最初の仮定に持つ。
+- 開いているトランザクションの中では、`World.Ages` は行を消さない（`ages_inside`）。`Level` には、トランザクションについての部分が無い。
+- `Matched.committed` は、中の並びの `Matched` のほかに、期限についての仮定を持たない。
+- `Matched.undone` は、中の文について、`p.Calm W Γ.procs`（中の文が、消えない周り `W.still` でも同じことをすること）と、`W.still` での `Sim` を取る。前者は `Code.Plain.calm`（中の文、呼べる手続き、読む文字列に `COMMIT` と `ROLLBACK` が無いこと。`ReferenceCalm.lean`）から、後者は、中の並びの `Matched W.still …` に `straight_sim` を当てて出る。`ROLLBACK` で戻す行を、読んだ側が中で失っていないことに要る。
 - `job_permits` と `sim_permits` は、消えてよい行 `G` と、`World.Off` から `G` への対応（`Drops`）を受け取る。
 
 「独立」は、期限で消える行の作業（`docs/written-run-plan.md` の 6 の 2〜5）を待たず、そこで変えるファイルにも触れないこと。どの補題も `Matched` までなので、期限の作業で `Matched` の使い方が変わっても、書き直しは要らない見込みである。
@@ -222,7 +227,7 @@
 | 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |
-| トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提 | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback` | はい |
+| トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提。`undone` の `Calm` は、`Code.Plain.calm` から | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
 | JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
 | 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
 | 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `Sim` のまま） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`outside` の求める `Sim` を、`sim_tables` と同じ形の補題で示す | `step_effects`、`item_refilled`、`refilled_keeps` | はい |

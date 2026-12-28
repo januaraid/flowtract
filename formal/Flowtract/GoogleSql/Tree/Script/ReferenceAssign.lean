@@ -201,12 +201,12 @@ theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Memory �
   have ends : ∀ m' r, W.Ages m m' → Q m' r → (∃ vs, r = .ok vs ∧ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.on u) ∧ Level W S P wr Γ' (f m' vs) u) ∨
       ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.fail u) := by
     intro m' r ha hq
-    obtain ⟨⟨st, hw, h⟩, hk, hc'⟩ := hL.ages ha
+    obtain ⟨⟨st, hw, h⟩, hk⟩ := hL.ages ha
     obtain ⟨M, hM, h1⟩ := gives h r hq
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) hs hc h1 with ⟨vs, h2, h3, h4⟩ | ⟨u, h4⟩
     · obtain ⟨h5, h6, h7⟩ := keep h vs h3
       have e : (f m' vs).clock = m'.clock := by unfold Memory.clock; rw [h6, h7]
-      exact .inl ⟨vs, h2, _, ends_worn hM hk.1 hw h4, Like.level (s := (_, m'.clock)) h5 ⟨Nat.le_of_eq e.symm, by rw [e, h6]; exact hk.2⟩ (by rw [h7]; exact hc')⟩
+      exact .inl ⟨vs, h2, _, ends_worn hM hk.1 hw h4, Like.level (s := (_, m'.clock)) h5 ⟨Nat.le_of_eq e.symm, by rw [e, h6]; exact hk.2⟩⟩
     · exact .inr ⟨(u, m'.clock), ends_worn hM hk.1 hw h4⟩
   constructor
   · intro t ht
@@ -436,7 +436,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
             exact ⟨a, List.mem_cons_of_mem _ h7, h8⟩
     match ns, as, h1, hj with
     | n :: ns, a :: as, ⟨h1, _⟩, hj =>
-      obtain ⟨⟨st, hw, h⟩, hk, _⟩ := hL.ages (h2.ages.1 j (List.of_mem_zip hj).2)
+      obtain ⟨⟨st, hw, h⟩, hk⟩ := hL.ages (h2.ages.1 j (List.of_mem_zip hj).2)
       rcases h1.ends hS hP hq hy hw h hk.1 h5 with ⟨_, e, _⟩ | ⟨v, h6⟩
       · cases e
       · exact ⟨v, (Walk.ends_append (f := .stmt a .done)).2 (.inl ⟨v, rfl, h6⟩)⟩
@@ -460,12 +460,12 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
       intro as ms vs m k N D t h1 h2 h3 hd hn h4 hN h5
       match as, ms, vs, h1, h2, h4 with
       | a :: as, j :: ms, v :: vs, ⟨h1, h1'⟩, h2, ⟨h4, h4'⟩ =>
-        obtain ⟨⟨st, hw, h6⟩, hk, hcalm⟩ := h5.ages (h3.1.with (fun m => { m with vars := D ++ m.vars }) (fun _ => ⟨rfl, rfl⟩) fun _ _ _ => rfl)
+        obtain ⟨⟨st, hw, h6⟩, hk⟩ := h5.ages (h3.1.with (fun m => { m with vars := D ++ m.vars }) (fun _ => ⟨rfl, rfl, rfl⟩) fun _ _ _ => rfl)
         rcases h1.ends hS hP hq hy (m := j) hw (h6.under hN) hk.1 (declared_given h4 hc) with ⟨w, e, h8⟩ | ⟨v, h8⟩
         · cases e
           obtain ⟨hn1, hn2⟩ := hn n List.mem_cons_self
           obtain ⟨hd1, hd2⟩ := List.nodup_cons.1 hd
-          have h9 := (h6.declared (n := n) (u := u) (l := l) v hn2 hn1).level (s := (cells [n] [u] [v] ++ st, j.clock)) ⟨Nat.le_refl _, hk.2⟩ hcalm
+          have h9 := (h6.declared (n := n) (u := u) (l := l) v hn2 hn1).level (s := (cells [n] [u] [v] ++ st, j.clock)) ⟨Nat.le_refl _, hk.2⟩
           rcases ih (N := (n, u, l) :: N) (D := ⟨n, u, l, v⟩ :: D) h1' (by simpa using h2) h3.2 hd2 (fun x hx => ⟨(hn x (List.mem_cons_of_mem _ hx)).1, fun hm => by
               rcases List.mem_cons.1 hm with e | hm
               · exact hd1 ((show x = n from e) ▸ hx)

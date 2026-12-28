@@ -61,19 +61,19 @@ def held (n : String) : Bool := n == "gone"
 /-- 意味: スクリプトの読む名前であり、書く名前。`latest` は当たらない。 -/
 def used (n : String) : Prop := n = "kept"
 
-theorem still (clock : Nat → Meaning) : (world clock).Still used (fun n _ => used n) ((world clock).before []) := by
+theorem still (clock : Nat → Meaning) : (world clock).Still used used ((world clock).before []) := by
   intro st _ M n hn _ r
   cases hn
   simp [world]
 
 /-- The view does change: the premise would not hold if the script read it. -/
-theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) (fun n _ => used n) ((world clock).before []) := by
+theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) used ((world clock).before []) := by
   intro h
-  have := (h [("kept", some [])] (fun n c hn => by
+  have := (h [("kept", some [])] (fun n hn => by
     rw [List.lookup_cons] at hn
     split at hn
     · rename_i e; exact (by simpa [used] using e)
-    · cases hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
+    · exact absurd rfl hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
   rcases this with ⟨h, -⟩ | ⟨-, rows, h, e⟩
   · exact absurd h (by decide)
   · cases h; cases e

@@ -267,7 +267,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
     (h : W.During t (fun t' M => answered (Outs M (m.back k z t') t' (givesBack ps args)) (Assigned (m.back k z t') ((givesBack ps args).map (·.2)))) o) :
     Meets (Level W S P wr { Γ with procs := Γ'.procs, holds := Γ'.holds }) (readsAny Can (W.Off P) R W.there S) (as.foldr .stmt .done) u o := by
   obtain ⟨t', N, hj, hN, h⟩ := h
-  obtain ⟨st, hl0, h1, hpast, hcalm, hown⟩ := h'.even hj
+  obtain ⟨st, hl0, h1, hpast, hown⟩ := h'.even hj
   refine Meets.lag (s0 := (st, t'.clock)) ?_ hl0
   replace hk : ∀ x ∈ Γ.vars, st.lookup (save x.1) = s.lookup x.1 := fun x hx => (hown _ (hn x hx)).trans (hk x hx)
   obtain ⟨M, hM, _⟩ := hc.now t' N (h1.zone.trans (hz'.trans hz.symm)) (h1.saved.trans hg) (h1.funs.trans hf) hN
@@ -323,7 +323,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
   have done := back.puts hc.names typed (fun n hn => by obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hn; exact (hc.types o ho).2.2.1) (vs := xs.map (·.value)) (by simp [cols, hl])
   have ct : cols.map (·.type) = outs.map (·.2.2) := by simp [cols]
   rw [ct] at done
-  refine .inl ⟨w, h2, Like.level (s := w) (done.turn (fun n hn => ?_) (fun x hx => ?_)) ⟨h3, hpast.2⟩ hcalm⟩
+  refine .inl ⟨w, h2, Like.level (s := w) (done.turn (fun n hn => ?_) (fun x hx => ?_)) ⟨h3, hpast.2⟩⟩
   · have n1 : n ∉ outs.map (·.2.1) := fun h => by obtain ⟨o, ho, rfl⟩ := List.mem_map.1 h; rw [(hc.types o ho).2.2.1] at hn; cases hn
     rw [h4, trace_other fun h => by rw [copies_own hc.copy n h] at hn; cases hn]
     exact (b1 n hn).symm.trans (lookup_zip_out n1).symm
@@ -413,7 +413,7 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
     rw [h10] at h11
     cases one_type hm.1.choose_spec.2.names h7 h11
     exact absurd h8 h6
-  obtain ⟨st, hl0, hm', hpast, hcalm, _⟩ := hm.even ha'
+  obtain ⟨st, hl0, hm', hpast, _⟩ := hm.even ha'
   have r1 : m'.procs = Γ.procs := congrArg (·.1) hm'.rest
   have r2 : m'.depth = Γ.depth := congrArg (·.2.1) hm'.rest
   have r3 : m'.callers = Γ.callers := congrArg (·.2.2) hm'.rest
@@ -451,7 +451,7 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
     · simp only [Memory.enter, Scene.called, r1, r2, r3]
   refine Meets.append (L1 := fun t v => t = m ∧ v = u) (t := m) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5 hcalm) hbl hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm)) (fun k1 z t1 w _ h13 h14 o h12 => ?_) h2
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5) hbl hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm)) (fun k1 z t1 w _ h13 h14 o h12 => ?_) h2
   have own : ∀ x ∈ Γ.vars, P (save x.1) = true := fun x hx => by
     by_cases e : save x.1 ∈ cs.map (·.dst)
     · exact copies_own hc.begin _ e

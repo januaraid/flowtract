@@ -77,72 +77,72 @@ def Lists (P : String → Bool) (Γ : Scene) (a : α) (xs : List (Reading α)) (
 
 意味: `code` が、構文木のスクリプト `p` を、場所ごとに読んだもの `r` の文と条件で書いたものであること。`Γ` と `Γ'` は、前と後に見えるもの。`Says` の形（`said`）のほかに、ブロック、必ず失敗するハンドラー、CASE x WHEN、
 いくつもの変数の SET、いくつもの文として読む文、関数、繰り返し、トランザクションを含む。繰り返しのどの回も、同じ書かれた条件と本体を読んだものである。 -/
-inductive Told (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) : Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
-  | said {Γ Γ' c p r} : (∀ n x, Γ.holds n x) → Says W role P Γ c p r Γ' → Told W S P rd wr Any role kind Γ c p r Γ'
-  | weaker {Γ Γ' c p r} {I : AtPlace} : (∀ n x, Γ.holds n x → I n x) → Told W S P rd wr Any role kind { Γ with holds := I } c p r Γ' → Told W S P rd wr Any role kind Γ c p r Γ'
-  | holds {Γ Γ' c p r} {J : AtPlace} : Told W S P rd wr Any role kind Γ c p r Γ' →
-      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → c.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Told W S P rd wr Any role kind Γ c p r { Γ' with holds := J }
-  | skip {Γ} : Told W S P rd wr Any role kind Γ .skip .done .done Γ
-  | silent {Γ a} : kind a = .silent → Told W S P rd wr Any role kind Γ .skip (.stmt a .done) .done Γ
-  | seq {Γ Γ1 Γ2 c d p q r s} : Told W S P rd wr Any role kind Γ c p r Γ1 → Told W S P rd wr Any role kind Γ1 d q s Γ2 → Told W S P rd wr Any role kind Γ (.seq c d) (p.append q) (r.append s) Γ2
-  | stmt {Γ a x c} : kind a = .plain → Stands Γ a x → x.stmt = .other c → c.bare = true → (Γ.saved = none ∨ c.barred = some false) → (∀ n ∈ c.writes ++ c.dropped, P n = false) → c.Leaves Γ.holds.written →
-      Told W S P rd wr Any role kind Γ (.tables [c]) (.stmt a .done) (.stmt x .done) Γ
-  | set {Γ a x n u l e} : kind a = .sets → Gave Γ a u l e n x → (n, u, l) ∈ Γ.vars → P n = true → Told W S P rd wr Any role kind Γ (.set n e) (.stmt a .done) (.stmt x .done) Γ
-  | declare {Γ a xs ns u type l value} : kind a = .declares ns.length → ns ≠ [] → Each (Gave Γ a u l (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) →
-      (∀ n ∈ ns, P n = true) → Told W S P rd wr Any role kind Γ (.declare ns type l value) (.stmt a .done) (xs.foldr .stmt .done) (Γ.push (ns.map fun n => (n, u, l)).reverse)
-  | dead {Γ Γ' c p r} : c.Stops W → p.fails = true → Shut r → Told W S P rd wr Any role kind Γ c p r Γ'
-  | raise {Γ Γ' e a p x r} : Told W S P rd wr Any role kind Γ (.raise e) (.raise a p) (.raise x r) Γ'
-  | ifs {Γ Γ' a a1 a2 x x1 x2 c d p q r s} : kind a = .test → Stands Γ a x → Told W S P rd wr Any role kind Γ c p r Γ' → Told W S P rd wr Any role kind Γ d q s Γ' →
-      Told W S P rd wr Any role kind Γ (.ifs x.cond c d) (.ifs a a1 a2 p q .done) (.ifs x x1 x2 r s .done) Γ'
-  | block {Γ Γ' c p r} {N : Scope} : Told W S P rd wr Any role kind Γ c p r Γ' → Γ'.vars = N ++ Γ.vars → Told W S P rd wr Any role kind Γ (.block c) p r { Γ' with vars := Γ.vars }
-  | guarded {Γ Γ' c h p q r s a x} {N : Scope} : Told W S P rd wr Any role kind Γ c p r Γ' → Γ'.vars = N ++ Γ.vars → h.Stops W → q.fails = true → Shut s →
-      Told W S P rd wr Any role kind Γ (.guarded c h) (.guarded p a q .done) (.guarded r x s .done) { Γ' with vars := Γ.vars }
-  | hold {Γ Γ' a x n e e' c p r} {N : Scope} : kind a = .subject → Stands Γ a x → Assigns e.type .keep e e' → Puts n e.type e' x.stmt → n ∉ Γ.vars.map (·.1) → P n = true →
-      Told W S P rd wr Any role kind { Γ with vars := (n, e.type, .keep) :: Γ.vars } c p r Γ' → Γ'.vars = N ++ (n, e.type, .keep) :: Γ.vars →
-      Told W S P rd wr Any role kind Γ (.hold n e c) (.stmt a p) (.stmt x r) { Γ' with vars := Γ.vars }
-  | fields {Γ a x b ns ls t} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Lays b ls → (∀ y ∈ ls, Assigns y.type .keep y.written y.whole) → b.tables = ns → ns.Nodup → Holds Γ.vars ns (ls.map fun y => (y.type, .keep)) →
+inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) : World → Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
+  | said {W Γ Γ' c p r} : (∀ n x, Γ.holds n x) → Says W role P Γ c p r Γ' → Told S P rd wr Any role kind W Γ c p r Γ'
+  | weaker {W Γ Γ' c p r} {I : AtPlace} : (∀ n x, Γ.holds n x → I n x) → Told S P rd wr Any role kind W { Γ with holds := I } c p r Γ' → Told S P rd wr Any role kind W Γ c p r Γ'
+  | holds {W Γ Γ' c p r} {J : AtPlace} : Told S P rd wr Any role kind W Γ c p r Γ' →
+      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → c.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Told S P rd wr Any role kind W Γ c p r { Γ' with holds := J }
+  | skip {W Γ} : Told S P rd wr Any role kind W Γ .skip .done .done Γ
+  | silent {W Γ a} : kind a = .silent → Told S P rd wr Any role kind W Γ .skip (.stmt a .done) .done Γ
+  | seq {W Γ Γ1 Γ2 c d p q r s} : Told S P rd wr Any role kind W Γ c p r Γ1 → Told S P rd wr Any role kind W Γ1 d q s Γ2 → Told S P rd wr Any role kind W Γ (.seq c d) (p.append q) (r.append s) Γ2
+  | stmt {W Γ a x c} : kind a = .plain → Stands Γ a x → x.stmt = .other c → c.bare = true → (Γ.saved = none ∨ c.barred = some false) → (∀ n ∈ c.writes ++ c.dropped, P n = false) → c.Leaves Γ.holds.written →
+      Told S P rd wr Any role kind W Γ (.tables [c]) (.stmt a .done) (.stmt x .done) Γ
+  | set {W Γ a x n u l e} : kind a = .sets → Gave Γ a u l e n x → (n, u, l) ∈ Γ.vars → P n = true → Told S P rd wr Any role kind W Γ (.set n e) (.stmt a .done) (.stmt x .done) Γ
+  | declare {W Γ a xs ns u type l value} : kind a = .declares ns.length → ns ≠ [] → Each (Gave Γ a u l (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) →
+      (∀ n ∈ ns, P n = true) → Told S P rd wr Any role kind W Γ (.declare ns type l value) (.stmt a .done) (xs.foldr .stmt .done) (Γ.push (ns.map fun n => (n, u, l)).reverse)
+  | dead {W Γ Γ' c p r} : c.Stops W → p.fails = true → Shut r → Told S P rd wr Any role kind W Γ c p r Γ'
+  | raise {W Γ Γ' e a p x r} : Told S P rd wr Any role kind W Γ (.raise e) (.raise a p) (.raise x r) Γ'
+  | ifs {W Γ Γ' a a1 a2 x x1 x2 c d p q r s} : kind a = .test → Stands Γ a x → Told S P rd wr Any role kind W Γ c p r Γ' → Told S P rd wr Any role kind W Γ d q s Γ' →
+      Told S P rd wr Any role kind W Γ (.ifs x.cond c d) (.ifs a a1 a2 p q .done) (.ifs x x1 x2 r s .done) Γ'
+  | block {W Γ Γ' c p r} {N : Scope} : Told S P rd wr Any role kind W Γ c p r Γ' → Γ'.vars = N ++ Γ.vars → Told S P rd wr Any role kind W Γ (.block c) p r { Γ' with vars := Γ.vars }
+  | guarded {W Γ Γ' c h p q r s a x} {N : Scope} : Told S P rd wr Any role kind W Γ c p r Γ' → Γ'.vars = N ++ Γ.vars → h.Stops W → q.fails = true → Shut s →
+      Told S P rd wr Any role kind W Γ (.guarded c h) (.guarded p a q .done) (.guarded r x s .done) { Γ' with vars := Γ.vars }
+  | hold {W Γ Γ' a x n e e' c p r} {N : Scope} : kind a = .subject → Stands Γ a x → Assigns e.type .keep e e' → Puts n e.type e' x.stmt → n ∉ Γ.vars.map (·.1) → P n = true →
+      Told S P rd wr Any role kind W { Γ with vars := (n, e.type, .keep) :: Γ.vars } c p r Γ' → Γ'.vars = N ++ (n, e.type, .keep) :: Γ.vars →
+      Told S P rd wr Any role kind W Γ (.hold n e c) (.stmt a p) (.stmt x r) { Γ' with vars := Γ.vars }
+  | fields {W Γ a x b ns ls t} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Lays b ls → (∀ y ∈ ls, Assigns y.type .keep y.written y.whole) → b.tables = ns → ns.Nodup → Holds Γ.vars ns (ls.map fun y => (y.type, .keep)) →
       (∀ n ∈ ns, P n = true) → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → Ready M (s.values x.vars) (s.tables (S M)) ls) →
-      Told W S P rd wr Any role kind Γ (.fields ns (.makeStruct t (ls.map (·.written)))) (.stmt a .done) (.stmt x .done) Γ
-  | picked {Γ a x b ns e c cs us} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Picks b e c cs us → b.tables = ns → ns.Nodup → Holds Γ.vars ns (us.map fun u => (u, .keep)) → (∀ n ∈ ns, P n = true) →
+      Told S P rd wr Any role kind W Γ (.fields ns (.makeStruct t (ls.map (·.written)))) (.stmt a .done) (.stmt x .done) Γ
+  | picked {W Γ a x b ns e c cs us} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Picks b e c cs us → b.tables = ns → ns.Nodup → Holds Γ.vars ns (us.map fun u => (u, .keep)) → (∀ n ∈ ns, P n = true) →
       (∀ u ∈ us, Ty.steady u = true ∧ u.sql?.isSome = true) → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ¬ Expr.Ev (M.reading (s.values x.vars)) (.mk (s.tables (S M)) []) .empty .empty e (.ok none)) →
-      Told W S P rd wr Any role kind Γ (.fields ns e) (.stmt a .done) (.stmt x .done) Γ
-  | checked {Γ a xs cs cs' ks ls} {I : Meaning → Meaning → State → Prop} : kind a = .plain → xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) →
+      Told S P rd wr Any role kind W Γ (.fields ns e) (.stmt a .done) (.stmt x .done) Γ
+  | checked {W Γ a xs cs cs' ks ls} {I : Meaning → Meaning → State → Prop} : kind a = .plain → xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) →
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) → Covers S W.there I cs cs' → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → I (m.meaning M) M m.tables) →
       (∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c) → (∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) → (∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) →
-      Told W S P rd wr Any role kind Γ (.tables cs) (.stmt a .done) (xs.foldr .stmt .done) Γ
-  | passed {Γ a xs ls what name} : kind a = .plain → Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Lists P Γ a xs ls →
+      Told S P rd wr Any role kind W Γ (.tables cs) (.stmt a .done) (xs.foldr .stmt .done) Γ
+  | passed {W Γ a xs ls what name} : kind a = .plain → Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Lists P Γ a xs ls →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) → (∀ c ∈ ls, c.writes ++ c.dropped = []) →
-      Told W S P rd wr Any role kind Γ (.passed what name) (.stmt a .done) (xs.foldr .stmt .done) Γ
-  | function {Γ a n mode temp d} : kind a = .plain → Creates Γ n mode temp → ((temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) →
-      Told W S P rd wr Any role kind Γ (.function n mode temp d) (.stmt a .done) .done { Γ with funs := (n, d) :: Γ.funs }
-  | whilstLast {Γ a b o x x1 x2 x3 c} : kind a = .turn → kind o = .silent → Stands Γ a x →
-      Told W S P rd wr Any role kind Γ (.whilst x.cond c) (.ifs a b o (.raise b .done) (.stmt o .done) .done) (.ifs x x1 x2 (.raise x3 .done) .done .done) Γ
-  | whilstTurn {Γ Γ1 Γ' a b o x x1 x2 x3 c p q r s} {N : Scope} : kind a = .turn → Stands Γ a x → Told W S P rd wr Any role kind Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars →
-      Told W S P rd wr Any role kind { Γ1 with vars := Γ.vars } (.whilst x.cond c) q s Γ' →
-      Told W S P rd wr Any role kind Γ (.whilst x.cond c) (.ifs a b o (p.append q) (.raise o .done) .done) (.ifs x x1 x2 (r.append s) (.raise x3 .done) .done) Γ'
-  | repeatsLast {Γ Γ1 a b o x x1 x2 x3 c p r} {N : Scope} : kind a = .turn → kind o = .silent → Told W S P rd wr Any role kind Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands { Γ1 with vars := Γ.vars } a x →
-      Told W S P rd wr Any role kind Γ (.repeats c x.cond) (p.append (.ifs a o b (.stmt o .done) (.raise b .done) .done)) (r.append (.ifs x x1 x2 .done (.raise x3 .done) .done)) { Γ1 with vars := Γ.vars }
-  | repeatsTurn {Γ Γ1 Γ' a b o x x1 x2 x3 c p q r s} {N : Scope} : kind a = .turn → Told W S P rd wr Any role kind Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands { Γ1 with vars := Γ.vars } a x →
-      Told W S P rd wr Any role kind { Γ1 with vars := Γ.vars } (.repeats c x.cond) q s Γ' →
-      Told W S P rd wr Any role kind Γ (.repeats c x.cond) (p.append (.ifs a o b (.raise o .done) q .done)) (r.append (.ifs x x1 x2 (.raise x3 .done) s .done)) Γ'
-  | loopLast {Γ Γ1 a b o x x1 x2 x3 c d p r} {N : Scope} : kind a = .turn → kind o = .silent → Told W S P rd wr Any role kind Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands Γ1 a x →
-      Told W S P rd wr Any role kind Γ (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) (p.append (.ifs a o b (.stmt o .done) (.raise b .done) .done)) (r.append (.ifs x x1 x2 .done (.raise x3 .done) .done)) { Γ1 with vars := Γ.vars }
-  | loopTurn {Γ Γ1 Γ2 Γ' a b o x x1 x2 x3 c d p p' q r r' s} {N : Scope} : kind a = .turn → Told W S P rd wr Any role kind Γ c p r Γ1 → Stands Γ1 a x → Told W S P rd wr Any role kind Γ1 d p' r' Γ2 → Γ2.vars = N ++ Γ.vars →
-      Told W S P rd wr Any role kind { Γ2 with vars := Γ.vars } (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) q s Γ' →
-      Told W S P rd wr Any role kind Γ (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) (p.append (.ifs a o b (.raise o .done) (p'.append q) .done)) (r.append (.ifs x x1 x2 (.raise x3 .done) (r'.append s) .done)) Γ'
-  | each {Γ Γ' x q b rows t c} {ts : List (Lap α)} : q.scan.Meets (.within rd) → q.rounds = some rows → (b = false → rows.length ≤ 1) → rows.mapM RoundRow.values = some (ts.map (·.row)) →
+      Told S P rd wr Any role kind W Γ (.passed what name) (.stmt a .done) (xs.foldr .stmt .done) Γ
+  | function {W Γ a n mode temp d} : kind a = .plain → Creates Γ n mode temp → ((temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) →
+      Told S P rd wr Any role kind W Γ (.function n mode temp d) (.stmt a .done) .done { Γ with funs := (n, d) :: Γ.funs }
+  | whilstLast {W Γ a b o x x1 x2 x3 c} : kind a = .turn → kind o = .silent → Stands Γ a x →
+      Told S P rd wr Any role kind W Γ (.whilst x.cond c) (.ifs a b o (.raise b .done) (.stmt o .done) .done) (.ifs x x1 x2 (.raise x3 .done) .done .done) Γ
+  | whilstTurn {W Γ Γ1 Γ' a b o x x1 x2 x3 c p q r s} {N : Scope} : kind a = .turn → Stands Γ a x → Told S P rd wr Any role kind W Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars →
+      Told S P rd wr Any role kind W { Γ1 with vars := Γ.vars } (.whilst x.cond c) q s Γ' →
+      Told S P rd wr Any role kind W Γ (.whilst x.cond c) (.ifs a b o (p.append q) (.raise o .done) .done) (.ifs x x1 x2 (r.append s) (.raise x3 .done) .done) Γ'
+  | repeatsLast {W Γ Γ1 a b o x x1 x2 x3 c p r} {N : Scope} : kind a = .turn → kind o = .silent → Told S P rd wr Any role kind W Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands { Γ1 with vars := Γ.vars } a x →
+      Told S P rd wr Any role kind W Γ (.repeats c x.cond) (p.append (.ifs a o b (.stmt o .done) (.raise b .done) .done)) (r.append (.ifs x x1 x2 .done (.raise x3 .done) .done)) { Γ1 with vars := Γ.vars }
+  | repeatsTurn {W Γ Γ1 Γ' a b o x x1 x2 x3 c p q r s} {N : Scope} : kind a = .turn → Told S P rd wr Any role kind W Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands { Γ1 with vars := Γ.vars } a x →
+      Told S P rd wr Any role kind W { Γ1 with vars := Γ.vars } (.repeats c x.cond) q s Γ' →
+      Told S P rd wr Any role kind W Γ (.repeats c x.cond) (p.append (.ifs a o b (.raise o .done) q .done)) (r.append (.ifs x x1 x2 (.raise x3 .done) s .done)) Γ'
+  | loopLast {W Γ Γ1 a b o x x1 x2 x3 c d p r} {N : Scope} : kind a = .turn → kind o = .silent → Told S P rd wr Any role kind W Γ c p r Γ1 → Γ1.vars = N ++ Γ.vars → Stands Γ1 a x →
+      Told S P rd wr Any role kind W Γ (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) (p.append (.ifs a o b (.stmt o .done) (.raise b .done) .done)) (r.append (.ifs x x1 x2 .done (.raise x3 .done) .done)) { Γ1 with vars := Γ.vars }
+  | loopTurn {W Γ Γ1 Γ2 Γ' a b o x x1 x2 x3 c d p p' q r r' s} {N : Scope} : kind a = .turn → Told S P rd wr Any role kind W Γ c p r Γ1 → Stands Γ1 a x → Told S P rd wr Any role kind W Γ1 d p' r' Γ2 → Γ2.vars = N ++ Γ.vars →
+      Told S P rd wr Any role kind W { Γ2 with vars := Γ.vars } (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) q s Γ' →
+      Told S P rd wr Any role kind W Γ (.loop (.seq c (.seq (.ifs x.cond .leave .skip) d))) (p.append (.ifs a o b (.raise o .done) (p'.append q) .done)) (r.append (.ifs x x1 x2 (.raise x3 .done) (r'.append s) .done)) Γ'
+  | each {W Γ Γ' x q b rows t c} {ts : List (Lap α)} : q.scan.Meets (.within rd) → q.rounds = some rows → (b = false → rows.length ≤ 1) → rows.mapM RoundRow.values = some (ts.map (·.row)) →
       (Ty.struct (Rows.query q b).fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Laps Γ' Γ ts →
-      (∀ y ∈ ts, kind y.a = .row x ∧ y.x.part = y.a ∧ filled? x (Rows.query q b).fields y.x.stmt = some y.row) → (∀ y ∈ ts, Told W S P rd wr Any role kind (y.scene x (.struct (Rows.query q b).fields)) c y.p y.r y.after) →
-      Told W S P rd wr Any role kind Γ (.each x (.query q b) c) (lapsOf ts) (readOf ts) Γ'
-  | unturned {Γ a x xs q b t c ls} : kind a = .unturned x → q.scan.Meets (.within rd) → q.rounds = some [] → (Ty.struct (Rows.query q b).fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Γ.saved = none →
+      (∀ y ∈ ts, kind y.a = .row x ∧ y.x.part = y.a ∧ filled? x (Rows.query q b).fields y.x.stmt = some y.row) → (∀ y ∈ ts, Told S P rd wr Any role kind W (y.scene x (.struct (Rows.query q b).fields)) c y.p y.r y.after) →
+      Told S P rd wr Any role kind W Γ (.each x (.query q b) c) (lapsOf ts) (readOf ts) Γ'
+  | unturned {W Γ a x xs q b t c ls} : kind a = .unturned x → q.scan.Meets (.within rd) → q.rounds = some [] → (Ty.struct (Rows.query q b).fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Γ.saved = none →
       Lists P Γ a xs ls → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) → (∀ c ∈ ls, c.writes ++ c.dropped = []) →
-      Told W S P rd wr Any role kind Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
-  | committed {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → W.Lasting → Γ.saved = none → (∀ v, Told W S P rd wr Any role kind { Γ with saved := some v } c p r { Γ' with saved := some v }) →
-      Told W S P rd wr Any role kind Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
-  | undone {Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → W.Lasting → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
+      Told S P rd wr Any role kind W Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
+  | committed {W} {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → Γ.saved = none → (∀ v, Told S P rd wr Any role kind W { Γ with saved := some v } c p r { Γ' with saved := some v }) →
+      Told S P rd wr Any role kind W Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
+  | undone {W Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
       (∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) → (∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target) →
-      (∀ v, Told W S P rd wr Any role kind { Γ with saved := some v } c p r { Γ with vars := V, saved := some v, holds := J }) →
-      Told W S P rd wr Any role kind Γ (.seq .start (.seq c .rollback)) (.stmt a (p.append (.stmt b .done))) (Flow.append (xs.foldr .stmt .done) (Flow.append r (ys.foldr .stmt .done))) { Γ with vars := V }
+      c.Calm W Γ.procs → (∀ v, Told S P rd wr Any role kind W.still { Γ with saved := some v } c p r { Γ with vars := V, saved := some v, holds := J }) →
+      Told S P rd wr Any role kind W Γ (.seq .start (.seq c .rollback)) (.stmt a (p.append (.stmt b .done))) (Flow.append (xs.foldr .stmt .done) (Flow.append r (ys.foldr .stmt .done))) { Γ with vars := V }
 
 /-! ## The parts of a marked script -/
 
@@ -255,6 +255,14 @@ theorem map_laps : ∀ {ts : List (Lap α)} {f : Flow (List Nat × Reading α)} 
 
 variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {role : α → Role} {kind : α → PlaceKind}
 
+/-- What `told_matched` asks of the world, together: it holds as well of the world in which nothing expires.
+
+意味: 周り `W` について、どの場所でも、どの時刻の意味も選べること、時刻の生成が決まること、読むものが、書かれた内容によらず `S` のものであること。 -/
+structure Suits (W : World) (S : Meaning → Tables) (rd wr : String → Prop) (Can : List Nat × Reading α → Nat → Meaning → Prop) : Prop where
+  meets : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)
+  zones : ∀ m N, W.At m N → Generates N
+  still : W.Still rd wr S
+
 /-- **For all these forms the reading is the written script.**
 
 題名: 書かれた文を場所ごとに読んだ、`Told` の形のスクリプトは、書かれたスクリプトに対応する
@@ -274,38 +282,40 @@ variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : Str
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `f` — `r` に、場所の印を付けたもの -/
 theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hA : ∀ a k M, a.2.on = true → Can a k M → Any k M)
-    (hL : ∀ k M, Any k M → M.Limiting) (hG : ∀ m N, W.At m N → Generates N) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
-    (h : Told W S P rd wr Any role kind Γ code p r Γ') : ∀ f : Flow (List Nat × Reading α), f.map (·.2) = r → (∀ a ∈ r.every, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
-  have at_ : ∀ {Γ : Scene} {b : α} {a : List Nat × Reading α}, Stands Γ b a.2 → At W Γ Can a := fun h => h.at_scene fun j k => hC _ j k h.2.1
+    (hL : ∀ k M, Any k M → M.Limiting) (hG : ∀ m N, W.At m N → Generates N) (hE : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
+    (h : Told S P rd wr Any role kind W Γ code p r Γ') : ∀ f : Flow (List Nat × Reading α), f.map (·.2) = r → (∀ a ∈ r.every, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
+  have at_ : ∀ {W : World} {Γ : Scene} {b : α} {a : List Nat × Reading α}, Suits W S rd wr Can → Stands Γ b a.2 → At W Γ Can a := fun hW h => h.at_scene fun j k => hW.meets _ j k h.2.1
   have limits : ∀ {Γ : Scene} {b : α} {a : List Nat × Reading α}, Stands Γ b a.2 → ∀ k M, Can a k M → M.Limiting := fun h k M hM => hL k M (hA _ k M h.2.1 hM)
   have listed : ∀ {Γ : Scene} {b : α} {as : List (List Nat × Reading α)} {cs : List Command}, Lists P Γ b (as.map (·.2)) cs → Reads (places α) Γ P as cs ∧ ∀ a ∈ as, Stands Γ b a.2 := fun h =>
     ⟨each_imp (fun _ _ h => ⟨h.1.2.2.2, h.2⟩) (each_map h), fun a ha => (each_all (each_map h) a ha).choose_spec.1⟩
-  have cans : ∀ {Γ : Scene} {b : α} {as : List (List Nat × Reading α)}, (∀ a ∈ as, Stands Γ b a.2) → ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone) := fun h j k e a ha => (at_ (h a ha)).can j k e
-  have weigh : ∀ {Γ : Scene} {b : α} {as : List (List Nat × Reading α)} {ls : List Command}, Lists P Γ b (as.map (·.2)) ls →
+  have cans : ∀ {W : World} {Γ : Scene} {b : α} {as : List (List Nat × Reading α)}, Suits W S rd wr Can → (∀ a ∈ as, Stands Γ b a.2) → ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone) := fun hW h j k e a ha => (at_ hW (h a ha)).can j k e
+  have weigh : ∀ {W : World} {Γ : Scene} {b : α} {as : List (List Nat × Reading α)} {ls : List Command}, Lists P Γ b (as.map (·.2)) ls →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) →
       ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c := by
-    intro Γ b as ls h1 h2 m s k M hm hM c hc
+    intro W Γ b as ls h1 h2 m s k M hm hM c hc
     cases as with
     | nil => cases ls with
       | nil => cases hc
       | cons => exact h1.elim
     | cons a as => exact h2 k M hm (hA a k M ((listed h1).2 a List.mem_cons_self).2.1 (hM a List.mem_cons_self)) c hc
+  have hW : Suits W S rd wr Can := ⟨hC, hG, hS⟩
+  clear hC hG hS
   induction h with
-  | said hh h => exact fun f hf hu => said_matched hC (fun a k M ha hM => hL k M (hA a k M ha hM)) h hh f hf fun a ha => hu a (places_every a ha)
-  | weaker hw _ ih => exact fun f hf hu => (ih f hf hu).weaker hw
-  | holds _ hj ih => exact fun f hf hu => .holds (ih f hf hu) hj
+  | said hh h => exact fun f hf hu => said_matched hW.meets (fun a k M ha hM => hL k M (hA a k M ha hM)) h hh f hf fun a ha => hu a (places_every a ha)
+  | weaker hw _ ih => exact fun f hf hu => (ih hW f hf hu).weaker hw
+  | holds _ hj ih => exact fun f hf hu => .holds (ih hW f hf hu) hj
   | skip => exact fun f hf _ => by cases map_done hf; exact .skip
   | silent => exact fun f hf _ => by cases map_done hf; exact .skip
   | seq _ _ i1 i2 =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf
     rw [every_append] at hu
-    exact .seq (i1 f1 h1 fun b hb => hu b (List.mem_append_left _ hb)) (i2 f2 h2 fun b hb => hu b (List.mem_append_right _ hb))
+    exact .seq (i1 hW f1 h1 fun b hb => hu b (List.mem_append_left _ hb)) (i2 hW f2 h2 fun b hb => hu b (List.mem_append_right _ hb))
   | stmt _ h1 h2 hb h3 h4 h5 =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, hg⟩ := map_stmt hf
     cases map_done hg
-    exact inside_matched h2 h1.2.2.2 h3 h4 (hu _ List.mem_cons_self) h1.2.1 (at_ h1).can h5
+    exact inside_matched h2 h1.2.2.2 h3 h4 (hu _ List.mem_cons_self) h1.2.1 (at_ hW h1).can h5
   | set _ hg hn hp =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, hg'⟩ := map_stmt hf
@@ -314,55 +324,55 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨b, hb⟩ := h4.assign
     rw [hb] at h4
     obtain ⟨c1, c2, c3⟩ := h4.computes h2.type
-    exact .set (h2.reads (h4.reads ((hu a.2 List.mem_cons_self h1.2.1).2.2 _ hb))) (timely_all (W := W.frozen S) (at_ h1).can) h1.2.2.2 hb c1 c2 c3 (fun _ _ hM => h2.takes (limits h1 _ _ hM)) hn hp h2.type h2.steady
-  | @declare Γ a0 xs ns u type l value _ hne hg hty hd hn hp =>
+    exact .set (h2.reads (h4.reads ((hu a.2 List.mem_cons_self h1.2.1).2.2 _ hb))) (timely_all (W := World.frozen _ S) (at_ hW h1).can) h1.2.2.2 hb c1 c2 c3 (fun _ _ hM => h2.takes (limits h1 _ _ hM)) hn hp h2.type h2.steady
+  | @declare _ Γ a0 xs ns u type l value _ hne hg hty hd hn hp =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
-    obtain ⟨e1, e2⟩ := gave_gives (S := S) hC (fun a k M ha hM => hL k M (hA a k M ha hM)) hg fun a ha => hu a.2 (stmts_every _ (List.mem_map_of_mem ha))
+    obtain ⟨e1, e2⟩ := gave_gives (S := S) hW.meets (fun a k M ha hM => hL k M (hA a k M ha hM)) hg fun a ha => hu a.2 (stmts_every _ (List.mem_map_of_mem ha))
     obtain ⟨e2, e3, e4⟩ := e2 hne
     exact .declare (fun e he => by cases he; exact e2) e1 hty hd hn hp e3 e4
   | dead h1 _ h3 =>
     intro f hf _
     subst hf
     exact .dead h1 (by have := h3.1; rwa [map_fails] at this) (unread_places h3.2)
-  | raise => intro f hf _; obtain ⟨a, g, rfl, _, _⟩ := map_raise hf; exact .dead (fails_raise W _) rfl nofun
+  | raise => intro f hf _; obtain ⟨a, g, rfl, _, _⟩ := map_raise hf; exact .dead (fails_raise _ _) rfl nofun
   | ifs _ h1 _ _ i1 i2 =>
     intro f hf hu
     obtain ⟨c, a, b, y, n, rfl, rfl, rfl, rfl⟩ := map_test hf
     simp only [Flow.every, List.mem_cons, List.mem_append] at hu
-    exact choice_matched (at_ h1) (hu _ (.inl rfl)) (i1 _ rfl fun b hb => hu b (.inr (.inl hb))) (i2 _ rfl fun b hb => hu b (.inr (.inr (.inl hb))))
-  | block _ hv ih => exact fun f hf hu => block_matched (ih f hf hu) hv
+    exact choice_matched (at_ hW h1) (hu _ (.inl rfl)) (i1 hW _ rfl fun b hb => hu b (.inr (.inl hb))) (i2 hW _ rfl fun b hb => hu b (.inr (.inr (.inl hb))))
+  | block _ hv ih => exact fun f hf hu => block_matched (ih hW f hf hu) hv
   | guarded _ hv hh _ hs ih =>
     intro f hf hu
     obtain ⟨b, a, g, k, rfl, rfl, rfl, rfl, hk⟩ := map_guarded hf
     cases map_done hk
     simp only [Flow.every, List.mem_append] at hu
-    exact guarded_matched (ih _ rfl fun b hb => hu b (.inl hb)) hv hh hs
+    exact guarded_matched (ih hW _ rfl fun b hb => hu b (.inl hb)) hv hh hs
   | hold _ h1 h2 h3 h4 h5 _ hv ih =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, rfl⟩ := map_stmt hf
-    exact hold_matched (at_ h1) (limits h1) (hu _ List.mem_cons_self) ⟨⟨_, h2, h3⟩, h4, h5⟩ (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb)) hv
+    exact hold_matched (at_ hW h1) (limits h1) (hu _ List.mem_cons_self) ⟨⟨_, h2, h3⟩, h4, h5⟩ (ih hW _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb)) hv
   | fields _ h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, hg⟩ := map_stmt hf
     cases map_done hg
-    exact fields_matched (at_ h1) (limits h1) (hu _ List.mem_cons_self) h2 h3 h4 h5 h6 h7 h8 fun k M hm hM => h9 k M hm (hA _ k M h1.2.1 hM)
+    exact fields_matched (at_ hW h1) (limits h1) (hu _ List.mem_cons_self) h2 h3 h4 h5 h6 h7 h8 fun k M hm hM => h9 k M hm (hA _ k M h1.2.1 hM)
   | picked _ h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, hg⟩ := map_stmt hf
     cases map_done hg
-    exact picked_matched (at_ h1) (hu _ List.mem_cons_self) h2 h3 h4 h5 h6 h7 h8 fun k M hm hM => h9 k M hm (hA _ k M h1.2.1 hM)
+    exact picked_matched (at_ hW h1) (hu _ List.mem_cons_self) h2 h3 h4 h5 h6 h7 h8 fun k M hm hM => h9 k M hm (hA _ k M h1.2.1 hM)
   | checked _ hne hr hu1 hv hb hc hi hk hl hks =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
     obtain ⟨r1, r2⟩ := listed hr
     obtain ⟨a, ha⟩ := List.exists_mem_of_ne_nil as (fun e => hne (by rw [e]; rfl))
-    exact checked_matched hu1 hv hb (cans r2) hc (fun k M hm hM => hi k M hm (hA a k M (r2 a ha).2.1 (hM a ha))) hk hl hks r1
+    exact checked_matched hu1 hv hb (cans hW r2) hc (fun k M hm hM => hi k M hm (hA a k M (r2 a ha).2.1 (hM a ha))) hk hl hks r1
   | passed _ hs hw hr hl hks =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
     obtain ⟨r1, r2⟩ := listed hr
-    have h := idle_before (idle_matched (rd := rd) hs (cans r2) (weigh hr hl) hks r1) (Matched.passed (W := W) (S := S) (P := P) (rd := rd) (wr := wr) (Can := Can) (R := places α) hs hw)
+    have h := idle_before (idle_matched (rd := rd) hs (cans hW r2) (weigh hr hl) hks r1) (Matched.passed (S := S) (P := P) (rd := rd) (wr := wr) (Can := Can) (R := places α) hs hw)
     rwa [flow_append_done] at h
   | function _ h1 h2 => exact fun f hf _ => by cases map_done hf; exact .function h1 h2
   | whilstLast _ _ h1 =>
@@ -371,16 +381,16 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨r, rfl⟩ := map_exit hy
     cases map_done hn
     simp only [Flow.every, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .whilstLast (R := places α) (hu _ (.inl rfl) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees done_rests
+    have j := at_ hW h1
+    exact .whilstLast (R := places α) (hu _ (.inl rfl) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees done_rests
   | whilstTurn _ h1 _ hv _ i1 i2 =>
     intro f hf hu
     obtain ⟨c, a, b, y, n, rfl, rfl, hy, hn⟩ := map_test hf
     obtain ⟨f1, f2, rfl, rfl, rfl⟩ := map_append hy
     obtain ⟨r, rfl⟩ := map_exit hn
     simp only [Flow.every, every_append, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .whilstTurn (R := places α) (hu _ (.inl rfl) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees (i1 _ rfl fun b hb => hu b (.inr (.inl (.inl hb)))) hv (i2 _ rfl fun b hb => hu b (.inr (.inl (.inr hb))))
+    have j := at_ hW h1
+    exact .whilstTurn (R := places α) (hu _ (.inl rfl) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees (i1 hW _ rfl fun b hb => hu b (.inr (.inl (.inl hb)))) hv (i2 hW _ rfl fun b hb => hu b (.inr (.inl (.inr hb))))
   | repeatsLast _ _ _ hv h1 i1 =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, rfl, h2⟩ := map_append hf
@@ -388,16 +398,16 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨r, rfl⟩ := map_exit hn
     cases map_done hy
     simp only [Flow.every, every_append, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .repeatsLast (R := places α) (i1 _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees done_rests
+    have j := at_ hW h1
+    exact .repeatsLast (R := places α) (i1 hW _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees done_rests
   | repeatsTurn _ _ hv h1 _ i1 i2 =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, rfl, h2⟩ := map_append hf
     obtain ⟨c, a, b, y, n, rfl, rfl, hy, rfl⟩ := map_test h2
     obtain ⟨r, rfl⟩ := map_exit hy
     simp only [Flow.every, every_append, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .repeatsTurn (R := places α) (i1 _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees (i2 _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl hb)))))
+    have j := at_ hW h1
+    exact .repeatsTurn (R := places α) (i1 hW _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees (i2 hW _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl hb)))))
   | loopLast _ _ _ hv h1 i1 =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, rfl, h2⟩ := map_append hf
@@ -405,8 +415,8 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨r, rfl⟩ := map_exit hn
     cases map_done hy
     simp only [Flow.every, every_append, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .loopLast (R := places α) (i1 _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees done_rests
+    have j := at_ hW h1
+    exact .loopLast (R := places α) (i1 hW _ rfl fun b hb => hu b (.inl hb)) hv (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees done_rests
   | loopTurn _ _ h1 _ hv _ i1 i2 i3 =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, rfl, h2⟩ := map_append hf
@@ -414,36 +424,36 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨r, rfl⟩ := map_exit hy
     obtain ⟨f3, f4, rfl, rfl, rfl⟩ := map_append hn
     simp only [Flow.every, every_append, List.mem_cons, List.mem_append] at hu
-    have j := at_ h1
-    exact .loopTurn (R := places α) (i1 _ rfl fun b hb => hu b (.inl hb)) (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := W.frozen S) j.can) j.sees (i2 _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl (.inl hb)))))) hv
-      (i3 _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl (.inr hb))))))
+    have j := at_ hW h1
+    exact .loopTurn (R := places α) (i1 hW _ rfl fun b hb => hu b (.inl hb)) (hu _ (.inr (.inl rfl)) j.on).1 (timely_all (W := World.frozen _ S) j.can) j.sees (i2 hW _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl (.inl hb)))))) hv
+      (i3 hW _ rfl fun b hb => hu b (.inr (.inr (.inr (.inl (.inr hb))))))
   | each h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 _ ih =>
     intro f hf hu
     obtain ⟨rs, rfl, r1, r2, r3⟩ := map_laps hf h9
     refine each_matched h1 (fun N m r hN hr => ?_) h5 h6 h7 h8 r1 (fun r hr => ?_) fun r hr => ?_
-    · obtain ⟨K, k1, k2⟩ := listed_rounds (W := W.frozen S) (hG m N hN) h2 h3
+    · obtain ⟨K, k1, k2⟩ := listed_rounds (W := World.frozen _ S) (hW.zones m N hN) h2 h3
       rw [h4] at k1; cases k1
       rw [r2]; exact k2 r hr
     · obtain ⟨t, ht, e1, -, e2, -, -, -⟩ := r3 r hr
       rw [e1, e2]; exact (h10 t ht).2.2
     · obtain ⟨t, ht, -, e1, -, e2, e3, e4⟩ := r3 r hr
-      have := ih t ht r.f e1 fun b hb => hu b (e4 b (.inr hb))
+      have := ih t ht hW r.f e1 fun b hb => hu b (e4 b (.inr hb))
       rw [e3]; unfold Round.scene; rw [e2]; exact this
   | unturned _ h1 h2 h3 h4 h5 h6 hs hr hl hks =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
     obtain ⟨r1, r2⟩ := listed hr
-    refine unturned_matched h1 (fun N m r hN hr => ?_) h3 h4 h5 h6 hs (cans r2) (weigh hr hl) hks r1
-    obtain ⟨K, k1, k2⟩ := listed_rounds (W := W.frozen S) (hG m N hN) h2 fun _ => Nat.zero_le _
+    refine unturned_matched h1 (fun N m r hN hr => ?_) h3 h4 h5 h6 hs (cans hW r2) (weigh hr hl) hks r1
+    obtain ⟨K, k1, k2⟩ := listed_rounds (W := World.frozen _ S) (hW.zones m N hN) h2 fun _ => Nat.zero_le _
     cases k1; exact k2 r hr
-  | committed _ _ hL hs _ ih => exact fun f hf hu => committed_matched hL hs fun v => ih v f hf hu
-  | undone _ _ hL hr hs hc hw hb _ ih =>
+  | committed _ _ hs _ ih => exact fun f hf hu => committed_matched hs fun v => ih v hW f hf hu
+  | undone _ _ hr hs hc hw hb hq _ ih =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf
     obtain ⟨as, rfl, rfl⟩ := map_run_done h1
     obtain ⟨f3, f4, rfl, rfl, h3⟩ := map_append h2
     obtain ⟨bs, rfl, rfl⟩ := map_run_done h3
     simp only [every_append, List.mem_append] at hu
-    exact undone_matched hL hr hs hc hw hb fun v => ih v _ rfl fun b hb => hu b (.inr (.inl hb))
+    exact undone_matched hE hW.still hP hr hs hc hw hb hq fun v => ih v ⟨hW.meets, hW.zones, hW.still⟩ _ rfl fun b hb => hu b (.inr (.inl hb))
 
 end Flowtract.GoogleSql.Tree.Reference

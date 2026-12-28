@@ -101,7 +101,7 @@ def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene),
-      Told W S P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind (.first F) code.trail p r Γ → ∀ k : Nat,
+      Told S P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind W (.first F) code.trail p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧

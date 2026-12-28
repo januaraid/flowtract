@@ -72,7 +72,7 @@ theorem hold_declares {n : String} {e : Expr} {p : Code} {k : Nat} {m : Memory} 
   have kept : ∀ {j M v y}, told (W.Eval M j e) (some (.ok v)) → Stored e.type v y → W.Given M j e.type .keep e (some y) := fun {j M v y} h1 h2 =>
     ⟨some (.ok v), h1, some (.ok v), by rw [coercion_own]; rfl, y, by simp only [Kept, fitted, Core.strict1]; cases v <;> exact h2, rfl⟩
   obtain ⟨j, M, hj, hM, ⟨r, h1, h2⟩ | ⟨h1, rfl⟩⟩ := h
-  all_goals have len : j.vars = m.vars := by obtain ⟨_, _, _, _, rfl⟩ := hj; rfl
+  all_goals have len : j.vars = m.vars := by obtain ⟨_, _, _, _, _, rfl⟩ := hj; rfl
   · match r, h1, h2 with
     | .ok v, h1, .inl ⟨w, h5, x, h3, h4⟩ =>
       subst h4
