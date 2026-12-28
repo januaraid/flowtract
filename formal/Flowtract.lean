@@ -315,6 +315,8 @@ import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
+import Flowtract.Verify.ReportParts
+import Flowtract.Viewer.CounterexampleShown
 import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality

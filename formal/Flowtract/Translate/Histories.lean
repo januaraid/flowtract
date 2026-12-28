@@ -143,4 +143,16 @@ theorem Delivered.Separate.reading_kind {d : Delivered} {cs : List ContractDecl}
         dsimp only
         rw [e1, e0]
         cases hst : n.stage <;> rw [hst] at hv <;> simp_all [GoogleSql.Core.Stage.names, GoogleSql.Core.Stage.isView]
+
+/-- 題名: 新しい名前で読まれるのは、入力か、パイプラインのノードだけである -/
+theorem Delivered.Separate.reading_from {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {k m : String} (h : d.Reads p k m) :
+    d.read.nameIn d.readers p k m = m ∨ m ∈ d.inputs.map (·.table) ∨ m ∈ d.trees.map (·.1) := by
+  obtain ⟨hk, -⟩ := h
+  obtain ⟨r, hr, h1, -⟩ := hs.good.runs p hk
+  rw [show d.read.nameIn d.readers p k = _ from GoogleSql.Tree.Readers.nameIn_of h1]
+  cases hl : r.names.lookup m with
+  | none => exact .inl (by simp [GoogleSql.Tree.Reader.name, hl])
+  | some x =>
+    exact .inr ((d.added_kind _ (GoogleSql.Tree.Readers.added_of hr (GoogleSql.Tree.Readers.lookup_mem hl))).imp id fun ⟨_, _, h1, _⟩ => List.mem_map.2 ⟨_, h1, rfl⟩)
+
 end Flowtract.Translate

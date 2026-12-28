@@ -8,6 +8,7 @@ import Flowtract.Translate.Histories
 
 * `row_proved_holds`, `row_refuted_holds` — one row of the report, whatever the others are;
 * `history_database`, `verified_history` — the database is there for every way the inputs can change during a run, and a plain name may mean any reading;
+* `counterexample_whole_input` — the input of a counterexample as one database, with the tables only a requirement names;
 * `names_reported` — a name that stands for nothing ends `verify` and `check` with exit code 3, and is in the reason;
 * `verified_schemas_all` — every input of the goals has a declaration of the project, also a table no statement reads;
 * `InputRow.inside_notNull` — the mode REQUIRED inside a STRUCT, at any depth.
@@ -528,5 +529,165 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     exact this.1.2 u hu e
   obtain ⟨F, f1, f2, f3, f4, f5⟩ := history_database hstep (hf.model h').typed hts hH hin chosen hc
   exact ⟨F, f1, f3, f4, f5, fun E e1 e2 e3 ha => (verified_run i L hstep hshape hf h c E F (f2 E e1 e2 e3) f1 ha).2⟩
+
+/-! ## The whole input of a counterexample -/
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例の入力の全部について、宣言されたすべての列を持つテーブルから成る 1 つのデータベースがあり、要件の文だけが引くテーブルも、そこに在る
+
+**One database for the whole input of a counterexample**: the inputs the SQL reads, the tables there before the run, and the declared tables only a statement of a requirement names.
+What the model sees of it is, table by table, the input of the data, on which the stated premises were confirmed and the violation shown. `confirmed_counterexample_realizable`
+says of the last kind only that each has full rows. That the SQL gives the shown result is about this database, too.
+
+述べていないこと: `confirmed_counterexample_realizable` と同じ。要件の文だけが引くテーブルに、同じ名前の宣言が 2 つある場合。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`en` — `confirmed_counterexample` と同じ
+* `sp`、`cx`、`ds`、`base`、`st` — 命題、反例のデータ、明示された前提の定義、反例の実行の状況と選択
+* `F` — 完全な入力。例: `raw.orders` と、SQL の読まない `raw.refunds` の、すべての列を持つ行
+* `H` — 文ごとに、その見つけるテーブルの内容
+* `u` — 値の意味を持たない列に入れる中身 -/
+theorem counterexample_whole_input (i : Input) (L : Project) (hstep : step sha si = .done format toFile i.translation) (hdel : deliverable i = true)
+    (hd : certDeclared L.contracts i.model.toTree) (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L)
+    (hone : (i.unread.map (·.table)).Nodup) (u : U) :
+    ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef), propositionOf i.system en.evidence = some sp ∧
+      en.fact.bind (·.counterexample) = some cx ∧ ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
+      (∃ base st, cx.Presents (cx.model i.model) L.contracts ds base st) ∧
+      ∃ (F : FullTables U) (H : String → FullTables U), i.translation.Holds cx.case H F ∧ i.translation.History cx.case H ∧ i.model.Matches cx.case F.kept ∧
+        F.Fits (i.translation.goal.inputs ++ i.unread ++ i.translation.goal.present cx.case) ∧ inputsConform (cx.model i.model) F.kept ∧
+        (∀ t ∈ i.translation.goal.inputs ++ i.unread ++ i.translation.goal.present cx.case, F.kept t.table = cx.db t.table) ∧
+        (∀ t ∈ i.unread, ∀ k, H k t.table = F t.table) ∧
+        (∀ t, cx.reference = .written → cx.shown = .success t → ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ SqlRun sha si i.translation cx.case E H (.ok t)) ∧
+        ∀ e, cx.reference = .written → cx.shown = .failure e → ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ ∃ e', SqlRun sha si i.translation cx.case E H (.error e') := by
+  obtain ⟨sp, cx, ds, hsp, hfact, hds, -, ⟨base, st, hp⟩, -⟩ := confirmed_counterexample i L en hen hr hh
+  obtain ⟨G, h0, h1, h2, h3, h4⟩ := input_realizable hstep (fun _ _ => rfl) (inputsConform_read hp.runs.input.1) u
+  obtain ⟨_, hcs, -⟩ := step_contracts hstep
+  have hs := step_separate hstep hcs
+  obtain ⟨H, hH, hh⟩ := hs.history (step_tables hstep) h1
+    (fun t ht => by have := h0 t ht; rwa [show (G.kept t.table).isSome = (G t.table).isSome from Option.isSome_map] at this) h4
+  have states : i.translation.goal.states = i.translation.states := by
+    rcases hs.goal with ⟨-, e⟩ | ⟨-, -, -, -, -, e, -⟩
+    · rw [e]
+    · exact e
+  have given : ∀ t ∈ i.translation.inputs, t.table ∈ i.translation.goal.inputs.map (·.table) := by
+    intro t ht
+    rcases hs.goal with ⟨-, e⟩ | ⟨-, -, e, -⟩
+    · rw [e]; exact List.mem_map_of_mem ht
+    · rw [e]; exact List.mem_map_of_mem (List.mem_flatMap.2 ⟨t, ht, .head _⟩)
+  -- what is known of a table no statement reads
+  have hts : ∀ t ∈ i.unread, t.table ∉ (i.translation.goal.inputs ++ i.translation.goal.states).map (·.table) ∧ t.table ∉ i.translation.trees.map (·.1) := by
+    intro t ht
+    rw [show i.unread = _ from of_decide_eq_true (Bool.and_eq_true_iff.1 hdel).2] at ht
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.1 ht
+    rw [show (Translate.aged (Translate.agesOf i.declared) d).table = d.table by unfold Translate.aged; split <;> rfl]
+    have := (List.mem_filter.1 hd).2
+    simp only [Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem] at this
+    refine ⟨fun hm => ?_, fun hm => this.2 ?_⟩
+    · obtain ⟨u, hu, e⟩ := List.mem_map.1 hm; exact this.1.2 (List.any_eq_true.2 ⟨u, hu, by simp [e]⟩)
+    · obtain ⟨x, hx, e⟩ := List.mem_map.1 hm
+      obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hx
+      exact List.mem_flatMap.2 ⟨n, hn, e ▸ .head _⟩
+  have rowsOf : ∀ t ∈ i.unread, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := fun t ht =>
+    inputsConform_iff.1 hp.runs.input.1 t (List.mem_append_left _ (List.mem_append_right _ ht))
+  let X : FullTables U := fun n => match i.unread.find? (·.table = n) with
+    | some t => (cx.db n).map (·.map (fillRow u t.columns))
+    | none => none
+  let N := i.unread.map (·.table)
+  let F : FullTables U := fun n => if n ∈ N then X n else G n
+  let H' : String → FullTables U := fun k n => if n ∈ N then X n else H k n
+  have off : ∀ {n}, n ∈ (i.translation.goal.inputs ++ i.translation.goal.states).map (·.table) → n ∉ N := fun hn hm => by
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm; exact (hts t ht).1 hn
+  have there : ∀ t ∈ i.translation.goal.inputs ++ i.translation.goal.present cx.case, F t.table = G t.table := fun t ht => ite_eq_right (off (by
+    rcases List.mem_append.1 ht with h | h
+    · exact List.mem_map_of_mem (List.mem_append_left _ h)
+    · exact List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.1 h).1)))
+  have raw : ∀ t ∈ i.translation.inputs ++ i.translation.states, t.table ∉ N := fun t ht => off (by
+    rw [List.map_append]
+    rcases List.mem_append.1 ht with h | h
+    · exact List.mem_append_left _ (given t h)
+    · exact List.mem_append_right _ (states ▸ List.mem_map_of_mem h))
+  have at_ : ∀ t ∈ i.unread, F t.table = (cx.db t.table).map (·.map (fillRow u t.columns)) := by
+    intro t ht
+    show (if t.table ∈ N then X t.table else _) = _
+    rw [ite_eq_left (List.mem_map_of_mem ht)]
+    cases hf : i.unread.find? (·.table = t.table) with
+    | none => exact absurd (List.find?_eq_none.1 hf t ht) (by simp)
+    | some t' =>
+      obtain rfl := same_table hone (List.mem_of_find?_eq_some hf) ht (by simpa using List.find?_some hf)
+      simp only [X, hf]
+  have fitsU : ∀ t ∈ i.unread, ∃ rows, F t.table = some rows ∧ ∀ r ∈ rows, r.Fits t.columns := by
+    intro t ht
+    obtain ⟨rows, e, -⟩ := rowsOf t ht
+    refine ⟨rows.map (fillRow u t.columns), by rw [at_ t ht, e]; rfl, fun r hr => ?_⟩
+    obtain ⟨r', -, rfl⟩ := List.mem_map.1 hr; exact fillRow_fits u t.columns r'
+  have keptU : ∀ t ∈ i.unread, F.kept t.table = cx.db t.table := by
+    intro t ht
+    obtain ⟨rows, e, h2⟩ := rowsOf t ht
+    rw [FullTables.kept, at_ t ht, e, Option.map_some, Option.map_some, List.map_map]
+    refine congrArg some ((List.map_congr_left fun r hr => ?_).trans (List.map_id _))
+    exact fillRow_kept u t.columns r (by simpa [modelColumns] using (h2 r hr).stored.typed.length)
+  have fits : F.Fits (i.translation.goal.inputs ++ i.translation.goal.present cx.case) := fun t ht => by rw [there t ht]; exact h1 t ht
+  have kept : ∀ t ∈ i.translation.goal.inputs ++ i.translation.goal.present cx.case, F.kept t.table = cx.db t.table := fun t ht => by
+    rw [← h3 t ht]; simp only [FullTables.kept, there t ht]
+  have all : ∀ t ∈ i.translation.goal.inputs ++ i.unread ++ i.translation.goal.present cx.case, F.kept t.table = cx.db t.table := by
+    intro t ht
+    rcases List.mem_append.1 ht with h | h
+    · rcases List.mem_append.1 h with h | h
+      · exact kept t (List.mem_append_left _ h)
+      · exact keptU t h
+    · exact kept t (List.mem_append_right _ h)
+  have holds : i.translation.Holds cx.case H' F := by
+    intro k m hr
+    have hold := hH k m hr
+    have hname : i.translation.read.nameIn i.translation.readers cx.case k m = m ∨ m ∉ N ∧ i.translation.read.nameIn i.translation.readers cx.case k m ∉ N := by
+      rcases hs.reading_from hr with e | hm
+      · exact .inl e
+      · rcases hs.reading_kind hr with e | hx
+        · exact .inl e
+        · refine .inr ⟨fun hn => ?_, fun hn => ?_⟩
+          · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+            rcases hm with hm | hm
+            · obtain ⟨v, hv, e⟩ := List.mem_map.1 hm
+              exact raw v (List.mem_append_left _ hv) (e ▸ hn)
+            · exact (hts t ht).2 hm
+          · rcases hx with hx | hx
+            · exact off (by rw [List.map_append]; exact List.mem_append_left _ hx) hn
+            · obtain ⟨t, ht, e⟩ := List.mem_map.1 hn
+              have := ((certDeclared_iff _ _).1 hd).typed.nodes.inputs _ hx
+              simp only [Program.decls, Model.decls, Option.map_eq_none_iff, List.find?_eq_none, decide_eq_true_eq] at this
+              exact this t (List.mem_append_right _ ht) e
+    rcases hname with e | ⟨h1, h2⟩
+    · rw [e] at hold ⊢
+      show (if m ∈ N then X m else _) = if m ∈ N then X m else _
+      rw [hold]
+    · show (if m ∈ N then X m else _) = if _ ∈ N then _ else _
+      rw [ite_eq_right h1, ite_eq_right h2]; exact hold
+  have history : i.translation.History cx.case H' := by
+    refine ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hm => ?_, fun k k' h => ?_⟩
+    · rw [show H' k t.table = H k t.table from ite_eq_right (raw t (by
+        rcases List.mem_append.1 ht with h | h
+        · exact List.mem_append_left _ h
+        · exact List.mem_append_right _ (List.mem_filter.1 h).1))]
+      exact hh.fits k t ht
+    · rw [show H' k t.table = H k t.table from ite_eq_right (raw t (List.mem_append_right _ ht))]; exact hh.absent k t ht
+    · show (if m ∈ N then X m else _) = if m ∈ N then X m else _
+      rw [hh.same k k' m hm]
+    · funext n; show (if n ∈ N then X n else _) = if n ∈ N then X n else _
+      rw [hh.one k k' h]
+  refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨base, st, hp⟩, F, H', holds, history, fun t ht => ?_, fun t ht => ?_, inputsConform_iff.2 fun t ht => ?_, all, fun t ht k => ?_, fun t hr ht =>
+    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht fits kept holds⟩, fun e hr he =>
+    let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he fits kept holds
+    ⟨E, h4, h5⟩⟩
+  · have := h0 t ht
+    rwa [show F.kept t.table = G.kept t.table by simp only [FullTables.kept, show F t.table = G t.table from ite_eq_right (off (by
+      rw [List.map_append]; exact List.mem_append_right _ (List.mem_map_of_mem ht)))]]
+  · rcases List.mem_append.1 ht with h | h
+    · rcases List.mem_append.1 h with h | h
+      · exact fits t (List.mem_append_left _ h)
+      · exact fitsU t h
+    · exact fits t (List.mem_append_right _ h)
+  · rw [all t ht]; exact inputsConform_iff.1 hp.runs.input.1 t ht
+  · show (if t.table ∈ N then X t.table else _) = if t.table ∈ N then X t.table else _
+    rw [ite_eq_left (List.mem_map_of_mem ht), ite_eq_left (List.mem_map_of_mem ht)]
 
 end Flowtract.Verify
