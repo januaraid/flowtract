@@ -1827,11 +1827,14 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
         checkScopes n tables none [s]
         scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
 
+/-- 意味: `entry` が、ある要素の作る手続きを呼ぶもの（`Adapter.callerOf`）の名前なら、手続きを作る要素の名前。`keyed` は、`RawNode.keyedBy`。 -/
+def makerOf? {α : Type} (keyed : List (String × α)) (entry : String) : Option String := (keyed.find? fun x => Adapter.callerOf x.1 == entry).map (·.1)
+
 /-- 意味: ノードの文を 1 つずつ読む理由が、ほかの要素の宣言するキー（`RawNode.late`）だけのとき、断る文に添える、その要素の名前。ほかでは空。 -/
 def lateText (n : RawNode) : String :=
   if n.late.isEmpty || n.incremental.isSome || !n.runs.onlyMain || !n.contract.isEmpty then "" else
     " (the statements of " ++ n.name ++ " are read one by one, which has narrower limits, only because a key is declared on its table by " ++
-      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some x.1 else none).eraseDups ++ ")"
+      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some (match makerOf? n.keyedBy x.1 with | some m => "a procedure that " ++ m ++ " makes, and that any entry may call" | none => x.1) else none).eraseDups ++ ")"
 
 /-- 意味: 文を 1 つずつ読んだ結果 `m`。範囲の外として断るなら、理由に、そう読むことになった要素の名前（`lateText`）を添える。 -/
 def namingLate {α : Type} (n : RawNode) (m : M α) : M α := m.mapError fun e =>
@@ -2377,8 +2380,8 @@ def outsideKeys (done : List Done) : List (String × String × GoogleSql.TableKe
 
 /-- 意味: 要素か、手続きを呼ぶもの（`Adapter.callerOf`）の名前 `entry` を、文の主語に書いたもの。手続きは、依存閉包の中の要素が作ることもある。 -/
 def declarer (done : List Done) (entry : String) : String :=
-  match ((done.head?.map (·.raw.keyedBy)).getD []).find? fun x => Adapter.callerOf x.1 == entry with
-  | some x => "A procedure that the entry " ++ x.1 ++ " of the project makes, and that any entry may call,"
+  match makerOf? ((done.head?.map (·.raw.keyedBy)).getD []) entry with
+  | some x => "A procedure that the entry " ++ x ++ " of the project makes, and that any entry may call,"
   | none => "The entry " ++ entry ++ " of the project, which is outside the dependency closure,"
 
 /-- 意味: テーブル `t` をパイプラインが作り、それを作るどのノードも、残る行がキー `k` を守ることを確かめるか、そのキーが在りえないこと。 -/
@@ -3477,7 +3480,7 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   | some e => some ("which " ++ e.raw.name ++ " writes or creates too. That is supported where both nodes only change its rows (INSERT, UPDATE, DELETE, MERGE), or where one of them does nothing with it but create it if it is missing (CREATE TABLE IF NOT EXISTS) and does not read it; it is not supported where one of them gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if relies d.raw.name d.source w && d.raw.shared.contains w then
-    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while others (entries of the project, or whoever calls a procedure that it makes, also one that this node makes) write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
       shownNames (((d.raw.sharedBy.lookup w).getD []).filter (· != d.raw.name)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
@@ -3490,7 +3493,7 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
 /-- 意味: ほかの要素も書くテーブルについて、実行の間に、書いたノードのほかに誰も変えないことに、どれかのノードの翻訳がよる（`relies`）ために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def looseFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => (d.raw.shared.find? fun w => done.any fun e => e.raw.beside.contains w && relies e.raw.name e.source w).map fun w =>
-    (d.raw.name, "SQL", "a statement around the query writes " ++ w ++ ", which other entries of the project write too, and " ++
+    (d.raw.name, "SQL", "a statement around the query writes " ++ w ++ ", which others (entries of the project, or whoever calls a procedure that it makes) write too, and " ++
       shownNames ((done.filter fun e => e.raw.beside.contains w && relies e.raw.name e.source w).map (·.raw.name)) ++
       " reads it after writing it: the rows found then need not be those it left. Write the table in one node only, or read it in a node that runs after all that write it")
 

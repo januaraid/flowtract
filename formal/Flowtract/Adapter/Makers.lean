@@ -134,7 +134,7 @@ def setsDataset (ts : List String) : Bool := ts.any fun t => (wordsOf t).any (·
 
 意味: 要素かノードの送る文 `texts` の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文も読む。文がデータセットを決めうるなら、1 つの部分だけの名前も、プロジェクトの作るものでありうる（`.answered`）とする。 -/
 def usesOfTexts (texts : List String) : List Made :=
-  let texts := withImmediate 3 texts
+  let texts := withImmediate immediateDepth texts
   let os := texts.flatMap usesIn
   if setsDataset texts then os.map fun | .routine f => if (GoogleSql.routineParts f).length = 1 then .answered f else .routine f | o => o else os
 
@@ -198,7 +198,7 @@ counts wherever it stands, if its end is the end of a name the project makes a f
 意味: 要素の文のどこかに書かれた名前のうち、プロジェクトの作る関数か手続きを指しうるもの。1 つの部分だけの名前は、文がデータセットを決めうるときだけ。 -/
 def Writer.mayCall (ends : Option (Std.HashSet String)) (x : Writer) : List Made :=
   if ends.any (·.isEmpty) then [] else
-    let texts := withImmediate 3 (x.texts ++ x.bodies)
+    let texts := withImmediate immediateDepth (x.texts ++ x.bodies)
     let alone := setsDataset texts
     (texts.flatMap fun t => (nameStarts false (wordsOf t)).filterMap fun ws => (pathAt ws).bind fun (n, _) =>
       let ps := GoogleSql.routineParts n
@@ -263,19 +263,12 @@ def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
 A node can make an object itself and use it. Then the names of the nodes say nothing, and the places of the statements decide. The places are those of `RawNode.runs`, for every kind of run. -/
 
 /-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
-def sentAt (t : String) : List (List (List Word)) := (keyStatements 3 t).map (·.2)
+def sentAt (t : String) : List (List (List Word)) := (keyStatements immediateDepth t).map (·.2)
 
 /-- **The body of a procedure runs when it is called.** Its statements get a second place, after all others, because the place of the call is not looked for.
 
-意味: 文の並びのうち、手続きの本体の中の文。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
-def bodiesIn : (d : Nat) → List (List (List Word)) → List (List (List Word))
-  | _, [] => []
-  | 0, g :: r =>
-    if g.any (·.any (·.is "procedure")) then
-      let g := g.map (·.dropWhile (!·.is "begin"))
-      g :: bodiesIn (openBlocks 0 none (g.headD [])) r
-    else bodiesIn 0 r
-  | d + 1, g :: r => g :: bodiesIn (openBlocks (d + 1) none (g.headD [])) r
+意味: 文の並びのうち、手続きの本体の中の文（`bodyStatements`）。手続きを作る文は、`BEGIN` から残す。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
+def bodiesIn (d : Nat) (gs : List (List (List Word))) : List (List (List Word)) := bodyStatements id (·.map (·.dropWhile (!·.is "begin"))) d gs
 
 /-- The second procedure and the function stand outside the bodies; a condition and a CASE end nothing. -/
 example : (bodiesIn 0 (sentAt "create procedure d.p() begin if a then select case when b then 1 end; end if; select 2; end; create function d.f() as (1); create procedure d.q() begin select 3; end; call d.p()")).map

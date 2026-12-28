@@ -221,6 +221,9 @@ def immediateTexts : List GoogleSql.Lex.Piece → List (Option String)
   | a :: b :: r => (if a.upper == "EXECUTE" && b.upper == "IMMEDIATE" then [constantText (r.takeWhile fun p => !["INTO", "USING"].contains p.upper)] else []) ++ immediateTexts (b :: r)
   | _ => []
 
+/-- 意味: 要素の SQL を読むとき、`EXECUTE IMMEDIATE` の定数の文の中の文を、どの深さまで見るか。どの読み方も、同じ深さを使う。 -/
+abbrev immediateDepth : Nat := 3
+
 /-- 意味: 文字列 `s` の文。注釈は除き、`;` で分ける。`depth` は、`EXECUTE IMMEDIATE` の定数の文の中の文も加える深さ。文と、その文の中に書かれた文の組。 -/
 def keyStatements : (depth : Nat) → String → List (List GoogleSql.Lex.Piece × List (List Word))
   | depth, s => (((GoogleSql.Lex.lex s.toList).filter (·.kind != .comment)).splitOnP (·.is ';')).map fun ps =>
@@ -269,7 +272,7 @@ def tempAt? (ws : List Word) : Option String :=
 
 /-- 意味: 要素の文が、キーか、キーを引き継ぐテーブルの作り方か、行の期限を書いているか、ここでは読めない文を含みうるなら、その文のすべて。 -/
 def Writer.statements (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
-  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements 2) else []
+  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements immediateDepth) else []
 
 /-- 意味: 文の並び `ss` の中の名前を読むのに要ること。 -/
 def keyNames (names : List String) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : KeyNames :=
@@ -321,27 +324,51 @@ def opens (before : Option Word) (w : Word) (after : List Word) : Bool :=
   before != some (.sign '.') && !before.any (·.is "end") && (w.is "begin" || w.is "case" || mayBegin before &&
     (w.is "loop" || w.is "repeat" || w.is "if" && after.any (·.is "then") || (w.is "while" || w.is "for") && after.any (·.is "do")))
 
-/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。`d` は、並びの前の数、`before` は、直前の語。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
-def openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat
+/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。どの語が部分を始めるかは、`starts` が言う。`d` は、並びの前の数、`before` は、直前の語。 -/
+def blocksBy (starts : Option Word → Word → List Word → Bool) : (d : Nat) → (before : Option Word) → List Word → Nat
   | d, _, [] => d
-  | d, before, w :: ws => openBlocks (if w.is "end" && before != some (.sign '.') then d - 1 else if opens before w ws then d + 1 else d) (some w) ws
+  | d, before, w :: ws => blocksBy starts (if w.is "end" && before != some (.sign '.') then d - 1 else if starts before w ws then d + 1 else d) (some w) ws
+
+/-- 意味: `opens` の言う語が部分を始めるとした、`blocksBy`。多く数えることはあっても、少なく数えることは無い（`openBlocks_most`。`BEGIN TRANSACTION` も数える）。 -/
+abbrev openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat := blocksBy opens
+
+/-- 題名: `END` で終わる部分を本当に始める語が、どれも `opens` の挙げるものなら、`openBlocks` の数える、開いたままの部分の数は、本当の数より少なくない
+
+述べていないこと: BigQuery で部分を始める語が、どれも `opens` の挙げるものであること。`END` が、部分の終わりにだけ書けること（`.` の後の名前を除く）。文と文の間の、手続きの始まりの見つけ方（`bodyStatements`）。
+
+変数:
+* `starts` — 部分を本当に始める語
+* `ws` — 1 つの文の語の並び。`before`: その直前の語
+* `d`、`e` — 並びの前の、本当の数と、数えた数 -/
+theorem openBlocks_most {starts : Option Word → Word → List Word → Bool} (h : ∀ b w a, starts b w a = true → opens b w a = true) :
+    ∀ (ws : List Word) (before : Option Word) {d e : Nat}, d ≤ e → blocksBy starts d before ws ≤ openBlocks e before ws
+  | [], _, _, _, hd => hd
+  | w :: ws, before, d, e, hd => by
+    refine openBlocks_most h ws (some w) ?_
+    split
+    · omega
+    · cases hs : starts before w ws with
+      | true => simp only [h _ _ _ hs, ite_true]; omega
+      | false => simp only [Bool.false_eq_true, ite_false]; split <;> omega
 
 /-- 意味: 語の並びのどこかに、手続きを作る `CREATE PROCEDURE` があること。 -/
 def makesProcedure (ws : List Word) : Bool :=
   (suffixes ws).any fun r => ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).isSome
 
-/-- 意味: 文の並び `ss` のうち、手続きを作る文と、その本体の中の文。`d` は、いま居る本体の、開いたままの部分の数（`openBlocks`）で、0 なら本体の外。 -/
-def bodyStatements : (d : Nat) → (ss : List (List GoogleSql.Lex.Piece × List (List Word))) → List (List GoogleSql.Lex.Piece × List (List Word))
+/-- 意味: 文の並びのうち、手続きを作る文と、その本体の中の文。`words` は、文の語の並び（定数の `EXECUTE IMMEDIATE` の中の文のものも続く）。`head` は、手続きを作る文を、どう残すか。`d` は、いま居る本体の、開いたままの
+部分の数（`openBlocks`）で、0 なら本体の外。 -/
+def bodyStatements {α : Type} (words : α → List (List Word)) (head : α → α) : (d : Nat) → List α → List α
   | _, [] => []
-  | 0, s :: r => if s.2.any makesProcedure then s :: bodyStatements (openBlocks 0 none ((s.2.headD []).dropWhile (!·.is "begin"))) r else bodyStatements 0 r
-  | d + 1, s :: r => s :: bodyStatements (openBlocks (d + 1) none (s.2.headD [])) r
+  | 0, s :: r => if (words s).any makesProcedure then head s :: bodyStatements words head (openBlocks 0 none (((words s).headD []).dropWhile (!·.is "begin"))) r else bodyStatements words head 0 r
+  | d + 1, s :: r => s :: bodyStatements words head (openBlocks (d + 1) none ((words s).headD [])) r
 
-/-- **What a procedure does is done when somebody calls it.** Its body stands in the text of the entry that makes it, which says nothing about when it runs. The body ends where every part that END closes is closed;
-these parts are counted as in `openBlocks`, never too few, so that a statement behind the procedure can be taken for one of the body and none of the body is left out.
+/-- **What a procedure does is done when somebody calls it.** Its body stands in the text of the entry that makes it, which says nothing about when it runs. The body ends where every part that END closes is closed.
+Within a statement these parts are counted never too few (`openBlocks_most`), so that a statement behind the procedure can be taken for one of the body. That no statement of a body is left out also rests on
+the words that begin such a part and on finding CREATE PROCEDURE, about which there is no theorem.
 
 意味: 要素の文のうち、手続きを作る文と、その本体の中の文（`bodyStatements`）。 -/
 def Writer.deferred (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
-  if w.texts.any fun t => (t.toLower.splitOn "procedure").length > 1 then w.texts.flatMap fun t => bodyStatements 0 (keyStatements 2 t) else []
+  if w.texts.any fun t => (t.toLower.splitOn "procedure").length > 1 then w.texts.flatMap fun t => bodyStatements (·.2) id 0 (keyStatements immediateDepth t) else []
 
 -- The statement behind the procedure is not one of its body; a BEGIN TRANSACTION in the body keeps it open.
 #guard (["create or replace procedure d.p() begin if a then select 1; end if; select 2; end; select 3", "create procedure d.p() begin begin transaction; select 1; commit transaction; end; select 3",
@@ -443,7 +470,7 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (Str
     -- BigQuery takes no key without NOT ENFORCED, so that these words count the keys
     let written := (s.2.flatMap suffixes).filter fun ws => (afterWords ["not", "enforced"] ws).isSome
     let calls := s.2.any fun ws => (suffixes ws).any fun r => (callAt? r).any fun p => !seenProcedure procs p
-    ((if read.length < written.length || jinja || calls || computesText 2 s.1 then [(GoogleSql.Unread.text, [])] else []) ++
+    ((if read.length < written.length || jinja || calls || computesText immediateDepth s.1 then [(GoogleSql.Unread.text, [])] else []) ++
       ((keys.map (·.1) ++ copies.map (·.1)).filterMap fun n => (k.shadowed? n).map fun ts => (if ts.isEmpty then GoogleSql.Unread.text else .key, ts)) ++
       (copies.filterMap fun x =>
         let from? := k.tables x.2
@@ -719,7 +746,7 @@ theorem withImmediate_all : ∀ {d : Nat} {ts : List String}, ts ⊆ withImmedia
   | _ + 1, _ => List.subset_append_left _ _
 
 /-- 意味: 要素の送る SQL の文字列と、その中の定数の `EXECUTE IMMEDIATE` が実行する文。 -/
-def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
+def Writer.runs (x : Writer) : List String := withImmediate immediateDepth x.texts
 
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
 数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
