@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.ReferenceAssign
+import Flowtract.GoogleSql.Tree.Script.ReferenceMany
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceStraight — a script that was read in its own shape
@@ -79,8 +79,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F 
   | block {V N : Scope} {p : Code} {f : Flow α} : Matched W S P F Can R V p f (N ++ V) → Matched W S P F Can R V (.block p) f V
   | guarded {V N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P F Can R V p f (N ++ V) → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P F Can R V (.guarded p h) (.guarded f a g .done) V
   | dead {V V' : Scope} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P F Can R V p f V'
-  | tables {V : Scope} {a : α} {c : Command} : W.Timely F (Can a) (fun N m => Step.Ev (m.meaning N) W.there (S N) m.tables c) → VarTypes.Sees (R.vars a) V F →
-      R.stmt a = .other c → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Matched W S P F Can R V (.tables [c]) (.stmt a .done) V
+  | tables {V : Scope} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : W.Timely F (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
+      (∀ {m s} k M, Like W S P V F m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R V F P as cs' → Matched W S P F Can R V (.tables cs) (as.foldr .stmt .done) V
   | set {V : Scope} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : W.Timely F (Can a) (fun N m r => W.Given N m u l e (some r)) →
       VarTypes.Sees (R.vars a) V F → R.stmt a = .set b → b.tables = [n] → b.cols.map (·.type) = [u] → Computes b [e'] → (∀ k M, Can a k M → Takes M u l e e') → (n, u, l) ∈ V → P n = true →
       u.sql?.isSome = true → Ty.steady u = true → Matched W S P F Can R V (.set n e) (.stmt a .done) V
@@ -104,7 +104,7 @@ theorem fixed_sim (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Fixed S) (hP : ∀ M 
   | block _ h1 => exact .block (fun _ _ _ _ h h' => ⟨h.1.leave h'.1, h'.2⟩) h1
   | guarded _ hh hg hr h1 => exact .guarded (fun _ _ _ _ h h' => ⟨h.1.leave h'.1, h'.2⟩) h1 hh (unread_fails hC hg hr)
   | dead hp hf hr => exact fun _ _ s _ => ⟨fun _ ht => absurd ht (hp _ _ _), fun _ _ => unread_fails hC hf hr s⟩
-  | tables hW hv hs hw => exact sim_tables hS hP hW hv hs hw
+  | tables hW hc hi hr => exact sim_many hS hP hW hc hi hr
   | set hW hv hs hbt hbc hb hT hn hP' hq hy => exact sim_sets hS hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy)
   | fields hW hv hs hbt hbc hT hd hn hP' hq => exact sim_fields hS hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩
   | declare hW hv hs hbt hbc hb hT hc hd hn hP' hq hy => exact sim_declares hS hP hW hv hs hbt hbc hb hT hc hd hn hP' hq (steady_ok hy)
@@ -366,7 +366,7 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
 theorem Like.start : Level W S P [] F { funs := F } ([], 0) :=
-  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl⟩, rfl⟩
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl⟩, Nat.le_refl _⟩
 
 /-! ## The list without branches -/
 

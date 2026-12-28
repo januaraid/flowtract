@@ -204,8 +204,8 @@ theorem sim_assign {V' : Scope} {a : α} {b : Assign} {c : Code} {Q : Nat → Me
     intro k r hk hq
     obtain ⟨M, hM, h1⟩ := gives h k r hq
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) hs hc h1 with ⟨vs, h2, h3, h4⟩ | ⟨u, h4⟩
-    · exact .inl ⟨vs, h2, h3, ends_any hM (hl ▸ hk) h4⟩
-    · exact .inr ⟨(u, k), ends_any hM (hl ▸ hk) h4⟩
+    · exact .inl ⟨vs, h2, h3, ends_any hM (Nat.le_trans hl hk) h4⟩
+    · exact .inr ⟨(u, k), ends_any hM (Nat.le_trans hl hk) h4⟩
   constructor
   · intro t ht
     rcases run h n (.on t) with h1 | h1
@@ -215,7 +215,7 @@ theorem sim_assign {V' : Scope} {a : α} {b : Assign} {c : Code} {Q : Nat → Me
         rcases ends k _ hk hq with ⟨_, e, h2, h3⟩ | h3
         · cases e
           obtain ⟨h4, h5⟩ := keep h k vs h2
-          exact .inl ⟨_, h3, h4, h5.symm⟩
+          exact .inl ⟨_, h3, h4, Nat.le_of_eq h5.symm⟩
         · exact .inr h3
       · cases e
   · intro t ht

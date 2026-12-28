@@ -11,7 +11,7 @@ verification, which is established only with the proof that nothing fails, and i
 * `Sim.skip`, `.seq`, `.raise`, `.ifs`, `.block`, `.guarded` — the relation is put together from its parts. The leaves are open, so the forms that are rewritten (CALL, FOR, EXECUTE
   IMMEDIATE, INTO, loops) enter in the same way, each with a proof of its own `Sim`.
 * `Like` — how the memory of a written script and the state of the read statements belong together.
-* `sim_tables`, `test_like` — the leaves for a statement on tables and for a condition. SET and DECLARE are in `Script.ReferenceAssign`.
+* `test_like` — the leaf for a condition. SET and DECLARE are in `Script.ReferenceAssign`, the statements on tables in `Script.ReferenceMany`.
 * `Takes` — what the expression of a read assignment has to do: the coercion to the type of the variable and its length, precision and scale are in it. `takes_taken` shows it for a type that is the same or of which
   the documentation says that it is coerced, and only where no value of the expression becomes another one in the variable (`Settled`: no NULL array, which BigQuery may keep or turn into an empty one).
 * `readsAny` — **the time.** The read statement of a place starts at a time not before the last one and runs under any meaning the place may have at that time (`Can`). So a
@@ -480,8 +480,10 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (V : S
 theorem Like.at {S : Meaning → Tables} {P : String → Bool} {V : Scope} {F : List (String × FunDef)} {m : Memory} {s : State} (h : Like W S P V F m s) (k : Nat) : Like W S P V F (m.at k) s :=
   ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.saved, h.zone⟩
 
-/-- 意味: `Like` のように対応し、最後の文の時刻も同じであること。 -/
-def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (V : Scope) (F : List (String × FunDef)) (m : Memory) (s : State × Nat) : Prop := Like W S P V F m s.1 ∧ s.2 = m.now
+/-- The read script may stand at an earlier time: a statement for which nothing is read takes time, and what was read does not.
+
+意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものより遅くないこと。 -/
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (V : Scope) (F : List (String × FunDef)) (m : Memory) (s : State × Nat) : Prop := Like W S P V F m s.1 ∧ s.2 ≤ m.now
 
 /-- **The definitions that were read permit what the written ones permit.** `F` are the written definitions, whose bodies may call one another; those of `τ` may have the calls in their bodies replaced.
 
@@ -574,9 +576,9 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
     SimTest W (Level W S P V F) (readsAny Can R W.there S) (R.cond c) c := by
   rintro m s ⟨h, hn⟩ k N hk h1 b ⟨r, h2, h3⟩
   have h := h.at k
-  rw [← hn] at hk
+  have hk := Nat.le_trans hn hk
   obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs h1
-  refine ⟨(s.1, k), ⟨h, rfl⟩, ?_⟩
+  refine ⟨(s.1, k), ⟨h, Nat.le_refl _⟩, ?_⟩
   match r, h2, h3 with
   | some (.ok v), h2, h3 =>
     simp only [metBy] at h3
@@ -587,63 +589,6 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
     · cases h3
   | some (.error x), h2, h3 => cases h3; exact .inl ⟨k, M, hk, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
   | none, _, h3 => cases h3
-
-theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State} (h : W.Steps N m [c] st (some r)) :
-    Step.Ev (m.meaning N) W.there (W.before st N) st c r := by
-  obtain ⟨x, h1, h2⟩ := h
-  match x, h1, h2 with
-  | some (.ok t), h1, h2 => cases h2; exact h1
-  | some (.error e), h1, h2 => cases h2; exact h1
-  | none, _, h2 => cases h2
-
-/-- 題名: どの時刻の結果にも、選べる意味があり、前からあるものの内容が変わらないなら、テーブルについての文は、読んだ文が書かれた文と同じなら、書かれた文のすることを許す
-
-変数:
-* `W` — スクリプトの周り
-* `S` — 前からあるものの内容
-* `P` — 変数のテーブルの名前であること
-* `V` — 見える変数
-* `F` — 関数の定義
-* `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
-* `a` — 読んだ文の場所
-* `c` — 文 -/
-theorem sim_tables (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {c : Command}
-    (hW : W.Timely F (Can a) fun N m => Step.Ev (m.meaning N) W.there (S N) m.tables c) (hv : VarTypes.Sees (R.vars a) V F)
-    (hs : R.stmt a = .other c) (hw : ∀ n ∈ c.writes ++ c.dropped, P n = false) :
-    Sim W (Level W S P V F) (Level W S P V F) (readsAny Can R W.there S) (.tables [c]) (.stmt a .done) := by
-  rintro n m s ⟨h, hn⟩
-  have key : ∀ o, (Code.tables [c]).Run W n m o → W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) o := by
-    have hk : ¬ m.saved.isSome = true := by rw [h.saved]; nofun
-    cases n <;> exact fun _ ho => ho.elim (fun h => absurd h.1 hk) (·.2)
-  have step : ∀ {k N r}, W.At (m.at k) N → W.Steps N (m.at k) [c] m.tables (some r) → ∃ M, Can a k M ∧ Step.Ev (m.meaning M) W.there (S M) m.tables c r := fun {k _ _} h1 h2 =>
-    (hW (m.at k) _ h.zone h.saved h.funs h1).imp fun M ⟨hM, h3⟩ => ⟨hM, h3 _ (by have h4 := steps_one h2; rw [hS] at h4; exact h4)⟩
-  constructor
-  · intro t ht
-    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
-    · cases r with
-      | error e => cases h3
-      | ok u =>
-        cases h3
-        obtain ⟨M, hM, h2⟩ := step h1 h2
-        obtain ⟨l, rfl, h4, h5⟩ := (step_wider (h.reading hv M) h.tables hP M hw).1 u h2
-        have hl : ∀ n, P n = true → l.lookup n = none := fun n hn => Classical.byContradiction fun hc => by
-          rw [hw n (h5 n hc)] at hn; cases hn
-        refine .inl ⟨(l ++ s.1, k), ends_any hM (hn ▸ hk) (o := .on _) (ends_stmt.2 (show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other h4)),
-          ⟨⟨h.tables.app l, fun n hn => ?_, h.scope, h.names, fun x hx => ?_, h.funs, h.saved, h.zone⟩, rfl⟩⟩
-        · show (l ++ m.tables).lookup n = none
-          rw [lookup_app, hl n hn]; exact h.clean n hn
-        · obtain ⟨h6, h8⟩ := h.vars x hx
-          exact ⟨h6, by rw [lookup_app, hl _ h6]; exact h8⟩
-    · cases h3
-  · intro t ht
-    rcases key _ ht with ⟨k, N, hk, h1, ⟨r, h2, h3⟩ | ⟨_, h3⟩⟩
-    · cases r with
-      | ok u => cases h3
-      | error e =>
-        obtain ⟨M, hM, h2⟩ := step h1 h2
-        exact ⟨(s.1, k), ends_any hM (hn ▸ hk) (o := .fail _) (ends_stmt.2 ⟨rfl, .inl ⟨e, show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hs]; exact .other ((step_wider (h.reading hv M) h.tables hP M hw).2 e h2)⟩⟩)⟩
-    · cases h3
 
 /-! ### Variables that get a value -/
 

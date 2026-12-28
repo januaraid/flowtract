@@ -75,7 +75,7 @@ theorem worked_matched (clock : Nat → Meaning) : Matched ((world clock).frozen
   have any : ∀ {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely [] (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ => rfl
   refine Matched.seq (f := .stmt false .done) (g := .stmt true .done)
     (.declare (ns := ["x"]) (b := start) (e' := one) (.inl ⟨rfl, any _⟩) (.flat nofun rfl flat_nil) rfl rfl rfl (.plain (by decide) rfl (by decide)) (fun _ M _ => ?_) rfl (by decide) (by simp) (by decide) rfl rfl)
-    (.tables (c := make) (any _) (.flat (fun x hx => ?_) rfl flat_nil) rfl (by decide))
+    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (timely_all fun _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
     cases hv with | lit h => cases h; rfl
   · cases List.mem_singleton.1 hx; rfl
