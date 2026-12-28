@@ -428,8 +428,9 @@ External obligations (not established by Lean):
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
     statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`), and of the whole list of statements that a node with a script or an operation sends, as they were read, that every run
-    in which such rows go at the places Flowtract provides for is among what the delivered trees permit (`Translate.step_meanwhile`). The places are every scan by itself, before
-    the first statement if the table is known to be there, and after every statement, for the tables Flowtract follows; that none is missing is not proved of a conversion (`Tree.placed_complete` has hypotheses that nobody discharges); that the partition column holds a date or a time is asked of the run; that no row goes before the declared time has
+    in which such rows go, wherever Flowtract writes a loss, is among what the delivered trees permit (`Translate.step_meanwhile`): in every scan by itself, before the first statement and after every
+    statement, from every such table that is there. The same is proved of a node of one query and of a logical view (`Translate.Origin.view_permitted`); of a materialized view, and of a view sent with other statements, only for the statement by itself. That the target of a statement that
+    changes rows loses none while the statement runs is an inference, no page says it; that the partition column holds a date or a time is asked of the run, except of an input whose content is as declared; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
     takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
@@ -817,7 +818,7 @@ formal model. What it rests on and does not establish:
   input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
   CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
   is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). Where something is added,
-  every run of the list of the statements as they were read, with rows that expire at the places Flowtract provides for and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
+  every run of the list of the statements as they were read, with rows that expire wherever they can and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
   branches in such a run: where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).

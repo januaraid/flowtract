@@ -58,9 +58,6 @@ variable {A : Wear} {E : String → Option Bool} {k : Known} {C : Shapes} {st : 
 theorem Wear.goes_age {t : Target} {g : Fading} (h : A.goes t = some g) : A.age t.name ≠ .never := fun e => by
   rw [Wear.goes, e] at h; exact absurd h (by simp [Target.fading, Fading.of_never])
 
-theorem Fading.of_table {n : String} {cols} {e} {f : Fading} (h : Fading.of n cols e = some f) : f.table = n := by
-  unfold Fading.of at h; split at h <;> cases h <;> rfl
-
 /-- **The additions to a statement name exactly the rows that can go.** Only tables with rows are spoken of. -/
 theorem Knows.agree (h : Knows A E k C st) (hb : EnoughAt A E k b) (ho : ∀ n f, A.out n = some f → f.table = n) {T : Tables} {n : String} (hn : noCopy A.shared n = true) {t} (ht : st.tables T n (.ok t)) :
     (∀ g ∈ b.within.flatten, g.table = n → A.now C st n = some g) ∧ ∀ f, A.now C st n = some f → f ∈ b.within.flatten ∧ f.table = n := by

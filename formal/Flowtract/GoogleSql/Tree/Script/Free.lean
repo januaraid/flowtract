@@ -124,6 +124,50 @@ inductive Script.Free : State → Shapes → List Timed → State × Option Err 
   | stop {st C x xs e} : A.Dated C st (S x.node) → A.Meets S st x → Step.Free D W E S A st C x (.error e) → Script.Free st C (x :: xs) (st, some e)
 end
 
+/-! ## What such a run keeps -/
+
+section
+variable {D : Decls} {W : String → World} {E : String → Option Bool} {S : String → Tables} {A : Wear}
+
+/-- 題名: 読んだ文のどれもが保ち、行が消えることでも失われない、状態についての性質は、行がどこで消え、ほかの者が何を書く実行の後にも成り立つ。エラーで終わった実行でも、終わるまでに書かれたテーブルについて成り立つ
+
+変数:
+* `I` — 状態についての性質
+* `xs` — 読んだ文
+* `st`、`C` — 最初の文の前の状態
+* `res` — 後の状態と、エラーで終わったときはそのエラー -/
+theorem Script.Free.carry {I : State → Prop} {xs : List Timed} (hs : ∀ st C x st' C', x ∈ xs → I st → Step.Free D W E S A st C x (.ok (st', C')) → I st')
+    (hl : ∀ st C x st', x ∈ xs → I st → A.Gap W C x st st' → I st') {st : State} {C : Shapes} {res : State × Option Err} (h : Script.Free D W E S A st C xs res) (hi : I st) : I res.1 := by
+  induction h with
+  | done => exact hi
+  | next _ _ a _ b _ ih =>
+    exact ih (fun st C x st' C' h => hs st C x st' C' (.tail _ h)) (fun st C x st' h => hl st C x st' (.tail _ h)) (hl _ _ _ _ (.head _) (hs _ _ _ _ _ (.head _) hi a) b)
+  | stop => exact hi
+
+/-- **A property of the rows of the tables that fewer rows still have**, such as that no two rows have the same key: it is enough that the statements keep it.
+
+題名: 行が減っても失われない、テーブルの行についての性質は、読んだ文のどれもが保つなら、行がどこで消え、ほかの者が何を書く実行の後にも、スクリプトが書いたどのテーブルでも成り立つ
+
+変数:
+* `Q` — テーブルごとの、行についての性質。例: キーの列の値の組が、どの 2 行でも違う
+* `less` — 行のいくつかを除いても、性質は残る。行の順は問わない
+* `xs` — 読んだ文
+* `st`、`C` — 最初の文の前の状態
+* `res` — 後の状態と、エラーで終わったときはそのエラー -/
+theorem Script.Free.keeps {Q : String → List (List Value) → Prop} (less : ∀ n rows kept gone, rows.Perm (kept ++ gone) → Q n rows → Q n kept) {xs : List Timed}
+    (hs : ∀ st C x st' C', x ∈ xs → (∀ n rows, st.lookup n = some (some rows) → Q n rows) → Step.Free D W E S A st C x (.ok (st', C')) → ∀ n rows, st'.lookup n = some (some rows) → Q n rows)
+    {st : State} {C : Shapes} {res : State × Option Err} (h : Script.Free D W E S A st C xs res) (hi : ∀ n rows, st.lookup n = some (some rows) → Q n rows) :
+    ∀ n rows, res.1.lookup n = some (some rows) → Q n rows := by
+  refine h.carry (I := fun st => ∀ n rows, st.lookup n = some (some rows) → Q n rows) hs (fun st C x st' _ hi hg n rows hr => ?_) hi
+  unfold Wear.Gap at hg
+  split at hg
+  · exact hi n rows (hg ▸ hr)
+  · rcases hg n with e | ⟨f, all, kept, -, a, b, gone, c, -⟩
+    · exact hi n rows (e ▸ hr)
+    · cases b.symm.trans hr
+      exact less n all rows gone c (hi n all a)
+end
+
 /-! ## The names of the moments
 
 A world gives every name a moment, and every name its content of the tables outside. So that two statements can stand at any two moments, they must have different names. -/

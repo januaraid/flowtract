@@ -12,7 +12,6 @@ at any moment, against the statements that the conversion writes for it.
 * `Loss`: rows of a table that go between two statements (`Loss.ev`).
 * `Script.Worn`: a run of the statements **as they were read**, with losses before, inside and after them. `Script.worn_ev`: it is a run of the statements
   with everything added, with the same outcome.
-* `Script.Worn.carry`: what holds of the tables and is kept by every statement and every loss holds at the end.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -555,7 +554,7 @@ theorem Losses.ev (hD : Aging.Free D) {st st1 : State} {xs : List Loss} (h : Los
 
 `before` は、最初の文の前に消えるもの。条件の付いた文、ROLLBACK のために行を取っておく文、外部の契約で答えられる文も、`bs` に在ってよい。
 
-述べていないこと: 書き加えた並びにしか許されない結果が無いこと。書き加えることが、必要なところのすべてに在ること（`withLoss_frames` と `placed_complete`）。
+述べていないこと: 書き加えた並びにしか許されない結果が無いこと。書き加えることが、必要なところのすべてに在ること。それは、行がどこで消えてもよい実行（`Script.Free`）について述べる `script_free` と `plan_free` が示す。
 
 変数:
 * `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
@@ -576,40 +575,6 @@ theorem Script.worn_ev (hD : Aging.Free D) {st st1 : State} {before : List Loss}
     rw [List.flatMap_cons]
     exact .next (Step.worn_ev hD h1) (h2.ev hD ih)
   | stop h1 => rw [List.flatMap_cons]; exact .stop (Step.worn_ev hD h1)
-
-/-- **An invariant on the tables is carried through a whole run.** `I` can speak about everything a statement can see: `State.tables`, `State.has`.
-
-題名: 読んだ文のどれもが保ち、行が消えることでも失われない、テーブルについての性質は、実行の後にも成り立つ。エラーで終わった実行でも、終わるまでに書かれたテーブルについて成り立つ
-
-変数:
-* `D` — 解析木の宣言
-* `E` — スクリプトの前にテーブルが在るかどうかについて、分かっていること
-* `S` — 文ごとの、スクリプトの前のテーブルの内容
-* `I` — 状態についての性質。例: キーの列の値の組が、どの 2 行でも違う
-* `st` — 最初の文の前の状態
-* `before` — 最初の文の前に消える行
-* `bs` — 読んだ文と、書き加えるもの
-* `res` — 後の状態と、エラーで終わったときはそのエラー -/
-theorem Script.Worn.carry {I : State → Prop} {st st1 : State} {before : List Loss} {bs : List Block} {res : State × Option Err}
-    (hs : ∀ st b st', b ∈ bs → I st → Step.Worn D E S st b (.ok st') → I st')
-    (hl : ∀ (st : State) x rows, (x ∈ before ∨ ∃ b ∈ bs, x ∈ b.after) → I st → x.Leaves D (st.tables (S x.node)) rows → I ((x.table.name, some rows) :: st))
-    (h0 : Losses D S st before st1) (h : Script.Worn D E S st1 bs res) (hi : I st) : I res.1 := by
-  have loses : ∀ {st st1 : State} {xs}, Losses D S st xs st1 → (∀ x ∈ xs, x ∈ before ∨ ∃ b ∈ bs, x ∈ b.after) → I st → I st1 := by
-    intro st st1 xs h
-    induction h with
-    | nil => intro _ h; exact h
-    | cons h1 _ ih => intro hx hi; exact ih (fun x h => hx x (.tail _ h)) (hl _ _ _ (hx _ (.head _)) hi h1)
-  have h1 := loses h0 (fun x h => .inl h) hi
-  clear h0 hi
-  have go : ∀ {st : State} {cs res}, Script.Worn D E S st cs res → (∀ b ∈ cs, b ∈ bs) → I st → I res.1 := by
-    intro st cs res h
-    induction h with
-    | done => intro _ h; exact h
-    | next h2 h3 _ ih =>
-      intro hb hi
-      exact ih (fun b h => hb b (.tail _ h)) (loses h3 (fun x h => .inr ⟨_, hb _ (.head _), h⟩) (hs _ _ _ (hb _ (.head _)) hi h2))
-    | stop => intro _ h; exact h
-  exact go h (fun _ h => h) h1
 end
 end
 

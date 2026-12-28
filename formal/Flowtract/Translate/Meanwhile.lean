@@ -9,15 +9,15 @@ import Flowtract.Translate.Losses
 (`Script.commands`, `operationCommands`). Here nothing is added: `Meanwhile` says what a node does when its statements are run **as they were read**, in a world where
 
 * rows that may have expired can be missing in every scan by itself, and go from the table of the script before its first statement (if the table is known to be there), and after
-  every statement (`Tree.Script.Worn`);
-* a statement that changes a table others write too finds it as it is outside at this moment, and what it does to it does not stay for the next one (`Tree.Script.Among`);
+  every statement, from every table that is there (`Tree.Script.Free`); the same for the scans and the result of a node of one query (`Tree.Stmt.Asked`);
+* a statement that changes a table others write too finds it as it is outside at this moment, and what it does to it does not stay for the next one;
 * every statement finds the external inputs as they are at its own moment (`Delivered.History`).
 
 `step_meanwhile`: whatever such a run of the whole closure can leave in the target, or that it can fail, the proof goals speak about. Nothing is asked of the statements beyond what the
 conversion checked itself.
 
-The moments at which the model lets rows go are those two, no others: not between the parts of one statement (`Command.isBeside`), and the target of a statement that changes rows loses none
-while the statement runs. What goes can be any rows whose partition starts early enough (`Tree.Aging`); that some row must be gone at some moment is never used.
+Nothing in these runs names a place where Flowtract writes a loss or a copy; that it writes enough is what the theorem shows. Rows go in every scan and between any two statements, but not between the
+parts of one statement (`Command.isBeside`), and the target of a statement that changes rows loses none while the statement runs: an inference, no page of the documents says it. What goes can be any rows whose partition starts early enough (`Tree.Aging`); that some row must be gone at some moment is never used.
 -/
 
 namespace Flowtract.Translate
@@ -459,13 +459,13 @@ theorem each_run {β : Type} {P : Doing → β → Prop} (E : RunWorld) : ∀ {l
 
 /-- **What the delivered translation permits covers every run of the statements as they were read.** Nothing is assumed about what Flowtract added.
 
-題名: 変換が渡した木は、読んだとおりの文の、書き加えた場所で行が期限で消え、ほかの者がテーブルを変えるどの実行の結果も許す
+題名: 変換が渡した木は、読んだとおりの文の、行がどこで期限で消え、ほかの者が文と文の間にテーブルを変えても、その実行の結果を許す
 
-スクリプトを送るノードと操作について、`Meanwhile` の実行のどれについても、対象に残る行は、変換が渡した木に許され、エラーで終われば、渡した木もエラーで終わりうる。条件の付いた文、`ROLLBACK` を書き直した文、契約が答える処理を含む文も、
+`Meanwhile` の実行のどれについても、対象に残る行は、変換が渡した木に許され、エラーで終われば、渡した木もエラーで終わりうる。実行は、Flowtract がどこに書き加えたかを使わずに述べてある。だから、書き加えは足りている。条件の付いた文、`ROLLBACK` を書き直した文、契約が答える処理を含む文も、
 変換が受け入れるかぎり含む。
 
-述べていないこと: 行が消えうる場所のすべてに、書き加えがあること。`Meanwhile` の実行では、行は、Flowtract が書き加えた場所でだけ消える。逆の向き（渡した木の許す結果が、どれも起こりうること）。どのエラーが起きるか。問い合わせ 1 つのノードでは、`Meanwhile` は、消えうる行が欠けていてもよいことを書き加えた後の木を使う。その書き加えについては、
-`Tree.Stmt.losses_ev` と `Tree.Scan.loseRows_ok` が述べる。文を読むときの書き直し（分岐、繰り返し、`ROLLBACK`、手続きの呼び出しなど）は、`Meanwhile` の文より前のもので、ここには含まれない。
+述べていないこと: 逆の向き（渡した木の許す結果が、どれも起こりうること）。どのエラーが起きるか。行を変える文の対象が、その文の間に行を失うこと。期限つきのテーブルの分割の列が日付か時刻を持つことは、実行の側に求める（宣言のとおりの内容の入力には求めない）。ほかの文が読む論理ビューとマテリアライズドビューでは、`Meanwhile` は、
+渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いても、その木が許すことは `Origin.view_permitted` が述べる。マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての `Tree.Stmt.losses_ev` だけがある。文を読むときの書き直し（分岐、繰り返し、`ROLLBACK`、手続きの呼び出しなど）は、`Meanwhile` の文より前のもので、ここには含まれない。
 
 変数:
 * `sha`、`i`、`format`、`toFile` — 変換の段の引数と、出力の指定

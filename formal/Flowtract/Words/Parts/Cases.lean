@@ -159,7 +159,7 @@ reading_phrase pcStartNames (moved deps : List String) :
   note "増分更新で内容の変わった依存先は、その実行の後の内容を読む。" := Translate.startNames moved deps
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
-  note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
+  note "実行計画も解析木の走査も、そのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
 reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
     "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n

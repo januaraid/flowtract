@@ -8,8 +8,6 @@ import Flowtract.GoogleSql.Tree.Script.Targets
 `Script.among_worn` and `Script.worn_ev` speak of blocks and turns with their moments; `withLoss` and `onCopies` write commands. `Staged` says that the first are the reading of the
 second: the statements of the turns are those that were read, in their order (`Staged.reads`), and what is added to them, with its moments, is the list that is written
 (`Staged.written`). `staged_exists`: there is always such a reading. `Staged.ev`: whatever it can do in a world where rows go and others write, the written list can do.
-
-`lost`, `Lost`: the same for one table after another, as an operation is written, which has no copies.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -135,115 +133,8 @@ end
 
 /-! ## An invariant -/
 
-/-- **An invariant on the tables is carried through a run in which rows go and others write.** `I` can speak about everything a statement can see: `State.tables`, `State.has`.
-
-題名: 読んだ文のどれもが保ち、行が消えることでも失われない、テーブルについての性質は、ほかの者がテーブルを変える実行の後にも成り立つ。エラーで終わった実行でも、終わるまでに書かれたテーブルについて成り立つ
-
-ほかの者も書くテーブルの行を変える文は、状態に何も残さないので、保つことを求めない。`Script.Worn.carry` の、`ws` のある場合である。
-
-変数:
-* `I` — 状態についての性質。例: キーの列の値の組が、どの 2 行でも違う
-* `ws` — ほかの者も書くテーブル
-* `before`、`ts`、`tail` — 最初の文の前に消える行と、読んだ文
-* `st` — 最初の文の前の状態
-* `res` — 後の状態と、エラーで終わったときはそのエラー -/
-theorem Script.Among.carry {D : Decls} {E : String → Option Bool} {S : String → Tables} {ws : List String} {I : State → Prop} {st st1 : State} {before : List Loss} {ts : List Turn} {tail : List Block}
-    {res : State × Option Err}
-    (hs : ∀ st b st', (b ∈ tail ∨ ∃ t ∈ ts, b ∈ t.parts ∨ b = t.main ∧ t.shared ws = none) → I st → Step.Worn D E S st b (.ok st') → I st')
-    (hl : ∀ (st : State) x rows, (x ∈ before ∨ (∃ b ∈ tail, x ∈ b.after) ∨ ∃ t ∈ ts, x ∈ t.before ∨ ∃ b ∈ t.parts ++ [t.main], x ∈ b.after) → I st →
-      x.Leaves D (st.tables (S x.node)) rows → I ((x.table.name, some rows) :: st))
-    (h0 : Losses D S st before st1) (h : Script.Among D E S ws tail st1 ts res) (hi : I st) : I res.1 := by
-  have loses : ∀ {st st1 : State} {xs}, Losses D S st xs st1 →
-      (∀ x ∈ xs, x ∈ before ∨ (∃ b ∈ tail, x ∈ b.after) ∨ ∃ t ∈ ts, x ∈ t.before ∨ ∃ b ∈ t.parts ++ [t.main], x ∈ b.after) → I st → I st1 := by
-    intro st st1 xs h
-    induction h with
-    | nil => intro _ h; exact h
-    | cons h1 _ ih => intro hx hi; exact ih (fun x h => hx x (.tail _ h)) (hl _ _ _ (hx _ (.head _)) hi h1)
-  have h1 := loses h0 (fun x h => .inl h) hi
-  clear h0 hi
-  have go : ∀ {st : State} {cs res}, Script.Among D E S ws tail st cs res → (∀ t ∈ cs, t ∈ ts) → I st → I res.1 := by
-    intro st cs res h
-    induction h with
-    | done h => exact fun _ hi => h.carry (before := []) (fun st b st' hb => hs st b st' (.inl hb)) (fun st x rows hx => hl st x rows (.inr (.inl (hx.resolve_left nofun)))) .nil hi
-    | @next st t cs st0 st2 st3 st4 res h1 _ h2 h3 h4 _ ih =>
-      intro ht hi
-      have hm := ht _ (.head _)
-      have a := loses h1 (fun x h => .inr (.inr ⟨t, hm, .inl h⟩)) hi
-      have b := h2.carry (before := []) (fun st b st' hb => hs st b st' (.inr ⟨t, hm, .inl hb⟩))
-        (fun st x rows hx => hl st x rows (let ⟨b, hb, h⟩ := hx.resolve_left nofun; .inr (.inr ⟨t, hm, .inr ⟨b, List.mem_append_left _ hb, h⟩⟩))) .nil a
-      refine ih (fun t h => ht t (.tail _ h)) (loses h4 (fun x h => .inr (.inr ⟨t, hm, .inr ⟨t.main, List.mem_append_right _ (.head _), h⟩⟩)) ?_)
-      split
-      · exact b
-      · rename_i hn
-        exact hs _ _ _ (.inr ⟨t, hm, .inr ⟨rfl, by simpa using hn⟩⟩) b h3
-    | @part st t cs st0 st2 e h1 _ h2 =>
-      intro ht hi
-      have hm := ht _ (.head _)
-      exact h2.carry (before := []) (fun st b st' hb => hs st b st' (.inr ⟨t, hm, .inl hb⟩))
-        (fun st x rows hx => hl st x rows (let ⟨b, hb, h⟩ := hx.resolve_left nofun; .inr (.inr ⟨t, hm, .inr ⟨b, List.mem_append_left _ hb, h⟩⟩))) .nil
-        (loses h1 (fun x h => .inr (.inr ⟨t, hm, .inl h⟩)) hi)
-    | @stop st t cs st0 st2 e h1 _ h2 =>
-      intro ht hi
-      have hm := ht _ (.head _)
-      have := h2.carry (before := []) (fun st b st' hb => hs st b st' (.inr ⟨t, hm, .inl hb⟩))
-        (fun st x rows hx => hl st x rows (let ⟨b, hb, h⟩ := hx.resolve_left nofun; .inr (.inr ⟨t, hm, .inr ⟨b, List.mem_append_left _ hb, h⟩⟩))) .nil
-        (loses h1 (fun x h => .inr (.inr ⟨t, hm, .inl h⟩)) hi)
-      exact this
-  exact go h (fun _ h => h) h1
-
 /-! ## One table after another -/
 
-/-- 意味: 読んだ文の並び `cs` に、テーブル `ns` のそれぞれの消えうる行のことを、順に書き加えたもの。`e` は、テーブルごとの期限。 -/
-def againAll (e : String → Schema.Expiry) (ns : List String) (fs : List Frame) : List Frame := ns.foldl (fun fs n => again (e n) n none fs) fs
-
-theorem againAll_written {e : String → Schema.Expiry} : ∀ (ns : List String) (fs : List Frame),
-    (againAll e ns fs).flatMap Frame.written = ns.foldl (fun cs n => withLoss [] (e n) n none cs) (fs.flatMap Frame.written)
-  | [], _ => rfl
-  | n :: ns, fs => by
-    show (againAll e ns (again (e n) n none fs)).flatMap Frame.written = _
-    rw [againAll_written ns, withLoss_again]; rfl
-
-theorem againAll_read {e : String → Schema.Expiry} : ∀ (ns : List String) (fs : List Frame), (againAll e ns fs).map (·.read) = fs.map (·.read)
-  | [], _ => rfl
-  | _ :: ns, fs => (againAll_read ns _).trans (again_read fs none)
-
 theorem calls_none (n : String) : Calls n none := nofun
-
-theorem againAll_keeps {e : String → Schema.Expiry} {m : String} {e' : Schema.Expiry} {now : Option Target} : ∀ {ns : List String} {fs : List Frame}, m ∉ ns → Trails e' m now fs →
-    Trails e' m now (againAll e ns fs)
-  | [], _, _, h => h
-  | n :: ns, fs, hm, h => againAll_keeps (ns := ns) (fs := again (e n) n none fs) (fun h => hm (.tail _ h)) (again_keeps (fun h : n = m => hm (h ▸ .head _)) fs (calls_none n) h)
-
-/-- 題名: 順に書き加えたテーブルのどれについても、書き加えることが、必要なところのすべてに在る
-
-変数:
-* `e` — テーブルごとの期限
-* `ns` — 順に書き加えるテーブル。同じ名前が 2 度あってもよい
-* `n` — そのどれか
-* `fs` — 読んだ文と、すでに書き加えたもの -/
-theorem againAll_trails {e : String → Schema.Expiry} {n : String} : ∀ {ns : List String} {fs : List Frame}, n ∈ ns → Trails (e n) n none (againAll e ns fs)
-  | m :: ns, fs, h => by
-    by_cases h1 : n ∈ ns
-    · exact againAll_trails (ns := ns) (fs := again (e m) m none fs) h1
-    · obtain rfl : n = m := (List.mem_cons.1 h).resolve_right h1
-      exact againAll_keeps (ns := ns) (fs := again (e n) n none fs) h1 (again_follows fs (calls_none n))
-
-/-- 題名: さらに書き加えても、走査で行が欠けていてもよいとしたテーブルは、欠けない -/
-theorem againAll_within {e : String → Schema.Expiry} {p : Fading → Prop} : ∀ (ns : List String) {fs : List Frame}, (∀ f ∈ fs, ∃ g ∈ f.within.flatten, p g) →
-    ∀ f ∈ againAll e ns fs, ∃ g ∈ f.within.flatten, p g
-  | [], _, h => h
-  | n :: ns, fs, h => by
-    refine againAll_within ns (fs := again (e n) n none fs) ?_
-    have one : ∀ {fs : List Frame} {now : Option Target}, (∀ f ∈ fs, ∃ g ∈ f.within.flatten, p g) → ∀ f ∈ again (e n) n now fs, ∃ g ∈ f.within.flatten, p g := by
-      intro fs
-      induction fs with
-      | nil => exact fun _ => nofun
-      | cons f fs ih =>
-        intro now h x hx
-        rcases List.mem_cons.1 hx with rfl | hx
-        · obtain ⟨g, h1, h2⟩ := h f (.head _)
-          exact ⟨g, by rw [List.flatten_append]; exact List.mem_append_left _ h1, h2⟩
-        · exact ih (fun f hf => h f (.tail _ hf)) x hx
-    exact one h
 
 end Flowtract.GoogleSql.Tree

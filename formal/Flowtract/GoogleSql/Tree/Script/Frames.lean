@@ -5,9 +5,9 @@ import Flowtract.GoogleSql.Tree.Script.Fades
 
 `Script.worn_ev` is about statements to which losses were added at given places. Here it is shown which places these are.
 
-* `withLoss_frames`, `withLoss_again`: what `withLoss` writes, once or for one table after another, is a list of such additions (`Frame`).
+* `withLoss_frames`: what `withLoss` writes is a list of such additions (`Frame`).
 * `Frame.timed`: whatever moments the written statements have, they are the moments of a run in which rows go (`Script.Worn`).
-* `Command.leaves_tracks`: `withLoss` knows the table whenever the script has made it or changed it, with the columns it has. So nothing is left out while the table is there.
+* `Command.leaves_tracks`: `withLoss` knows the table whenever the script has made it or changed it, with the columns it has.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -47,27 +47,6 @@ theorem withLoss_frames {es : List Fading} {e : Schema.Expiry} {n : String} : �
 /-- 意味: 行が消える前のテーブル `n` が `now` のとき、`x` の行が消えた後の `n`。 -/
 def goesOn (n : String) (now : Option Target) (x : Target × Fading) : Option Target := if x.1.name = n then some x.1 else now
 
-/-- 意味: すでに書き加えた DELETE のそれぞれの後に、テーブル `n` の消えうる行のことを、さらに書き加えたもの。 -/
-def between (e : Schema.Expiry) (n : String) : Option Target → List (Target × Fading) → List (Target × Fading)
-  | _, [] => []
-  | now, x :: xs => x :: (goes e (goesOn n now x) ++ between e n (goesOn n now x) xs)
-
-/-- 意味: すでに書き加えたものに、テーブル `n` の消えうる行のことを、さらに書き加えたもの。 -/
-def again (e : Schema.Expiry) (n : String) : Option Target → List Frame → List Frame
-  | _, [] => []
-  | now, f :: fs =>
-    ⟨f.read, f.within ++ [(now.bind (Target.fading e)).toList], (if f.read.isBeside then [] else goes e (f.read.leaves n now)) ++ between e n (f.read.leaves n now) f.after⟩ ::
-      again e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
-
-theorem again_read {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) (now : Option Target), (again e n now fs).map (·.read) = fs.map (·.read)
-  | [], _ => rfl
-  | f :: fs, now => by rw [again, List.map_cons, List.map_cons, again_read fs]
-
-theorem Command.lossyAll_beside (ess : List (List Fading)) (c : Command) : (c.lossyAll ess).isBeside = c.isBeside := c.lossyAll_ind fun es c => by
-  induction c with
-  | gated f c ih => exact ih
-  | _ => rfl
-
 theorem Command.lossyAll_leaves (ess : List (List Fading)) (c : Command) (n : String) (now : Option Target) : (c.lossyAll ess).leaves n now = c.leaves n now :=
   c.lossyAll_ind (f := fun c => c.leaves n now) fun es c => by
     have out : ∀ q : Stmt, (q.lossy es).output = q.output := fun q => by unfold Stmt.lossy; split <;> rfl
@@ -75,52 +54,6 @@ theorem Command.lossyAll_leaves (ess : List (List Fading)) (c : Command) (n : St
     | gated f c ih => exact ih
     | create n m p q => simp only [Command.lossy, Command.leaves, out]
     | _ => rfl
-
-theorem Target.loseRows_lossy (t : Target) (f : Fading) (es : List Fading) : (t.loseRows f).lossy es = t.loseRows f := by
-  have : (f.test t.cols false).rename (losses es) = f.test t.cols false := by
-    unfold Fading.test
-    split
-    · exact (Aging.cond_plain ..).1 _
-    · with_unfolding_all rfl
-  simp only [Target.loseRows, Command.lossy, Dml.lossy_eq, Dml.rename, this]
-
-theorem withLoss_append {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (a b : List Command) (now : Option Target),
-    withLoss es e n now (a ++ b) = withLoss es e n now a ++ withLoss es e n (a.foldl (fun now c => c.leaves n now) now) b
-  | [], _, _ => rfl
-  | c :: a, b, now => by simp only [List.cons_append, withLoss, withLoss_append a b, List.append_assoc, List.foldl_cons]
-
-theorem between_written {e : Schema.Expiry} {n : String} : ∀ (xs : List (Target × Fading)) (now : Option Target),
-    (between e n now xs).map (fun x => x.1.loseRows x.2) = withLoss [] e n now (xs.map fun x => x.1.loseRows x.2) ∧
-      (xs.map fun x => x.1.loseRows x.2).foldl (fun now c => c.leaves n now) now = xs.foldl (goesOn n) now
-  | [], _ => ⟨rfl, rfl⟩
-  | x :: xs, now => by
-    obtain ⟨h1, h2⟩ := between_written xs (goesOn n now x)
-    refine ⟨?_, h2⟩
-    rw [between, List.map_cons, List.map_append, goes_written, h1, List.map_cons, withLoss, Target.loseRows_lossy]
-    rfl
-
-/-- 題名: 書き加えた後の並びに、別のテーブルの消えうる行のことをさらに書き加えた並びも、読んだ文のそれぞれに書き加えたものである
-
-変数:
-* `e` — 期限
-* `n` — さらに書き加えるテーブルの名前
-* `fs` — 読んだ文と、すでに書き加えたもの
-* `now` — 最初の文の前のテーブル -/
-theorem withLoss_again {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) (now : Option Target),
-    (again e n now fs).flatMap Frame.written = withLoss [] e n now (fs.flatMap Frame.written)
-  | [], _ => rfl
-  | f :: fs, now => by
-    obtain ⟨h1, h2⟩ := between_written (e := e) (n := n) f.after (f.read.leaves n now)
-    rw [again, List.flatMap_cons, List.flatMap_cons, withLoss_append, withLoss_again fs]
-    congr 1
-    · simp only [Frame.written, withLoss, Command.lossyAll_beside, Command.lossyAll_leaves, List.map_append, h1, List.append_nil]
-      congr 1
-      · simp only [Command.lossyAll, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      · congr 1
-        split
-        · rfl
-        · exact goes_written ..
-    · simp only [Frame.written, List.foldl_cons, Command.lossyAll_leaves, h2]
 
 /-! ## The moments -/
 
@@ -197,15 +130,6 @@ end
 
 /-! ## Nothing is left out -/
 
-/-- **What makes an addition complete**, for the table `n` with the expiration `e`, whatever else was added.
-
-意味: 読んだ文のどれについても、(1) その前にテーブル `n` が在るなら（`now`）、その消えうる行が、走査で欠けていてもよいとされ、(2) その文が次の文の一部でなく、その後に `n` が在るなら、その消えうる行が消えることが、
-書き加えてあること。 -/
-def Trails (e : Schema.Expiry) (n : String) : Option Target → List Frame → Prop
-  | _, [] => True
-  | now, f :: fs => (∀ g, now.bind (Target.fading e) = some g → g ∈ f.within.flatten) ∧
-      (f.read.isBeside = false → ∀ x ∈ goes e (f.read.leaves n now), x ∈ f.after) ∧ Trails e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
-
 /-- 意味: `withLoss` が知っているテーブルの名前が、`n` であること。 -/
 def Calls (n : String) (now : Option Target) : Prop := ∀ t, now = some t → t.name = n
 
@@ -239,94 +163,6 @@ theorem Calls.goesOn {n : String} {now : Option Target} (h : Calls n now) (x : T
 theorem Calls.foldl {n : String} : ∀ (xs : List (Target × Fading)) {now : Option Target}, Calls n now → Calls n (xs.foldl (Tree.goesOn n) now)
   | [], _, h => h
   | x :: xs, _, h => Calls.foldl xs (h.goesOn x)
-
-/-- Rows that go change neither the columns nor whether the table is there. -/
-theorem goesOn_goes {n : String} {e : Schema.Expiry} {now : Option Target} (h : Calls n now) : (goes e now).foldl (goesOn n) now = now := by
-  cases now with
-  | none => rfl
-  | some t =>
-    simp only [goes, Option.bind_some]
-    cases t.fading e with
-    | none => rfl
-    | some g => simp only [Option.map_some, Option.toList_some, List.foldl_cons, List.foldl_nil, goesOn, h t rfl, ite_true]
-
-theorem goesOn_other {n m : String} {e : Schema.Expiry} {now now' : Option Target} (h : Calls n now) (hm : n ≠ m) : (goes e now).foldl (goesOn m) now' = now' := by
-  cases h1 : goes e now with
-  | nil => rfl
-  | cons x xs =>
-    have h2 : (goes e now).length ≤ 1 := by unfold goes; cases now.bind _ <;> simp
-    rw [h1] at h2
-    have : xs = [] := List.length_eq_zero_iff.1 (by simp at h2; exact List.length_eq_zero_iff.2 h2)
-    subst this
-    have h3 := (h.goes (e := e) (x := x) (h1 ▸ .head _)).2.1
-    simp only [List.foldl_cons, List.foldl_nil, goesOn, h3, ite_eq_right hm]
-
-theorem between_goesOn {n : String} {e : Schema.Expiry} : ∀ (xs : List (Target × Fading)) {now : Option Target}, Calls n now →
-    (between e n now xs).foldl (goesOn n) now = xs.foldl (goesOn n) now
-  | [], _, _ => rfl
-  | x :: xs, now, h => by
-    rw [between, List.foldl_cons, List.foldl_append, goesOn_goes (h.goesOn x), between_goesOn xs (h.goesOn x)]; rfl
-
-theorem between_other {n m : String} {e : Schema.Expiry} (hm : n ≠ m) : ∀ (xs : List (Target × Fading)) {now now' : Option Target}, Calls n now →
-    (between e n now xs).foldl (goesOn m) now' = xs.foldl (goesOn m) now'
-  | [], _, _, _ => rfl
-  | x :: xs, now, now', h => by
-    rw [between, List.foldl_cons, List.foldl_append, goesOn_other (h.goesOn x) hm, between_other hm xs (h.goesOn x)]; rfl
-
-theorem between_mem {n : String} {e : Schema.Expiry} {y : Target × Fading} : ∀ (xs : List (Target × Fading)) {now : Option Target}, y ∈ xs → y ∈ between e n now xs
-  | x :: xs, now, h => by
-    rcases List.mem_cons.1 h with rfl | h
-    · exact .head _
-    · exact .tail _ (List.mem_append_right _ (between_mem xs h))
-
-/-- 題名: `withLoss` は、テーブルが在ると知っているどの文の間にも、消えうる行のことを書き加える
-
-変数:
-* `es` — 読む走査で行が欠けていてもよいテーブル
-* `e` — 期限
-* `n` — テーブルの名前
-* `cs` — 読んだ文
-* `now` — 最初の文の前のテーブル -/
-theorem framesOf_follows {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) {now : Option Target}, Calls n now → Trails e n now (framesOf es e n now cs)
-  | [], _, _ => trivial
-  | c :: cs, now, h => by
-    refine ⟨fun g hg => by simp [hg], fun hb x hx => by simpa [hb] using hx, ?_⟩
-    have : ∀ b : Bool, (if b then [] else goes e (c.leaves n now)).foldl (goesOn n) (c.leaves n now) = c.leaves n now := by
-      intro b; cases b
-      · exact goesOn_goes (h.leaves c)
-      · rfl
-    simp only [this]
-    exact framesOf_follows cs (h.leaves c)
-
-theorem again_follows {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) {now : Option Target}, Calls n now → Trails e n now (again e n now fs)
-  | [], _, _ => trivial
-  | f :: fs, now, h => by
-    refine ⟨fun g hg => by simp [hg], fun hb x hx => by simp only [hb]; exact List.mem_append_left _ hx, ?_⟩
-    have : ∀ b : Bool, (if b then [] else goes e (f.read.leaves n now)).foldl (goesOn n) (f.read.leaves n now) = f.read.leaves n now := by
-      intro b; cases b
-      · exact goesOn_goes (h.leaves _)
-      · rfl
-    simp only [List.foldl_append, this, between_goesOn f.after (h.leaves _)]
-    exact again_follows fs ((h.leaves _).foldl _)
-
-/-- 題名: 別のテーブルのことをさらに書き加えても、すでに書き加えたものは、欠けない
-
-変数:
-* `e`、`n` — さらに書き加える期限と、テーブルの名前
-* `e'`、`m` — すでに書き加えた期限と、テーブルの名前
-* `fs` — 読んだ文と、すでに書き加えたもの -/
-theorem again_keeps {e e' : Schema.Expiry} {n m : String} (hm : n ≠ m) : ∀ (fs : List Frame) {now now' : Option Target}, Calls n now → Trails e' m now' fs →
-    Trails e' m now' (again e n now fs)
-  | [], _, _, _, _ => trivial
-  | f :: fs, now, now', h, ⟨h1, h2, h3⟩ => by
-    refine ⟨fun g hg => ?_, fun hb x hx => List.mem_append_right _ (between_mem _ (h2 hb x hx)), ?_⟩
-    · rw [List.flatten_append]; exact List.mem_append_left _ (h1 g hg)
-    · have : ∀ b : Bool, (if b then [] else goes e (f.read.leaves n now)).foldl (goesOn m) (f.read.leaves m now') = f.read.leaves m now' := by
-        intro b; cases b
-        · exact goesOn_other (h.leaves _) hm
-        · rfl
-      simp only [List.foldl_append, this, between_other hm f.after (h.leaves _)]
-      exact again_keeps hm fs ((h.leaves _).foldl _) h3
 
 /-- **What `withLoss` knows of a table is what the script did to it.**
 
@@ -502,69 +338,6 @@ theorem Losses.tracks {xs : List Loss} (h : Losses D S st xs st1) : ∀ {now : O
       exact ⟨fun rows hr => ht.made rows (this ▸ hr), fun hr => ht.gone (this ▸ hr), fun t h p => by
         have h2 := ht.there t h p; simp only [State.has, this] at h2 ⊢; exact h2⟩
 
-/-- **Nothing is left out**: wherever the script has made or changed the table, every scan of the next statement is told that rows can be missing, and after every statement they can go.
-
-題名: 行が期限で消えるテーブルをスクリプトが作るか変えた後では、そのテーブルを読む走査のどれでも、また、文のどの間と最後の文の後でも、消えうる行が消えることが、書き加えてある
-
-`b` は、実行のどこかで行う文、`st1` はその前の状態、`st2` はその文の直後の状態。結論の 1 つ目は、`b` の前に行があるときの、`b` の走査について、2 つ目は、`b` の後に行があるときの、`b` の直後についてである。
-次の文の一部である計算（`Command.isBeside`）の直後には書き加えない。1 つの文だからである。
-
-述べていないこと: スクリプトがまだ作っても変えてもいないテーブルについて。最初の文の前から在ると分かっているテーブル（`now`）には、`Trails` が、最初の文から書き加えることを言う。
-
-変数:
-* `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
-* `E` — スクリプトの前にテーブルが在るかどうかについて、分かっていること
-* `S` — 文ごとの、スクリプトの前のテーブルの内容
-* `n` — テーブルの名前。例: `p.mart.events`
-* `e` — その期限
-* `now` — 最初の文の前のテーブル
-* `bs`、`b`、`rest` — 読んだ文と、書き加えたもの。`hf`: 書き加えるものは `withLoss` のとおりである
-* `hc` — 書き加えた文は、翻訳できる形である
-* `ha` — `n` は変数の名前でない
-* `hk` — `IF NOT EXISTS` の付いた CREATE TABLE では、テーブルが在るかどうかが分かっている -/
-theorem placed_complete (hD : Aging.Free D) {b : Block} {rest : List Block} {st2 : State} : ∀ {bs : List Block} {st : State} {now : Option Target},
-    Calls n now → Trails e n now ((bs ++ b :: rest).map Block.frame) → Tracks E n now st →
-    (hc : ∀ x ∈ bs ++ [b], (x.read.lossyAll x.within).sound = true) → (ha : ∀ x ∈ bs ++ [b], x.read.assigns n = false) →
-    (hk : ∀ pre x post s, bs ++ [b] = pre ++ x :: post → Script.Worn D E S st pre (s, none) → ∀ p, x.read.creates = some (n, .keep, p) → s.has E n p ≠ none) →
-    Script.Worn D E S st bs (st1, none) → Step.Worn D E S st1 b (.ok st2) →
-    (∀ rows, st1.lookup n = some (some rows) → ∃ t : Target, t.name = n ∧ (∀ r ∈ rows, Core.Row.write r t.types = some r) ∧ ∀ g, t.fading e = some g → g ∈ b.within.flatten) ∧
-      (b.read.isBeside = false → ∀ rows, st2.lookup n = some (some rows) →
-        ∃ t : Target, t.name = n ∧ (∀ r ∈ rows, Core.Row.write r t.types = some r) ∧ ∀ g, t.fading e = some g → ∃ x ∈ b.after, x.table = t ∧ x.fading = g) := by
-  have one : ∀ {x : Block} {s s' : State} {now}, (x.read.lossyAll x.within).sound = true → x.read.assigns n = false → (∀ p, x.read.creates = some (n, .keep, p) → s.has E n p ≠ none) →
-      Step.Worn D E S s x (.ok s') → Tracks E n now s → Tracks E n (x.read.leaves n now) s' := by
-    intro x s s' now h1 h2 h3 h4 h5
-    have h2' : (x.read.lossyAll x.within).assigns n = false := by
-      rw [Command.lossyAll_ind (f := fun c => c.assigns n) fun es c => ?_]
-      · exact h2
-      · induction c with
-        | gated f c ih => exact ih
-        | _ => rfl
-    have := Command.leaves_tracks h1 h2' (fun p h => h3 p ((Command.lossyAll_creates _).symm.trans h)) (Step.worn_ev hD h4) h5
-    rwa [Command.lossyAll_leaves] at this
-  intro bs
-  induction bs with
-  | nil =>
-    intro st now hn hf ht hc ha hk h1 h2
-    cases h1
-    obtain ⟨f1, f2, -⟩ := hf
-    have ht2 := one (hc b (.head _)) (ha b (.head _)) (hk [] b [] _ rfl .done) h2 ht
-    refine ⟨fun rows hr => ?_, fun hb rows hr => ?_⟩
-    · obtain ⟨t, h3, h4⟩ := ht.made rows hr
-      exact ⟨t, hn t h3, h4, fun g hg => f1 g (by rw [h3]; exact hg)⟩
-    · obtain ⟨t, h3, h4⟩ := ht2.made rows hr
-      refine ⟨t, hn.leaves _ t h3, h4, fun g hg => ?_⟩
-      have h5 := f2 hb (t, g) (by show _ ∈ goes e (b.read.leaves n now); rw [h3]; simp [goes, hg])
-      obtain ⟨x, h6, h7⟩ := List.mem_map.1 h5
-      cases h7
-      exact ⟨x, h6, rfl, rfl⟩
-  | cons x bs ih =>
-    intro st now hn hf ht hc ha hk h1 h2
-    cases h1 with
-    | next h3 h4 h5 =>
-      obtain ⟨-, -, f3⟩ := hf
-      have h6 := one (hc x (.head _)) (ha x (.head _)) (hk [] x _ _ rfl .done) h3 ht
-      exact ih ((hn.leaves _).foldl _) f3 (h4.tracks h6) (fun y h => hc y (.tail _ h)) (fun y h => ha y (.tail _ h))
-        (fun pre y post s h7 h8 => hk (x :: pre) y post s (by rw [List.cons_append, h7]; rfl) (.next h3 h4 h8)) h5 h2
 end
 
 end Flowtract.GoogleSql.Tree
