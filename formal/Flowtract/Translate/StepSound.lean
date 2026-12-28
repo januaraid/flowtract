@@ -550,11 +550,14 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
         · rename_i hk
           split at h
           · cases h
+          rename_i hw
+          split at h
+          · cases h
           · rename_i hu
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf, by simpa using hw⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩

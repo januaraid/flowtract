@@ -332,6 +332,30 @@ theorem gathers_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {t : String}
       · rcases a2 with a2 | a2 <;> cases a2
   · cases h
 
+/-- 意味: `Scan.gathers` のとおりの走査か、その列 `out` を、何も計算せずに選ぶだけの走査であること。 -/
+def Scan.collected (t : String) (k : Nat) (g : Slicing) (out : ColId) (s : Scan) : Bool := s.gathers t k g out || match s with
+  | .project h [] i => h.ids.contains out && i.gathers t k g out
+  | _ => false
+
+theorem collected_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {t : String} {k : Nat} {g : Slicing} {out : ColId} {s : Scan} {l : List Asn}
+    (h : s.collected t k g out = true) (hl : Scan.Ev (meaning D w n) x o s (.ok l)) :
+    ∃ a u rows, l = [a] ∧ a out = some u ∧ x.tables t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧
+      ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s := by
+  unfold Scan.collected at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact gathers_ev hD h hl
+  · split at h
+    · rename_i hd i
+      simp only [Bool.and_eq_true, List.contains_iff_mem] at h
+      cases hl with
+      | project h1 h2 h3 =>
+        obtain ⟨a, u, rows, rfl, h4, h5⟩ := gathers_ev hD h.2 h1
+        cases h2 with | cons h2 h6 =>
+        cases h6
+        cases h2
+        exact ⟨_, u, rows, List.perm_singleton.1 (delivered_each h3 (.refl _)), by simp [Asn.only, h.1, Asn.with, Asn.of, h4, Asn.empty], h5⟩
+    · cases h
+
 /-- 意味: 1 列を計算するだけの走査 `s` が、`c` の列に式 `e` の値を持つ行を、走査 `i` の行ごとに 1 つずつ返すものであるときの、`e` と `i`。 -/
 def Scan.column? (c : ColId) : Scan → Option (Expr × Scan)
   | .project h [(d, e)] i => if d.id = c ∧ c ∈ h.ids then some (e, i) else none
@@ -387,7 +411,7 @@ def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := matc
               | some (.subquery _ "SCALAR" [] none s, .singleRow _) =>
                 (match s.head.ids with
                   | [m] => (match s.column? m with
-                    | some (.makeStruct _ [.col u false], s') => s'.gathers t k g u.id
+                    | some (.makeStruct _ [.col u false], s') => s'.collected t k g u.id
                     | _ => false)
                   | _ => false)
               | _ => false)
@@ -435,7 +459,7 @@ theorem collects_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
       (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s := fun hl => by
     obtain ⟨r, v, a, ⟨u, rows, p1, p2⟩, p3, p4, p5⟩ := column_ev hs hl
       (P := fun a => ∃ u rows, a u0.id = some u ∧ T t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s)
-      fun l hl => by obtain ⟨a, u, rows, p1, p2⟩ := gathers_ev hD h hl; exact ⟨a, p1, u, rows, p2⟩
+      fun l hl => by obtain ⟨a, u, rows, p1, p2⟩ := collected_ev hD h hl; exact ⟨a, p1, u, rows, p2⟩
     cases p3 with | makeStruct p3 =>
     obtain ⟨v, rfl, p6⟩ := exprs_one.1 p3
     cases p6 with | col p6 =>
@@ -556,19 +580,19 @@ theorem asksHeld_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
   subst arr
   exact inArray_app h7
 
-/-- 意味: 式の並びが、位置 0 から `m - 1` までの列を、順に 1 つずつ読むものであること。 -/
-def readsWhole (cs : List (ColId × Fed)) (m : Nat) (es : List Expr) : Bool :=
-  decide ((es.map fun | .col d false => cs.lookup d.id | _ => none) = (List.range m).map fun i => some (Fed.at i))
+/-- 意味: 式の並びが、位置 `is` の列を、順に 1 つずつ読むものであること。 -/
+def readsWhole (cs : List (ColId × Fed)) (is : List Nat) (es : List Expr) : Bool :=
+  decide ((es.map fun | .col d false => cs.lookup d.id | _ => none) = is.map fun i => some (Fed.at i))
 
-/-- 意味: 行 `s` の、位置 0 から `m - 1` までの列の値の並びが `v` であること。 -/
-def WholeRow (m : Nat) (s : Stored) (v : List Value) : Prop := (List.range m).mapM s = some v
+/-- 意味: 行 `s` の、位置 `is` の列の値の並びが `v` であること。 -/
+def RowAt (is : List Nat) (s : Stored) (v : List Value) : Prop := is.mapM s = some v
 
-/-- 意味: 文が、テーブル `t` の `m` 個の列を持つ行のうち、分割（位置 `k` の列から仕方 `g` で作る値）が変数 `p` の配列にあるものをすべて消し、テーブル `temp` のすべての行を加えるだけの MERGE であること。 -/
-def Dml.swaps (t : Target) (temp p : String) (m k : Nat) (g : Slicing) : Dml → Bool
+/-- 意味: 文が、テーブル `t` の `m` 個の列を持つ行のうち、分割（位置 `k` の列から仕方 `g` で作る値）が変数 `p` の配列にあるものをすべて消し、テーブル `temp` のすべての行を、列を `order` の位置の順に並べて加えるだけの MERGE であること。 -/
+def Dml.swaps (t : Target) (temp p : String) (m : Nat) (order : List Nat) (k : Nat) (g : Slicing) : Dml → Bool
   | .merge s (.lit _ l _ _) [⟨.target, c, none⟩, ⟨.source, .lit _ l' _ _, some es⟩] =>
     decide (l.value? = some (some (.bool false))) && decide (l'.value? = some (some (.bool true))) &&
       (match t.scan.plainOf?, s.plainOf? with
-        | some (n, ts), some (n', ss) => n == t.name && n' == temp && readsWhole ts m (t.ids.map fun i => .col ⟨i, "", "", .simple ""⟩ false) && readsWhole ss m es &&
+        | some (n, ts), some (n', ss) => n == t.name && n' == temp && readsWhole ts (List.range m) (t.ids.map fun i => .col ⟨i, "", "", .simple ""⟩ false) && readsWhole ss order es &&
             c.asksHeld ts k g p && (ts.all fun q => !s.head.ids.contains q.1) &&
             ss.all fun q => !t.scan.head.ids.contains q.1 && s.head.ids.contains q.1
         | _, _ => false)
@@ -614,11 +638,11 @@ theorem readsWhole_exprs {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {
 
 open Classical in
 /-- **What the MERGE leaves**: the old rows of no partition named in the variable, and all new rows. -/
-theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : Target} {temp p : String} {m k : Nat} {g : Slicing} {d : Dml}
-    {pv u : Value} {res : List (List Value)} (h : d.swaps t temp p m k g = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
+theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : Target} {temp p : String} {m k : Nat} {order : List Nat} {g : Slicing} {d : Dml}
+    {pv u : Value} {res : List (List Value)} (h : d.swaps t temp p m order k g = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
     (hd : Dml.Ev (meaning D w n) (.mk T []) t d (.ok res)) :
     ∃ old new kept added, T t.name (.ok old) ∧ T temp (.ok new) ∧ res.Perm (kept ++ added) ∧
-      Each (WholeRow m) (old.filter fun s => decide (¬ Struck w.env g k u s)) kept ∧ Each (WholeRow m) new added := by
+      Each (RowAt (List.range m)) (old.filter fun s => decide (¬ Struck w.env g k u s)) kept ∧ Each (RowAt order) new added := by
   unfold Dml.swaps at h
   split at h
   rotate_left
@@ -731,12 +755,12 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
     have := (cond hs' hq).1
     have hw : Wrote (meaning D w n) (.mk T []) _ (left a).row q v := hw
     rcases this with rfl | rfl <;> exact hw
-  have news : Each (WholeRow m) new1 (w2.filterMap id) := by
+  have news : Each (RowAt order) new1 (w2.filterMap id) := by
     have : ∀ {ss : List Asn} {new1 : List Stored} {m2 : List Nat} {w2 : List (Option (List Value))},
         Each (fun (b : Asn) (s : Stored) => ∀ i c, ss'.lookup i = some c → (nullRow t.scan.head).with b i = c.of s) ss new1 →
         Each (fun j q => Chosen.Ev (meaning D w n) (.mk T []) j.row (clausesFor j.side [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q)) (ss.map right) m2 →
         Each (fun p v => Wrote (meaning D w n) (.mk T []) [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩] p.1.row p.2 v) ((ss.map right).zip m2) w2 →
-        Each (WholeRow m) new1 (w2.filterMap id) := by
+        Each (RowAt order) new1 (w2.filterMap id) := by
       intro ss
       induction ss with
       | nil =>
@@ -789,7 +813,7 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
     · intro hall
       obtain ⟨q, -, hz, hc⟩ := each_mem a6 (left a) (List.mem_append_left _ (List.mem_map_of_mem ha))
       exact (cond hs' hc).2.1 (hall _ hz rfl)
-  have kept1 : Each (WholeRow m) (old1.filter fun s => decide (¬ Struck w.env g k u s)) old' := by
+  have kept1 : Each (RowAt (List.range m)) (old1.filter fun s => decide (¬ Struck w.env g k u s)) old' := by
     refine fed_trans (P := fun (s' : Stored) (a : Asn) => FedBy cs s' a) (Q := fun r v => r.vals t.ids = some v) (fun s' r v hs' hv => ?_) (Each.map_right.1 (fed_mono (fun h => h.1) stay)) a10
     exact readsWhole_vals hs' (by simpa [Function.comp_def] using h1) hv
   obtain ⟨kept, k1, k2⟩ := each_perm (o5.symm.filter fun s => decide (¬ Struck w.env g k u s)) kept1
