@@ -321,7 +321,7 @@ theorem ran_first {desk : String → Desk} {raw : RawNode} (hk : ∀ x ∈ raw.a
 theorem step_keys_first {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ raw ∈ rep.reading.extraction.content.nodes, raw.Watched rep.reading.writers ∧ ∀ ages tables moved b w all,
-        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → AskedFirst (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables raw w all := by
+        Ran (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → AskedFirst (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) ages tables raw w all := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
   cases hr.symm.trans hr'

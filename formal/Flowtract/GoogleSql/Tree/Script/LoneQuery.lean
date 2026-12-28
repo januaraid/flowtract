@@ -236,6 +236,43 @@ theorem steps_targets_none : ∀ {cs : List Command} {i : Nat} {s s' : Names} {c
         cases List.mem_singleton.1 hm
         cases ht.symm.trans (Command.target_fits hz hfit)
 
+/-- **The one statement that leaves a query makes the target**: every other one makes no table, or finds it there. -/
+theorem steps_makes : ∀ {cs : List Command} {i : Nat} {s s' : Names} {c : Node} {ms : List String}, Script.steps may others target final i s cs = .ok ([c], ms, s') →
+    s.cur.lookup target ≠ some final → s'.cur.lookup target = some final → ∀ x ∈ cs, ∀ n m p, x.creates = some (n, m, p) → m ≠ .keep → n = target
+  | [], _, _, _, _, _, h, _, _ => by cases h
+  | z :: cs, i, s, s', c, ms, h, hc, hf => by
+    have quiet : ∀ {s : Names} {x : Command}, x.silent s = true → ∀ n m p, x.creates = some (n, m, p) → m ≠ .keep → n = target := fun {s x} hs n m p e hm => by
+      unfold Command.silent at hs
+      rw [e] at hs
+      rcases Bool.or_eq_true_iff.1 hs with h | h
+      · rw [(Command.hollow_writes h).2.1] at e; cases e
+      · cases m <;> first | exact absurd rfl hm | cases h
+    have all : ∀ {cs : List Command} {i : Nat} {s s' : Names} {ms : List String}, Script.steps may others target final i s cs = .ok ([], ms, s') →
+        ∀ x ∈ cs, ∀ n m p, x.creates = some (n, m, p) → m ≠ .keep → n = target := by
+      intro cs
+      induction cs with
+      | nil => exact fun _ => nofun
+      | cons y cs ih =>
+        intro i s s' ms h
+        obtain ⟨_, _, _, s1, ns1, ns2, _, h1, h2, e⟩ := steps_cons h
+        obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 e.symm
+        rcases step_silent h1 with ⟨hs, -, -⟩ | ⟨-, hn, -⟩
+        · exact List.forall_mem_cons.2 ⟨quiet hs, ih h2⟩
+        · exact absurd rfl hn
+    obtain ⟨_, _, _, s1, ns1, ns2, _, h1, h2, e⟩ := steps_cons h
+    rcases step_silent h1 with ⟨hs, rfl, rfl⟩ | ⟨-, hn, hw⟩
+    · cases e
+      exact List.forall_mem_cons.2 ⟨quiet hs, steps_makes h2 ((z.passed_same s).1 ▸ hc) hf⟩
+    · obtain rfl : ns2 = [] := by
+        rcases List.append_eq_singleton_iff.1 e.symm with ⟨h, -⟩ | ⟨-, h⟩
+        · exact absurd h hn
+        · exact h
+      refine List.forall_mem_cons.2 ⟨fun n m p e _ => ?_, all h2⟩
+      obtain ⟨-, -, rfl, -, -⟩ := write_spec hw
+      rw [(steps_silent h2).1] at hf
+      have hm : target ∈ z.writes := Classical.byContradiction fun hm => hc ((lookup_zip_out hm).symm.trans hf)
+      cases z <;> cases e <;> exact (List.mem_singleton.1 hm).symm
+
 end
 
 /-! ## What is written, where one query is left -/
@@ -309,17 +346,17 @@ section
 variable {may : List String} {others : List (String × String)} {target final : String}
 
 /-- The same statement of the script gives the node in both readings. -/
-theorem paired {ws : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ {cs : List Command} {k : Known} {i j : Nat} {s s1 s2 : Names} {c c' : Node} {ms ms' : List String},
-    Script.steps may others target final i s cs = .ok ([c'], ms', s1) → Script.steps may others target final j s ((planOf ws [target] age outs k cs).map Frame.kept) = .ok ([c], ms, s2) →
-    (∀ x ∈ cs, x.target? = none) → (∀ x ∈ cs, ∀ f ∈ outs, x.touches f.table = true → ws.contains f.table = true) → k.table target = none → s.has.lookup target ≠ some true →
+theorem paired {ws names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ {cs : List Command} {k : Known} {i j : Nat} {s s1 s2 : Names} {c c' : Node} {ms ms' : List String},
+    Script.steps may others target final i s cs = .ok ([c'], ms', s1) → Script.steps may others target final j s ((planOf ws names age outs k cs).map Frame.kept) = .ok ([c], ms, s2) →
+    (∀ x ∈ cs, x.target? = none) → (∀ x ∈ cs, ∀ f ∈ outs, x.touches f.table = true → ws.contains f.table = true) → (∀ n ∈ names, k.table n = none) → (∀ n ∈ names, s.has.lookup n ≠ some true) →
     (∀ f ∈ outs, k.used f.table = false) → ∃ x ∈ cs, ∃ q, x.asks = some q ∧ c'.stmt = q.rename s.now ∧ c.stmt = (q.lossy outs).rename s.now
   | [], _, _, _, _, _, _, _, _, _, _, h, _, _, _, _, _, _ => by cases h
   | z :: cs, k, i, j, s, s1, s2, c, c', ms, ms', h1, h2, ht, hw, hk, hh, hu => by
-    have hin : addedIn [target] age outs k = outs := by
+    have hin : addedIn names age outs k = outs := by
       unfold addedIn
-      rw [List.flatMap_cons, List.flatMap_nil, hk, List.filter_eq_self.2 fun f hf => by simp [hu f hf]]; rfl
+      rw [List.flatMap_eq_nil_iff.2 fun n hn => by rw [hk n hn]; rfl, List.filter_eq_self.2 fun f hf => by simp [hu f hf]]; rfl
     rw [planOf, List.map_cons, hin] at h2
-    have hz : (Frame.kept ⟨z, [outs], addedAfter [target] age k z⟩) = z.lossy outs := rfl
+    have hz : (Frame.kept ⟨z, [outs], addedAfter names age k z⟩) = z.lossy outs := rfl
     rw [hz] at h2
     obtain ⟨_, _, _, t1, ns1, ns1', _, a1, a2, e1⟩ := steps_cons h1
     obtain ⟨_, _, _, t2, ns2, ns2', _, b1, b2, e2⟩ := steps_cons h2
@@ -334,8 +371,8 @@ theorem paired {ws : List String} {age : String → Schema.Expiry} {outs : List 
     · rcases step_silent b1 with ⟨-, rfl, rfl⟩ | ⟨hs', -⟩
       · cases e1; cases e2
         rw [hpass] at b2
-        obtain ⟨x, hx, q, r1, r2, r3⟩ := paired a2 b2 (fun x hx => ht x (.tail _ hx)) (fun x hx => hw x (.tail _ hx)) (by show z.leaves target (k.table target) = none; rw [hk]; exact Command.silent_leaves hs hh)
-          (Command.passed_has hh z) fun f hf => by
+        obtain ⟨x, hx, q, r1, r2, r3⟩ := paired a2 b2 (fun x hx => ht x (.tail _ hx)) (fun x hx => hw x (.tail _ hx)) (fun n hn => by show z.leaves n (k.table n) = none; rw [hk n hn]; exact Command.silent_leaves hs (hh n hn))
+          (fun n hn => Command.passed_has (hh n hn) z) fun f hf => by
             show (k.used f.table || z.touches f.table && !ws.contains f.table) = false
             rw [hu f hf]
             cases e : z.touches f.table with

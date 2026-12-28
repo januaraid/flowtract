@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.Reads
 import Flowtract.Words.Parts.Meta
 import Flowtract.Translate.Goes
+import Flowtract.Translate.ViewsApart
 
 /-!
 # Words for a run of the statements as they were read (`Translate.Meanwhile`, `Tree.Script.Free`, `Tree.Stmt.Asked`)
@@ -75,6 +76,8 @@ reading_phrase mwOperationAge (ages : List Schema.Table) (n : Adapter.RawNode) (
 reading_names Flowtract.Translate.Given.goes : "i" => "変換の入力", "d" => "渡された変換", "raw" => "成果物のノード", "n" => "変換したノード", "tables" => "依存先テーブル", "t" => "期限付きテーブル", "e" => "宣言された期限", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則", "a" => "期限付きの宣言"
 reading_names Flowtract.GoogleSql.Tree.Target.loseRows_isLoss : "t" => "テーブル", "f" => "消えうる行の規則", "next" => "文の後の名前", "x" => "翻訳したノード"
 reading_names Flowtract.Translate.goes_target : "t" => "期限付きテーブル", "e" => "期限", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則"
+reading_names Flowtract.Translate.step_ages_beside : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "見ているノード", "m" => "文の作るテーブル", "moved" => "内容の変わったノード", "b" => "場合", "w" => "スクリプト", "S" => "テーブルの列", "desk" => "読み取りの材料", "t" => "依存先のテーブル"
 reading_names Flowtract.Translate.Script.age_found : "desk" => "読み取りの材料", "tables" => "渡した依存先", "moved" => "内容の変わったノード", "n" => "ノード", "b" => "場合", "w" => "スクリプト", "t" => "依存先", "u" => "宣言されたテーブル"
 reading_names Flowtract.Translate.operationAge_found : "i" => "変換の入力", "n" => "操作", "fading" => "期限の設定先", "x" => "テーブル名", "a" => "期限付きの宣言"
 reading_names Flowtract.Translate.goes_only : "n" => "テーブル名", "cols" => "テーブルの列", "c" => "分割の列名", "unit" => "分割の単位", "ms" => "期限の長さ", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則", "i" => "分割の列の位置", "x" => "分割の列", "v" => "分割の列の値", "j" => "列の位置", "y" => "列"

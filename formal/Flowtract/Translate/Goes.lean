@@ -181,19 +181,29 @@ theorem fadingExpiry_within {fading : List String} {n : String} {e : Schema.Expi
 
 /-- **The expiration a script works with is the one of the settings and declarations.**
 
-題名: スクリプトの間、対象のテーブルにはノードの設定の期限が、ほかのテーブルには宣言された期限が当たる
+題名: スクリプトの間、対象のテーブルにはノードの設定の期限が、ほかの依存先には宣言された期限が当たる
+
+期限なしとして渡された依存先でも、前後の文が作り直すなら、プロジェクトの宣言（`t.ages`）の期限が当たる。
 
 変数:
 * `w` — ノード `n` のスクリプト
 * `t` — 依存先のテーブル（`hs`: 1 つのテーブルの宣言は 1 通り） -/
 theorem Script.age_found {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {n : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {t : Desk} (h : Chosen desk tables moved n b w) (hs : Sole t.tables) :
-    Within n.expires (w.age t w.before.target) ∧ ∀ u ∈ t.tables, u.table ≠ w.before.target → w.age t u.table = u.expires := by
+    Within n.expires (w.age t w.before.target) ∧ ∀ u ∈ t.tables, u.table ≠ w.before.target →
+      (w.brings t u.table = false → w.age t u.table = u.expires) ∧ (w.brings t u.table = true → w.age t u.table = declaredExpiry t.ages u.table ∧ u.expires = .never) := by
   refine ⟨?_, fun u hu hn => ?_⟩
   · rw [Script.age, ite_eq_left rfl]
     cases h with
     | first | again => exact fadingExpiry_within
     | _ => exact .inl rfl
   · rw [Script.age, ite_eq_right hn]
+    refine ⟨fun hb => ?_, fun hb => ⟨ite_eq_left hb, ?_⟩⟩
+    rotate_left
+    · unfold Script.brings at hb
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hb
+      have := hb.1.2 u hu
+      simpa [Schema.Expiry.loses] using this
+    rw [ite_eq_right (by rw [hb]; decide)]
     unfold ageIn
     cases hf : t.tables.find? fun x => x.table == u.table && x.expires.loses with
     | none =>

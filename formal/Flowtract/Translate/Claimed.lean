@@ -58,8 +58,8 @@ theorem step_claims {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
           (∀ t ∈ (d.treeDecls cs).env.claims (GoogleSql.Tree.createdQuery m), (n.name, t) ∈ d.statementPremises) ∧
           GoogleSql.Tree.PassedAsWritten (d.treeDecls cs).env.spelling (GoogleSql.Tree.stated (fun _ => []) (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m))) ∧
         (queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
-            ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
+          ∀ path before texts, Sent (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
+            ∀ z, JobIn (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               (z.item.added = false → ∀ t ∈ (d.treeDecls cs).env.claims z.answer, (n.name, t) ∈ d.statementPremises) ∧
               (z.item.computes = true → GoogleSql.Tree.PassedAsWritten (d.treeDecls cs).env.spelling z.answer)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)

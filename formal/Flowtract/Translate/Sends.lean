@@ -534,8 +534,8 @@ structure Given (i : StepInput) (d : Delivered) (raw : RawNode) (n : CoreNode) (
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る（`Origin`、`Sends`）。渡したテーブルについては、`Given` が言える。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
   ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables snap, queryOf cs raw = .ok sql ∧ Given i d raw n tables ∧
-    Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
-    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b w
+    Origin snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+    Sends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b w
 
 /-- **What the nodes send, piece by piece**, before anything is said about the tables that are there.
 

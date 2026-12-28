@@ -246,8 +246,8 @@ theorem step_keys_told {sha : ByteArray → String} {i : StepInput} {format : Cl
       (∀ x ∈ outsideKeys done, OnlyOutside done x.2.1 → keyCovered done x.2.1 x.2.2 = false → ∀ r, x.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = true →
         ∀ e' ∈ done, x.2.1 ∈ e'.touchable done → r.1 ∈ e'.touchable done → e'.asksFirst x.2.1 x.2.2 = true) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
-      (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
-        KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧
+      (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
+        KeptAtEnd (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧
       (∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known ∨ (e.asks t k = true ∧ e.leavesUnread done t = true)) ∧
       looseKey? done = none := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
@@ -263,6 +263,7 @@ theorem step_keys_told {sha : ByteArray → String} {i : StepInput} {format : Cl
     simp [Done.asks, hn] at ha
   | false =>
     obtain ⟨h1, -, h2⟩ := hd.free e he hq
+    rw [hf.ages.1] at h1 h2
     exact ⟨h1.1, asked_kept h1 h2 ha⟩
 
 end Flowtract.Translate

@@ -77,7 +77,7 @@ def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTex
 what the reading of a tree asks for outside of it.
 
 意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。`own` は、ツールが
-設定から書く、テーブルを作る文の、解析する形と送る形（`RawNode.creations`）。`queries` は、作者の書いた問い合わせと呼び名（`authored`）で、解析器の文の中の場所を書くためだけに使う。 -/
+設定から書く、テーブルを作る文の、解析する形と送る形（`RawNode.creations`）。`ages` は、行が期限で消えると宣言されたテーブルで、依存先でないものも含む。文が作るテーブルの期限を知るために使う。ビューでは、ほかのテーブルを作る文が無いので空。`queries` は、作者の書いた問い合わせと呼び名（`authored`）で、解析器の文の中の場所を書くためだけに使う。 -/
 structure Desk where
   ds : Descriptors
   responses : List Response
@@ -90,6 +90,7 @@ structure Desk where
   own : List (String × String)
   queries : List (String × String)
   ordering : List String
+  ages : List Schema.Table
 
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}

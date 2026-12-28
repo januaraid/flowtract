@@ -59,8 +59,8 @@ theorem step_copies_read : ∃ rep ds cs, i.reading.report = some rep ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
       ∀ c u refresh k source, n.source = .update c u refresh → raw.asked .incremental = some k → raw.copySource = some source →
       ∃ tables own texts, jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∧ ∃ before seen copies after key,
-        Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take (k + 1)) before seen ∧
-        Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") (k + 1) seen ((texts.drop (k + 1)).take 1) copies after ∧
+        Jobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take (k + 1)) before seen ∧
+        Jobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "incremental") (k + 1) seen ((texts.drop (k + 1)).take 1) copies after ∧
         copyForm? (d.treeDecls cs).env raw.name source copies = some key ∧ ReplacesParts (d.treeDecls cs) raw.name source copies key ∧
         ∃ x, seen.table? raw.name = some x ∧ key.divides x = true := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h

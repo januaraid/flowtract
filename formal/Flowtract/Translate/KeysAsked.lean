@@ -28,10 +28,10 @@ open Flowtract.GoogleSql (TableKey)
 theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ t k, e.asksFirst t k = true → ∃ n ∈ d.nodes, n.name = e.raw.name ∧ ∀ b : GoogleSql.Core.Branch,
-        (∃ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w) ∧
-        ∀ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w →
-          ∃ start outs all ms v, w = .script start outs all ms ∧ Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw b v all ∧
-            AsksKey v t k ∧ Leads (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables e.raw v all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
+        (∃ w, Sends (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w) ∧
+        ∀ w, Sends (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w →
+          ∃ start outs all ms v, w = .script start outs all ms ∧ Ran (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw b v all ∧
+            AsksKey v t k ∧ Leads (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables e.raw v all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨inv, rep, -, -, hr, hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hf.delivered)
   cases hf.report.symm.trans hr
@@ -76,7 +76,7 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
   | script | operation =>
     obtain ⟨v, hr⟩ := hs.ran
     obtain ⟨-, -, -, h3, -⟩ := ran_first (Adapter.known_entries hrec m1) hr
-    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk (left_alone (hd.free e he some).1 hut) hv fun r hr => (hp r hr).2
+    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk (left_alone (hf.ages.1 ▸ hd.free e he some).1 hut) hv fun r hr => (hp r hr).2
     exact ⟨_, _, _, _, v, rfl, hr, (both fun _ => ⟨false, false⟩).1, h3, fun p => (both p).2⟩
 
 end Flowtract.Translate

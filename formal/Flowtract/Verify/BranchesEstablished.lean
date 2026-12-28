@@ -39,10 +39,10 @@ theorem verified_branches (i : Input) (L : Project) (hstep : step sha si = .done
     (hl : i.translation.nodes = l ++ n :: r) :
     ∃ rep ds, si.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet si.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
       ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
-      OriginWith snap (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw sql fades n.source ∧
-      (((∀ y ∈ n.source.nodes n.name (c n.name), y.gate = none) ∧ OneQuery snap (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      OriginWith snap (deskOf si.ages ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw sql fades n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (c n.name), y.gate = none) ∧ OneQuery snap (deskOf si.ages ds si.responses cs (i.translation.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
-        OfJobs (deskOf ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw (c n.name) t before texts cmds (.script start outs all names) ∧
+        OfJobs (deskOf si.ages ds si.responses cs (i.translation.treeDecls cs).env tables raw) si.ages tables moved raw (c n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf si.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ i.translation.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ∀ (E : RunWorld) (F : FullTables U) (H : String → FullTables U), Setting i.translation i.unread L.contracts c E F → i.translation.Holds c H F →

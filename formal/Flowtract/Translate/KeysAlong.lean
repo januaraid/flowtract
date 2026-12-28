@@ -276,10 +276,10 @@ theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {mo
 * `d` — 渡された変換 -/
 theorem step_keys_hold {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
-        ∀ b start outs all ms, Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
-          (∃ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
-          ∀ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+        ∀ b start outs all ms, Sends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
+          (∃ w, Ran (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
+          ∀ w, Ran (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → HoldsAlong (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_ages h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
   obtain ⟨raw, a1, a2, snap, sql, tables, -, -, -, -, ho⟩ := hn n hn'

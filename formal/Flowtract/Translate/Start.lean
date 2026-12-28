@@ -41,12 +41,12 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh, n.source = .update c u refresh →
         ∃ fading tables own creation texts s1 s2,
-          (fading = [] ∨ raw.kind = .operation ∧ ∃ x0 s0, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0
+          (fading = [] ∨ raw.kind = .operation ∧ ∃ x0 s0, Jobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "create") 0
             (.start raw.name none (startOf raw (movedBefore (d.trees.before n.name)) tables).there) creation x0 s0 ∧ fading = s0.fading) ∧
           (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok creation ∧
           (if raw.incremental.isSome then jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts else texts = creation) ∧
-          (createScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
-          (updateScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) own texts).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧
+          (createScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) creation).Ends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
+          (updateScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) own texts).Ends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) u s2 ∧
           ∀ y ∈ c, y.name = GoogleSql.Core.after raw.name → y.stmt.types = own.cols.filterMap (·.2.sql?) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩

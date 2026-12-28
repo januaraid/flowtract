@@ -253,10 +253,11 @@ def alone : Translate.Around := ⟨[], [], [], [], [], none, []⟩
 
 /-- What the statements of one node became in this run, for a node that sends more than one.
 
-意味: この実行で、文をいくつも送るノード 1 つが何になったか。`seen` はノードと、その SQL が挙げる名前、`tables` は依存先のテーブル、`moved` は、
+意味: この実行で、文をいくつも送るノード 1 つが何になったか。`ages` は期限つきの宣言、`seen` はノードと、その SQL が挙げる名前、`tables` は依存先のテーブル、`moved` は、
 そのうち実行の前の状態を持つもの、`layouts` は文から見えるテーブルの列、`responses` は、このノードについての解析器の答え。最後の 1 つは、
 `translate` の関数がこの結果を返すことの証明。 -/
 structure OnceStep (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) where
+  ages : List Schema.Table
   seen : Mentioned
   tables : List Schema.Table
   moved : List String
@@ -265,16 +266,16 @@ structure OnceStep (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : L
   done : Done
   columns : List (String × SqlType)
   exchanges : List Exchange
-  read : Translate.scriptStep sha ds responses cs alone (declared cs (tableOf layouts) fun _ => true) moved tables seen = .ok (.done done columns exchanges)
+  read : Translate.scriptStep sha ds responses cs { alone with ages := ages } (declared cs (tableOf layouts) fun _ => true) moved tables seen = .ok (.done done columns exchanges)
 
 namespace OnceStep
 variable {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List ContractDecl}
 
 /-- 意味: ノード 1 つの文をすべて読んで変換した結果。答えが足りないか、どこかで断られれば「なし」。 -/
-def of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (responses : List Response) (seen : Mentioned)
+def of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (ages : List Schema.Table) (responses : List Response) (seen : Mentioned)
     (tables : List Schema.Table) (moved : List String) (layouts : List (String × Layout)) : Option (OnceStep sha ds cs) :=
-  match h : Translate.scriptStep sha ds responses cs alone (declared cs (tableOf layouts) fun _ => true) moved tables seen with
-  | .ok (.done done columns exchanges) => some ⟨seen, tables, moved, layouts, responses, done, columns, exchanges, h⟩
+  match h : Translate.scriptStep sha ds responses cs { alone with ages := ages } (declared cs (tableOf layouts) fun _ => true) moved tables seen with
+  | .ok (.done done columns exchanges) => some ⟨ages, seen, tables, moved, layouts, responses, done, columns, exchanges, h⟩
   | _ => none
 
 /-- 意味: いま見ているノードが、結果を求めたノードと同じで、読んだ答えと、読んだテーブルの列がいまも同じか。`a` は、プロジェクトの
@@ -283,7 +284,7 @@ def fits (o : OnceStep sha ds cs) (look : String → Option Response) (a : Trans
     (tables : List Schema.Table) (x : Mentioned) : Bool :=
   sameMentioned o.seen x && decide (o.tables = tables) && o.layouts.all (fun l => decide (visible l.1 = some l.2)) &&
     tables.all (fun t => o.moved.contains t.table == moved.contains t.table) && o.responses.all (fun r => sameResponse (look r.id) r) &&
-    (clash a.names x.node).isNone && x.node.kind != .operation
+    (clash a.names x.node).isNone && x.node.kind != .operation && decide (a.ages = o.ages)
 
 theorem step_eq {o : OnceStep sha ds cs} {look : String → Option Response} {responses : List Response}
     (hl : ∀ id, look id = responses.find? (·.id == id)) {a : Translate.Around} {visible : String → Option Layout} {moved : List String}
@@ -291,12 +292,12 @@ theorem step_eq {o : OnceStep sha ds cs} {look : String → Option Response} {re
     Translate.scriptStep sha ds responses cs a (declared cs visible fun _ => true) moved tables x = .ok (.done o.done o.columns o.exchanges) := by
   unfold fits at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   have h1 := sameMentioned_eq h1
   have h2 := of_decide_eq_true h2
   subst h1
   subst h2
-  refine scriptStep_keeps o.read (bne_iff_ne.1 h7) ?_ ?_ rfl ?_ ?_
+  refine scriptStep_keeps o.read (bne_iff_ne.1 h7) ?_ ?_ rfl ?_ ?_ (of_decide_eq_true h8)
   · intro id r hf
     have hi : r.id = id := by simpa using List.find?_some hf
     subst hi
@@ -992,8 +993,8 @@ structure Stock (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List
   steps : Std.HashMap String (OnceStep sha ds cs) := ∅
 
 /-- 意味: ノードを依存の順にたどり、それぞれの文を 1 回だけ読んで変換した表。`tables` は、入力テーブル、`names` と `replies` は、ノードの
-名前から解析器の 2 つの答えを引くもの、`scripts` は、文をいくつも送るノードの、文ごとの答え。答えが無いか、断られるノードは、表に入らない。 -/
-def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (tables : Std.HashMap String Schema.Table)
+名前から解析器の 2 つの答えを引くもの、`ages` は、期限つきの宣言、`scripts` は、文をいくつも送るノードの、文ごとの答え。答えが無いか、断られるノードは、表に入らない。 -/
+def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (ages : List Schema.Table) (tables : Std.HashMap String Schema.Table)
     (names replies : String → Option Translate.Reply) (scripts : String → List Response) (nodes : List Adapter.RawNode) : Stock sha ds cs :=
   (nodes.foldl (fun (layouts, tables, acc) n =>
     let found := n.declaredDeps.filterMap fun d => (tables[d]?).filter (!·.columns.isEmpty)
@@ -1026,7 +1027,7 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
       | none => (layouts, tables, acc)
       | some (sql, k) =>
         let moved := n.declaredDeps.filter fun d => layouts.contains (GoogleSql.Core.after d)
-        match OnceStep.of sha ds cs (scripts n.name) ⟨n, sql, k.asked, k.names, k.answer⟩ found moved
+        match OnceStep.of sha ds cs ages (scripts n.name) ⟨n, sql, k.asked, k.names, k.answer⟩ found moved
             (see (n.declaredDeps ++ moved.map GoogleSql.Core.after)) with
         | none => (layouts, tables, acc)
         | some o =>

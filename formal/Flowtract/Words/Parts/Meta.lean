@@ -186,7 +186,7 @@ reading_phrase dbtExpiryOf (e : Adapter.Json) : "dbt のモデル{e}に設定す
 reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "o" => "外側の行", "f" => "消えうる行の規則", "cols" => "テーブルの列", "s" => "元の走査", "rows" => "結果の行の並び", "all" => "元の行の並び", "kept" => "残った行の並び"
 reading_names Flowtract.Translate.ages_free : "D" => "解析木の宣言", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.expiring_full : "t" => "期限付きテーブル", "f" => "消えうる行の規則", "rows" => "テーブルの行"
-reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び"
+reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び", "n" => "作ってよいテーブル"
 reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
 reading_names Flowtract.GoogleSql.Tree.Target.lose_some : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "f" => "消えうる行の規則", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
 
@@ -230,8 +230,6 @@ reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" =
 reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"
 reading_names Flowtract.Translate.step_inputs_declared : "sha" => "ハッシュの計算", "i" => "渡された入力", "format" => "出力の形式", "toFile" => "ファイル出力", "d" => "渡された変換", "declared" => "宣言の一覧", "t" => "入力テーブル"
 reading_names Flowtract.Adapter.Dataform.resting_expiry_refused : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード", "x" => "理由"
-reading_names Flowtract.Translate.step_ages_beside : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
-  "e" => "見ているノード", "w" => "作り直すテーブル", "t" => "依存先のテーブル"
 reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "t" => "依存先テーブルの一つ"
 reading_names Flowtract.Translate.step_moments : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "pre" => "前の処理の並び", "post" => "後の処理の並び", "x" => "ノードの処理", "q" => "文の問い合わせ", "a" => "過去の版の名前", "b" => "内容の名前"
 reading_names Flowtract.Translate.step_versions : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "v" => "過去の版の名前"

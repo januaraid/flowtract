@@ -987,11 +987,24 @@ with them: the script leaves nothing in it, so there is nothing to keep.
 意味: スクリプトの文が書いてよいテーブルのうち、書いた内容を、後の文に渡さないもの。ほかの要素も書くもの（`w.shared`）と、期限つきで宣言され、文が `CREATE TABLE IF NOT EXISTS` を送るだけのもの。 -/
 def Script.loose (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List String := w.shared ++ (w.aging t cs).filter fun n => !cs.any (alters n)
 
-/-- 意味: スクリプトの間に、期限で行が消えることを書き加えるテーブル。対象と、`w.changing`。 -/
-def Script.names (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List String := w.before.target :: w.changing t cs
+/-- **A table that the script may make, with an expiration that only a declaration states.** A dependency brings its expiration along (`Desk.tables`); for a table that the statements around a query make, nothing else tells it.
+
+意味: 対象のほかに、スクリプトが作ってよいテーブル `n` に、期限の宣言（`t.ages`）が当たること。期限つきの依存先と、ほかの要素も書くもの（`w.shared`。内容を任意とするので、期限によらない）を除く。 -/
+def Script.brings (w : Script) (t : Desk) (n : String) : Bool :=
+  w.helpers.contains n && n != w.before.target && !w.shared.contains n && !(t.tables.any fun x => x.table == n && x.expires.loses) && (declaredExpiry t.ages n).loses
+
+/-- 意味: スクリプトの読んだ文 `cs` が作るか消す、`w.brings` のテーブル。最初の文の前に在るとは分かっていない。 -/
+def Script.making (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List String := w.helpers.eraseDups.filter fun n => w.brings t n && cs.any (·.touches n)
+
+/-- 意味: 文 `c` が、期限つきで宣言されたテーブル `n` を作ること。`CREATE OR REPLACE` で作り直したテーブルも、宣言の期限を持つとする（`operationAge` と同じ）。条件の付いた文は、含まない。 -/
+def Script.renews (_ : Script) (t : Desk) (n : String) (c : GoogleSql.Tree.Command) : Bool := c.creates.any (·.1 == n) && (declaredExpiry t.ages n).loses
+
+/-- 意味: スクリプトの間に、期限で行が消えることを書き加えるテーブル。対象と、`w.changing` と、`w.making`。 -/
+def Script.names (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List String := w.before.target :: (w.changing t cs ++ w.making t cs)
 
 /-- 意味: スクリプトのテーブル `n` の期限。対象では、ノードの設定、ほかでは、宣言による。 -/
-def Script.age (w : Script) (t : Desk) (n : String) : Schema.Expiry := if n = w.before.target then w.expires else ageIn t.tables n
+def Script.age (w : Script) (t : Desk) (n : String) : Schema.Expiry :=
+  if n = w.before.target then w.expires else if w.brings t n then declaredExpiry t.ages n else ageIn t.tables n
 
 /-- 意味: 最初の文の前に在ると分かっている、スクリプトの変えるテーブル。対象では `w.there`、`w.changing` では、宣言された列を持つもの。 -/
 def Script.table (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) (n : String) : Option GoogleSql.Tree.Target :=
@@ -1001,10 +1014,10 @@ def Script.table (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) (n :
 
 /-- **The copies are tables of their own**: no table and no statement of the script has the name of one.
 
-意味: 書いた内容を後の文に渡さないテーブル `w.loose` の写しの名前（`GoogleSql.Tree.copyName`）を、対象も、依存先のテーブルも、`w.loose` のテーブルも、読んだ文 `cs` のどれも使わないこと。対象は、`w.loose` のテーブルではない。どのテーブルも、
+意味: 書いた内容を後の文に渡さないテーブル `w.loose` の写しの名前（`GoogleSql.Tree.copyName`）を、対象も、依存先のテーブルも、`w.making` のテーブルも、`w.loose` のテーブルも、読んだ文 `cs` のどれも使わないこと。対象は、`w.loose` のテーブルではない。どのテーブルも、
 再帰の作業テーブルの名前（`Core.workName`）を持たない。 -/
 def Script.copiesApart (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : Bool :=
-  (w.before.target :: t.tables.map (·.table)).all (fun n => n != GoogleSql.Core.workName && GoogleSql.Tree.noCopy (w.loose t cs) n) && !(w.loose t cs).contains w.before.target &&
+  (w.before.target :: (t.tables.map (·.table) ++ w.making t cs)).all (fun n => n != GoogleSql.Core.workName && GoogleSql.Tree.noCopy (w.loose t cs) n) && !(w.loose t cs).contains w.before.target &&
     GoogleSql.Tree.noCopy (w.loose t cs) GoogleSql.Core.workName && !(w.loose t cs).contains GoogleSql.Core.workName && (w.loose t cs).all (GoogleSql.Tree.noCopy (w.loose t cs)) && cs.all (·.leavesCopies (w.loose t cs))
 
 /-- 意味: `Script.copiesApart` が偽のときの、断る理由の文。 -/
@@ -1019,7 +1032,7 @@ that somebody else in the project writes too works on a copy of the rows found a
 scan of a query by itself; from the table of the node, and from every declared table that the script changes and nobody else in the project writes, rows go also before the first statement, if the table is there, and after every one.
 
 意味: 外部キーの確認 `w.first` の後に、読んだ文 `cs` を続け、ほかの要素が宣言するキー `w.late` の確認を終わりに加えて、次のように書き換えたもの。`s` は、最後の文の後に見えるもの。プロジェクトのほかの要素も書くテーブル `shared` の行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象と、
-スクリプトだけが変える宣言されたテーブル（`w.changing`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` の前と後に、キーの確認を加えただけのもの（`commands_same`）。 -/
+スクリプトだけが変えるか作る、宣言されたテーブル（`w.changing`、`w.making`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` の前と後に、キーの確認を加えただけのもの（`commands_same`）。 -/
 def Script.commands (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
   let cs := w.all s cs
   GoogleSql.Tree.plannedOf (w.loose t cs) (w.names t cs) (w.age t) (expiringCopies (w.loose t cs) t.tables) (.first (w.table t cs) (w.start.has.lookup ·)) cs
@@ -1027,15 +1040,16 @@ def Script.commands (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) (cs : Lis
 /-- **What `Script.commands` adds is enough**, whatever rows go and whenever: the check under which `step_meanwhile` holds.
 
 意味: 読んだ文 `cs` に、消えうる行のことを書き加えるだけで、行がどこで消えてもよい実行のすべてを言えること。(1) 文のどれもが `GoogleSql.Tree.planFits` のとおりである。(2) 対象が最初の文の前に在ることと、その列が分かっていることが、合っている。
-(3) 期限つきで宣言された、文が行を変えるテーブル（`w.changing`）は、最初の文の前に在り、列が分かっていて、どの文も、その行を変えるか、`CREATE TABLE IF NOT EXISTS` を送るほかのことをしない。(4) 1 つのテーブルの宣言は、期限について 1 つのことを言い、対象は、宣言された依存先ではない。
-(5) 期限のある対象が、最初の文の前に在るかどうか分からなければ、どの文も、作るより前には読まない（`GoogleSql.Tree.unseen`）。 -/
+(3) 期限つきで宣言された、文が行を変えるテーブル（`w.changing`）は、最初の文の前に在り、列が分かっていて、どの文も、その行を変えるか、テーブルを作る（`Script.renews`）ほかのことをしない。(4) 1 つのテーブルの宣言は、期限について 1 つのことを言い、対象は、宣言された依存先ではない。
+(5) 期限のある対象か、`w.making` のテーブルが、最初の文の前に在るかどうか分からなければ、どの文も、作るより前には読まない（`GoogleSql.Tree.unseen`）。 -/
 def Script.placed (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : Bool :=
   GoogleSql.Tree.planFits (w.loose t cs) (w.names t cs) (w.age t) (expiringCopies (w.loose t cs) t.tables) (w.start.has.lookup ·) (.first (w.table t cs) (w.start.has.lookup ·)) cs &&
     (GoogleSql.Tree.addedFirst (w.names t cs) (w.age t) (w.table t cs)).all (·.1.sound) &&
     (w.there.isNone || w.start.has.lookup w.before.target == some true) && (w.there.isSome || w.expires == .never || w.start.has.lookup w.before.target != some true) &&
-    (w.changing t cs).all (fun n => (w.table t cs n).isSome && w.start.has.lookup n == some true && cs.all fun c => !alters n c || c.target?.any (·.name == n)) && decide (w.names t cs).Nodup &&
+    (w.changing t cs).all (fun n => (w.table t cs n).isSome && w.start.has.lookup n == some true && cs.all fun c => !alters n c || c.target?.any (·.name == n) || w.renews t n c) && decide (w.names t cs).Nodup &&
     (expiringCopies (w.loose t cs) t.tables).all (fun f => !GoogleSql.Tree.noCopy (w.loose t cs) f.table || fadingIn t.tables f.table == some f) && (fadingIn t.tables w.before.target).isNone &&
-    (w.there.isSome || w.expires == .never || w.start.has.lookup w.before.target == some false || GoogleSql.Tree.unseen w.before.target cs)
+    (w.there.isSome || w.expires == .never || w.start.has.lookup w.before.target == some false || GoogleSql.Tree.unseen w.before.target cs) &&
+    (w.making t cs).all fun n => w.start.has.lookup n != some true && (w.start.has.lookup n == some false || GoogleSql.Tree.unseen n cs)
 
 /-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えなければ、文の並びは、読んだものの前と後に、キーを確かめる文を加えただけのものである
 
@@ -1043,10 +1057,11 @@ def Script.placed (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : B
 * `w` — スクリプト
 * `t` — 依存先のテーブル
 * `s` — 最後の文の後に見えるもの
-* `cs` — 読んだ文の並び -/
-theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (cs : List GoogleSql.Tree.Command) :
+* `cs` — 読んだ文の並び
+* `h4` — スクリプトの作ってよいテーブルに、期限の宣言が無い -/
+theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (h4 : ∀ n ∈ w.helpers, (declaredExpiry t.ages n).loses = false) (cs : List GoogleSql.Tree.Command) :
     w.commands t s cs = w.all s cs := by
-  have h4 : expiringCopies [] t.tables = [] := by
+  have h5 : expiringCopies [] t.tables = [] := by
     unfold expiringCopies
     rw [List.filter_eq_nil_iff.2 fun _ _ => by simp, List.map_nil, List.append_nil, h2]
   have h0 : ∀ x ∈ t.tables, x.expires.loses = false := fun x hx => by
@@ -1058,8 +1073,10 @@ theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} 
   have h7 : ∀ cs, w.aging t cs = [] := fun cs => by
     rw [Script.aging, List.filter_eq_nil_iff.2 fun x hx => by simp [h0 x hx], List.map_nil]
   have h8 : ∀ cs, w.loose t cs = [] := fun cs => by rw [Script.loose, h3, h7]; rfl
-  have h9 : ∀ cs, w.names t cs = [w.before.target] := fun cs => by rw [Script.names, Script.changing, h7]; rfl
-  rw [Script.commands, h8, h9, h4]
+  have h9 : ∀ cs, w.names t cs = [w.before.target] := fun cs => by
+    have h10 : w.making t cs = [] := List.filter_eq_nil_iff.2 fun n hn => by simp [Script.brings, h4 n (List.mem_eraseDups.1 hn)]
+    rw [Script.names, Script.changing, h7, h10]; rfl
+  rw [Script.commands, h8, h9, h5]
   exact GoogleSql.Tree.plannedOf_never (fun n hn => by rw [List.mem_singleton.1 hn, Script.age, ite_eq_left rfl, h1]) _ _
 
 /-- 意味: 操作が作るか変えるテーブル `x` の期限。文が分割の期限を設定するテーブル `fading` では、分割を読まないので、どの行も消えうる。ほかは、当たる宣言 `ages` の期限か、`x` がノードのテーブルなら、ノードの設定する期限。 -/
@@ -1107,9 +1124,9 @@ theorem operationCommands_same {n : RawNode} {tables : List Schema.Table} (h1 : 
 def lossText (tables : List Schema.Table) (own names : List String) (has : String → Option Bool) (cs : List GoogleSql.Tree.Command) : String :=
   let unknown := names.filter fun n => has n != some true && has n != some false
   let keeps (n : String) := cs.any fun c => c.creates.any fun x => x.1 == n && x.2.1 == .keep
-  match own.find? fun n => cs.any fun c => alters n c && !c.target?.any (·.name == n) with
-  | some n => "a statement around the query replaces or drops " ++ n ++ ", which is declared with an expiration (expires): which expiration a table made in its place has is not known, so the next run may not find the declared table. " ++
-      "Change only its rows (TRUNCATE TABLE and INSERT instead of CREATE OR REPLACE TABLE), or make the table once, outside this node. If its rows do not expire, declare it without expires"
+  match own.find? fun n => cs.any fun c => alters n c && !c.target?.any (·.name == n) && !c.creates.any (·.1 == n) with
+  | some n => "a statement around the query drops " ++ n ++ ", which is declared with an expiration (expires), or makes it under a condition, so the next run may not find the declared table. " ++
+      "Change its rows, make it anew with CREATE OR REPLACE TABLE under no condition, or make the table once, outside this node. If its rows do not expire, declare it without expires"
   | none =>
   match unknown.find? keeps with
   | some n => "CREATE TABLE IF NOT EXISTS is sent for " ++ n ++ ", whose rows expire, and whether the table is there before the node runs is not known, so it is not known which rows there can be gone. " ++
@@ -1127,7 +1144,7 @@ def lossText (tables : List Schema.Table) (own names : List String) (has : Strin
 
 /-- 意味: スクリプトについての `lossText`。 -/
 def Script.lossText (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : String :=
-  Translate.lossText t.tables (w.changing t cs) (if w.expires.loses then w.names t cs else w.changing t cs) (w.start.has.lookup ·) cs
+  Translate.lossText t.tables (w.changing t cs) (if w.expires.loses then w.names t cs else w.changing t cs ++ w.making t cs) (w.start.has.lookup ·) cs
 
 /-- 意味: 新しい行の属する分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（`swapOf`）。ほかのスクリプトでは真。 -/
 def Script.swapsRight (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
@@ -1426,7 +1443,7 @@ def unlisted? (n : RawNode) (s : GoogleSql.Tree.Scope) : Option String :=
 def unlistedText (f : String) : String :=
   "the statements define the function " ++ f ++ " in a form that is not found in the text (for example with EXECUTE IMMEDIATE); write CREATE OR REPLACE FUNCTION project.dataset.name as a statement of its own"
 
-/-- 意味: LIKE、COPY、CLONE の元になったテーブルのうち、期限つきの宣言 `ages` が当たるもの。操作が自分で作ったテーブルも含む。新しいテーブルが期限を引き継ぎうるので、
+/-- 意味: LIKE、COPY、CLONE の元になったテーブルのうち、期限つきの宣言 `ages` が当たるもの。ノードの文が自分で作ったテーブルも含む。新しいテーブルが期限を引き継ぎうるので、
 `copiedLimit` が断る。 -/
 def copiedAges (ages : List Schema.Table) (s : GoogleSql.Tree.Scope) : List Schema.Table :=
   (s.copied.filter fun t => (declaredExpiry ages t).loses).map fun t => { table := t, columns := [], expires := declaredExpiry ages t }
@@ -1515,9 +1532,10 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       let update := updateScript n start own (← jobsOf n columns .incremental)
       let refresh ← refreshScripts n start own creation columns inc
       let read ← (update :: refresh).mapM (·.read desk sha)
-      checkScopes n tables (some own) (s :: read.filterMap fun
+      let scopes := s :: read.filterMap fun
         | .inr (_, s, _) => some s
-        | .inl _ => none)
+        | .inl _ => none
+      checkScopes n (tables ++ scopes.flatMap (copiedAges (desk "").ages)) (some own) scopes
       if !(waiting read).isEmpty then .ok (.wait (waiting read))
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
@@ -1707,7 +1725,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
         match ← (updateScript n start own texts).read desk sha with
         | .inl rs => .ok (.wait rs)
         | .inr (u, s1, ex1) =>
-          checkScopes n tables (some own) [s, s1]
+          checkScopes n (tables ++ [s, s1].flatMap (copiedAges (desk "").ages)) (some own) [s, s1]
           if (s.fading ++ s1.fading).any (!fading.contains ·) then stopFailed ("node " ++ n.name ++ ": its statements set another expiration than was read before")
           else if (s.fading ++ s1.fading).any (· != n.name) then
             stopUnsupported n.name "partition expiration" "a statement sets partition_expiration_days of a temporary table; its rows are gone with the job, so leave the option out"
@@ -1758,7 +1776,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
 読む。答えが足りなければ、まだ要る要求。 -/
 def lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (tables : List Schema.Table) (n : RawNode)
     (start : Start) (texts : List String) : M (List Request ⊕ Rel) := do
-  match ← (tableScript { n with expires := .never } start texts).read (fun path => { desk path with tables := tables.map fun t => { t with expires := .never } }) sha with
+  match ← (tableScript { n with expires := .never } start texts).read (fun path => { desk path with tables := tables.map fun t => { t with expires := .never }, ages := [] }) sha with
   | .inl rs => .ok (.inl rs)
   | .inr ([c], _, _) =>
     match c.stmt.conv D with
@@ -1783,7 +1801,7 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
         ("the statements of the view create the temporary function " ++ ", ".intercalate (s.functions.filter fun f => (GoogleSql.Tree.lastingParts? f).isNone) ++ "; BigQuery creates no view in a job that has a temporary function, also where the view does not use it")
     else match ns with
     | [c] => do
-      checkScopes x.node tables none [s]
+      checkScopes x.node (tables ++ copiedAges (desk "").ages s) none [s]
       if rewrites x.node tables c.stmt then
         match ← lastingPlan sha desk D tables x.node start texts with
         | .inl rs => .ok (.wait rs)
@@ -1834,7 +1852,7 @@ def besideFree (tables : List Schema.Table) (n : RawNode) : M Unit :=
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
-  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering⟩
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering, a.ages⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   besideFree tables n
   let start := startOf n moved tables
@@ -1848,7 +1866,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
       | .inr (ns, s, ex) =>
-        checkScopes n tables none [s]
+        checkScopes n (tables ++ copiedAges (desk "").ages s) none [s]
         scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
 
 /-- 意味: `entry` が、ある要素の作る手続きを呼ぶもの（`Adapter.callerOf`）の名前なら、手続きを作る要素の名前。`keyed` は、`RawNode.keyedBy`。 -/
@@ -4225,7 +4243,7 @@ def besided (done : List Done) : M Delivered → M Delivered
 `tables` は依存先、`ages` は期限つきで宣言されたテーブル、`fading` は文が分割の期限を設定したテーブル。操作では、書くテーブルを見ずに、多めに数える。キーの確認は、最初の文の前と最後の文の後に置く ASSERT で、何も変えず、
 スクリプトについての証明が及ぶ（`Translate.step_branches_run`）ので、数えない。 -/
 def mayAdd (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) : Bool :=
-  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && fading.isEmpty && (n.kind != .operation || ages.isEmpty))
+  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && fading.isEmpty && (n.kind != .operation || ages.isEmpty) && !((n.helpers ++ n.beside).any fun w => (declaredExpiry ages w).loses))
 
 /-- 意味: `addedNotice` を載せる警告。 -/
 def addedWarning (n : String) : Adapter.Warning := { code := "statements_added", subject := n, confirm := addedNotice, node := n }
@@ -4279,20 +4297,9 @@ def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Deliver
       ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter (d.copies done)).map (fun e => copyWarning e.raw.name) ++
         ((done.filter (·.splits)).map (fun e => splitWarning e.raw.name) ++ done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name)))))
 
-/-- A stopgap: what is refused here is unfinished, not left out (docs/completion-plan.md 5.17). An operation takes such an expiration from the declarations (`operationAge`), a table that is there before the first statement brings it along (`Script.age`).
-A table that the statements around a query make anew is neither, and the rows that can go would be missing without a word.
-
-意味: ノードの前後の文が作り直し、後の文が読むテーブルについて、行が期限で消えうると、プロジェクトが宣言しているのに、変換がその期限を使っていないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
-def agedBeside? (ages : List Schema.Table) (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => (d.raw.beside.find? fun w => (declaredExpiry ages w).loses && relies d.raw.name d.source w && !d.tables.any fun t => t.table == w && t.expires.loses).map fun w =>
-    (d.raw.name, "partition expiration", "a statement around the query makes the table " ++ w ++ " anew and a later one reads it, and the project declares that rows of this table go away by age (expires); rows that go in between have no rule here. " ++
-      "Declare the table as a dependency of the node and write TRUNCATE TABLE and INSERT instead of making it anew, or send all these statements in an operation")
-
-/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。宣言された期限を使っていなければ（`agedBeside?`）、断る。 -/
+/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered
-  | .ok d => match agedBeside? ages done with
-    | some (n, c, t) => stopUnsupported n c t
-    | none => .ok { d with warnings := d.warnings ++ d.notices ages done }
+  | .ok d => .ok { d with warnings := d.warnings ++ d.notices ages done }
   | .error e => .error e
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

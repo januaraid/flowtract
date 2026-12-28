@@ -102,10 +102,10 @@ theorem KeptAt.meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = 
 * `d` — 渡された変換 -/
 theorem step_keys_meanwhile {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
-        ∀ b start outs all ms, Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
-          (∃ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
-          ∀ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → ∀ p, HoldsMeanwhile (d.caseDecls cs p) (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+        ∀ b start outs all ms, Sends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
+          (∃ w, Ran (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
+          ∀ w, Ran (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → ∀ p, HoldsMeanwhile (d.caseDecls cs p) (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_keys_hold h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
   obtain ⟨raw, a1, a2, snap, sql, tables, ho, h5⟩ := h4 n hn
@@ -301,20 +301,25 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → leansOn (e.nears done) t k = true →
         (e.writesTo t = true ∧ InReach done e t k ∧
-          ∀ p w, Runs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w →
-            HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
+          ∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w →
+            HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
         (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
-          ((∀ p w, Runs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
+          ((∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
           ∃ earlier a later, before = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
             (a.barsKey t k = true ∨ (InReach done a t k ∧
-              (∀ p w, Runs (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.tables a.raw w →
-                HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw w) ∧
-              Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
-              ∀ path begins texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path begins texts →
-                (∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k) ∨
-                (KeyEnded (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k ∧
+              (∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.tables a.raw w →
+                HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw w) ∧
+              Sending (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
+              ∀ path begins texts, Sent (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path begins texts →
+                (∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k) ∨
+                (KeyEnded (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k ∧
                   (t = a.raw.name → k ∈ a.raw.gone → ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises)))))) := by
-  obtain ⟨f, ds, done, h1, h2, -, -, -, -, -, -, h4⟩ := step_keys_told h
+  obtain ⟨f, ds, done, hf, -, h2⟩ := run_noted (step_done h)
+  have h1 := hf.report
+  have hages := hf.ages.1
+  obtain ⟨_, hc, -⟩ := h2.fits
+  unfold crossFault? at hc
+  have h4 := (outside_or (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1).2.2.2
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
   have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
   dsimp only at h5
@@ -336,7 +341,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
       have hq : queryOnly e.raw = false := Bool.eq_false_iff.2 fun hq => by
         simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at hq
         rw [hq.2] at hk; cases hk
-      have hu := left_alone (h2.free e (by rw [hd]; simp) hq).1 hf.1.1
+      have hu := left_alone (hages ▸ h2.free e (by rw [hd]; simp) hq).1 hf.1.1
       exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p w ⟨_, _, _, _, hc⟩ => (ran_reads rfl hc hk hu hf.1.2 fun r hr => (hf.2 r hr).2).2⟩
     · obtain ⟨hf, hl⟩ := Bool.and_eq_true_iff.1 hf
       refine ⟨fun r hr => by simpa using (Option.all_eq_true _ _).1 hf r hr, .inr ?_⟩
@@ -354,6 +359,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
         rw [hn] at h10
         exact absurd h10.1.2 (by decide)
       obtain ⟨n1, -, n2⟩ := h2.free a hm hq
+      rw [hages] at n1 n2
       refine ⟨h8.2, fun p w ⟨_, _, _, _, hc⟩ => ran_holds rfl hc, n1.1, fun path begins texts hs => ?_⟩
       obtain ⟨cs, s, hj, k1, k2⟩ := kept_at n1 n2 hs t k
       refine (Bool.or_eq_true_iff.1 (h10.2 _ k1)).imp (fun h p => (k2 h).meanwhile rfl) fun h => ?_

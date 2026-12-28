@@ -1311,7 +1311,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let responses := scriptAnswers pool n.name
       let around : Translate.Around := {
         nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
-        ages := if n.kind == .operation then Translate.agesOf p.schemas.values else [] }
+        ages := Translate.agesOf p.schemas.values }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
       match Translate.namingLate n (Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x) with
       | .ok (.wait rs) => .need rs
@@ -1320,7 +1320,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           let sent := if n.kind.computed then { n with contract := [] } else n
           let run : Adapter.RunPath × List String := if path = "create" then (.create, []) else (if path = "refresh" then .refresh else .incremental, cols.map (·.1))
           (((sent.jobs (sent.destination run.2) run.1).getD [])[j]?).elim [] (addedItems
-            ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩ j)
+            ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, Translate.agesOf p.schemas.values⟩ j)
         let stated := ((statementTrees p.descriptors pool n.name added).flatMap (Walk.features D)).eraseDups
         let called := (d.calls.map fun c => Feature.ofSqlFunction c.fn).eraseDups
         .done ((parts.map fun q => { q with
@@ -1333,7 +1333,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }],
           wronglyDeclared p n.name d.source ++ ((Translate.otherDefinition? p.hooked p.contracts [d]).map fun x => (⟨.matter .missingContract, some .statements, .analysis, x.2.2, []⟩ : Obstacle)).toList)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, Translate.agesOf p.schemas.values⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
@@ -1953,7 +1953,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, Translate.agesOf p.schemas.values⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n

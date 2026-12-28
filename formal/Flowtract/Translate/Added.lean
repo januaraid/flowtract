@@ -17,10 +17,10 @@ open Adapter (RawNode)
 open GoogleSql.Tree (Adds Command Due Extended Scope)
 
 theorem mayAdd_none {ages tables : List Schema.Table} {n : RawNode} {fading : List String} (h : mayAdd ages n tables fading = false) (hq : queryOnly n = false) :
-    n.expires = .never ∧ expiring tables = [] ∧ n.shared = [] ∧ fading = [] ∧ (n.kind = .operation → ages = []) := by
-  simp only [mayAdd, hq, Bool.not_false, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.or_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  exact ⟨h1, h2, h3, h4, fun hk => h5.resolve_left (fun x => x hk)⟩
+    n.expires = .never ∧ expiring tables = [] ∧ n.shared = [] ∧ fading = [] ∧ (n.kind = .operation → ages = []) ∧ ∀ w ∈ n.helpers ++ n.beside, (declaredExpiry ages w).loses = false := by
+  simp only [mayAdd, hq, Bool.not_false, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.or_eq_true, bne_iff_ne, Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  exact ⟨h1, h2, h3, h4, fun hk => h5.resolve_left (fun x => x hk), h6⟩
 
 /-! ## What is added -/
 
@@ -89,7 +89,7 @@ theorem lastChecks_kinds {D : Due} {s : Scope} {late : List (String × GoogleSql
 * `s` — 最後の文の後に見えるもの
 * `cs` — 読んだ文の並び -/
 theorem commands_extended {D : Due} {w : Script} {t : Desk} (hf : ∀ c ∈ w.first, Adds D c) (hl : ∀ x ∈ w.late, D.keys x.1 x.2) (hs : ∀ x ∈ w.shared, D.copies x)
-    (ht : ∀ x ∈ t.tables, x.expires.loses = true → D.copies x.table) (hn : D.expires w.before.target w.expires) (he : ∀ x ∈ t.tables, D.expires x.table x.expires)
+    (ht : ∀ x ∈ t.tables, x.expires.loses = true → D.copies x.table) (hn : D.expires w.before.target w.expires) (he : ∀ x ∈ t.tables, D.expires x.table x.expires) (hd : ∀ x, D.expires x (declaredExpiry t.ages x))
     (ho : ∀ f ∈ expiringCopies (t.tables.map (·.table)) t.tables, D.outside f) (hw : ∀ x, w.there = some x → x.name = w.before.target) (s : Scope) (cs : List Command) :
     Extended D cs (w.commands t s cs) := by
   have hall : Extended D cs (w.all s cs) := .before hf (.after (lastChecks_kinds hl) (.refl cs))
@@ -117,6 +117,10 @@ theorem commands_extended {D : Due} {w : Script} {t : Desk} (hf : ∀ c ∈ w.fi
     · rename_i e; rw [hx, e]; exact hn
     · rename_i e
       rw [ite_eq_right e] at hf
+      split
+      · rw [← hx]; exact hd _
+      rename_i e'
+      rw [ite_eq_right e'] at hf
       unfold ageIn at hf ⊢
       cases hq : t.tables.find? fun y => y.table == n && y.expires.loses with
       | none => rw [hq] at hf; cases hf
@@ -184,13 +188,13 @@ theorem operationCommands_extended (ages : List Schema.Table) (moved : List Stri
 /-! ## Where only checks are added -/
 
 /-- **A script of the node `n`**: of the kinds stated, everything that is added; and only checks of keys before the first and after the last statement, where the answer does not name the node (`mayAdd`). The equations hold of every script that is chosen, by its definition. -/
-theorem script_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) {w : Script} {t : Desk} (ht : t.tables = tables)
+theorem script_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) {w : Script} {t : Desk} (ht : t.tables = tables) (ha : t.ages = ages)
     {own : Option GoogleSql.Tree.ScopeTable} (hb : w.before.target = n.name) (hw : ∀ x, w.there = some x → x.name = n.name) (h1 : w.expires = n.expires ∨ w.expires = fadingExpiry fades n.name n.expires) (h2 : w.shared = n.shared) (h3 : w.late = n.late)
-    (h4 : w.first = (startOf n moved tables).first n own) (s : Scope) (cs : List Command) :
+    (h4 : w.first = (startOf n moved tables).first n own) (h5 : w.helpers = n.helpers ++ n.beside) (s : Scope) (cs : List Command) :
     Extended (dueOf ages n tables fades) cs (w.commands t s cs) ∧ (mayAdd ages n tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs (w.commands t s cs)) := by
-  subst ht
-  refine ⟨commands_extended (D := dueOf ages n t.tables fades) (by rw [h4]; exact firstChecks_kinds rfl (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) fun x hx => Or.inr (.inr (.inl hx))) (fun x hx => Or.inr <| .inl (lateOn_keyed x (ws := n.beside) (show x ∈ n.late from h3 ▸ hx)))
-    (fun x hx => Or.inl (h2 ▸ hx)) (fun x hx hl => Or.inr ⟨x, hx, rfl, hl⟩) ?_ (fun x hx => Or.inr (.inr (.inr ⟨x, hx, rfl, rfl⟩))) (fun _ h => h) (fun x hx => (hw x hx).trans hb.symm) s cs, fun hm => ?_⟩
+  subst ht ha
+  refine ⟨commands_extended (D := dueOf t.ages n t.tables fades) (by rw [h4]; exact firstChecks_kinds rfl (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) fun x hx => Or.inr (.inr (.inl hx))) (fun x hx => Or.inr <| .inl (lateOn_keyed x (ws := n.beside) (show x ∈ n.late from h3 ▸ hx)))
+    (fun x hx => Or.inl (h2 ▸ hx)) (fun x hx hl => Or.inr ⟨x, hx, rfl, hl⟩) ?_ (fun x hx => Or.inr (.inr (.inr ⟨x, hx, rfl, rfl⟩))) (fun x => Or.inr (.inr (.inl rfl))) (fun _ h => h) (fun x hx => (hw x hx).trans hb.symm) s cs, fun hm => ?_⟩
   · rw [hb]
     rcases h1 with h1 | h1
     · exact .inl ⟨rfl, h1⟩
@@ -198,9 +202,9 @@ theorem script_added {ages tables : List Schema.Table} {moved fades : List Strin
       split at h1
       · rename_i e; exact .inr (.inl ⟨List.contains_iff_mem.1 e, h1⟩)
       · exact .inl ⟨rfl, h1⟩
-  · obtain ⟨a1, a2, a3, rfl, -⟩ := mayAdd_none hm hq
+  · obtain ⟨a1, a2, a3, rfl, -, a7⟩ := mayAdd_none hm hq
     refine ⟨w.first.length, w.first, s.lastChecks w.late, ?_, rfl, fun c hc => ?_⟩
-    · rw [Script.commands_same (h1.elim (·.trans a1) (·.trans a1)) a2 (h2.trans a3)]; rfl
+    · rw [Script.commands_same (h1.elim (·.trans a1) (·.trans a1)) a2 (h2.trans a3) (h5 ▸ a7)]; rfl
     · rcases List.mem_append.1 hc with hc | hc
       · exact firstChecks_assert c (h4 ▸ hc)
       · exact lastChecks_assert c hc
@@ -210,7 +214,7 @@ theorem operation_added {ages tables : List Schema.Table} {moved fades : List St
     Extended (dueOf ages n tables fades) cs (operationCommands ages n tables fades (operationAll n (startOf n moved tables) ws s cs)) ∧
       (mayAdd ages n tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs (operationCommands ages n tables fades (operationAll n (startOf n moved tables) ws s cs))) := by
   refine ⟨operationCommands_extended .., fun hm => ?_⟩
-  · obtain ⟨a1, a2, -, rfl, a6⟩ := mayAdd_none hm hq
+  · obtain ⟨a1, a2, -, rfl, a6, -⟩ := mayAdd_none hm hq
     cases a6 hk
     refine ⟨_, (startOf n moved tables).first (operationReads n cs) none, s.lastChecks (n.lateOn ws), ?_, rfl, fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)⟩
     rw [operationCommands_same a1 a2]; rfl

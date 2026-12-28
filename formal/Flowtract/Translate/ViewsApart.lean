@@ -91,11 +91,11 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 意味は、`node_facts` と同じところから来る。ノードの送るどのスクリプトについても、それが書くか、作るか、消すテーブルは、前のノードのどのビューも指さない。 -/
 theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables moved fades, queryOf cs raw = .ok sql ∧
-      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
+      OriginWith snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
       (∀ w ∈ raw.beside, w ∉ d.trees.names) ∧
-      (queryOnly raw = false → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
-      (queryOnly raw = false → SplitNamed d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw) ∧
-      (queryOnly raw = false → copyWarning n.name ∉ d.warnings → Uncopied d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw) := by
+      (queryOnly raw = false → ∃ ws, ApartFrom d (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
+      (queryOnly raw = false → SplitNamed d (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) tables raw) ∧
+      (queryOnly raw = false → copyWarning n.name ∉ d.warnings → Uncopied d (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨rep, _, _, -, hrep, -, -, facts⟩ := node_facts h
   cases hf.report.symm.trans hrep
@@ -204,5 +204,50 @@ theorem step_alone_named (h : step sha i = .done format toFile d) : ∃ f ds don
   · simp only [Bool.and_eq_true, bne_iff_ne, List.contains_iff_mem] at hc
     exact .inl (((hs e he).2 w).1 (((hs e he).1 hc.1.1.1 hc.1.1.2 w hc.1.2).1 hc.2))
   · exact .inr (hd.alone e he w (List.mem_filter.2 ⟨hw, by rw [Bool.not_eq_true']; exact Bool.eq_false_iff.2 hc⟩))
+
+/-- **An expiration that the project declares is used for the tables that the statements around a query make.** `step_ages` says it of the tables a node was given, `operationWear` of those an operation makes.
+
+題名: 前後の文が作るか変えるテーブルに、期限の宣言があれば、そのテーブルは、文を読んだとおりに行う実行で、その期限で行を失う
+
+`Script.wear` は、読んだとおりの文の実行（`Meanwhile`）で、どのテーブルの行がいつ消えうるかである。その実行の結果のどれをも、渡された変換が許すことは、`step_meanwhile` が述べる。
+依存先としても渡されたテーブルでは、その宣言の期限による。プロジェクトのほかの要素も書くテーブル（`shared`）を除く。その内容は、文と文の間でどう変わってもよいとしてある。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_ages_beside {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ m ∈ e.raw.beside, (declaredExpiry i.ages m).loses = true → m ∉ e.raw.shared → m ≠ e.raw.name →
+        ∀ moved b w S, let desk := deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw
+          Chosen desk e.tables moved e.raw b w → ((w.wear (desk w.path) S).age m).loses = true ∧
+            ((∀ t ∈ e.tables, t.table = m → t.expires.loses = false) → (w.wear (desk w.path) S).age m = declaredExpiry i.ages m) := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hd, ?_⟩
+  intro e _ m hm hl hs hne moved b w S desk hw
+  have h1 : w.before.target = e.raw.name := by cases hw <;> rfl
+  have h2 : w.helpers = e.raw.helpers ++ e.raw.beside := by cases hw <;> rfl
+  have h3 : w.shared = e.raw.shared := by cases hw <;> rfl
+  have age : (w.wear (desk w.path) S).age m = if w.brings (desk w.path) m then declaredExpiry i.ages m else ageIn e.tables m := by
+    show w.age (desk w.path) m = _
+    rw [Script.age, h1, ite_eq_right hne]; rfl
+  have brings : w.brings (desk w.path) m = !(e.tables.any fun x => x.table == m && x.expires.loses) := by
+    show (_ && (declaredExpiry i.ages m).loses) = _
+    have h4 : (e.raw.helpers ++ e.raw.beside).contains m = true := List.contains_iff_mem.2 (List.mem_append_right _ hm)
+    rw [hl, h1, h2, h3, h4, bne_iff_ne.2 hne, show e.raw.shared.contains m = false by simpa using hs]
+    simp only [Bool.not_false, Bool.true_and, Bool.and_true]; rfl
+  rw [age, brings]
+  cases ha : e.tables.any fun x => x.table == m && x.expires.loses with
+  | false => exact ⟨hl, fun _ => rfl⟩
+  | true =>
+    obtain ⟨t, ht, h5⟩ := List.any_eq_true.1 ha
+    simp only [Bool.and_eq_true, beq_iff_eq] at h5
+    refine ⟨?_, fun h6 => by rw [h6 t ht h5.1] at h5; cases h5.2⟩
+    show (ageIn e.tables m).loses = true
+    unfold ageIn
+    cases hf : e.tables.find? fun x => x.table == m && x.expires.loses with
+    | none => exact absurd (List.find?_eq_none.1 hf t ht) (by simp [h5])
+    | some x => have h7 := List.find?_some hf; exact (Bool.and_eq_true_iff.1 h7).2
 
 end Flowtract.Translate

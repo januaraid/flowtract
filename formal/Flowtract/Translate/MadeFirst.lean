@@ -129,11 +129,11 @@ theorem met_uses {nodes : List RawNode} {done : List Done} {d : Done} {u : Googl
 theorem step_made_first {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
-        ∀ path start texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path start texts →
-          ∃ zs, PathOrder (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 start texts zs ∧
-            (∀ z, z ∈ zs ↔ JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 start texts z) ∧
+        ∀ path start texts, Sent (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path start texts →
+          ∃ zs, PathOrder (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 start texts zs ∧
+            (∀ z, z ∈ zs ↔ JobIn (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 start texts z) ∧
             ∀ before z after, zs = before ++ z :: after →
-              ∀ u ∈ z.item.uses (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path).env z.before z.answer,
+              ∀ u ∈ z.item.uses (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path).env z.before z.answer,
               ∀ p ∈ madeOf (Adapter.viewNames f.static.content.nodes) u, ∀ o, ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes o →
                 (x.entry.name ≠ e.raw.origin → Adapter.Uses (makersOf f.static.report.reading.writers f.static.content.nodes done) [p] o →
                   Adapter.Before f.static.content.nodes e.raw x ∧ Adapter.Provides f.static.content.nodes x o) ∧

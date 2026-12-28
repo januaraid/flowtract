@@ -43,9 +43,14 @@ def Carrying (tables : List Schema.Table) (before : Scope) (start : Names) (cs a
 /-- **The tables whose rows can be gone between two statements of a script**, by the settings of the node, the declarations and the statements themselves.
 
 意味: ノード `raw` のスクリプトの読んだ文 `cs` が書くテーブル `m` のうち、期限のあるもの。どのノードでも、設定（`raw.expires`）か文（`fades`）が期限を与える、ノードのテーブル。自分のテーブルの前の内容を持ち越さない操作では、ほかに、文が期限を与えるテーブルと、
-期限つきで宣言されたテーブル（`ages`）。`update` は、ノードが、自分のテーブルの前の内容を持ち越すこと。 -/
+期限つきで宣言されたテーブル（`ages`）。ほかのノードでは、ほかに、ツールの補助のテーブルと、前後の文の書くテーブル（`raw.helpers`、`raw.beside`）のうち、期限つきで宣言されたもの。`update` は、ノードが、自分のテーブルの前の内容を持ち越すこと。 -/
 def Lapses (ages : List Schema.Table) (raw : RawNode) (fades : List String) (update : Bool) (cs : List Command) (m : String) : Prop :=
-  m ∈ cs.flatMap (·.writes) ∧ ((m = raw.name ∧ fadingExpiry fades m raw.expires ≠ .never) ∨ (update = false ∧ raw.kind = .operation ∧ operationAge ages raw fades m ≠ .never))
+  m ∈ cs.flatMap (·.writes) ∧ ((m = raw.name ∧ fadingExpiry fades m raw.expires ≠ .never) ∨ (update = false ∧ raw.kind = .operation ∧ operationAge ages raw fades m ≠ .never) ∨
+    ((update = true ∨ raw.kind ≠ .operation) ∧ m ≠ raw.name ∧ m ∈ raw.helpers ++ raw.beside ∧ (declaredExpiry ages m).loses = true))
+
+theorem Carrying.of {tables : List Schema.Table} {before : Scope} {start : Names} {cs all : List Command} {names : List String} {P P' : String → Prop} (h : Carrying tables before start cs all names P)
+    (hp : ∀ m, P' m → P m) : Carrying tables before start cs all names P' :=
+  let ⟨outs, there, L, is, h1, h2⟩ := h; ⟨outs, there, L, is, fun m hm => h1 m (hp m hm), h2⟩
 
 /-- With checks of keys only. -/
 theorem Carrying.asserted {before : Scope} {start : Names} {cs all : List Command} {names : List String} {k : Nat} (h : GoogleSql.Tree.Asserted k cs all) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns}
@@ -76,11 +81,11 @@ theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surr
 theorem Script.carrying {w : Script} {t : Desk} {s : Scope} {cs : List Command} {ns ms} (hl : w.loose t (w.all s cs) = []) (ha : w.aging t (w.all s cs) = []) (hq : ∀ f ∈ expiring t.tables, ∀ c ∈ cs, f.table ∉ c.touched)
     (h1 : GoogleSql.Tree.Calls w.before.target w.there) (hw : ∀ x, w.there = some x → ∃ y, w.before.table? w.before.target = some y ∧ x.types = y.cols.filterMap (·.2.sql?)) (hf : ∀ c ∈ w.first, ∃ q, c = .assert q)
     (h3 : GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands t s cs) = .ok (ns, ms)) (h5 : w.copiesApart t (w.all s cs) = true) (h6 : w.placed t (w.all s cs) = true) :
-    Carrying t.tables w.before w.start cs (w.commands t s cs) ms fun m => m = w.before.target ∧ w.expires ≠ .never := by
+    Carrying t.tables w.before w.start cs (w.commands t s cs) ms fun m => (m = w.before.target ∧ w.expires ≠ .never) ∨ m ∈ w.making t (w.all s cs) := by
   have hs := Script.settled h5 h6
   have calls := Script.table_calls (t := t) (al := w.all s cs) h1
   simp only [Script.placed, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h6
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, q1⟩, q2⟩, p5⟩, p6⟩, p7⟩ := h6
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, q1⟩, q2⟩, p5⟩, p6⟩, p7⟩, p8⟩ := h6
   have outs : expiringCopies [] t.tables = expiring t.tables := by
     unfold expiringCopies; rw [List.filter_eq_nil_iff.2 (by simp), List.map_nil, List.append_nil]
   have plan : WearPlan w.start (w.names t (w.all s cs)) (w.age t) (expiring t.tables) (w.table t (w.all s cs)) w.first cs (s.lastChecks w.late) (w.commands t s cs) := by
@@ -103,25 +108,33 @@ theorem Script.carrying {w : Script} {t : Desk} {s : Scope} {cs : List Command} 
       · have h : w.there = none := by simpa [Script.table] using h
         have he : w.expires ≠ .never := by simpa [Script.age] using he
         simpa [h, he] using p4
-      · have := (q1 n hn).1.1
-        rw [h] at this; cases this
+      · rcases List.mem_append.1 hn with hn | hn
+        · have := (q1 n hn).1.1
+          rw [h] at this; cases this
+        · exact (p8 n hn).1
     · have h1 : fadingIn t.tables f.table ≠ none := by rw [hs.one f (expiringCopies_mem hf) (by rw [hl]; rfl)]; nofun
-      rw [Script.age, ite_eq_right fun e => h1 (by rw [e]; exact p6)]; exact fadingIn_age h1
+      exact Script.age_declared (fun e => h1 (by rw [e]; exact p6)) h1
   obtain ⟨s', hsteps, -⟩ := GoogleSql.Tree.nodes_spec h3
   obtain ⟨is, h7⟩ := plan.conveys (scriptNodes_length h3) hsteps
-  have named : w.names t (w.all s cs) = [w.before.target] := by rw [Script.names, Script.changing, ha]; rfl
-  refine ⟨_, _, _, is, fun m ⟨e, he⟩ => ⟨by rw [e]; exact List.mem_cons_self, by rw [e, Script.age, ite_eq_left rfl]; exact he⟩,
+  have hch : w.changing t (w.all s cs) = [] := by rw [Script.changing, ha]; rfl
+  have named : ∀ n ∈ w.names t (w.all s cs), n = w.before.target ∨ n ∈ w.making t (w.all s cs) := fun n hn => by
+    rw [Script.names, hch] at hn; exact List.mem_cons.1 hn
+  refine ⟨_, _, _, is, fun m hm => hm.elim (fun ⟨e, he⟩ => ⟨by rw [e]; exact List.mem_cons_self, by rw [e, Script.age, ite_eq_left rfl]; exact he⟩) fun hm => ⟨.tail _ (List.mem_append_right _ hm), w.making_age hm⟩,
     { every := fun _ => .rfl, typed := fun n u hu => ?_, one := plan.one
       calm := fun f hf c hc hi => ?_
       apart := hq
-      sole := fun n hn => List.mem_singleton.1 (named ▸ plan.listed n hn)
+      sole := fun n hn => Classical.byContradiction fun e => hn (by unfold Script.table; rw [ite_eq_right e, hch]; rfl)
       held := fun n hn hh h => plan.gone n hn.1 h hn.2 hh }, h7⟩
   rotate_left
   · rcases plan.itself (GoogleSql.Tree.nodes_made h3) hsteps hc hi with h | ⟨e, he, h⟩
     · have h := plan.listed _ h
-      rw [named, List.mem_singleton] at h
       have := hs.one f (expiringCopies_mem hf) (by rw [hl]; rfl)
-      rw [h, p6] at this; cases this
+      rcases named _ h with h | h
+      · rw [h, p6] at this; cases this
+      · obtain ⟨u, hu, e, he⟩ := expiring_table hf
+        have h := (Bool.and_eq_true_iff.1 (List.mem_filter.1 h).2).1
+        simp only [Script.brings, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at h
+        exact h.1.2 u hu (by simpa [e, Schema.Expiry.loses] using he)
     · exact hq f hf e he (List.mem_append_left _ h)
   unfold Script.table at hu
   split at hu
@@ -179,14 +192,16 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {move
 
 題名: ほかの者も書くテーブルが無く、期限つきで宣言された依存先を、読むだけの文からなるノードでは、検証の対象にした文の並びが、読んだ文のどの実行をも含む -/
 theorem Chosen.carrying {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {n : RawNode} {b : GoogleSql.Core.Branch} {w : Script} (h1 : Chosen desk tables moved n b w)
-    (ht : (desk w.path).tables = tables) {s : Scope} {cs : List Command} {ns ms}
+    (ht : (desk w.path).tables = tables) {ages : List Schema.Table} (hage : (desk w.path).ages = ages) {s : Scope} {cs : List Command} {ns ms}
     (h3 : GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms)) (h5 : w.copiesApart (desk w.path) (w.all s cs) = true)
     (h6 : w.placed (desk w.path) (w.all s cs) = true) (hn : n.shared = []) (hq : ∀ x ∈ tables, x.expires.loses = true → ∀ c ∈ cs, x.table ∉ c.touched) :
-    Carrying tables w.before w.start cs (w.commands (desk w.path) s cs) ms fun m => m = w.before.target ∧ w.expires ≠ .never := by
+    Carrying tables w.before w.start cs (w.commands (desk w.path) s cs) ms fun m => (m = w.before.target ∧ w.expires ≠ .never) ∨
+      (m ∈ cs.flatMap (·.writes) ∧ m ≠ w.before.target ∧ m ∈ n.helpers ++ n.beside ∧ (declaredExpiry ages m).loses = true) := by
   have hf : ∀ c ∈ w.first, ∃ q, c = .assert q := by cases h1 <;> exact firstChecks_assert
   have hsh : w.shared = [] := by cases h1 <;> exact hn
   have hw : ∀ x, w.there = some x → ∃ y, w.before.table? w.before.target = some y ∧ x.types = y.cols.filterMap (·.2.sql?) := by
     cases h1 <;> intro x hx <;> cases hx <;> exact ⟨_, seen_first, fresh_target⟩
+  have hhe : w.helpers = n.helpers ++ n.beside := by cases h1 <;> rfl
   rw [← ht]
   have none : w.aging (desk w.path) (w.all s cs) = [] := by
     refine List.map_eq_nil_iff.2 (List.filter_eq_nil_iff.2 fun x hx h => ?_)
@@ -199,7 +214,15 @@ theorem Chosen.carrying {desk : String → Desk} {tables : List Schema.Table} {m
       · refine hq x (ht ▸ hx) h2 c hc ?_
         simpa [Command.touches, Command.touched] using h4
       · exact quiet (lastChecks_assert c hc)
-  refine Script.carrying (by rw [Script.loose, hsh, List.nil_append, none]; rfl) none (fun f hf c hc => ?_) h1.calls hw hf h3 h5 h6
+  refine (Script.carrying (by rw [Script.loose, hsh, List.nil_append, none]; rfl) none (fun f hf c hc => ?_) h1.calls hw hf h3 h5 h6).of fun m hm => hm.imp_right fun ⟨m1, m2, m3, m4⟩ => ?_
+  rotate_left
+  · obtain ⟨c, hc, hm⟩ := List.mem_flatMap.1 m1
+    refine List.mem_filter.2 ⟨List.mem_eraseDups.2 (hhe ▸ m3), ?_⟩
+    have apart : ((desk w.path).tables.any fun x => x.table == m && x.expires.loses) = false := List.any_eq_false.2 fun x hx h => by
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact hq x (ht ▸ hx) h.2 c hc (h.1 ▸ List.mem_append_left _ hm)
+    simp only [Script.brings, hhe, hsh, apart, hage, m4, List.contains_iff_mem.2 m3, bne_iff_ne.2 m2, List.contains_nil, Bool.not_false, Bool.and_true, Bool.true_and, List.any_eq_true]
+    exact ⟨c, List.mem_append_right _ (List.mem_append_left _ hc), by simp [Command.touches, hm]⟩
   obtain ⟨x, hx, e, hx2⟩ := expiring_table hf
   exact e ▸ hq x (ht ▸ hx) (by simpa [Schema.Expiry.loses] using hx2) c hc
 
@@ -213,21 +236,19 @@ theorem asserted_operation {before : Scope} {start : Names} {others : List (Stri
     (h : GoogleSql.Tree.Script.tables others start target all = .ok (ns, ms, t)) (k : Nat) (ha : GoogleSql.Tree.Asserted k cs all) : Carrying [] before start cs all ms fun _ => False :=
   .asserted ha (GoogleSql.Tree.tables_spec h).1
 
-theorem Carrying.of {tables : List Schema.Table} {before : Scope} {start : Names} {cs all : List Command} {names : List String} {P P' : String → Prop} (h : Carrying tables before start cs all names P)
-    (hp : ∀ m, P' m → P m) : Carrying tables before start cs all names P' :=
-  let ⟨outs, there, L, is, h1, h2⟩ := h; ⟨outs, there, L, is, fun m hm => h1 m (hp m hm), h2⟩
-
 /-- A script that is no operation can lose rows of the table of its node only, and an operation that keeps its table those of that table: the settings and the statements say so. -/
 theorem script_lapses {ages : List Schema.Table} {raw : RawNode} {fades : List String} {update : Bool} {cs : List Command} {w : Script} (hb : w.before.target = raw.name) (he : w.expires = fadingExpiry fades raw.name raw.expires)
-    (hk : update = false → raw.kind ≠ .operation) (m : String) (h : Lapses ages raw fades update cs m) : m = w.before.target ∧ w.expires ≠ .never := by
-  rcases h.2 with ⟨rfl, h1⟩ | ⟨h1, h2, -⟩
-  · exact ⟨hb.symm, he ▸ h1⟩
+    (hk : update = false → raw.kind ≠ .operation) (m : String) (h : Lapses ages raw fades update cs m) : (m = w.before.target ∧ w.expires ≠ .never) ∨
+      (m ∈ cs.flatMap (·.writes) ∧ m ≠ w.before.target ∧ m ∈ raw.helpers ++ raw.beside ∧ (declaredExpiry ages m).loses = true) := by
+  rcases h.2 with ⟨rfl, h1⟩ | ⟨h1, h2, -⟩ | ⟨-, h1, h2, h3⟩
+  · exact .inl ⟨hb.symm, he ▸ h1⟩
   · exact absurd h2 (hk h1)
+  · exact .inr ⟨h.1, hb ▸ h1, h2, h3⟩
 
-theorem operation_lapses {ages : List Schema.Table} {raw : RawNode} {fades : List String} {update : Bool} {cs : List Command} (m : String) (h : Lapses ages raw fades update cs m) :
+theorem operation_lapses {ages : List Schema.Table} {raw : RawNode} {fades : List String} {update : Bool} {cs : List Command} (hu : update = false) (hk : raw.kind = .operation) (m : String) (h : Lapses ages raw fades update cs m) :
     m ∈ cs.flatMap (·.writes) ∧ operationAge ages raw fades m ≠ .never := by
   refine ⟨h.1, ?_⟩
-  rcases h.2 with ⟨rfl, h1⟩ | ⟨-, -, h1⟩
+  rcases h.2 with ⟨rfl, h1⟩ | ⟨-, -, h1⟩ | ⟨h1, -⟩
   · unfold operationAge
     unfold fadingExpiry at h1
     split
@@ -238,5 +259,6 @@ theorem operation_lapses {ages : List Schema.Table} {raw : RawNode} {fades : Lis
       · rename_i h3; simpa [Schema.Expiry.loses] using h3
       · rw [ite_eq_left rfl]; exact h1
   · exact h1
+  · exact absurd hk (h1.resolve_left (by rw [hu]; nofun))
 
 end Flowtract.Translate

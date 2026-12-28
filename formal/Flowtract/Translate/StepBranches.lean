@@ -228,10 +228,10 @@ and every meaning come after it. So a run of the script in which every statement
 theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
     {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
     ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
-      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
-      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      OriginWith snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
-        OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
+        OfJobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ViewsClear l p cmds ∧
@@ -253,7 +253,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
   obtain ⟨raw, a1, a2, snap, sql, tables, moved, fades, a4, a5, quiet, a6, clear, split, uncopied⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, fades, a4, a5, ?_⟩
-  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 a6 (p n.name) with
+  rcases node_scripts h (desk := deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) (fun _ => rfl) hn a2 a5 a6 (p n.name) with
     ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, ⟨hq, hkind⟩, h2, h3, h4, hsp, ⟨h6, h7⟩, wears, plain, h5⟩
   · exact .inl ⟨h1, h2⟩
   refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), views_clear h hl a2 h1 hkind (clear hq), fun hall => ?_⟩
@@ -474,7 +474,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 送るものが 1 つの問い合わせだけである（`OneQuery`）。
 
 述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。同じ意味を持つ 2 つの文の前に、違う行が消えること（`G` は、意味で引く）。前の内容を持ち越す操作では、
-消えうると分かるテーブルとして、そのノードのテーブルだけを挙げる（`Lapses`）。
+消えうると分かるテーブルとして、そのノードのテーブルと、文の作るテーブルのうち宣言が期限を与えるものだけを挙げる（`Lapses`）。
 
 この定理が成り立たなくなるのは、`Lapses` の挙げるテーブルから、期限を過ぎた行が 2 つの文の間に消える実行の結果を、ノードが許さないときである。`L` と `ks` は、`LossPlaces` が、読んだ文と宣言に結び付けているので、行の消えない場合だけを選んで満たすことはできない。
 
@@ -490,10 +490,10 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
     {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
     ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
-      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
-      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      OriginWith snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
-        OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
+        OfJobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →

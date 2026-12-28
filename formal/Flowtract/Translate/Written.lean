@@ -86,7 +86,7 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
     (h : step sha i = .done format toFile d) : ∃ rep ds cs₀, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs₀ ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
       (queryOnly raw = false → raw.kind = .operation → n.source.isUpdate = false → ∃ tables texts cs s, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok texts ∧
-        Jobs (deskOf ds i.responses cs₀ (d.treeDecls cs₀).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) texts cs s ∧
+        Jobs (deskOf i.ages ds i.responses cs₀ (d.treeDecls cs₀).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) texts cs s ∧
         AllListed n.name cs ((n.source.others n.name).map (·.1))) := by
   obtain ⟨rep, ds, cs₀, h1, h2, h3, hn⟩ := step_origin h
   refine ⟨rep, ds, cs₀, h1, h2, h3, fun n hm => ?_⟩

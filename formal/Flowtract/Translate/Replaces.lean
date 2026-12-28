@@ -71,8 +71,8 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
       ∀ q inc, raw.swapped = some q → raw.incremental = some inc → (p n.name).present = true → ¬((p n.name).refresh = true ∧ inc.fullRefresh = .allowed) →
         ∃ start all ms before texts cmds s, ∃ x : Swapping,
-          Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (.script start [(n.name, GoogleSql.Core.after n.name)] all ms) ∧
-          jobsOf raw (n.columns.map (·.1)) .incremental = .ok texts ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
+          Sends (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (.script start [(n.name, GoogleSql.Core.after n.name)] all ms) ∧
+          jobsOf raw (n.columns.map (·.1)) .incremental = .ok texts ∧ Jobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
           swapOf n.name (n.columns.map (·.1)) q cmds = some x ∧
           GoogleSql.Tree.Extended (dueOf i.ages raw tables []) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
           (∀ k, GoogleSql.Tree.Asserted k cmds all → ∀ (E : RunWorld) (T : GoogleSql.Tree.Tables) its fin,
@@ -86,8 +86,9 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
   clear told
   generalize movedBefore (d.trees.before n.name) = moved at a5 ⊢
   rw [← a2] at hb hr quiet ⊢
-  have htables : (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental").tables = tables := rfl
-  generalize deskOf ds i.responses cs (d.treeDecls cs).env tables raw = desk at a5 htables ⊢
+  have htables : (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "incremental").tables = tables := rfl
+  have hages : (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw "incremental").ages = i.ages := rfl
+  generalize deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw = desk at a5 htables hages ⊢
   have made : ∀ {c u rf}, n.source = .update c u rf → ∃ y ∈ c, y.name = GoogleSql.Core.after n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) := fun hs => by
     have := step_made h n hn (by rw [hs]; nofun) fun _ => ⟨false, false⟩
     rw [hs] at this
@@ -120,8 +121,8 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     have e3 : w.before.target = raw.name := by rw [hw]; rfl
     have e4 : w.final = GoogleSql.Core.after raw.name := by rw [hw]; rfl
     rw [← hw] at h2 h3 chosen hap hpl
-    have added := script_added (ages := i.ages) (moved := moved) (fades := []) (n := raw) (w := w) (t := desk "incremental") (own := some own) (updates_scripted hi) htables (by rw [hw]; rfl) (by rw [hw]; intro x hx; cases hx; rfl)
-      (.inl (by rw [hw]; rfl)) (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hw]; rfl) s2 cmds
+    have added := script_added (ages := i.ages) (moved := moved) (fades := []) (n := raw) (w := w) (t := desk "incremental") (own := some own) (updates_scripted hi) htables hages (by rw [hw]; rfl) (by rw [hw]; intro x hx; cases hx; rfl)
+      (.inl (by rw [hw]; rfl)) (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hw]; rfl) s2 cmds
     clear hw h4
     have hlen := scriptNodes_length h3
     have hnodes : GoogleSql.Tree.Stage.nodes raw.name (p raw.name) (.update c u rf) = u := by

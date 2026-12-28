@@ -51,11 +51,11 @@ def PutsBack (its : List GoogleSql.Tree.Script.Item) (vs : List (VarTypes × Ori
 * `s0` — ジョブの最初の文の前に見えるもの
 * `vs` — 変数と関数の呼び出しを残したまま読んだ、ジョブの文 -/
 theorem step_rollbacks {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
-      ∀ path start texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path start texts →
-        ∀ j text, texts[j]? = some text → ∃ r m its s0 vs, (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path).parse j text = .ok r ∧ Answered ds i.responses r m ∧
-          GoogleSql.Tree.Script.items (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path).served ((deskOf ds i.responses cs (d.treeDecls cs).env tables raw path).joined j) text m = .ok its ∧
-          WrittenItems (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) j 0 s0 its vs ∧ PutsBack its vs := by
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∀ path start texts, Sent (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path start texts →
+        ∀ j text, texts[j]? = some text → ∃ r m its s0 vs, (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path).parse j text = .ok r ∧ Answered ds i.responses r m ∧
+          GoogleSql.Tree.Script.items (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path).served ((deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path).joined j) text m = .ok its ∧
+          WrittenItems (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path) j 0 s0 its vs ∧ PutsBack its vs := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
   obtain ⟨raw, a1, a2, hp⟩ := hn n hn'

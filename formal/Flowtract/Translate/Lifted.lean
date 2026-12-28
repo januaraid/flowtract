@@ -108,8 +108,8 @@ theorem step_bodies {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `is`、`o` — 契約の引数の型と、結果の型 -/
 theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
-        ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl f joined, z.item.kind = .statement ddl →
+      ∀ path before texts, Sent (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
+        ∀ z, JobIn (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl f joined, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (.function f, joined) → GoogleSql.Tree.isJavaScript f.2.2.2.2.2.2.1 = true → f.1.2.2.1 = "CREATE_TEMP" →
           ∃ code ts, f.2.2.2.2.2.2.2.1.bind (GoogleSql.Tree.codeKey? f.2.2.2.1 f.2.2.2.2.2.2.2.2.2.2.1) = some code ∧ GoogleSql.Tree.parameterTypes? f.2.2.2.2.1.msg = some ts ∧
             ∃ c ∈ cs, c.callee = GoogleSql.Tree.tempCallee z.before.target (GoogleSql.Tree.pathName f.1.2.1) code ∧ (GoogleSql.Tree.saysVaries f.2.2.2.2.2.2.2.2.2.2.2.2.1 = true → c.same = none) ∧
@@ -146,8 +146,8 @@ theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `x` — 前に置いた文字列 -/
 theorem step_lasting {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
-        ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧
+      ∀ path before texts, Sent (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
+        ∃ commands s, Jobs (deskOf i.ages ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧
           ∀ f ∈ s.functions, (GoogleSql.Tree.lastingParts? f).isSome = true →
             f ∈ raw.defines ∨ ∃ x ∈ raw.runs.sqls, x.1 = .library ∧ f ∈ Adapter.definedFunctions x.2 := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h

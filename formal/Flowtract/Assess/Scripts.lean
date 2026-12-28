@@ -86,6 +86,8 @@ structure Desks (desk desk' : String → Desk) (rs' : List Response) : Prop wher
 
 variable {desk desk' : String → Desk} {rs' : List Response}
 
+theorem Desks.ages (h : Desks desk desk' rs') (p : String) : (desk' p).ages = (desk p).ages := by rw [h.same]
+
 /-- 補助定理: 途中で読む列の確認は、答えが増えても変わらない。 -/
 theorem readsSame_more {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h : More t.responses rs') (he : w.readsSame t s = true) :
     w.readsSame { t with responses := rs' } s = true := by
@@ -367,7 +369,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
         split at h
         · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
           dsimp only
-          refine bind_ok_iff.2 ⟨_, h5, ?_⟩
+          refine bind_ok_iff.2 ⟨_, by rw [hk.ages]; exact h5, ?_⟩
           rw [ite_eq_right hn]
           exact scripted_within [(D, D', _), (_, _, _)] (by
             intro p hp
@@ -377,7 +379,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
             · exact hs) hm _ h
         · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
           dsimp only
-          refine bind_ok_iff.2 ⟨_, h5, ?_⟩
+          refine bind_ok_iff.2 ⟨_, by rw [hk.ages]; exact h5, ?_⟩
           rw [ite_eq_right hn]
           exact scripted_within [(D, D', _), (_, _, _), (D, D', _)] (by
             intro p hp
@@ -430,7 +432,7 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
           simp only
           rw [ite_eq_right hf]
           obtain ⟨_, h3, h⟩ := bind_ok h
-          refine bind_ok_iff.2 ⟨_, h3, ?_⟩
+          refine bind_ok_iff.2 ⟨_, by rw [hk.ages]; exact h3, ?_⟩
           split at h
           · rename_i hl
             rw [ite_eq_left hl]
@@ -449,16 +451,16 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
 
 意味: スクリプトのノードを読み終えたなら、答えと、見えるテーブルを増やし、プロジェクトのテーブルの名前と、実行の前の状態を持つほかの
 ノードを替えても、結果は同じである。条件は、読んだ答えと、宣言されていたテーブルが同じ内容で残ること、依存先のそれぞれが、実行の前の状態を
-持つかどうかが同じこと、操作でないこと（書いてよいテーブルが、まわりのノードによる）、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと。 -/
+持つかどうかが同じこと、操作でないこと（書いてよいテーブルが、まわりのノードによる）、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと、期限つきの宣言が同じこと。 -/
 theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a' : Around}
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
-    (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
+    (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') (hg : a'.ages = a.ages) :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering, a.ages⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering, a.ages⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢
-  rw [he, ← startOf_congr hm]
+  rw [he, hg, ← startOf_congr hm]
   obtain ⟨_, h0, h⟩ := bind_ok h
   obtain ⟨_, hb, h⟩ := bind_ok h
   obtain ⟨creation, h1, h⟩ := bind_ok h

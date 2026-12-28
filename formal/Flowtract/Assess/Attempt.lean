@@ -319,7 +319,7 @@ def Converted.of (sha : ByteArray → String) (s : Shared) (tables : List Schema
     (scripts : String → List Translate.Response) (nodes : List RawNode) : Option (Converted sha s) :=
   match hd : s.descriptors, hc : s.contracts with
   | .ok ds, .ok cs => some ⟨ds, cs, hd, hc,
-      convertedOnce sha ds cs (tables.foldl (fun h t => h.insertIfNew t.table t) ∅) names replies scripts nodes⟩
+      convertedOnce sha ds cs ((s.schemas.toOption.map fun x => Translate.agesOf x.1).getD []) (tables.foldl (fun h t => h.insertIfNew t.table t) ∅) names replies scripts nodes⟩
   | _, _ => none
 
 /-- **The conversion of `translate` for one target of the project.** With the shared parts where
