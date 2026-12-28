@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Lib.Time
+import Flowtract.GoogleSql.Ground
 
 /-!
 # Flowtract.GoogleSql.Core.Lib.Time.Interval — INTERVAL: how it is made, its arithmetic, and buckets of time
@@ -98,55 +99,103 @@ def table : IntervalFn → List (List SqlType × SqlType)
   | .bucket => [([.date, .interval], .date), ([.date, .interval, .date], .date), ([.datetime, .interval], .datetime),
       ([.datetime, .interval, .datetime], .datetime), ([.timestamp, .interval], .timestamp), ([.timestamp, .interval, .timestamp], .timestamp)]
 
-/-- 意味: 関数の計算。結果が型の範囲に収まるかどうかは、ここでは見ない。 -/
-def raw : IntervalFn → List Datum → Except Fault Datum
-  | .ofPart p, [.int n] => .ok (match p with
-    | .year => .interval (12 * n) 0 0
-    | .quarter => .interval (3 * n) 0 0
-    | .month => .interval n 0 0
-    | .week _ => .interval 0 (7 * n) 0
-    | .day => .interval 0 n 0
-    | p => .interval 0 0 (n * p.micros * 1000))
-  | .make, [.int y, .int m, .int d, .int h, .int mi, .int s] =>
-    if InInt64 (12 * y) then .ok (.interval (12 * y + m) d (clockMicros h mi s * 1000)) else .error .range
-  | .plus, [.date d, .int n] | .plus, [.int n, .date d] => .ok (.date (d + n))
-  | .plus, [.date t, .interval m d u] | .plus, [.interval m d u, .date t] => (addInterval (t * dayMicros) m d u).map .datetime
-  | .plus, [.datetime t, .interval m d u] | .plus, [.interval m d u, .datetime t] => (addInterval t m d u).map .datetime
-  | .plus, [.timestamp t, .interval m d u] | .plus, [.interval m d u, .timestamp t] => (addDuration t m d u).map .timestamp
-  | .plus, [.interval m d u, .interval m' d' u'] => .ok (.interval (m + m') (d + d') (u + u'))
-  | .minus, [.date d, .int n] => .ok (.date (d - n))
-  | .minus, [.date t, .interval m d u] => (addInterval (t * dayMicros) (-m) (-d) (-u)).map .datetime
-  | .minus, [.datetime t, .interval m d u] => (addInterval t (-m) (-d) (-u)).map .datetime
-  | .minus, [.timestamp t, .interval m d u] => (addDuration t (-m) (-d) (-u)).map .timestamp
-  | .minus, [.date a, .date b] => .ok (.interval 0 (a - b) 0)
-  | .minus, [.datetime a, .datetime b] => .ok (.interval 0 ((a - b).tdiv dayMicros) ((a - b).tmod dayMicros * 1000))
-  | .minus, [.timestamp a, .timestamp b] | .minus, [.time a, .time b] => .ok (.interval 0 0 ((a - b) * 1000))
-  | .minus, [.interval m d u, .interval m' d' u'] => .ok (.interval (m - m') (d - d') (u - u'))
-  | .times, [.interval m d u, .int n] | .times, [.int n, .interval m d u] => .ok (.interval (m * n) (d * n) (u * n))
-  | .over, [.interval m d u, .int n] =>
-    if n = 0 then .error .zero else
-      let q := dividedInterval m d u n
-      .ok (.interval q.1 q.2.1 q.2.2)
-  | .negate, [.interval m d u] => .ok (.interval (-m) (-d) (-u))
-  | .justifyHours, [.interval m d u] =>
-    let r := sameSign dayNanos (d + u.tdiv dayNanos) (u.tmod dayNanos)
-    .ok (.interval m r.1 r.2)
-  | .justifyDays, [.interval m d u] =>
-    let r := sameSign 30 (m + d.tdiv 30) (d.tmod 30)
-    .ok (.interval r.1 r.2 u)
-  | .justify, [.interval m d u] =>
-    let d1 := d + u.tdiv dayNanos
-    let r := sameSign 30 (m + d1.tdiv 30) (d1.tmod 30) (u.tmod dayNanos)
-    let s := sameSign dayNanos r.2 (u.tmod dayNanos)
-    .ok (.interval r.1 s.1 s.2)
-  | .bucket, [.date x, .interval m d u] => dateBucket x bucketOrigin m d u
-  | .bucket, [.date x, .interval m d u, .date o] => dateBucket x o m d u
-  | .bucket, [.datetime x, .interval m d u] => (civilBucket x (bucketOrigin * dayMicros) m d u).map .datetime
-  | .bucket, [.datetime x, .interval m d u, .datetime o] => (civilBucket x o m d u).map .datetime
-  | .bucket, [.timestamp x, .interval m d u] => timestampBucket x (bucketOrigin * dayMicros) m d u
-  | .bucket, [.timestamp x, .interval m d u, .timestamp o] => timestampBucket x o m d u
-  | _, _ => .error .shape
+/-- 意味: 関数の計算と、その根拠。結果が型の範囲に収まるかどうかは、ここでは見ない。 -/
+def calculation : IntervalFn → Grounded (List Datum → Except Fault Datum)
+  | .ofPart p => {
+      rule := fun
+        | [.int n] => .ok (match p with
+          | .year => .interval (12 * n) 0 0
+          | .quarter => .interval (3 * n) 0 0
+          | .month => .interval n 0 0
+          | .week _ => .interval 0 (7 * n) 0
+          | .day => .interval 0 n 0
+          | p => .interval 0 0 (n * p.micros * 1000))
+        | _ => .error .shape
+      grounds := [.states "data-types#interval_type", .source "public/interval_value.cc"] }
+  | .make => {
+      rule := fun
+        | [.int y, .int m, .int d, .int h, .int mi, .int s] =>
+          if InInt64 (12 * y) then .ok (.interval (12 * y + m) d (clockMicros h mi s * 1000)) else .error .range
+        | _ => .error .shape
+      grounds := [.states "interval_functions#make_interval", .source "public/interval_value.cc"] }
+  | .plus => {
+      rule := fun
+        | [.date d, .int n] | [.int n, .date d] => .ok (.date (d + n))
+        | [.date t, .interval m d u] | [.interval m d u, .date t] => (addInterval (t * dayMicros) m d u).map .datetime
+        | [.datetime t, .interval m d u] | [.interval m d u, .datetime t] => (addInterval t m d u).map .datetime
+        | [.timestamp t, .interval m d u] | [.interval m d u, .timestamp t] => (addDuration t m d u).map .timestamp
+        | [.interval m d u, .interval m' d' u'] => .ok (.interval (m + m') (d + d') (u + u'))
+        | _ => .error .shape
+      grounds := .states "operators#date_arithmetics_operators" :: added }
+  | .minus => {
+      rule := fun
+        | [.date d, .int n] => .ok (.date (d - n))
+        | [.date t, .interval m d u] => (addInterval (t * dayMicros) (-m) (-d) (-u)).map .datetime
+        | [.datetime t, .interval m d u] => (addInterval t (-m) (-d) (-u)).map .datetime
+        | [.timestamp t, .interval m d u] => (addDuration t (-m) (-d) (-u)).map .timestamp
+        | [.date a, .date b] => .ok (.interval 0 (a - b) 0)
+        | [.datetime a, .datetime b] => .ok (.interval 0 ((a - b).tdiv dayMicros) ((a - b).tmod dayMicros * 1000))
+        | [.timestamp a, .timestamp b] | [.time a, .time b] => .ok (.interval 0 0 ((a - b) * 1000))
+        | [.interval m d u, .interval m' d' u'] => .ok (.interval (m - m') (d - d') (u - u'))
+        | _ => .error .shape
+      grounds := .states "operators#datetime_subtraction" :: .states "operators#date_arithmetics_operators" :: added }
+  | .times => {
+      rule := fun
+        | [.interval m d u, .int n] | [.int n, .interval m d u] => .ok (.interval (m * n) (d * n) (u * n))
+        | _ => .error .shape
+      grounds := [.states "operators#interval_arithmetic_operators", .source "public/interval_value.cc"] }
+  | .over => {
+      rule := fun
+        | [.interval m d u, .int n] =>
+          if n = 0 then .error .zero else
+            let q := dividedInterval m d u n
+            .ok (.interval q.1 q.2.1 q.2.2)
+        | _ => .error .shape
+      grounds := [.states "operators#interval_arithmetic_operators", .source "public/interval_value.cc",
+        .seen "the last part cut to microseconds; the source has a mode that keeps the nanoseconds, so that the conversion permits both (TwofoldFact.intervalOver)"] }
+  | .negate => {
+      rule := fun
+        | [.interval m d u] => .ok (.interval (-m) (-d) (-u))
+        | _ => .error .shape
+      grounds := [.source "public/interval_value.h"] }
+  | .justifyHours => {
+      rule := fun
+        | [.interval m d u] =>
+          let r := sameSign dayNanos (d + u.tdiv dayNanos) (u.tmod dayNanos)
+          .ok (.interval m r.1 r.2)
+        | _ => .error .shape
+      grounds := [.states "interval_functions#justify_hours", .source "public/interval_value.cc"] }
+  | .justifyDays => {
+      rule := fun
+        | [.interval m d u] =>
+          let r := sameSign 30 (m + d.tdiv 30) (d.tmod 30)
+          .ok (.interval r.1 r.2 u)
+        | _ => .error .shape
+      grounds := [.states "interval_functions#justify_days", .source "public/interval_value.cc"] }
+  | .justify => {
+      rule := fun
+        | [.interval m d u] =>
+          let d1 := d + u.tdiv dayNanos
+          let r := sameSign 30 (m + d1.tdiv 30) (d1.tmod 30) (u.tmod dayNanos)
+          let s := sameSign dayNanos r.2 (u.tmod dayNanos)
+          .ok (.interval r.1 s.1 s.2)
+        | _ => .error .shape
+      grounds := [.states "interval_functions#justify_interval", .source "public/interval_value.cc"] }
+  | .bucket => {
+      rule := fun
+        | [.date x, .interval m d u] => dateBucket x bucketOrigin m d u
+        | [.date x, .interval m d u, .date o] => dateBucket x o m d u
+        | [.datetime x, .interval m d u] => (civilBucket x (bucketOrigin * dayMicros) m d u).map .datetime
+        | [.datetime x, .interval m d u, .datetime o] => (civilBucket x o m d u).map .datetime
+        | [.timestamp x, .interval m d u] => timestampBucket x (bucketOrigin * dayMicros) m d u
+        | [.timestamp x, .interval m d u, .timestamp o] => timestampBucket x o m d u
+        | _ => .error .shape
+      grounds := [.states "time-series-functions", .source "public/functions/date_time_util.cc",
+        .seen "DATE_BUCKET with hours below 0 beside months or days, and with a part finer than a microsecond"] }
 where
+  added : List Ground := [.states "operators#interval_arithmetic_operators", .source "public/functions/date_time_util.cc",
+    .seen "an INTERVAL finer than a microsecond fails with a date or a time; the source cuts it, or adds it exactly, by its mode",
+    .conservative "for such an INTERVAL the source and BigQuery disagree and no page says anything, so that it fails"]
   /-- A width with hours is none for a DATE. Hours below 0 beside months or days are passed over, as `DateBucketizer` of GoogleSQL does; not so a part finer
   than a microsecond, which it holds as a positive number of its own (all three observed). -/
   dateBucket (x o m d u : Int) : Except Fault Datum :=
@@ -154,6 +203,9 @@ where
   /-- A width in months is none for a TIMESTAMP. -/
   timestampBucket (x o m d u : Int) : Except Fault Datum :=
     if m ≠ 0 then .error .argument else (civilBucket x o 0 d u).map .timestamp
+
+/-- 意味: 関数の計算（`calculation` の規則）。結果が型の範囲に収まるかどうかは、ここでは見ない。 -/
+def raw (f : IntervalFn) : List Datum → Except Fault Datum := f.calculation.rule
 
 /-- 意味: 引数の型が合えば失敗しない関数。 -/
 def total : IntervalFn → Bool
@@ -226,7 +278,7 @@ theorem good {f : IntervalFn} {ts : List SqlType} {u : SqlType} {ds : List Datum
     obtain ⟨s, l, rfl, -, ht⟩ := TimeFn.int_head ht
     cases l with
     | cons _ _ => exact ht.elim
-    | nil => refine may_fail ?_; simp only [raw]; split <;> exact nofun
+    | nil => refine may_fail ?_; simp only [raw, calculation]; split <;> exact nofun
   all_goals
     simp only [table, pairs, List.map_cons, List.map_nil] at hm
     (repeat' split at hm)
@@ -244,7 +296,7 @@ theorem good {f : IntervalFn} {ts : List SqlType} {u : SqlType} {ds : List Datum
          simp only [Datum.HasType] at hz)
   all_goals first
     | (intro _; simp only [Datum.HasType] at *; omega)
-    | (refine may_fail ?_; simp only [raw, raw.dateBucket, raw.timestampBucket]; first
+    | (refine may_fail ?_; simp only [raw, calculation, calculation.dateBucket, calculation.timestampBucket]; first
         | exact map_shape addInterval_shape | exact map_shape addDuration_shape | exact map_shape civilBucket_shape
         | (split <;> first | exact map_shape civilBucket_shape | (intro h; cases h; done))
         | (intro h; cases h; done))
@@ -346,17 +398,17 @@ theorem finer_fails {x : Datum} {m d ns : Int} (hx : x.kind = some .date ∨ x.k
   have fin : ∀ (f : IntervalFn) (ds : List Datum), (∃ e, raw f ds = .error e) → of f ds ≠ .ok v := fun f ds ⟨e, he⟩ => Checked.app_error (f := f) (ds := ds) he v
   cases x <;> simp only [Datum.kind, Option.some.injEq, reduceCtorEq, or_self] at hx
   case date t =>
-    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw]
+    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw, calculation]
     · obtain ⟨e, he⟩ := key (t * dayMicros) m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := key (t * dayMicros) m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := key (t * dayMicros) (-m) (-d) (-ns) hn; exact ⟨e, by rw [he]; rfl⟩
   case datetime t =>
-    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw]
+    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw, calculation]
     · obtain ⟨e, he⟩ := key t m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := key t m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := key t (-m) (-d) (-ns) hn; exact ⟨e, by rw [he]; rfl⟩
   case timestamp t =>
-    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw]
+    refine ⟨fin _ _ ?_, fin _ _ ?_, fin _ _ ?_⟩ <;> simp only [raw, calculation]
     · obtain ⟨e, he⟩ := dur t m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := dur t m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := dur t (-m) (-d) (-ns) hn; exact ⟨e, by rw [he]; rfl⟩

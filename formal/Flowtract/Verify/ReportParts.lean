@@ -72,15 +72,14 @@ report prints the columns of the table with their modes, down to the fields insi
 * `r` — 報告
 * `t` — 宣言された入力テーブル。例: `raw.customers`
 * `p` — REQUIRED の列か項目の、外側からの名前の並び。例: `address`、`city`
-* `ps` — 文に並ぶ場所のすべて
 * `before`、`after` — 文の、残りの部分 -/
 theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.translation.inputs ++ i.unread) (p : List String) (hp : p ∈ Translate.requiredNames t) :
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l ∧ (premiseJson (.inputSchema t)).getStr? "table" = some t.table ∧
-      ∃ (ps : List (List String)) (before after : String), p ∈ ps ∧ (premiseJson (.inputSchema t)).getStr? "text" =
-        some (before ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ ", ".intercalate (ps.map (".".intercalate ·)) ++
+      ∃ before after : String, (premiseJson (.inputSchema t)).getStr? "text" =
+        some (before ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ ", ".intercalate ((Translate.requiredNames t).map (".".intercalate ·)) ++
           ". REQUIRED is an enforced constraint of BigQuery" ++ after) := by
   obtain ⟨l, hl, hx⟩ := inputSchema_listed i r t h
-  refine ⟨l, hl, hx, rfl, Translate.requiredNames t, ?_⟩
+  refine ⟨l, hl, hx, rfl, ?_⟩
   have full : ∀ (as : List Ask) (a : Ask), a ∈ as → ∃ x y, Ask.full as = x ++ a.text ++ y := by
     intro as
     induction as with
@@ -108,7 +107,7 @@ theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.
     rw [ite_eq_right (by simp [Translate.requiredAsk, String.isEmpty_iff])]
     simp only [Translate.requiredAsk, String.append_assoc]
     rfl
-  refine ⟨Translate.schemaLead t.table ++ x ++ (Translate.requiredAsk "").en, "; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, hp, ?_⟩
+  refine ⟨Translate.schemaLead t.table ++ x ++ (Translate.requiredAsk "").en, "; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, ?_⟩
   have h1 : (premiseJson (.inputSchema t)).getStr? "text" = some (Translate.schemaLead t.table ++ Ask.full (Translate.schemaAsks t)) :=
     PrintedPremise.text_json (.premise (.inputSchema t))
   have cut : ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise." =

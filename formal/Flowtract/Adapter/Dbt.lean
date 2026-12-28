@@ -2,6 +2,7 @@ import Flowtract.Adapter.Option
 import Flowtract.GoogleSql.Roles
 import Flowtract.LetterCase
 import Flowtract.Adapter.Refused
+import Flowtract.Studied
 
 /-!
 # Flowtract.Adapter.Dbt — reading the compile results of dbt
@@ -245,7 +246,7 @@ def functionDocsPremise : String :=
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた dbt-core の版の一覧。これ以外の版は
 「互換性を仮定しているが、確認していない」と報告する。 -/
-def confirmedVersions : List String := ["1.12.8"]
+def confirmedVersions : List String := [Studied.Product.dbtCore.version]
 
 /-- One compile result of dbt, as handed over by the shell.
 
@@ -1345,7 +1346,7 @@ theorem settings_classified : ∀ table ∈ allFields,
 
 意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
 def customKeyPremise : String :=
-  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
 
 /-- 意味: 調べた版の dbt が、表、ビュー、マテリアライズドビュー、増分のモデルのほかの、どれかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）で読む設定のキー。 -/
 def keysReadElsewhere : List String :=
@@ -1354,7 +1355,7 @@ def keysReadElsewhere : List String :=
 
 /-- 意味: ほかの種類のノードで dbt が読むキーを、モデルに見つけたときに、外で確認する事実の文。 -/
 def elsewhereKeyPremise : String :=
-  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
+  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
 
 /-- 意味: 表に無いキー `k` を受け入れるときに、外で確認する事実の文。dbt がほかの種類のノードで読むキーなら、そのことを言う。 -/
 def unknownKeyPremise (k : String) : String := if keysReadElsewhere.contains k then elsewhereKeyPremise else customKeyPremise
@@ -4219,7 +4220,7 @@ def hookWarnings (m : Json) (r : Option Json) : List Warning :=
 def warnings (m : Json) (fr rr : Option Json) : List Warning :=
   (if confirmedVersions.contains (version m) then [] else
     [ { code := "version_not_confirmed", subject := "dbt " ++ version m
-        confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
+        confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (" ++ Studied.Product.dbtCore.version ++ "). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
   hookWarnings m rr ++
@@ -4250,7 +4251,7 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
   (sameRefresh m fr).map (fun n =>
     "Incremental model " ++ n ++ ": the compile result of the explicit full refresh has the same compiled code as the creation compile result (no branch on the full-refresh flag in what was compiled).") ++
   (if confirmedVersions.contains (version m) then [] else
-    [ "VERSION NOT CONFIRMED: tool version " ++ version m ++ " is not the examined version (1.12.8). The compile results were read on the assumption that they have the same form and meaning; this was not checked." ])
+    [ "VERSION NOT CONFIRMED: tool version " ++ version m ++ " is not the examined version (" ++ Studied.Product.dbtCore.version ++ "). The compile results were read on the assumption that they have the same form and meaning; this was not checked." ])
 
 /-- 意味: 文字の並び `w` が、`s` のどこかに続けて現れること。 -/
 def hasInfix (w : List Char) : List Char → Bool

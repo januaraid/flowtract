@@ -2528,6 +2528,11 @@ theorem blank_items (c : Cut) (place : Option Spot) (ps : List Piece) : ∀ b �
   obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
   rfl
 
+/-- 題名: スクリプトの文字列は、文として取り出した部分と、その間の空白・注釈・区切りとで、過不足なく覆われる
+
+変数:
+* `cs` — スクリプトの残りの文字
+* `its` — 取り出した項目 -/
 theorem cutItems_cover {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
     cutItems served w sql loops st pos cs ps = .ok its → Covers cs its
   | [], st, pos, cs, its, h => by

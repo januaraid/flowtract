@@ -20,7 +20,7 @@ reading_phrase vdNews {α : Type} (ss : List (Step α)) : "{ss}から、現在�
 /-! ## Lines and their marks -/
 
 reading_noun vdLine : "読み下しの行の文" note "行の頭と、行の中の区切りごとの文。" := Line
-reading_phrase vdLineText (l : Line) : "{l}の文字" := l.text
+reading_phrase vdLineText (l : Line) : "{l}の行の文字" := l.text
 reading_phrase vdLineParts (l : Line) : "{l}の、区切りごとの文" := l.parts
 reading_phrase vdRowsOf (a b : List Line) : "比較対象の行{a}と現在の行{b}の比較" := rowsOf a b
 reading_phrase vdOldParts (f : Bool) (a b : Line) : "{b}と並べた、比較対象の行{a}の区切りと、違いの印の有無（細かく探すか：{f}）" := oldParts f a b
@@ -109,7 +109,7 @@ reading_phrase vbColumns (ts : List Schema.Table) (t : String) : "{ts}の宣言�
 
 reading_names Flowtract.Viewer.told_differ : o => "前の読み下しの中身", n => "後の読み下しの中身"
 reading_names Flowtract.Viewer.told_same : o => "前の読み下しの中身", n => "後の読み下しの中身"
-reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "宣言の内容", pl => "宣言の場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
+reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
 reading_names Flowtract.Viewer.differences_marked : o => "前の側の部分", n => "後の側の部分", t => "共通の文字"
 reading_names Flowtract.Viewer.row_whole : e => "行の部分"
 reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け"
