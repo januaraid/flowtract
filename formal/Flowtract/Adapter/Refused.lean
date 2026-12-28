@@ -75,12 +75,13 @@ def viewHistory : Never :=
 def materializedFilter : Never :=
   { reason := "bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", by_ := .bigQuery
     ground := "the documented options of a materialized view do not contain require_partition_filter"
-    grounds := [.states "data-definition-language#materialized_view_option_list"] }
+    grounds := [.states "data-definition-language#materialized_view_option_list", .seen "2026-12-29, one statement: CREATE MATERIALIZED VIEW with this option fails with Unknown option"] }
 
 def materializedExpiration : Never :=
   { reason := "bigquery.partitionExpirationDays is no option of a materialized view: the statement fails. Remove it", kinds := ["materialized view"], by_ := .bigQuery
     ground := "the documented options of a materialized view do not contain partition_expiration_days, and the tool writes it into the statement"
-    grounds := [optionList "materialized view", .source "cli/api/dbadapters/execution_sql.ts (createOrReplace)" Studied.Product.dataform.text] }
+    grounds := [optionList "materialized view", .source "cli/api/dbadapters/execution_sql.ts (createOrReplace)" Studied.Product.dataform.text,
+      .seen "2026-12-29, one statement: CREATE MATERIALIZED VIEW with this option fails with Unknown option, and is accepted without it"] }
 
 /-- 意味: 論理ビューに書かれた、行の置き方の設定 `key` の規則。`clause` は、それが文に加える句。 -/
 def viewLayout (key clause : String) : Never :=

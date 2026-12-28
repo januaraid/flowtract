@@ -116,6 +116,31 @@ def dropping (kind name : String) : Found → List String
   | .table _ => if kind = "view" then ["drop table if exists " ++ name] else []
   | _ => []
 
+/-- **What the tool does not see.** Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot). The tool takes such an object for nothing (STATE 11-13), so that
+the statement that makes the table fails or does something else. Whether it holds is confirmed outside; `dropping_leaves` is what it is needed for.
+
+意味: 名前の下に見たものが、ツールの知らない種類のものでないこと。 -/
+def Found.Known (f : Found) : Prop := f ≠ .unknown
+
+/-- 意味: 名前の下に、種類 `kind`（`table` か `view`）のものとは別の種類のものがあること。 -/
+def Found.Other (kind : String) : Found → Prop
+  | .absent => False
+  | .table _ => kind ≠ "table"
+  | .view => kind ≠ "view"
+  | .unknown => True
+
+/-- 題名: 名前の下にあるものの種類をツールが知っているなら、別の種類のものがあるとき、そのときに限り、ツールはそれを先に消す
+
+変数:
+* `kind` — 作るものの種類。`table` か `view`
+* `name` — 対象の、文の中での名前
+* `f` — 名前の下に見たもの -/
+theorem dropping_leaves {kind : String} (hk : kind = "table" ∨ kind = "view") (name : String) {f : Found} (h : f.Known) : dropping kind name f ≠ [] ↔ f.Other kind := by
+  cases f with
+  | absent => simp [dropping, Found.Other]
+  | unknown => exact absurd rfl h
+  | table | view => rcases hk with rfl | rfl <;> simp [dropping, Found.Other]
+
 /-! ## The statements that change a table that is there -/
 
 /-- 意味: 列の一覧（ES 707-711）。 -/

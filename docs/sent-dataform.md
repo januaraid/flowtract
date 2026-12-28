@@ -79,9 +79,13 @@ Everything of one entry of `tables` is **one text and so one job** (ES 142-154, 
 | `partitionExpirationDays`, `requirePartitionFilter` with `partitionBy` | plain view | writes the options | accepted | refused through `partitionBy` |
 | `partitionExpirationDays` with `partitionBy` | materialized view | writes `partition_expiration_days`, which is not among the documented options of a materialized view | accepted | refused (`Never.materializedExpiration`) |
 
-The compiler lets them pass: `publish("v", {type: "view"}).query(...).bigquery({partitionBy: "d"})` is compiled by the real CLI 3.2.1 without an error (tried on 2026-12-28, exit code 0, no `graphErrors`; inside the config block it is an error, `core/actions/view.ts` 675-686). That BigQuery refuses the statements follows from its documents; it was not observed here, and `verify` was not run on such a project.
+The compiler lets them pass: `publish("v", {type: "view"}).query(...).bigquery({partitionBy: "d"})` is compiled by the real CLI 3.2.1 without an error (tried on 2026-12-28, exit code 0, no `graphErrors`; inside the config block it is an error, `core/actions/view.ts` 675-686). That BigQuery refuses the statements follows from its documents. Observed on 2026-12-29 by the main session, one run of each statement on a fictional table (a finite observation, no proof): `CREATE MATERIALIZED VIEW ... PARTITION BY d OPTIONS(partition_expiration_days = 3)` fails with `Unknown option: partition_expiration_days`, the same with `require_partition_filter = true` fails likewise, and without the option the statement is accepted. The clauses on a plain view were not observed. `verify` was not run on a project with these settings.
 
-Accepted and **not sent**, so without effect: `updatePartitionFilter` and `incrementalPredicates` on anything but an update with keys or a replacement of partitions; `where` on a kind that is not incremental; `partitionExpirationDays` and `requirePartitionFilter` without `partitionBy`. Not settled: whether BigQuery accepts policy tags for a column of a view, which the tool sets through the API after the run (chapter 3).
+Accepted and **not sent**, so without effect: `updatePartitionFilter` and `incrementalPredicates` on anything but an update with keys or a replacement of partitions; `where` on a kind that is not incremental; `partitionExpirationDays` and `requirePartitionFilter` without `partitionBy`. 
+
+**Policy tags and descriptions**, which the tool sets through the API after the run (chapter 3). Official pages read on 2026-12-28 (seven, three of them in part): none says that a policy tag can be set on a column of a view or materialized view. The introduction to column-level security names BigLake tables, BigQuery tables and BigQuery Omni tables as what it supports, and says that views enforce the tags of the tables they read. So whether the call succeeds for a view is **open and not observed**, and needs an outside premise that is not yet printed. Proposed: "The settings the tool makes after the run through the API (policy tags on the columns of a view) are accepted by BigQuery." The call comes after the rows are written; if it fails, the action is reported as failed and what waits for it does not run.
+
+The introduction to materialized views says that single columns of a materialized view cannot have descriptions, while the tool sends them. For this Flowtract already prints a premise (`materializedPremises`: "that BigQuery accepts this for a materialized view was not confirmed"). With this page the premise is doubtful, not merely unconfirmed; an observation would decide between keeping and refusing it.
 
 ### 4.2 What is proved
 
@@ -97,26 +101,37 @@ Checked beside the proofs, on tasks recorded from the real CLI (`research/execut
 - The definition of what is sent, against 102 recorded actions: 81 have the same characters, 2 differ for a known reason (blank lines and a closing `;` from splitting the staging script in three; a byte order mark missing in the repository's copy), 19 are named as not covered (3 compiled at run time, 16 that compare columns).
 - The hypotheses above, evaluated for the 83 recorded entries of `tables`: they hold for 62. The others are 2 disabled entries, 3 compiled at run time, and 16 that compare columns.
 
+**The jobs** (`Whole/SentJobs.lean`). `creation_jobs` and `update_jobs` carry this to `RawNode.jobs`, from which the conversion starts, for the runs `create`, `refresh` and `incremental` of tables and incremental tables: both sides send exactly one job, with the same texts of the author before and after the statement of the tool, in the same order. Added hypothesis: the tool's "empty" and `blankText` agree on the author's texts before and after (`AroundAlike`; they differ for texts that consist only of white space such as U+00A0). Views are not in these two theorems (row 1), and the joining of the texts is not compared (row 4).
+
+**Around the statements** (`Whole/SentJob.lean`, in the meaning of a run of `Whole/Run.lean`):
+
+- `wrapped_ends`, `wrapped_can`: a job whose script stands in the block for a missing dataset does what the script does alone, with the same statements having stood, or it fails at the statement that makes the dataset, before any statement of the script. Every run of the script alone is also one of the wrapped job.
+- `dropped_made`: after the drop and the creating statement of a table, the table holds the rows of the query and every other name what it held. Hypotheses: no row fades by age, the table is no temporary one, the job ends normally. `drop_unread`: a query that does not read the dropped name, also not through a view, has the same results with and without the drop.
+
+Trusted: that BigQuery takes the text `create schema if not exists ...; begin ... end;` to mean such a block, and that making a dataset changes no table.
+
 ### 4.3 The differences that remain
 
 | # | Difference | What covers it |
 |---|---|---|
 | 1 | a view is written as `create or replace table` | `creation_agrees` gives the tool's statement with its own kind word, clauses and options; the step from there to `wholeText` is stated for tables only. That the table made by the query has the rows and columns a reader of the view gets is not a theorem here |
-| 2 | the drop of a view or table of the other kind, between `preOps` and the creating statement | named in `creation_agrees`. **No lemma yet** that it changes no row and no column of the target after the creation. An operation in `preOps` still sees the old object, one in `postOps` the new |
+| 2 | the drop of a view or table of the other kind, between `preOps` and the creating statement | `dropped_made` and `drop_unread` for a table that replaces a view. Not covered: the drop of a table before a view is made, and rows that fade by age. An operation in `preOps` still sees the old object, one in `postOps` the new |
 | 3 | options of a plain view are missing | the options that are accepted are texts, labels and an expiry of the view, which is a premise (`viewOptionFields`) |
 | 4 | the joining into one script: `;` before or behind trailing comments, texts of white space only | **not compared**; the theorems speak about the list of statements |
-| 5 | no block around the job for a missing dataset | named (`Job.dataset`). **No premise and no lemma**; `Whole/Sent.lean` describes it wrongly (chapter 5) |
-| 6 | an update that compares columns is written without the comparison | **no theorem**, although the product accepts these settings, with premises on equal columns and on the empty table |
+| 5 | no block around the job for a missing dataset | `wrapped_ends`, `wrapped_can`: proved for a job that is one script; no premise needed. Not yet used in the whole-path theorem |
+| 6 | an update that compares columns is written without the comparison | **accepted form without a theorem**. To be proved, or refused at the end of the phase (chapter 5) |
 | 7 | the staging table has a fixed name | `update_agrees` holds for every name. That the name does not matter for the rows is not a theorem here |
-| 8 | an unknown kind under the name of a node (materialized view, external table, snapshot): the tool takes it for absent | for incremental tables, the premise that what is there is a table with the listed columns. For tables and views only the case that the statement fails is covered (`completeRunAsks`) |
+| 8 | an unknown kind under the name of a node (materialized view, external table, snapshot): the tool takes it for absent | accepted as a premise that is printed (chapter 5); `Found.Known` states it, `dropping_leaves` says what it gives. **Not printed yet** |
 | 9 | "blank" of JavaScript includes more characters than `blankText` | the hypothesis `BlankAlike` for the conditions; elsewhere the text stays in Flowtract's script; expected to be refused by the analyzer, not tried |
 | 10 | an empty `incrementalQuery`: the tool takes `query`, Flowtract keeps the empty text | expected to be refused by the analyzer, not tried |
 | 11 | the premise on retries names only "the script of a table" | its first sentence covers every job; the example should name operations too |
 
 ## 5. Not settled
 
-- Lemmas or premises for 2, 4, 5, 6 and 8 of the table above, and the connection to `RawNode.jobs` and to the whole-path theorem.
-- Proposed premise for 8: "Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot)."
+- Lemmas for 1, 4, 6 and 7 of the table above and for the open part of 2, and the connection to the whole-path theorem.
+- **For the list of the phase** (docs/completion-plan.md, to be added by the main session): "`onSchemaChange` other than IGNORE (Dataform): accepted form without a theorem that the update written without the comparison of columns does what the tool's script does. Prove it, or refuse it at the end of the phase."
+- **Where the project itself makes an object of another kind** under the name of a node, by a statement of its own: inside the closure it is refused, because the analyzer is asked for the kinds of `scriptKinds` only, and no statement that creates a view, materialized view, snapshot or external table is among them. An operation **outside** the closure is not read; it falls under the general premise that nothing outside the closure interferes. This was read from the source, not tried.
+- Premise for 8, printed only for the nodes for which it matters; the whole-path work puts it into the output: "Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot)."
 - `Whole/Sent.lean` says that a statement creating the dataset is sent first and does not concern the contents. The tool sends no such statement of its own: the first task that writes to a missing dataset is wrapped in the same job, `create schema if not exists ...; begin ... end;`, operations only with `hasOutput`, checks of assertions never. In that state the text differs from `texts`.
 - Operations and assertions are described in `SentDataform.lean` but not compared.
 - **Dataform on Google Cloud** is another program. This source shows neither its statements nor its order, retries or treatment of a view under a table's name. Only comments and settings mention it (such as `preserveGovernanceControls`, Iceberg tables); nothing said here may be carried over to it.
