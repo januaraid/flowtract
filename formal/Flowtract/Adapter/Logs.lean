@@ -876,30 +876,6 @@ def clearName (taken others : List String) (t : String) : Bool :=
 def namesOnce (ws : List Writer) : List String :=
   (ws.foldl (fun (acc : List String × Std.HashSet String) x => if acc.2.contains x.name then acc else (x.name :: acc.1, acc.2.insert x.name)) ([], {})).1.reverse
 
-/-- **Who else writes a table, before a node or perhaps before it.** Left out are the nodes of the closure, whose statements the conversion sees, the nodes that wait for this one, and
-what runs after every node: these write later. An entry that cannot be seen completely counts as one that may write the table, whatever its text says; a node of the closure too, if it
-sends more than its statements.
-
-意味: `closure` にある、読んだノード `nodes` のそれぞれと、その `beside` のテーブルごとに、プロジェクトのほかの要素で、そのノードより先に書くものと、先に書くかもしれないもの（名前が文に見えるものと、実行するもののすべては見えないもの）。`writers` は、成果物のすべての要素が
-送る SQL。シードはノードではないので、ノードが読むものでも、先かどうかは分からない（`dbt run` は、シードを作り直さない）。例は `audited`。 -/
-def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List String) : List (String × BesideWriters) :=
-  let mine := nodes.filter fun n => closure.contains n.name && !n.beside.isEmpty
-  if mine.isEmpty then [] else
-  let seen := Std.HashSet.ofList ((nodes.map (·.name)).filter closure.contains)
-  let writers := writers.filter (!·.last)
-  let who := (mine.flatMap (·.beside)).eraseDups.map fun w => (w, writers.filter (·.writes w))
-  let unclear := writers.filter fun x => x.hidden || (!seen.contains x.name && x.unclear)
-  let down := edges (nodes.flatMap fun n => (awaited n.name n.declaredDeps).map (·, n.name))
-  mine.flatMap fun n =>
-    let later := reached down (nodes.length + 1) [n.name] {}
-    n.beside.map fun w =>
-      let ws := (who.lookup w).getD []
-      let before := namesOnce (ws.filter (·.first))
-      let perhaps (xs : List Writer) := (namesOnce xs).filter fun x => x != n.name && !later.contains x && !before.contains x
-      let known := perhaps (ws.filter fun x => !x.first && !seen.contains x.name)
-      (n.name, ⟨w, if n.shared.contains w then ((n.sharedBy.lookup w).getD []).filter (· != n.name) else [], before, known,
-        (perhaps unclear).filter (!known.contains ·)⟩)
-
 /-- **The nodes, with the tables that their statements write beside their own.**
 
 意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールが読み込む
@@ -921,22 +897,6 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
       sharedBy := clear.map fun t => (t.1, (who.lookup t.1).getD [])
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
-
-/-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. The entry `py`
-cannot be seen; `m5` writes the table only in the second of two compile results. -/
-private def auditWriters : List Writer :=
-  let writer (n : String) : Writer := { name := n, texts := ["insert into p.l.runs (a) values (1)"] }
-  [{ writer "start" with first := true }, { writer "end" with last := true }, { name := "p.m.py", texts := [], hidden := true }, { name := "p.m.m5", texts := ["create table if not exists p.l.runs (a int64)"] }] ++
-    ["p.m.m2", "p.m.m3", "p.m.m4", "p.m.m5", "p.m.seed", "p.m.m5"].map writer
-private def audited : List RawNode :=
-  let node (n : String) (deps : List String) (hook : String := "insert into p.l.runs (a) values (1)") : RawNode :=
-    { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := deps, runs := .always [[.main, .sql .after hook]] }
-  besideNodes [] [] auditWriters
-    [node "p.m.m2" [], { node "p.m.v" ["p.m.m2"] with runs := .always [[.main]] }, node "p.m.m3" ["p.m.v", "p.m.seed"], node "p.m.m4" ["p.m.m3"], node "p.m.m5" []]
-
-#guard writersBeside auditWriters audited ["p.m.m2", "p.m.v", "p.m.m3"] =
-  [("p.m.m2", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m3", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩),
-    ("p.m.m3", ⟨"p.l.runs", ["start", "end", "p.m.m5", "p.m.m2", "p.m.m4", "p.m.seed"], ["start"], ["p.m.m5", "p.m.seed"], ["p.m.py"]⟩)]
 
 /-- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case. -/
 example :

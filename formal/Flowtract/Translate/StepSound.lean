@@ -1751,7 +1751,7 @@ theorem Delivered.Separate.told {d : Delivered} {cs : List ContractDecl} (h : d.
 
 /-- What `separated` adds to a checked translation. -/
 theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separated cs d = .ok d') :
-    ∃ ns ap, d' = { d with readings := ns, apart := ap } ∧ ((d.apart = none) → d'.Separate cs) := by
+    ∃ ns ap, d' = { d with readings := ns, apart := ap } ∧ ((d.apart = none) → d'.Separate cs) ∧ ns = namesOf d.around d.steady (d.inputs.map (·.table)) d.trees d.target := by
   unfold separated at h
   dsimp only at h
   split at h
@@ -1770,7 +1770,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
       case isFalse => cases h
       rename_i hm
       cases h
-      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_, ?_, hz⟩⟩ <;> rw [hd]
+      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm, ?_, ?_, hz⟩, rfl⟩ <;> rw [hd]
       · exact hg
       · exact hs
       · exact List.isEmpty_iff.1 ha
@@ -1782,7 +1782,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
         split at h
         · rename_i hf
           cases h
-          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv, hz⟩⟩
+          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1, by rw [hd]; rfl, by rw [hd]; exact hv, hz⟩, rfl⟩
           rw [hd]
           obtain ⟨-, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hL
           have hshape := GoogleSql.Tree.stagesConv_shape hsc
@@ -2001,7 +2001,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
       cs.map (·.name) = p.done.map (·.raw.name) ∧ (∀ x ∈ cs, outputFault? f x = none) ∧
       (cachedFault? (f.static.sources.map (·.table)) p.done cs = none ∧ declaredFault? f p.done = none) ∧
       pastFault? (d.inputs ++ p.done.flatMap fun e => leftTables e.raw.name e.source) (d.nodes.map fun n => (n.name, n.columns, n.stage)) = none ∧
-      ∀ e ∈ p.done, e.raw ∈ f.static.content.nodes := by
+      (∀ e ∈ p.done, e.raw ∈ f.static.content.nodes) ∧ d.readings = namesOf d.around d.steady (d.inputs.map (·.table)) d.trees d.target := by
   unfold run at h
   split at h
   · cases h
@@ -2039,12 +2039,12 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   split at hfin
                   case isFalse => cases hfin
                   obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
-                  obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
+                  obtain ⟨ns, ap, rfl, -, hns⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
                   have hshape := GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2
                   have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
                     simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape
                   refine ⟨f, p.settled f.static.tr.name, cs, hf, ⟨ns, ap, _, rfl⟩, by simpa [treesOf] using congrArg List.length hshape, hnames,
-                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl⟩, ?_, folded_raws hf hprep hfold⟩
+                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl⟩, ?_, folded_raws hf hprep hfold, hns⟩
                   rw [(assembled_nodes (sha := sha) (i := i) hnames).1]
                   exact (Option.or_eq_none_iff.1 hfault).2
 
@@ -2082,7 +2082,7 @@ theorem run_separate {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
                   split at hfin
                   case isFalse => cases hfin
                   obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
-                  obtain ⟨ns, ap, -, hs⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
+                  obtain ⟨ns, ap, -, hs, -⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
                   exact ⟨f, hf, (hs rfl).told _⟩
 
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
@@ -2671,7 +2671,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
         ((∃ s, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } ∈ d.warnings) ∨
           ∃ n ∈ d.nodes, n.name = a ∧ (n.source.pruned t (some c) = true ∨ n.source.onlyCopies t = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))

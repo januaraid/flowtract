@@ -49,6 +49,55 @@ namespace Flowtract.Translate
 
 variable {sha : ByteArray → String} {i : StepInput}
 
+/-- What the reading warns of about a node of the closure is delivered as it is, and the reading is the one of these writers and nodes. -/
+theorem step_makers_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep ss, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
+      ∀ w ∈ Adapter.makerWarnings rep.reading.writers ss rep.reading.extraction.content.nodes, w.node = n.name →
+        (w.code = "object_made_elsewhere" ∨ w.code = "object_perhaps_made_elsewhere" ∨ w.code = "table_written_elsewhere") → w ∈ d.warnings := by
+  obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, ws, rfl⟩, -⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hok
+  have er := Option.some.inj (hf'.report.symm.trans hf.report)
+  have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
+  obtain ⟨inv, rep, -, -, hrep, hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hf.delivered)
+  have hrep := Option.some.inj (hrep.symm.trans hf.report)
+  rw [hrep] at hrec
+  obtain ⟨r0, hr⟩ := Adapter.recognise_linked hrec
+  refine ⟨_, r0.extraction.content.sources, hf.report, fun c hc => ?_⟩
+  have hin : c.name ∈ f.static.tr.closure := by rw [← et, ← hcl]; exact List.mem_map_of_mem hc
+  rw [← hf.names] at hin
+  obtain ⟨y, hy, e⟩ := List.mem_map.1 hin
+  have hn := (hf.nodes y hy).1
+  refine ⟨y.1, hn, e, fun w hw hwn hwc => ?_⟩
+  -- Every warning of these codes about a node of the closure is delivered as it is.
+  have keep : ∀ w ∈ f.static.report.reading.warnings, w.node = y.1.name → (w.code = "object_made_elsewhere" ∨ w.code = "object_perhaps_made_elsewhere" ∨ w.code = "table_written_elsewhere") → w ∈ (assembled sha i f p cl).warnings := by
+    intro w hw hn hc
+    have h1 : f.static.tr.closure.contains w.node = true := by
+      rw [hn, List.contains_eq_mem, decide_eq_true_eq, ← hf.names]; exact List.mem_map_of_mem (f := fun x => x.1.name) hy
+    have h2 : (w.code == "disabled_table_is_input") = false := by rcases hc with e | e | e <;> rw [e] <;> decide +kernel
+    have h3 : Adapter.flagCodes.contains w.code = false := by rcases hc with e | e | e <;> rw [e] <;> decide +kernel
+    have h4 : filterSettled p.done w = some w := by
+      unfold filterSettled
+      split
+      · rfl
+      · rename_i q hq
+        have hp := List.find?_some hq
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
+        have : w.code = "setting_premise" := hp.2.elim (fun e => by rw [e]; rfl) (·.1.2)
+        rw [this] at hc
+        exact absurd hc (by decide +kernel)
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, by rw [h1, h2]; simp⟩, ?_⟩))
+    split
+    · rfl
+    · rw [h4]
+      simp only [Option.map_some, Adapter.Warning.placed, h3, Bool.false_eq_true, ite_false]
+  have sub : ∀ w ∈ Adapter.makerWarnings r0.writers r0.extraction.content.sources (r0.linkedNodes i.readInput.declared), w ∈ f.static.report.reading.warnings := fun w hw => by
+    rw [hr]; exact List.mem_append_left _ (List.mem_append_right _ hw)
+  have e1 : f.static.report.reading.writers = r0.writers := by rw [hr]; rfl
+  have e3 : f.static.report.reading.extraction.content.nodes = r0.linkedNodes i.readInput.declared := by rw [hr]; rfl
+  rw [e1, e3] at hw
+  exact List.mem_append_left _ (keep w (sub w hw) hwn hwc)
+
 /-- **No entry of the project that can touch what the pipeline uses is passed over in silence.** This is the other half of `step_makers`: there an entry that is not before the node ends the translation.
 
 題名: 渡された変換では、依存閉包のノードが依存先として読まない作り手は、ノードの使うことになりうるものを作りうるなら、変換の警告が両方を挙げ、することのすべては文字列に無いなら、変換の警告が作り手を挙げ、ノードの使うことになりうるもののすべてを持つ
@@ -76,54 +125,157 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
           ∃ t, Adapter.madeWarning n o x.entry.name t ∈ d.warnings) ∧
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧
           ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → o ∈ os) := by
+  obtain ⟨rep, ss, hrep, hk⟩ := step_makers_named h
+  refine ⟨rep, hrep, fun c hc => ?_⟩
+  obtain ⟨n, hn, e, keep⟩ := hk c hc
+  refine ⟨n, hn, e, fun x hx ho hb => ?_⟩
+  have hk := Adapter.makers_told rep.reading.writers ss hn hx ho hb
+  refine ⟨fun o hu hm => ?_, fun hw hc => ?_⟩
+  · obtain ⟨t, ht⟩ := hk.1 o hu hm
+    exact ⟨t, keep _ ht rfl (.inl rfl)⟩
+  · obtain ⟨ts, os, es, ht, he, -, ha⟩ := hk.2 hw hc
+    exact ⟨ts, os, es, keep _ ht rfl (.inr (.inl rfl)), he, ha⟩
+
+/-- **Whoever writes a table of the pipeline is named.** The tables that a node writes beside its own are left out here; of these the names of the readings say who writes them, and when (`step_unwritten`).
+
+題名: 渡された変換では、依存閉包のノードの読むか作るテーブルに書きうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、変換の警告がテーブルと要素を挙げる
+
+述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `c` — 渡された変換のノード
+* `n` — それを読み取った、成果物のノード
+* `x` — 書く要素。例: `INSERT INTO p.raw.log` を送る操作
+* `t` — テーブル。例: `p.raw.log` -/
+theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
+      ∀ x ∈ rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.writes t = true →
+        (∀ m ∈ rep.reading.extraction.content.nodes, m.name = t → m.origin ≠ x.name) →
+        ∃ input turn, Adapter.writtenWarning n t x.name input turn ∈ d.warnings := by
+  obtain ⟨rep, ss, hrep, hk⟩ := step_makers_named h
+  refine ⟨rep, hrep, fun c hc => ?_⟩
+  obtain ⟨n, hn, e, keep⟩ := hk c hc
+  refine ⟨n, hn, e, fun x hx ho hb t ht hs hw hm => ?_⟩
+  obtain ⟨turn, h⟩ := Adapter.written_told hn hx ht hs hw hm ho hb
+  exact ⟨_, turn, keep _ h rfl (.inr (.inr rfl))⟩
+
+/-- **An assumption that is accepted is about rows from before the run.** The hypothesis on the name is what `verify`, `instruct` and `check` ask of every name an assumption declares
+(`Verify.fault_none_given`).
+
+題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、その読み取りの後でなければ、プロジェクトのどの要素の見える文も、そのテーブルに書かない
+
+言うことは 3 つである。入力 `t` を読むノードについて、`t` を変える閉包のほかのノードは、読むノードを待つ。同じノードの前の文は、書かない（`steady` の入力では、書くが、名前は、その前の内容を指す）。閉包の外の要素で、文に
+`t` への書き込みがありうるものは、宣言された依存から、読むノードより後に動く。実行をまたいで内容を持つノード自身のテーブルについても、閉包の外の要素は、同じである。
+対象のビューを実行の後に読む者（`Tree.readerName`）の読み取りには、書く要素が 1 つも無い。
+
+述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。版の決まった過去の内容（`varies` でも `steady` でもない入力）。`t (before)` の形の名前は、`Adapter.past_sound` が述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `n` — 前提の宣言する名前。例: `p.raw.log`
+* `t` — 入力のテーブル。例: `p.raw.log`
+* `y` — 読み取りの名前と場所
+* `e` — それを読むノード
+* `c` — 閉包のノード
+* `x` — 閉包のどのノードのものでもない要素。例: `INSERT INTO p.raw.log` を送る操作 -/
+theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ rep, i.reading.report = some rep ∧ ∀ n, (∀ w ∈ rowsBefore d.readings d.keptWritten n, w.untouched = true) →
+      (∀ t ∈ d.inputs.map (·.table), varies d.steady (d.inputs.map (·.table)) t = true ∨ d.steady.contains t = true →
+        ∀ y ∈ namedReadings t (inputReaders d.around d.trees d.target t), n = t ∨ (varies d.steady (d.inputs.map (·.table)) t = true ∧ y.1 = n) →
+          ∃ e ∈ d.trees.withReader d.target, y.2.node = wordOf (d.trees.withReader d.target) d.target e.1 ∧
+            (varies d.steady (d.inputs.map (·.table)) t = true → y.2.statement.written.own = false) ∧
+            (∀ c ∈ d.trees.withReader d.target, c.1 ≠ e.1 → changesTable c.1 c.2 t = true → e.1 ≠ GoogleSql.Tree.readerName ∧ e.1 ∈ d.waits c.1) ∧
+            ∀ x ∈ rep.reading.writers, (∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name) → x.writes (GoogleSql.Tree.current t) = true →
+              ∃ m ∈ rep.reading.extraction.content.nodes, m.name = e.1 ∧ Adapter.After rep.reading.extraction.content.nodes m x) ∧
+      ∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n →
+        ∀ x ∈ rep.reading.writers, (∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name) → x.writes n = true →
+          Adapter.After rep.reading.extraction.content.nodes m x := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, ws, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨ns, ap, ws, hd⟩, -, -, -, -, -, -, hns⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
-  refine ⟨_, hf.report, fun c hc => ?_⟩
-  have hin : c.name ∈ f.static.tr.closure := by rw [← et, ← hcl]; exact List.mem_map_of_mem hc
-  rw [← hf.names] at hin
-  obtain ⟨y, hy, e⟩ := List.mem_map.1 hin
-  have hn := (hf.nodes y hy).1
-  refine ⟨y.1, hn, e, fun x hx ho hb => ?_⟩
-  -- Every warning of these two codes about a node of the closure is delivered as it is.
-  have keep : ∀ w ∈ f.static.report.reading.warnings, w.node = y.1.name → (w.code = "object_made_elsewhere" ∨ w.code = "object_perhaps_made_elsewhere") → w ∈ (assembled sha i f p cl).warnings := by
-    intro w hw hn hc
-    have h1 : f.static.tr.closure.contains w.node = true := by
-      rw [hn, List.contains_eq_mem, decide_eq_true_eq, ← hf.names]; exact List.mem_map_of_mem (f := fun x => x.1.name) hy
-    have h2 : (w.code == "disabled_table_is_input") = false := by rcases hc with e | e <;> rw [e] <;> decide +kernel
-    have h3 : Adapter.flagCodes.contains w.code = false := by rcases hc with e | e <;> rw [e] <;> decide +kernel
-    have h4 : filterSettled p.done w = some w := by
-      unfold filterSettled
-      split
-      · rfl
-      · rename_i q hq
-        have hp := List.find?_some hq
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
-        have : w.code = "setting_premise" := hp.2.elim (fun e => by rw [e]; rfl) (·.1.2)
-        rw [this] at hc
-        exact absurd hc (by decide +kernel)
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, by rw [h1, h2]; simp⟩, ?_⟩))
-    split
-    · rfl
-    · rw [h4]
-      simp only [Option.map_some, Adapter.Warning.placed, h3, Bool.false_eq_true, ite_false]
-  obtain ⟨inv, rep, -, -, hrep, hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hf.delivered)
-  have hrep := Option.some.inj (hrep.symm.trans hf.report)
-  rw [hrep] at hrec
-  obtain ⟨r0, hr⟩ := Adapter.recognise_linked hrec
-  have hn' : y.1 ∈ (r0.linkedNodes i.readInput.declared) := by
-    have : y.1 ∈ f.static.report.reading.extraction.content.nodes := hn
-    rw [hr] at this; exact this
-  have sub : ∀ w ∈ Adapter.makerWarnings r0.writers r0.extraction.content.sources (r0.linkedNodes i.readInput.declared), w ∈ f.static.report.reading.warnings := fun w hw => by
-    rw [hr]; exact List.mem_append_left _ (List.mem_append_right _ hw)
-  have hk := Adapter.makers_told r0.writers r0.extraction.content.sources hn' (x := x) (by rw [hr] at hx; exact hx) ho (by rw [hr] at hb; exact hb)
-  rw [hr]
-  refine ⟨fun o hu hm => ?_, fun hw hc => ?_⟩
-  · obtain ⟨t, ht⟩ := hk.1 o hu hm
-    exact ⟨t, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inl rfl))⟩
-  · obtain ⟨ts, os, es, ht, he, -, ha⟩ := hk.2 hw hc
-    exact ⟨ts, os, es, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inr rfl)), he, ha⟩
+  have hcl : d.nodes.map (·.name) = f.static.tr.closure := by rw [← et]; exact hcl
+  have hshared : d.sharedBy = Adapter.writersBeside f.static.report.reading.writers f.static.report.reading.extraction.content.nodes f.static.tr.closure
+      ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName := by rw [hd]; rfl
+  have hin : ∀ t ∈ d.inputs.map (·.table), GoogleSql.Tree.current t ∈ (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups := by
+    intro t ht
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+    exact List.mem_eraseDups.2 (List.mem_map.2 ⟨u, by rw [hd] at hu; exact (List.mem_filter.1 hu).1, rfl⟩)
+  -- What the others write is among the entries of the node that reads.
+  have out : ∀ {k t a} {b : Adapter.BesideWriters}, (k, b) ∈ d.sharedBy → b.table = t → a ∈ b.before ++ b.perhaps → a ∈ (d.around.outside k t).1 ∨ a ∈ (d.around.outside k t).2 := by
+    intro k t a b hb e ha
+    have hm : b ∈ (d.sharedBy.filter fun x => x.1 == k && x.2.table == t).map (·.2) := List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hb, by simp [e]⟩, rfl⟩
+    exact (List.mem_append.1 ha).imp (fun h => List.mem_flatMap.2 ⟨b, hm, h⟩) fun h => List.mem_flatMap.2 ⟨b, hm, h⟩
+  have gone : ∀ {a : String} {l : List String}, l = [] → a ∈ l → False := fun h m => by rw [h] at m; cases m
+  have none : ∀ {w : WrittenInRun}, w.untouched = true → w.writers = [] := fun {w} h => by
+    simp only [WrittenInRun.untouched, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
+    exact h.2
+  refine ⟨_, hf.report, fun n hu => ⟨fun t ht hv y hy hn => ?_, fun m hm hmc hmn x hx hc hw => ?_⟩⟩
+  · rw [hns] at hu
+    obtain ⟨h1, h2⟩ := namesOf_written ht hv hy hn hu
+    obtain ⟨e, he, e1, e2, e3⟩ := nodeReads_written hy
+    have h1 : (writtenByOthers d.around (d.trees.withReader d.target) e.1 t).1 = [] ∧ (writtenByOthers d.around (d.trees.withReader d.target) e.1 t).2 = [] := by
+      rw [← e2, ← e3]; exact List.append_eq_nil_iff.1 h1
+    -- Nothing from outside is left for this node.
+    have hout : ∀ a, a ∉ (d.around.outside e.1 (GoogleSql.Tree.current t)).1 ∧ a ∉ (d.around.outside e.1 (GoogleSql.Tree.current t)).2 := by
+      intro a
+      unfold writtenByOthers at h1
+      dsimp only at h1
+      split at h1
+      · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (h)⟩
+      · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (List.mem_eraseDups.2 (List.mem_append_right _ h))⟩
+    refine ⟨e, he, e1, h2, fun c hc hne hch => ?_, fun x hx hc hw => ?_⟩
+    · have hm : c.1 ∈ ((d.trees.withReader d.target).filter fun k => k.1 != e.1 && changesTable k.1 k.2 t).map (·.1) := List.mem_map_of_mem (List.mem_filter.2 ⟨hc, by simp [hne, hch]⟩)
+      unfold writtenByOthers at h1
+      dsimp only at h1
+      split at h1
+      · exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ hm))).elim
+      · rename_i hr
+        refine ⟨fun e => hr (beq_iff_eq.2 e), ?_⟩
+        cases ha : (d.around.waits e.1).contains c.1 with
+        | true => exact (gone h1.1 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, ha⟩)))).elim
+        | false => cases hb : (d.around.waits c.1).contains e.1 with
+          | true => exact List.contains_iff_mem.1 hb
+          | false => exact (gone h1.2 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, by simp only [ha, hb]; rfl⟩)))).elim
+    · obtain ⟨k1, k2⟩ := Adapter.writersBeside_all (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hx hw (fun m hm hmc => hc m hm (hcl ▸ hmc))
+      have hread : e.1 = GoogleSql.Tree.readerName ∨ e.1 ∈ d.nodes.map (·.name) := by
+        have hnm : ∀ {z}, z ∈ d.trees → z.1 ∈ d.nodes.map (·.name) := fun hz => by
+          obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hz; exact List.mem_map_of_mem hq
+        unfold GoogleSql.Tree.Stages.withReader at he
+        split at he
+        · rcases List.mem_append.1 he with he | he
+          · exact .inr (hnm he)
+          · rw [List.mem_singleton.1 he]; exact .inl rfl
+        · exact .inr (hnm he)
+      rcases hread with hr | hr
+      · obtain ⟨b, hb, e4, h5⟩ := k1 (hin t ht)
+        rw [← hshared, ← hr] at hb
+        exact ((out hb e4 (List.mem_append_left _ h5)).elim (hout _).1 (hout _).2).elim
+      · obtain ⟨m, hm, hme⟩ : ∃ m ∈ f.static.report.reading.extraction.content.nodes, m.name = e.1 := by
+          rw [hcl, ← hf.names] at hr
+          obtain ⟨q, hq, e⟩ := List.mem_map.1 hr
+          exact ⟨q.1, (hf.nodes q hq).1, e⟩
+        refine ⟨m, hm, hme, (k2 m hm (by rw [hme, ← hcl]; exact hr) (.inl (hin t ht))).resolve_right ?_⟩
+        rintro ⟨b, hb, e4, h5⟩
+        rw [← hshared, hme] at hb
+        exact (out hb e4 h5).elim (hout _).1 (hout _).2
+  · refine ((Adapter.writersBeside_all (inputs := (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hx hw
+      (fun m hm hmc => hc m hm (hcl ▸ hmc))).2 m hm (hcl ▸ hmc) (.inr hmn.symm)).resolve_right ?_
+    rintro ⟨b, hb, e4, h5⟩
+    rw [← hshared, hmn] at hb
+    have := none (hu _ (List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.mem_map_of_mem (f := fun x : String × Adapter.BesideWriters => (x.1, ({ earlier := x.2.before, perhaps := x.2.perhaps, unseen := x.2.unseen } : WrittenInRun)))
+      (List.mem_filter.2 ⟨hb, by simp [e4]⟩), by simp⟩, rfl⟩)))
+    rw [WrittenInRun.writers] at this
+    exact List.not_mem_nil (this ▸ h5)
 
 end Flowtract.Translate

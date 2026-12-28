@@ -11,7 +11,7 @@ statements read, a statement is proved only if it holds whichever reading is mea
 namespace Flowtract.Verify
 
 open Flowtract.GoogleSql.Core
-open Flowtract.Translate (InputNames)
+open Flowtract.Translate (InputNames WrittenInRun rowsBefore)
 
 /-! ## What an assumption declares -/
 
@@ -21,7 +21,7 @@ open Flowtract.Translate (InputNames)
 * `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない
 * `made` — 要件の文が内容を引く名前 `name` が、パイプラインが途中で作るテーブルを指す。`names` は、文が使える名前
 * `final` — 要件の文が内容を引く名前 `name` が、対象そのものを指し、対象は実行の前の状態を持たない
-* `maybeWritten` — 前提の宣言する名前 `name` の読み取りより先に、同じ実行で、プロジェクトのほかの要素 `writers` が書いたかもしれない
+* `written` — 前提の宣言する名前 `name` のテーブルに、読むより先に、同じ実行で、`before` が書くか、`perhaps` が書いたかもしれない。`free` は、同じ入力の、そうでない読み取りの名前
 * `nowhere` — 要件の文が内容を引く名前 `name` が、入力でも、宣言されたテーブルでも、実行の前の状態でもない。`names` は、文が使える名前 -/
 inductive NameFault where
   | plain (t : String) (names : List String)
@@ -31,7 +31,7 @@ inductive NameFault where
   | nowhere (name : String) (names : List String)
   | unread (name : String) (names : List String)
   | untimed (name : String) (names : List String)
-  | maybeWritten (name : String) (writers : List String)
+  | written (name : String) (before perhaps free : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
@@ -90,26 +90,30 @@ def unreadFault? (held declared : List String) : Option NameFault := (declared.f
 theorem unreadFault_none {held declared : List String} : unreadFault? held declared = none ↔ ∀ n ∈ declared, n ∈ held := by
   simp [unreadFault?]
 
-/-- **An assumption is about rows from before the run only.** Where another entry of the project writes the table and no declared order says whether it has done so before the reading, the rows found there may be
-rows of this run. What they are like is no premise: the goal is about any rows.
+/-- **An assumption is about rows from before the run only.** Where the text of an entry of the project shows that it writes the table, and it is not certain that it does so after the reading, the rows found
+there may be rows of this run. What they are like follows from what writes them and is no premise. It makes no difference whether the write is known to come before or only possible, and who writes.
 
-意味: 前提の宣言する名前 `declared` のうち、この実行のほかの要素が先に書いたかもしれない読み取りを指しうる最初のもの。書くことが文に見える要素についてだけ調べる。実行するもののすべては成果物から分からない要素は、外部で確認する前提に名前が挙がる。 -/
-def maybeFault? (inputs : List InputNames) (declared : List String) : Option NameFault :=
-  declared.findSome? fun n => match (Translate.writtenBefore inputs n).flatMap (·.2.maybe) with
-    | [] => none
-    | ws => some (.maybeWritten n ws.eraseDups)
+意味: 前提の宣言する名前 `declared` のうち、この実行の文が先に書くか、書いたかもしれないテーブルを指しうる最初のもの（`WrittenInRun.untouched` でないもの）。書くことが文に見える要素についてだけ調べる。実行するもののすべては
+成果物から分からない要素は、警告と、外部で確認する前提に名前が挙がる。 -/
+def writtenFault? (inputs : List InputNames) (kept : List (String × WrittenInRun)) (declared : List String) : Option NameFault :=
+  declared.findSome? fun n => let ws := rowsBefore inputs kept n
+    if ws.all (·.untouched) then none else
+      some (.written n ((if ws.any (·.own) then ["an earlier statement of the node that reads it"] else []) ++ (ws.flatMap (·.earlier)).eraseDups) (ws.flatMap (·.perhaps)).eraseDups
+        ((inputs.filter fun x => x.table == Translate.inputNamed inputs n).flatMap fun x => x.names.filter fun m => (rowsBefore inputs kept m).all (·.untouched)))
 
-/-- 題名: 前提の宣言する名前に、この実行の行についての誤りが無いのは、どれについても、先に書いたかが分からないまま書くと分かる要素が、どの読み取りにも無いときに限る
+/-- 題名: 前提の宣言する名前に、この実行の行についての誤りが無いのは、どの名前についても、読むより先に書くか、書いたかもしれないと文から分かる要素が、どの読み取りにも無いときに限る
 
 変数:
 * `inputs` — 入力と、その読み取りの名前
+* `kept` — 実行をまたいで内容を持つテーブルに、この実行の文が先に書いていること
 * `declared` — 前提の宣言するテーブルの名前 -/
-theorem maybeFault_none {inputs : List InputNames} {declared : List String} :
-    maybeFault? inputs declared = none ↔ ∀ n ∈ declared, ∀ w ∈ Translate.writtenBefore inputs n, w.2.maybe = [] := by
-  unfold maybeFault?
+theorem writtenFault_none {inputs : List InputNames} {kept : List (String × WrittenInRun)} {declared : List String} :
+    writtenFault? inputs kept declared = none ↔ ∀ n ∈ declared, ∀ w ∈ rowsBefore inputs kept n, w.untouched = true := by
+  unfold writtenFault?
   rw [List.findSome?_eq_none_iff]
   refine forall_congr' fun n => forall_congr' fun _ => ?_
-  rw [← List.flatMap_eq_nil_iff]
+  rw [← List.all_eq_true]
+  dsimp only
   split <;> rename_i h
   · exact iff_of_true rfl h
   · exact iff_of_false nofun h
@@ -180,7 +184,11 @@ def NameFault.text : NameFault → String
   | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
   | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
   | .unread n ns => "the assumption is about " ++ n ++ ", which no statement of the pipeline reads and which is no table with rows from before the run. An assumption can only be about what the pipeline is given. If the SQL read this table before, check whether a join was lost; if the name is misspelt, correct it. The names an assumption can be about here: " ++ listed ns
-  | .maybeWritten n ws => "the assumption is about " ++ n ++ ", which " ++ Translate.shownNames ws ++ " of the project writes too, and no declared order says whether it has done so before the reading in the same run. An assumption can only be about rows from before the run, and these may be rows of this run. Declare the dependency that makes the writer run after the reader, or state the requirement so that it holds for any rows there"
+  | .written n bs ps fs => "the assumption is about " ++ n ++ (if bs.isEmpty then "" else ", which this run writes before it is read, by " ++ Translate.shownNames bs) ++
+      (if ps.isEmpty then "" else ", which " ++ Translate.shownNames ps ++ " of the project writes too, and no declared order says whether it has done so before the reading in the same run") ++
+      ". An assumption can only be about rows from before the run, and these may be rows of this run. What they are like follows from the statements that write them. " ++
+      (if fs.isEmpty then "" else "The readings of the table that no statement of the run writes before, about which an assumption can be: " ++ listed fs ++ ". ") ++
+      "Ways out: make the table or view a node of the project (a model), so that its rows are derived from its SQL; or, if the write is meant for the next run, declare the dependency that makes the writer run after the reader; or state the requirement so that it holds for any rows there"
 
 /-! ## Examples -/
 

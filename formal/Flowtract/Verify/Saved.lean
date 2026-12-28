@@ -1703,8 +1703,8 @@ Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.droppedPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
-#guard [RowsAt.beforeRun, .afterWrite, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
-#guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
+#guard [RowsAt.beforeRun, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
+#guard ((ReportJa.picks [RowsAt.beforeRun, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
   (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome

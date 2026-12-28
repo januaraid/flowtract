@@ -721,7 +721,7 @@ def lookedFaults (i : Input) : List (Lean.Name × NameFault) :=
 /-- 意味: 要件体系の前提のうち、宣言するテーブルの名前に誤りのあるものと、その誤り。 -/
 def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
   i.system.assumptions.filterMap fun n => ((Spec.lookup i.consts n).bind fun c => match c.shape with
-    | .assumption ts => (declaredFault? i.translation.readings ts) |>.or (unreadFault? (givenNames i) ts) |>.or (maybeFault? i.translation.readings ts)
+    | .assumption ts => (declaredFault? i.translation.readings ts) |>.or (unreadFault? (givenNames i) ts) |>.or (writtenFault? i.translation.readings i.translation.keptWritten ts)
     | _ => none).map (n, ·)
 
 /-- **A moment nothing speaks about.** Of a statement that does not use the current time a goal knows no moment, so a condition on it would say nothing about the pipeline.
@@ -1134,7 +1134,7 @@ theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] �
   rename_i hp _
   simpa [and_assoc] using hp
 
-/-- 題名: 検証、証明目標の作成、証拠の検査のどれも、作成者の前提が、パイプラインに与えられないテーブルか、同じ実行のほかの要素が先に書いたかもしれない行についてのものなら、判定にも成果物にも進まない
+/-- 題名: 検証、証明目標の作成、証拠の検査のどれも、作成者の前提が、パイプラインに与えられないテーブルか、同じ実行の文が読むより先に書くか、書いたかもしれないと分かるテーブルについてのものなら、判定にも成果物にも進まない
 
 **One judgement for `verify`, `instruct` and `check`**: each of them ends with what `fault` answers.
 
@@ -1143,11 +1143,11 @@ theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] �
 * `n` — 要件体系の前提。例: `Shop.uniqueOrders`
 * `c`、`ts` — その前提について読み取った項目と、宣言する名前。例: `raw.orders@mart.sales` -/
 theorem fault_none_given (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.assumptions) {c : Spec.ConstInfo}
-    (hc : Spec.lookup i.consts n = some c) {ts : List String} (hs : c.shape = .assumption ts) : ∀ t ∈ ts, t ∈ givenNames i ∧ ∀ w ∈ Translate.writtenBefore i.translation.readings t, w.2.maybe = [] := by
+    (hc : Spec.lookup i.consts n = some c) {ts : List String} (hs : c.shape = .assumption ts) : ∀ t ∈ ts, t ∈ givenNames i ∧ ∀ w ∈ rowsBefore i.translation.readings i.translation.keptWritten t, w.untouched = true := by
   have h1 := List.filterMap_eq_nil_iff.1 (fault_none_names i h).1 n hn
   rw [hc] at h1
   simp only [Option.bind_some, hs, Option.map_eq_none_iff, Option.or_eq_none_iff] at h1
-  exact fun t ht => ⟨unreadFault_none.1 h1.1.2 t ht, maybeFault_none.1 h1.2 t ht⟩
+  exact fun t ht => ⟨unreadFault_none.1 h1.1.2 t ht, writtenFault_none.1 h1.2 t ht⟩
 
 /-- 題名: 検証が判定に進むなら、要件の文が内容を引く名前のうち、定義から読めたものは、どれも、入力か、その読み取りか、SQL の読まない宣言されたテーブルか、実行の前の状態である
 

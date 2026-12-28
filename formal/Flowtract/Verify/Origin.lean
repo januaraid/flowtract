@@ -196,7 +196,7 @@ declared input tables and contracts. Nothing is said about the rest: the framewo
 the warnings.
 
 意味: 2 つの変換の結果の内容が同じであること。対象、ノード（名前、種別、クエリ、定義の識別値）とその
-順、宣言された外部入力テーブルのスキーマ、閉包が呼ぶ相手の契約、読み取りの名前を分けたノードと入力が同じ。どのフレームワークの、どの成果物ファイルから
+順、宣言された外部入力テーブルのスキーマ、閉包が呼ぶ相手の契約、読み取りの名前を分けたノードと入力、内容を持ち越すテーブルに閉包の外の要素が書くことが同じ。どのフレームワークの、どの成果物ファイルから
 来たかは問わない。 -/
 structure SameContent (t t' : Delivered) : Prop where
   target : t'.target = t.target
@@ -206,6 +206,7 @@ structure SameContent (t t' : Delivered) : Prop where
   schemas : t'.constants.schemasSha256 = t.constants.schemasSha256
   apart : t'.apart = t.apart
   readings : t'.readings = t.readings
+  kept : t'.keptWritten = t.keptWritten
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') (ts : List Schema.Table) : modelOf t' ts = modelOf t ts := by
@@ -490,7 +491,7 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     have hr : t.readings = i.translation.readings := h.readings
     have hg : givenNames (i.from t rv) = givenNames i := by simp only [givenNames, heldNames, hmo]; rfl
     simp only [nameFaults, hg]
-    simp only [Input.from, hr]
+    simp only [Input.from, hr, h.kept]
   have hl : lookedFaults (i.from t rv) = lookedFaults i := by
     have hr : t.readings = i.translation.readings := h.readings
     simp only [lookedFaults, heldNames, hmo]

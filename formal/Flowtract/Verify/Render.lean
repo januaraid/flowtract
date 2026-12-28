@@ -1397,11 +1397,10 @@ def writesInput (d : Translate.Delivered) (t : String) : Bool :=
 
 /-- **The moments an assumption about a table can be about.**
 
-意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、プロジェクトのほかの要素が
-書いた後か前かが分からない時点、`version` は、書いた後か、そうかもしれない時点に、過去の版を読むこと。 -/
+意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`perhaps` は、実行するもののすべては成果物から分からない要素が、もう書いた後かもしれない時点、`version` は、そのような時点に、過去の版を
+読むこと。文が書くと分かるテーブルについての前提は、断る（`writtenFault?`）。 -/
 inductive RowsAt where
   | beforeRun
-  | afterWrite
   | perhaps
   | version
   deriving DecidableEq, Repr
@@ -1412,7 +1411,7 @@ def readsAt (d : Translate.Delivered) (t : String) : List (RowsAt × String) :=
   match Translate.writtenBefore d.readings t with
   | [] => [(.beforeRun, "")]
   | ws => (ws.map fun w =>
-      (if w.2.before || w.2.open? then if GoogleSql.Tree.current v != v then .version else if w.2.before then .afterWrite else .perhaps else .beforeRun, w.1)).eraseDups
+      (if w.2.unseen.isEmpty then .beforeRun else if GoogleSql.Tree.current v != v then .version else .perhaps, w.1)).eraseDups
 
 /-- 意味: `readsAt` の時点だけ。 -/
 def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt := ((readsAt d t).map (·.1)).eraseDups
@@ -1427,7 +1426,6 @@ def nameAt (d : Translate.Delivered) (k : RowsAt) (t : String) : String :=
 /-- 意味: 時点ごとの、前提に添える文。 -/
 def RowsAt.text : RowsAt → String
   | .beforeRun => Translate.stateBeforeRunText
-  | .afterWrite => Translate.stateAfterWriteText
   | .perhaps => Translate.statePerhapsWrittenText
   | .version => Translate.statePastVersionText
 
@@ -1443,7 +1441,7 @@ def stateTables (i : Input) (row : AssumptionRow) : List String :=
 
 /-- 意味: `stateTables` のテーブルを、前提の述べうる時点ごとに分けたもの。時点がいくつかありうるテーブルは、そのどれにも、文の場所を添えて入る（`nameAt`）。 -/
 def stateGroups (i : Input) (row : AssumptionRow) : List (List String × RowsAt) :=
-  ([RowsAt.beforeRun, .afterWrite, .perhaps, .version].map fun k =>
+  ([RowsAt.beforeRun, .perhaps, .version].map fun k =>
     (((stateTables i row).filter fun t => (rowsAt i.translation t).contains k).map (nameAt i.translation k), k)).filter fun x => !x.1.isEmpty
 
 /-- 意味: `stateTables` があるときに、前提に添える文。どの時点の行についての前提かを、時点ごとに、テーブルを挙げて述べる。 -/
