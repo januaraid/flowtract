@@ -104,18 +104,18 @@ theorem columns_seen {n : RawNode} {tables : List Schema.Table} {existing : Opti
 
 変数:
 * `n` — ノード
-* `m` — 期限のほかは `n` と同じノード。操作の文が期限を設定するとき、それを入れたもの
+* `m` — 期限と、最初に確かめる、読むだけのテーブルのキーのほかは `n` と同じノード。操作の文が期限を設定するとき、それを入れたものと、操作の書くテーブルのキーを除いたもの
 * `tables` — 宣言された依存先のテーブル
 * `moved` — 更新した後の内容を読むノード
 * `existing` — 最初の文の前に在ると分かっている、`n` のテーブル
 * `a` — 最後に確かめたときの、テーブルの行
 * `b` — 最初の文の前の、テーブルの行 -/
 theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {a b : String → List Stored}
-    (h1 : m.name = n.name) (h2 : m.rewritten = n.rewritten) (h3 : m.readKeys = n.readKeys) (hknown : ∀ x ∈ n.anytime, x ∈ n.known) (h : Between n a b) :
-    Restores tables n.rewritten n.readKeys (.start n.name existing (aroundTables n tables)) ((startOf n moved tables).first m existing) a b := by
+    (h1 : m.name = n.name) (h2 : m.rewritten = n.rewritten) (hknown : ∀ x ∈ n.anytime, x ∈ n.known) (h : Between n a b) :
+    Restores tables n.rewritten m.readKeys (.start n.name existing (aroundTables n tables)) ((startOf n moved tables).first m existing) a b := by
   intro hp
   unfold Start.first at hp
-  rw [h1, h2, h3] at hp
+  rw [h1, h2] at hp
   refine ⟨fun t ht k hk hq ha => ?_, fun x hx hv hr => ?_⟩
   · by_cases hc : (k.refers.isSome || n.rewritten.contains t.name) = true
     · obtain ⟨ask, hask⟩ := Option.isSome_iff_exists.1 hq
@@ -199,19 +199,22 @@ theorem assert_lossy {p : String → Bool} {D : GoogleSql.Tree.Decls} {w : Googl
 def Begins (asks all : List Command) : Prop :=
   ∃ pre rest, all = pre ++ rest ∧ (∀ c ∈ pre, (∃ ask ∈ asks, ∃ ess, c = ask.lossyAll ess) ∨ ∃ (t : GoogleSql.Tree.Target) (f : GoogleSql.Tree.Fading), c = t.loseRows f) ∧ ∀ ask ∈ asks, ∃ ess, ask.lossyAll ess ∈ pre
 
-/-- 意味: スクリプト `w` について送る並び `all` が、期限で行が消えることを書いた DELETE のほかには、確認 `w.first` で始まること。どの行が欠けていてもよいかは、`leading` に渡すものが述べる。操作では `operationCommands`、ほかでは `Script.commands` の並びである。 -/
-def Leads (ages tables : List Schema.Table) (raw : RawNode) (w : Script) (all : List Command) : Prop :=
-  (∃ (t : Desk) (s : Scope) (cs : List Command), all = w.commands t s cs ∧ ∃ rest, all = (GoogleSql.Tree.addedFirst (w.names t (w.all s cs)) (w.age t) (w.table t (w.all s cs))).map (fun x => x.1.loseRows x.2) ++
-    (leading (w.loose t (w.all s cs)) (w.names t (w.all s cs)) (w.age t) (expiringCopies (w.loose t (w.all s cs)) t.tables) (.first (w.table t (w.all s cs)) (w.start.has.lookup ·)) w.first ++ rest)) ∨
-  raw.kind = .operation ∧ ∃ (fading : List String) (s : Scope) (cs : List Command), all = operationCommands ages raw tables fading (w.all s cs) ∧
-    ∃ rest, all = leading [] (operationNames ages raw fading (w.all s cs)) (operationAge ages raw fading) (expiring tables) ⟨fun _ => none, fun _ => false, fun _ => none⟩ w.first ++ rest
+/-- 意味: スクリプト `w` について送る並び `all` が、期限で行が消えることを書いた DELETE のほかには、確認 `w.first` で始まること。どの行が欠けていてもよいかは、`leading` に渡すものが述べる。操作では `operationCommands`、ほかでは `Script.commands` の並びである。その期限は、`w` の文字列を読んだ文が設定するもの（`Scope.fading`）と、宣言されたものである。 -/
+def Leads (desk : String → Desk) (ages tables : List Schema.Table) (raw : RawNode) (w : Script) (all : List Command) : Prop :=
+  ∃ (s : Scope) (cs : List Command), Jobs (desk w.path) 0 w.before w.texts cs s ∧
+    ((let t := desk w.path
+      all = w.commands t s cs ∧ ∃ rest, all = (GoogleSql.Tree.addedFirst (w.names t (w.all s cs)) (w.age t) (w.table t (w.all s cs))).map (fun x => x.1.loseRows x.2) ++
+        (leading (w.loose t (w.all s cs)) (w.names t (w.all s cs)) (w.age t) (expiringCopies (w.loose t (w.all s cs)) t.tables) (.first (w.table t (w.all s cs)) (w.start.has.lookup ·)) w.first ++ rest)) ∨
+    raw.kind = .operation ∧ all = operationCommands ages raw tables s.fading (w.all s cs) ∧
+      ∃ rest, all = leading [] (operationNames ages raw s.fading (w.all s cs)) (operationAge ages raw s.fading) (expiring tables) ⟨fun _ => none, fun _ => false, fun _ => none⟩ w.first ++ rest)
 
 /-- 意味: スクリプト `w` について送る並び `all` は、確認の並び `w.first` で始まり（`Begins`、`Leads`）、テーブルの行が
-`Between` のとおりに変わる限り、確認が通れば、最初の文の前に在りうるどのキーも守られていること（`Restores`）。自分のテーブルの期限を、宣言より弱く見ることはない。 -/
-def AskedFirst (ages tables : List Schema.Table) (raw : RawNode) (w : Script) (all : List Command) : Prop :=
+`Between` のとおりに変わる限り、確認が通れば、最初の文の前に在りうるどのキーも守られていること（`Restores`）。操作では、その文が書くか消すテーブルにかかわる、読むだけのテーブルのキーを除く（`untouched`）。自分のテーブルの期限を、宣言より弱く見ることはない。 -/
+def AskedFirst (desk : String → Desk) (ages tables : List Schema.Table) (raw : RawNode) (w : Script) (all : List Command) : Prop :=
   (∀ c ∈ w.first, ∃ q, c = .assert q) ∧ (w.expires.loses = false → raw.expires.loses = false) ∧
-  Begins w.first all ∧ Leads ages tables raw w all ∧
-  ∀ a b, Between raw a b → Restores tables raw.rewritten raw.readKeys w.before w.first a b
+  Begins w.first all ∧ Leads desk ages tables raw w all ∧
+  ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s →
+    ∀ a b, Between raw a b → Restores tables raw.rewritten (if raw.kind = .operation then untouched cs raw.readKeys else raw.readKeys) w.before w.first a b
 
 theorem commands_lead {w : Script} (h : ∀ c ∈ w.first, ∃ q, c = .assert q) (t : Desk) (s : Scope) (cs : List Command) :
     ∃ rest, w.commands t s cs = (GoogleSql.Tree.addedFirst (w.names t (w.all s cs)) (w.age t) (w.table t (w.all s cs))).map (fun x => x.1.loseRows x.2) ++
@@ -247,8 +250,8 @@ theorem leading_only {ws names : List String} {age : String → Schema.Expiry} {
       · exact ⟨_, List.mem_append_left _ (.head _)⟩
       · exact (h2 ask ha).imp fun _ h => List.mem_append_right _ h
 
-theorem Leads.begins {ages tables : List Schema.Table} {raw : RawNode} {w : Script} {all : List Command} (h : Leads ages tables raw w all) : Begins w.first all := by
-  rcases h with ⟨t, s, cs, -, rest, e⟩ | ⟨-, fading, s, cs, -, rest, e⟩
+theorem Leads.begins {desk : String → Desk} {ages tables : List Schema.Table} {raw : RawNode} {w : Script} {all : List Command} (h : Leads desk ages tables raw w all) : Begins w.first all := by
+  obtain ⟨s, cs, -, ⟨-, rest, e⟩ | ⟨-, -, rest, e⟩⟩ := h
   · refine ⟨_, rest, e.trans (List.append_assoc ..).symm, fun c hc => ?_, fun ask ha => (leading_only.2 ask ha).imp fun _ h => List.mem_append_right _ h⟩
     rcases List.mem_append.1 hc with hc | hc
     · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hc
@@ -274,17 +277,27 @@ theorem faded_loses {fading : List String} {n : RawNode} (h : (fadingNode fading
 * `w` — その場合のスクリプト
 * `all` — それについて送る文の並び -/
 theorem ran_first {desk : String → Desk} {raw : RawNode} (hk : ∀ x ∈ raw.anytime, x ∈ raw.known) {ages tables : List Schema.Table} {moved : List String} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
-    (h : Ran desk ages tables moved raw b w all) : AskedFirst ages tables raw w all := by
+    (h : Ran desk ages tables moved raw b w all) : AskedFirst desk ages tables raw w all := by
+  have fewer : ∀ {l l' : List (String × TableKey)} {v : Scope} {asks a b}, (∀ x ∈ l', x ∈ l) → Restores tables raw.rewritten l v asks a b → Restores tables raw.rewritten l' v asks a b :=
+    fun hs h hp => ⟨(h hp).1, fun x hx => (h hp).2 x (hs x hx)⟩
+  have some : ∀ {cs : List Command} {v : Scope} {asks a b}, Restores tables raw.rewritten raw.readKeys v asks a b →
+      Restores tables raw.rewritten (if raw.kind = .operation then untouched cs raw.readKeys else raw.readKeys) v asks a b := fun h => by
+    split
+    · exact fewer (fun _ hx => (List.mem_filter.1 hx).1) h
+    · exact h
   cases h with
-  | @operation texts cs s ws h1 =>
-    have hl : Leads ages tables raw (operationScript raw (startOf raw moved tables) ws texts) (operationCommands ages raw tables s.fading ((operationScript raw (startOf raw moved tables) ws texts).all s cs)) :=
-      .inr ⟨h1, _, s, cs, rfl, operation_lead s cs⟩
-    exact ⟨first_asserts, id, hl.begins, hl, fun _ _ => first_kept rfl rfl rfl hk⟩
-  | @script _ cs s h =>
-    have hl : (∀ c ∈ w.first, ∃ q, c = .assert q) → Leads ages tables raw w (w.commands (desk w.path) s cs) := fun h => .inl ⟨_, s, cs, rfl, commands_lead h _ s cs⟩
+  | @operation texts cs s ws h1 _ _ hj =>
+    have hl : Leads desk ages tables raw (operationScript raw (startOf raw moved tables) ws texts cs) (operationCommands ages raw tables s.fading ((operationScript raw (startOf raw moved tables) ws texts cs).all s cs)) :=
+      ⟨s, cs, hj, .inr ⟨h1, rfl, operation_lead s cs⟩⟩
+    refine ⟨first_asserts, id, hl.begins, hl, fun cs' s' hj' _ _ hab => ?_⟩
+    obtain ⟨rfl, -⟩ := hj.unique hj'
+    rw [ite_eq_left h1]
+    exact first_kept (m := operationReads raw cs) rfl rfl hk hab
+  | @script _ cs s h hj =>
+    have hl : (∀ c ∈ w.first, ∃ q, c = .assert q) → Leads desk ages tables raw w (w.commands (desk w.path) s cs) := fun h => ⟨s, cs, hj, .inl ⟨rfl, commands_lead h _ s cs⟩⟩
     cases h with
-    | table | create | update | refresh | fresh | rebuild => exact ⟨first_asserts, id, (hl first_asserts).begins, hl first_asserts, fun _ _ => first_kept rfl rfl rfl hk⟩
-    | first | again => exact ⟨first_asserts, faded_loses, (hl first_asserts).begins, hl first_asserts, fun _ _ => first_kept rfl rfl rfl hk⟩
+    | table | create | update | refresh | fresh | rebuild => exact ⟨first_asserts, id, (hl first_asserts).begins, hl first_asserts, fun _ _ _ _ _ hab => some (first_kept rfl rfl hk hab)⟩
+    | first | again => exact ⟨first_asserts, faded_loses, (hl first_asserts).begins, hl first_asserts, fun _ _ _ _ _ hab => some (first_kept rfl rfl hk hab)⟩
 
 /-- **Every key that can be there is asked before the first statement, unless a listed premise covers it.**
 
@@ -294,6 +307,8 @@ theorem ran_first {desk : String → Desk} {raw : RawNode} (hk : ∀ x ∈ raw.a
 ほかの要素が書かないテーブルの主キーは、確かめない。前の実行の最後に守られていて（`step_keys`）、その後に行が消えるだけなら、守られている。
 
 前提とするもの（`Between`）: ノードが書くテーブルで、プロジェクトの文字列から見てほかの要素が書かないもの（`RawNode.Watched`）には、実行と実行の間に、ほかの誰も行を加えず、変えないこと。外部で確認する前提として挙げる（`GoogleSql.earlierText`）。
+
+除くもの: 操作が自分で書くか消すテーブルにかかわる、読むだけのテーブルのキー（`untouched`）。そのテーブルの前の内容を読む操作は、変換が断る（`operated`）。書いた後のキーは、文の後で確かめる。
 
 述べていないこと: 知っているキー（`RawNode.known`）が、宣言されたキーのすべてであること（`Adapter.declaredKeys`）。指すテーブルの列が見えない外部キー（変換が断る。`hiddenKey?`）。確認に結果が必ずあること。
 確認の後で、次の文が読む前に期限で消える行。
@@ -306,7 +321,7 @@ theorem ran_first {desk : String → Desk} {raw : RawNode} (hk : ∀ x ∈ raw.a
 theorem step_keys_first {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ raw ∈ rep.reading.extraction.content.nodes, raw.Watched rep.reading.writers ∧ ∀ ages tables moved b w all,
-        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → AskedFirst ages tables raw w all := by
+        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → AskedFirst (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables raw w all := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
   cases hr.symm.trans hr'

@@ -216,8 +216,8 @@ private def writtenName (calls : List GoogleSql.Tree.WrittenCall) (base : Msg) (
   | some n => if (Translate.names n.toUpper).isSome && (Translate.routine? n).isNone then n.toUpper else n
   | none => answered
 
-/-- 意味: 答えの中の呼び出しのうち、契約も意味も無く、契約を書けるもの。`assumed` は、仮に宣言した関数か。その結果の型は、仮定なので述べない。 -/
-def ofAnswer (D : Decls) (m : Msg) : List Wanted :=
+/-- 意味: 答えの中の呼び出しのうち、契約も意味も無く、契約を書けるもの。`assumed` は、診断のために宣言した関数か。その結果の型は、プロジェクトの文の書いたもの（`stated`）でなければ、仮定なので述べない。 -/
+def ofAnswer (D : Decls) (m : Msg) (stated : Bool := false) : List Wanted :=
   let calls := GoogleSql.Tree.writtenCalls m
   Walk.foldMsg (fun acc x =>
     match forms.lookup x.type, Walk.firstOf "googlesql.ResolvedFunctionCallBaseProto" x with
@@ -233,14 +233,14 @@ def ofAnswer (D : Decls) (m : Msg) : List Wanted :=
           let w : Wanted := {
             function := fn, form
             contract := GoogleSql.Tree.Template.scalarText fn "" ("." ++ form) (args.map fun a => ((msgOf a "options").bind (strOf · "argument_name")).getD "")
-              (args.map sqlType) (if assumed then none else (msgOf s "return_type").bind sqlType)
+              (args.map sqlType) (if assumed && !stated then none else (msgOf s "return_type").bind sqlType)
             params := ((msgsOf s "argument").filter given).map fun a => ⟨((msgOf a "options").bind (strOf · "argument_name")).getD "", argumentType a⟩
-            result := if assumed then none else (msgOf s "return_type").bind argumentType
+            result := if assumed && !stated then none else (msgOf s "return_type").bind argumentType
             columns := (msgsOf base "argument_list").flatMap fun a => Walk.foldMsg (fun cs y =>
               if y.type = "googlesql.ResolvedColumnRefProto" then match (msgOf y "column").bind (strOf · "name") with
                 | some c => if cs.contains c then cs else cs ++ [c]
                 | none => cs else cs) a []
-            unknown := (if assumed then ["the type of the result; the types of the arguments are those of the SQL, the declared ones can differ"] else []) ++ [clauses] }
+            unknown := (if assumed then [(if stated then "" else "the type of the result; ") ++ "the types of the arguments are those of the SQL, the declared ones can differ"] else []) ++ [clauses] }
           if acc.contains w then acc else acc ++ [w]
       | _, _ => acc
     | _, _ => acc) m []

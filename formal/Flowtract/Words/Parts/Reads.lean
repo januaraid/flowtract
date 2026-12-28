@@ -42,6 +42,11 @@ reading_phrase rdNumbers (i : Nat) (cs : List Tree.Command) : "スクリプト�
 reading_phrase rdIsBeside (c : Tree.Command) : "{c}が、次の文の一部である計算かどうか" := c.isBeside
 reading_phrase rdGivenNames (i : Verify.Input) : "{i}のパイプラインに与えられるテーブルの名前の一覧" note "どれかの文が読む入力とその読み取り、実行の前の状態。" := Verify.givenNames i
 reading_phrase rdUnreadFault (hs ns : List String) : "前提の宣言{ns}のうち、与えられる名前{hs}に無いものの誤り（無ければ値なし）" := Verify.unreadFault? hs ns
+reading_phrase rdWrittenFault (is : List Translate.InputNames) (ks : List (String × Translate.WrittenInRun)) (ns : List String) : "前提の宣言{ns}のうち、同じ実行の文が読むより先に書くか、書いたかもしれないテーブルを指しうるものの誤り（無ければ値なし）（入力とその読み取り：{is}、内容を持ち越すテーブル：{ks}）" := Verify.writtenFault? is ks ns
+reading_phrase rdRowsBefore (is : List Translate.InputNames) (ks : List (String × Translate.WrittenInRun)) (n : String) : "名前{n}の指しうるテーブルに、文が読む前に、同じ実行の文が書いていることの一覧（入力とその読み取り：{is}、内容を持ち越すテーブル：{ks}）" := Translate.rowsBefore is ks n
+reading_phrase rdKeptWritten (d : Translate.Delivered) : "{d}の、内容を持ち越すノード自身のテーブルに、依存閉包の外の要素が先に書くか、書いたかもしれないことの一覧" := d.keptWritten
+reading_phrase rdUntouched (w : Translate.WrittenInRun) : "{w}では、読む前に、この実行の文が書くとも、書いたかもしれないとも、文からは見えない" := w.untouched = true
+reading_phrase rdWrittenBefore (is : List Translate.InputNames) (n : String) : "名前{n}の指しうる読み取りの、文の場所と、同じ実行の文がその前に書いていることの組の一覧（入力とその読み取り：{is}）" := Translate.writtenBefore is n
 reading_phrase rdRefreshReads (rs : List String) (n : String) (ms : Core.ViewBases) (es : Core.Stages) :
     "{es}のノード{n}の全件更新の文は、名前{rs}のうち、作成の文と同じものを読む（先のビューのもとのテーブルは{ms}）" := es.refreshReads rs n ms = true
 reading_phrase rdReaders (d : Translate.Delivered) : "{d}の文ごとの、読むものと、その名前" := d.readers
@@ -74,7 +79,7 @@ reading_phrase rdUnread (i : Verify.Input) : "{i}の、要件の文だけが引�
 reading_phrase rdUnreadNames (c : Checkers) : "{c}で、要件の文だけが引く、SQL の読まないテーブルの名前" := c.unread
 reading_names Flowtract.Verify.declared_held : "d" => "テーブルの宣言"
 reading_phrase rdHolding (db : Database) (x : String) (c : Option Table) : "{db}の、名前{x}の内容だけを{c}に替えたもの" := Verify.holding db x c
-reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が 2 度以上参照する入力の一覧" := d.repeated
+reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が何度も読みうる入力の一覧" := d.repeated
 
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"
 reading_names Flowtract.Verify.unchanged_same : "t" => "テーブル名", "rs" => "読み取りの一覧"

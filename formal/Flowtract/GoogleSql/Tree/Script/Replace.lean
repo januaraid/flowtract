@@ -168,6 +168,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_bind fun _ _ => ?_
+  refine yields_bind fun _ _ => ?_
   refine yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
@@ -488,7 +489,7 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
   obtain ⟨x, hx, ht⟩ := item_commands h hk hr
   refine ⟨fun c e hm hc t h1 => ?_, fun path actions quiet e t h1 a ha => ?_⟩
   · subst e
-    obtain ⟨y, hy, rfl⟩ := map_ok.1 ((ite_eq_right (by rw [Scope.idle_replace hm]; decide)).symm.trans hx)
+    obtain ⟨y, hy, rfl⟩ := map_ok.1 (((ite_eq_right (by rw [Scope.idle_replace hm]; decide)).trans (ite_eq_right (by rw [Scope.opens_replace hm]; decide))).symm.trans hx)
     obtain ⟨t', new, a1, a2, a3, a4⟩ := replaced_split hy hm hc h1
     obtain ⟨u, b1, b2⟩ := ht _ t' a1
     exact ⟨u, new, b1, a2, b2.trans a3, a4⟩
@@ -539,5 +540,61 @@ theorem alter_told {s : Scope} {place : Option String} {name : String} {quiet : 
     · rename_i hs
       rw [ite_eq_right hs]
       exact ⟨_, _, _, List.mem_append_right _ List.mem_cons_self⟩
+
+/-- **A table made from another one keeps where its limits come from.** It would be false if a table made with LIKE, COPY or CLONE from the target that is there before the run, or from such a table, were altered without a word about the target.
+
+題名: LIKE、COPY、CLONE で作ったテーブルの制限の元は、元のテーブルの制限の元と同じである
+
+変数:
+* `s` — 文の前に見えるもの
+* `what`、`name` — 文の種類と、作るテーブルの名前
+* `source` — 元のテーブルの名前。例: 前から在る対象
+* `t` — 文の前の、元のテーブル
+* `y` — 作ったテーブルと、文の後に見えるもの -/
+theorem inherited_drawn {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {y : ScopeTable × Scope} (h : s.inherited what name source cols os = .ok y)
+    {t : ScopeTable} (ht : s.table? source = some t) : y.1.drawn = t.drawn := by
+  unfold Scope.inherited at h
+  dsimp only at h
+  split at h
+  · cases h
+  rw [ht] at h
+  dsimp only at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+/-- **A length or NOT NULL that decides about the statement is asked for as it is written.** It would be false if an ALTER that takes NOT NULL away, or changes a type or a length, were read on a table whose limits go back to the target
+from before the run with nothing in the answer but the sentence that its limits are not stricter.
+
+題名: 前から在る対象のテーブルか、その制限を引き継いだテーブルの、型か長さを変えるか、NOT NULL を外す ALTER を読んだら、対象の列の制限が、作成の文の残すものとちょうど同じであることを外で確認する前提の文が、記録にある。ALTER の後のテーブルも、制限の元は変わらない
+
+変数:
+* `s` — 文の前に見えるもの
+* `r` — 読んだ文と、その後に見えるもの
+* `t` — 文の前のテーブル。例: 前から在る対象か、`CREATE TABLE w LIKE` で対象から作ったもの
+* `limits` — 作成の文が対象に残す制限
+* `actions` — 操作。例: `ALTER COLUMN code SET DATA TYPE STRING(20)`
+* `a` — そのうち、列のいまの制限によって失敗しうるもの -/
+theorem alter_exact {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
+    (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {limits : List String} (hd : t.drawn = some limits) :
+    (∀ a ∈ actions, a.asksLimits = true → exactNote s.target limits ∈ r.2.notes) ∧ (r.2.table? name).bind (·.drawn) = some limits := by
+  unfold Scope.alterOf at h
+  simp only [ht] at h
+  obtain ⟨keys, -, h⟩ := bind_ok.1 h
+  split at h
+  · cases h
+  obtain ⟨⟨cs, seen⟩, -, h⟩ := bind_ok.1 h
+  dsimp only at h
+  split at h
+  · cases h
+  injection h with h
+  subst h
+  have e : t.name = name := by simpa using List.find?_some ht
+  refine ⟨fun a ha hl => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_right _ ?_)), ?_⟩
+  · have h1 : actions.any (·.asksLimits) = true := List.any_eq_true.2 ⟨a, ha, hl⟩
+    simp [ScopeTable.exactNotes, hd, h1]
+  · subst e
+    have key : ∀ {o : Option ScopeTable} {x : ScopeTable}, o = some x → x.drawn = some limits → o.bind (·.drawn) = some limits := fun h h' => h ▸ h'
+    exact key (Scope.withTable_table? s _) hd
 
 end Flowtract.GoogleSql.Tree

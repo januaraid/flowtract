@@ -23,6 +23,24 @@ def blocks : List (String × List (String × String)) :=
     ("docs/reference.md", [("commands", Flowtract.Help.Guides.commands), ("exits", Flowtract.Help.Guides.exits),
       ("values", Flowtract.Help.Guides.values), ("trust", Flowtract.Help.Guides.trust)])]
 
+/-- The definition `name` of the source `lines`, from its explanation to the next empty line. -/
+def definition (lines : List String) (name : String) : Option (List String) :=
+  let l := (lines.splitBy fun a b => a != "" && b != "").find? fun l => l.any (·.startsWith ("def " ++ name ++ " "))
+  l.map (·.filter (· != ""))
+
+/-- The guide with each marked example written anew, indented like its mark. -/
+partial def withContracts (source : List String) : List String → IO (List String)
+  | [] => pure []
+  | line :: rest => do
+    match line.splitOn "<!-- contract: " with
+    | [indent, mark] =>
+      let some code := definition source ((mark.splitOn " ").headD "") | throw (.userError ("docs/external-contracts.md: no definition for " ++ line))
+      let after := rest.dropWhile fun l => l != indent ++ "<!-- contract end -->"
+      if after.isEmpty then throw (.userError ("docs/external-contracts.md: no end for " ++ line))
+      let block := ("```lean" :: code ++ ["```"]).map (indent ++ ·)
+      return line :: block ++ (indent ++ "<!-- contract end -->") :: (← withContracts source (after.drop 1))
+    | _ => return line :: (← withContracts source rest)
+
 def main (args : List String) : IO Unit := do
   let into := args.head?
   for (file, marks) in blocks do
@@ -38,3 +56,6 @@ def main (args : List String) : IO Unit := do
   let read (file : String) := do return (← IO.FS.readFile ("../docs/" ++ file)).replace "\r\n" "\n"
   let left := Flowtract.Help.Guides.unsaid (← read "settings.md") (← read "translate-guide.md")
   unless left.isEmpty do throw (.userError ("\n".intercalate left))
+  let lines (file : String) : IO (List String) := do return ((← IO.FS.readFile file).replace "\r\n" "\n").splitOn "\n"
+  let guide ← withContracts (← lines "Flowtract/Examples/EffectContracts.lean") (← lines "../docs/external-contracts.md")
+  IO.FS.writeFile (into.getD "../" ++ "docs/external-contracts.md") ("\n".intercalate guide)

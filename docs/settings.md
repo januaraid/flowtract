@@ -17,6 +17,8 @@
 
 表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。dbt 1.x（マニフェストは v12）の成果物では受け入れ、警告 `setting_premise` でモデルとキーの名前を挙げる（分類 3）。利用者が決めたキーと dbt の設定は、成果物の中で同じ形をしていて見分けられず、アダプターの版も成果物に無い。そこで、使っている dbt のどこも（dbt 自身、アダプター、テーブルを書くときに動くマクロ）そのキーを読まず、テーブルを作るかどうか、いつ、何から、何を作るかを、そのキーが決めないことは、外で確認する。調べた版は、dbt-core 1.12.8 と dbt-bigquery 1.12.5 だけである。1.x のほかの版は、調べていない。設定を読む書き方を正規表現で探した範囲（dbt-core 1.0.9、1.3.8、1.5.12〜1.12.8、dbt-bigquery 1.0.0〜1.11）では、モデルについて読まれるのに表に無いキーは見つからなかったが、名前を計算で作る読み方は、この探し方では見つからない。調べた版が、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ読むキーなら、警告はそのことを言う。dbt 2 が同じ名前の設定を定めているキー（`category`、`location`、`schedule`、`compute` など。`Dbt.laterKeys`）なら、警告は、dbt 2 に上げるとキーの意味が変わることも言う。ほかの系列（dbt 2 など）では、知らないキーは断る。dbt 2 が定めている名前のキーは、値が空なら断らない。一時的（ephemeral）なモデルだけは、どの系列でも、知らないキーを警告とともに受け入れる（「一時的なモデル」の行）。
 
+値の型が違えば、そのキーが無いものとは読まずに断る。成果物、ノード、その設定のいちばん外側のキーなら「使えない」（3）、その中のオブジェクト（フック、契約、契約の制約、列の記述、`partition_by` など）のキーなら「対応範囲の外」（4）である。外側のキーは成果物を読むのに要る形であり、内側のキーは 1 つのノードの設定だからである。そのため、一覧でない `constraints` は、モデルのものなら 3、列のものなら 4 になる。
+
 ## 文にそのまま書き込まれる値
 
 条件、キー、`OPTIONS` の値、契約の型と制約などを、ツールは、書かれた文字列のまま自分の文に入れる。その場所を終わらせうる文字列は断る（4）。空のもの、`;` を含むもの、引用符・括弧・注釈が中で閉じていないもの、開いていない括弧を閉じるものである。Dataform の前後の SQL、操作の SQL、`incrementalPredicates` では、空白だけではないのに目に見える ASCII の文字を含まないもの（U+00A0 だけのものなど）も断る。ツールが送らないことがあるからである。引用符の中に、BigQuery が受け付けない `\` の書き方（`\q`、`\x`、`\ud800` など）があるものも断る。同じ設定が `OPTIONS` に 2 度書かれることになる宣言（`partitionExpirationDays` と `additionalOptions` の `partition_expiration_days` など）と、キーが重なる `labels` も断る。末尾に `--` の注釈を書くなら、改行を付ける。Dataform の `where` と `updatePartitionFilter` では、ツールが改行を書くので、付けなくてよい。
@@ -64,6 +66,8 @@ dbt が 2 度送るもののために、次のものは断る（4）。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
 - 最新の版のモデルの、テーブルを読むか変える文か、一時的な関数を持つ `sql_header`（BigQuery は、一時的な関数のあるジョブでビューを作らせない）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。マテリアライズドビューの `sql_header` は、このビューと一緒にだけ送られるので、何が書かれていても断る。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
+マテリアライズドビューでは、dbt は `config` の説明を `OPTIONS` に、モデルの `description` を API で送るので、`relation` が真なら、どちらも 16,384 文字までである。
+
 dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、1 以上の整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
 ## コンパイル結果に反映済みのもの
@@ -85,7 +89,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | ツール | `read` が読む記録 | 読まない記録 |
 |---|---|---|
 | Dataform | `database`、`schema`、`name`、`columns`、`additionalOptions`、`type`、`enumType`、`target`、`query`、`dependencyTargets`、`bigquery`、`actionDescriptor`、`incrementalQuery`、`jitCode`、`queries`、`tables`、`operations`、`assertions`、`declarations`、`tests`、`notebooks`、`dataPreparations`、`propertyGraphs`、`projectConfig`、`graphErrors`、`dataformCoreVersion`、`warehouse` | `path`、`canonicalTarget`、`fileName`、`targets`、`jitData` |
-| dbt | `unique_id`、`resource_type`、`relation_name`、`language`、`config`、`depends_on`、`compiled_code`、`compiled_path`、`columns`、`name`、`checksum`、`sources`、`metrics`、`enforced`、`sql`、`transaction`、`field`、`data_type`、`granularity`、`metadata`、`nodes`、`exposures`、`semantic_models`、`saved_queries`、`unit_tests`、`macros`、`dbt_schema_version`、`dbt_version`、`adapter_type`、`invocation_id`、`identifier`、`quote`、`returns`、`arguments`、`overloads` | `compiled`、`package_name`、`path`、`original_file_path`、`fqn`、`raw_code`、`patch_path`、`build_path`、`unrendered_config`、`created_at`、`doc_blocks`、`refs`、`extra_ctes`、`time_spine`、`version`、`latest_version`、`deprecation_date`、`alias_types`、`index`、`parent_map`、`child_map`、`groups`、`group_map`、`selectors`、`disabled`、`generated_at`、`invocation_started_at`、`run_started_at`、`env`、`project_name`、`project_id`、`user_id`、`send_anonymous_usage_stats`、`source_name`、`source_description`、`loader`、`source_meta`、`unrendered_database`、`unrendered_schema`、`dimension`、`entity`、`root_path` |
+| dbt | `unique_id`、`resource_type`、`relation_name`、`language`、`config`、`depends_on`、`compiled_code`、`compiled_path`、`columns`、`name`、`checksum`、`sources`、`metrics`、`enforced`、`sql`、`transaction`、`field`、`data_type`、`granularity`、`metadata`、`nodes`、`exposures`、`semantic_models`、`saved_queries`、`unit_tests`、`macros`、`dbt_schema_version`、`dbt_version`、`adapter_type`、`invocation_id`、`identifier`、`quote`、`expression`、`to`、`to_columns`、`returns`、`arguments`、`overloads` | `compiled`、`package_name`、`path`、`original_file_path`、`fqn`、`raw_code`、`patch_path`、`build_path`、`unrendered_config`、`created_at`、`doc_blocks`、`refs`、`extra_ctes`、`time_spine`、`version`、`latest_version`、`deprecation_date`、`alias_types`、`index`、`parent_map`、`child_map`、`groups`、`group_map`、`selectors`、`disabled`、`generated_at`、`invocation_started_at`、`run_started_at`、`env`、`project_name`、`project_id`、`user_id`、`send_anonymous_usage_stats`、`source_name`、`source_description`、`loader`、`source_meta`、`unrendered_database`、`unrendered_schema`、`dimension`、`entity`、`warn_unenforced`、`warn_unsupported`、`root_path` |
 <!-- records end -->
 
 ## Dataform
@@ -166,7 +170,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | --- | --- | --- | --- |
 | `tags`、`meta`、`docs`、`group`、`access`、`static_analysis`、`freshness` | 1 | 選択、文書、解析のときの検査だけに使う | |
 | `labels`、`labels_from_meta` | 1 | テーブルに付く名札 | |
-| `persist_docs`（シードも同じ） | 1 | 説明を書き込む。記述された列には、ポリシータグも書き込む（`policy_tags` に書かれていなければ、無くす）。行は変わらない | `columns` が真で、記述された列があれば、前提: BigQuery が受け付け、読む人が列の値を隠されずに読める |
+| `persist_docs`（シードも同じ） | 1 | 説明を書き込む。記述された列には、ポリシータグも書き込む（`policy_tags` に書かれていなければ、無くす）。行は変わらない | `columns` が空でも 0 でもなく（文字列の `"true"` も同じ）、記述された列があれば、前提: BigQuery が受け付け、読む人が列の値を隠されずに読める。マテリアライズドビューでは断る（4。`persist_docs.columns` を外すか、テーブルにする）: dbt は、作ったあとに API でスキーマを変えて説明を付け、BigQuery はマテリアライズドビューのスキーマの変更を拒む。そのモデルの `persist_docs.columns` を切る |
 | `resource_tags`（シードも同じ） | 3 | タグが、読み書きの権限や、ワイルドカードテーブルを読めるかどうかを変えうる | 前提: 権限がタグに依るなら、実行するアカウントが、そのテーブルを読み書きできる。ワイルドカードテーブルが読むテーブルのタグは、どれも同じである |
 | `reservation` | 1 | ジョブが使う処理能力 | |
 | `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`project`、`schema`、`dataset`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に、`{{ model.name }}` など（`name`、`alias`、`schema`、`database`、`package_name`、`unique_id`、`resource_type`）を値に置き換え、注釈 `{# … #}` を除く。`{{ target.project }}`、`{{ target.schema }}`（`dataset`）、`{{ target.name }}` は、成果物から分かるときだけ読む: 自分のプロジェクトやスキーマを書いていないモデルとシードの作られる場所と、`dbt compile --target` の指定である。読んだ値は、外部で確認する前提として示す（コンパイルと違う実行先で動かせば、値が変わる）。文字列の全体としての `'{{ invocation_id }}'` は、UUID の形のどの値でもありうる変数にする（同じフックの中では同じ値。別のフックや別のモデルの値と同じことは、使わない）。文字列の一部に埋め込めば断る。ほかの Jinja（マクロの呼び出し、`{% if %}` など）を含めば断る。足りないのは、フックの展開後の文である。プロジェクトに `this`、`ref`、`source`、`target`、`model`、`invocation_id` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |

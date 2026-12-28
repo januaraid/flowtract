@@ -69,7 +69,7 @@ theorem fresh_target {n : String} {cs : List (String × GoogleSql.Tree.Ty)} : Ta
   show List.filterMap (fun c : GoogleSql.Tree.Col => c.type.sql?) (GoogleSql.Tree.fresh 1 _) = _
   rw [GoogleSql.Tree.fresh_types, List.filterMap_map]; rfl
 
-theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false } := by
+theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false, drawn := some own.limitTexts } := by
   simp [Scope.table?, Scope.start]
 
 /-- **Every script that works on no copy.** -/
@@ -144,7 +144,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {move
     refine List.flatMap_eq_nil_iff.2 fun n _ => ?_
     unfold GoogleSql.Tree.goes
     cases age n <;> rfl
-  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first n none) cs (s.lastChecks (n.lateOn ws))
+  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first (operationReads n cs) none) cs (s.lastChecks (n.lateOn ws))
       (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) :=
     { is := by
         rw [GoogleSql.Tree.plannedOf, GoogleSql.Tree.onCopies_none]

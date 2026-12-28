@@ -163,9 +163,9 @@ structure Meaning.Follows (ask : Asks) (M M' : Meaning) : Prop where
   inside : ∀ f t as is, ask.call f t as → M.inside f is → M'.inside f is ∧ ask.call f.inside t (insideArgs is as)
   cast : ∀ t u s v r, ask.cast t u s → M.cast t u s v r → M'.cast t u s v r
   agg : ∀ f t rows r, ask.agg f t → M.agg f t rows r → M'.agg f t rows r
-  win : ∀ f t n rows r, ask.win f t n false → M.win f t rows r → M'.win f t rows r
-  pos : ∀ f t n b s r, ask.win f t n b → M.pos f t n s r → M'.pos f t n s r
-  framed : ∀ f t n rows r, ask.win f t n true → M.agg f t rows r → M'.agg f t rows r
+  win : ∀ f t n k rows r, ask.win f t n false k → M.win f t rows r → M'.win f t rows r
+  pos : ∀ f t n b k s r, ask.win f t n b k → (∀ r ∈ s.rows, RowOf k r) → M.pos f t n s r → M'.pos f t n s r
+  framed : ∀ f t n k rows r, ask.win f t n true k → M.agg f t rows r → M'.agg f t rows r
   tvf : ∀ n sig rs as vs r, ask.tvf n sig rs as → Each ArgVal.Of as vs → M.tvf n sig rs vs r → M'.tvf n sig rs vs r
 
 /-- 意味: `ask` の求める名前では、`x` で読める表の内容が、どれも `y` でも読め、WITH で見えている問い合わせが同じで、`ask` の求めることを満たすこと。 -/
@@ -229,6 +229,27 @@ theorem Apart.still (hM : M.Follows ask M') {a s : Expr} (h : Apart M a s) (ha :
 theorem Called.still (hM : M.Follows ask M') {f t k d n hv is l rows res} (hf : ask.agg f t) (h : Called M f t k d n hv is l rows res) : Called M' f t k d n hv is l rows res := by
   exact h.imp (fun ⟨u, h1, h2⟩ => ⟨u, h1, hM.agg _ _ _ _ hf h2⟩) fun ⟨u, e, h0, h1, h2⟩ => ⟨u, e, h0, h1, hM.agg _ _ _ _ hf h2⟩
 
+theorem Exprs.ev_written {x : Ctx} {o r : Asn} : ∀ {as : List Expr} {vs}, Exprs.Ev M x o r as (.ok vs) → RowOf as vs
+  | [], _, h, i => by cases h; exact .inl rfl
+  | a :: as, _, h, i => by
+    cases h with | cons h1 h2 =>
+    cases i with
+    | zero =>
+      simp only [writtenRow, List.map_cons, List.getElem?_cons_zero]
+      cases hc : constOf a with
+      | none => exact .inr rfl
+      | some w => exact .inl (congrArg some (const_only hc h1))
+    | succ i => simpa only [writtenRow, List.map_cons, List.getElem?_cons_succ] using Exprs.ev_written h2 i
+
+/-- Every row of the arguments is one the written arguments can give. -/
+theorem ArgRows.ev_written {x : Ctx} {o : Asn} : ∀ {l : List Asn} {as : List Expr} {vs}, ArgRows.Ev M x o as l (.ok vs) → ∀ v ∈ vs, RowOf as v
+  | [], _, _, h, v, hv => by cases h; cases hv
+  | _ :: _, _, _, h, v, hv => by
+    cases h with | cons h1 h2 =>
+    rcases List.mem_cons.1 hv with rfl | hv
+    · exact Exprs.ev_written h1
+    · exact ArgRows.ev_written h2 v hv
+
 /-- The first of the rules whose premises are among the hypotheses. -/
 local macro "still_by" "[" cs:ident,* "]" : tactic => `(tactic| first $[| (apply $cs <;> solve_by_elim (maxDepth := 5))]*)
 
@@ -266,11 +287,11 @@ local macro "in_still" r:ident M:ident M':ident p:ident hM:ident : tactic => `(t
   case mk => exact fun _ h ih y hx ha => .mk (ih _ hx (exprs_meet.1 ha.2)) (h.still $hM ha.1)
   case cast => exact fun _ hm ih y hx h => .cast (ih _ hx h.2) (($hM).cast _ _ _ _ _ h.1 hm)
   case castErr => exact fun _ ih y hx h => .castErr (ih _ hx h.2)
-  case whole => exact fun _ hm ih y hx h => .whole (ih _ hx (exprs_meet.1 h.2)) (($hM).win _ _ _ _ _ h.1 hm)
-  case place => exact fun _ h1 h2 h3 ih y hx h => .place (ih _ hx (exprs_meet.1 h.2)) h1 h2 fun i v hi => let ⟨s, h4, h5⟩ := h3 i v hi; ⟨s, h4, ($hM).pos _ _ _ _ _ _ h.1 h5⟩
-  case placeErr => exact fun _ h1 h2 h3 h4 ih y hx h => .placeErr (ih _ hx (exprs_meet.1 h.2)) h1 h2 h3 (($hM).pos _ _ _ _ _ _ h.1 h4)
-  case frame => exact fun _ h1 h2 h3 ih y hx h => .frame (ih _ hx (exprs_meet.1 h.2)) h1 h2 fun i v hi => let ⟨a, b, h4, h5, h6⟩ := h3 i v hi; ⟨a, b, h4, h5, ($hM).framed _ _ _ _ _ h.1 h6⟩
-  case frameErr => exact fun _ h1 h2 h3 h4 h5 ih y hx h => .frameErr (ih _ hx (exprs_meet.1 h.2)) h1 h2 h3 h4 (($hM).framed _ _ _ _ _ h.1 h5)
+  case whole => exact fun _ hm ih y hx h => .whole (ih _ hx (exprs_meet.1 h.2)) (($hM).win _ _ _ _ _ _ h.1 hm)
+  case place => exact fun h0 h1 h2 h3 ih y hx h => .place (ih _ hx (exprs_meet.1 h.2)) h1 h2 fun i v hi => let ⟨s, h4, h5⟩ := h3 i v hi; ⟨s, h4, ($hM).pos _ _ _ _ _ _ _ h.1 (h4.1 ▸ ArgRows.ev_written h0) h5⟩
+  case placeErr => exact fun h0 h1 h2 h3 h4 ih y hx h => .placeErr (ih _ hx (exprs_meet.1 h.2)) h1 h2 h3 (($hM).pos _ _ _ _ _ _ _ h.1 (h3.1 ▸ ArgRows.ev_written h0) h4)
+  case frame => exact fun _ h1 h2 h3 ih y hx h => .frame (ih _ hx (exprs_meet.1 h.2)) h1 h2 fun i v hi => let ⟨a, b, h4, h5, h6⟩ := h3 i v hi; ⟨a, b, h4, h5, ($hM).framed _ _ _ _ _ _ h.1 h6⟩
+  case frameErr => exact fun _ h1 h2 h3 h4 h5 ih y hx h => .frameErr (ih _ hx (exprs_meet.1 h.2)) h1 h2 h3 h4 (($hM).framed _ _ _ _ _ _ h.1 h5)
   case withRef => exact fun h _ h2 h3 ih y hx _ => let ⟨_, h4, h5, h6⟩ := hx.withs h; .withRef h4 (ih _ h6 h5) h2 h3
   case withErr => exact fun h _ ih y hx _ => let ⟨_, h4, h5, h6⟩ := hx.withs h; .withErr h4 (ih _ h6 h5)
   case setRows => exact fun h1 _ h2 ih y hx h => .setRows h1 (fun j i vs h3 h4 => ih j i vs h3 h4 _ hx fun k hk =>
@@ -363,7 +384,7 @@ def Asks.outside (F : List (String × FunDef)) : Asks where
   call f _ _ := OrInside (Outside F) f
   cast _ _ _ := True
   agg _ _ := True
-  win _ _ _ _ := True
+  win _ _ _ _ _ := True
   tvf _ _ _ _ := True
   table _ := True
 
@@ -461,9 +482,9 @@ theorem define_follows (M : Meaning) (F : List (String × FunDef)) : (M.define F
   inside _ _ _ _ hf h := ⟨(define_inside hf.undefined h).1, .inside hf⟩
   cast _ _ _ _ _ _ h := define_rest.1 ▸ h
   agg _ _ _ _ _ h := define_rest.2.1 ▸ h
-  win _ _ _ _ _ _ h := define_rest.2.2.1 ▸ h
-  pos _ _ _ _ _ _ _ h := define_rest.2.2.2.1 ▸ h
-  framed _ _ _ _ _ _ h := define_rest.2.1 ▸ h
+  win _ _ _ _ _ _ _ h := define_rest.2.2.1 ▸ h
+  pos _ _ _ _ _ _ _ _ _ h := define_rest.2.2.2.1 ▸ h
+  framed _ _ _ _ _ _ _ h := define_rest.2.1 ▸ h
   tvf _ _ _ _ _ _ _ _ h := define_rest.2.2.2.2 ▸ h
 where
   scalar_part {f : Fn} : ∀ {F : List (String × FunDef)} {ps t vs r}, OrInside (Outside F) f → (M.define F).scalar f.inside ps t vs r → M.scalar f.inside ps t vs r
@@ -664,7 +685,7 @@ structure Asks.From {ι : Type} (A : ι → Asks) (B : Asks) : Prop where
   call : ∀ f t as, (∀ i, (A i).call f t as) → B.call f t as
   cast : ∀ t u s, (∀ i, (A i).cast t u s) → B.cast t u s
   agg : ∀ f t, (∀ i, (A i).agg f t) → B.agg f t
-  win : ∀ f t n b, (∀ i, (A i).win f t n b) → B.win f t n b
+  win : ∀ f t n b k, (∀ i, (A i).win f t n b k) → B.win f t n b k
   tvf : ∀ n sig rs as, (∀ i, (A i).tvf n sig rs as) → B.tvf n sig rs as
   table : ∀ n, (∀ i, (A i).table n) → B.table n
 
@@ -703,7 +724,7 @@ theorem Calls.Meets.of (hB : Asks.From A B) : ∀ (as : List Agg), (∀ i, Calls
   | [], _ => trivial
   | a :: as, h => ⟨Agg.Meets.of hB a fun i => (h i).1, Calls.Meets.of hB as fun i => (h i).2⟩
 theorem Win.Meets.of (hB : Asks.From A B) : ∀ (a : Win), (∀ i, a.Meets (A i)) → a.Meets B
-  | .mk _ _ as _ _ _, h => ⟨hB.win _ _ _ _ fun i => (h i).1, Exprs.Meets.of hB as fun i => (h i).2⟩
+  | .mk _ _ as _ _ _, h => ⟨hB.win _ _ _ _ _ fun i => (h i).1, Exprs.Meets.of hB as fun i => (h i).2⟩
 theorem Wins.Meets.of (hB : Asks.From A B) : ∀ (as : List (Col × Win)), (∀ i, Wins.Meets (A i) as) → Wins.Meets B as
   | [], _ => trivial
   | (_, a) :: as, h => ⟨Win.Meets.of hB a fun i => (h i).1, Wins.Meets.of hB as fun i => (h i).2⟩
@@ -770,7 +791,7 @@ def Asks.answered (M : Meaning) (T : Tables) : Asks where
   call f t as := f.name ∈ lazyNames ∨ (∃ g : Fn, f = g.inside) ∨ ∀ vs, vs.length = (valueArgs as).length → ∃ r, M.scalar f (as.filterMap partOf) t vs r
   cast t u s := ∀ v, ∃ r, M.cast t u s v r
   agg f t := ∀ rows, ∃ r, M.agg f t rows r
-  win := M.Windowed
+  win f t n b _ := M.Windowed f t n b
   tvf n sig rs as := ∀ vs, Each ArgVal.Of as vs → ∃ r, M.tvf n sig rs vs r
   table n := n = Core.workName ∨ ∃ r, T n r
 
@@ -803,9 +824,9 @@ theorem Meaning.filled_follows (M : Meaning) (T : Tables) : M.filled.Follows (.a
   inside _ _ _ _ _ h := ⟨h, .inr (.inl ⟨_, rfl⟩)⟩
   cast _ _ _ v _ h hr := hr.of (h v)
   agg _ _ rows _ h hr := hr.resolve_right fun h1 => h1.1 (h rows)
-  win _ _ n _ _ h hr := hr.resolve_right fun h1 => h1.1 n h
-  pos _ _ _ b _ _ h hr := hr.resolve_right fun h1 => h1.1 b h
-  framed _ _ n _ _ h hr := hr.resolve_right fun h1 => h1.2.1 n h
+  win _ _ n _ _ _ h hr := hr.resolve_right fun h1 => h1.1 n h
+  pos _ _ _ b _ _ _ h _ hr := hr.resolve_right fun h1 => h1.1 b h
+  framed _ _ n _ _ _ h hr := hr.resolve_right fun h1 => h1.2.1 n h
   tvf _ _ _ _ vs _ h ho hr := hr.of (h vs ho)
 
 theorem Meaning.follows_filled (M : Meaning) (T : Tables) : M.Follows (.answered M T) M.filled where
@@ -815,9 +836,9 @@ theorem Meaning.follows_filled (M : Meaning) (T : Tables) : M.Follows (.answered
   inside _ _ _ _ _ h := ⟨h, .inr (.inl ⟨_, rfl⟩)⟩
   cast _ _ _ _ _ _ h := .inl h
   agg _ _ _ _ _ h := .inl h
-  win _ _ _ _ _ _ h := .inl h
-  pos _ _ _ _ _ _ _ h := .inl h
-  framed _ _ _ _ _ _ h := .inl h
+  win _ _ _ _ _ _ _ h := .inl h
+  pos _ _ _ _ _ _ _ _ _ h := .inl h
+  framed _ _ _ _ _ _ _ h := .inl h
   tvf _ _ _ _ _ _ _ _ h := .inl h
 
 /-- **What the question is for.** If every value of the parts leads to an outcome, no outcome of the statement is missing because something in it has no meaning: whoever counts such a thing as a failure permits nothing

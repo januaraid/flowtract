@@ -339,7 +339,7 @@ counterexamples speak about the same contents of the input tables.
 theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : Database}
     (hadm : Admissible m as db)
     (habs : ∀ n ∈ m.absent, db n = none) (hnam : NamedBy m.among db)
-    (hin : ∀ x ∈ m.among, x.1 ∈ m.inputs.map (·.table) ∧ ∀ r ∈ x.2, r ∈ m.inputs.map (·.table))
+    (hin : ∀ x ∈ m.among, ∀ n ∈ x.1 :: x.2, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent) :
     ∃ inputs : List (String × Table),
       (inputs.map (·.1)).Nodup ∧ (∀ x ∈ inputs, x.1 ∈ m.inputs.map (·.table)) ∧
@@ -379,9 +379,10 @@ theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : 
       · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
         exact hsame t ht
       · rw [hnone n h, habs n h]
-    · have same : ∀ n ∈ m.inputs.map (·.table), cx.db n = db n := List.forall_mem_map.2 hsame
+    · have same : ∀ n, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent → cx.db n = db n := fun n h => h.elim
+        (fun h => by obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h; exact hsame t ht) fun h => (hnone n h).trans (habs n h).symm
       obtain ⟨r, hr, e⟩ := hnam x hx
-      exact ⟨r, hr, by rw [same _ (hin x hx).1, same _ ((hin x hx).2 r hr), e]⟩
+      exact ⟨r, hr, by rw [same _ (hin x hx _ List.mem_cons_self), same _ (hin x hx _ (List.mem_cons_of_mem _ hr)), e]⟩
 
 /-! ## A counterexample refutes the goal -/
 
@@ -1013,14 +1014,18 @@ theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (ht : P.W
     ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
       Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ NamedBy (P.amongAt p) cx.db ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
       P.Matches cx.case cx.db := by
-  have hin : ∀ n ∈ P.inputs.map (·.table), n ∈ (P.at p).inputs.map (·.table) := fun n hn => List.map_append ▸ List.mem_append_left _ hn
-  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx => ⟨hin _ (ht.amongAt p x hx).1, fun r hr => hin r ((ht.amongAt p x hx).2.2 r hr)⟩) fun a ha n hn => by
-    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
+  have hin : ∀ n ∈ (P.inputs ++ P.states).map (·.table), n ∈ (P.at p).inputs.map (·.table) ∨ n ∈ (P.at p).absent := fun n hn => by
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
     rcases List.mem_append.1 ht with ht | ht
     · exact .inl (List.mem_map_of_mem (List.mem_append_left _ ht))
     · cases hp : (p t.table).present with
       | true => exact .inl (List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩)))
       | false => exact .inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩))
+  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx n hn => by
+    obtain ⟨h1, -, h2⟩ := ht.amongAt p x hx
+    rcases List.mem_cons.1 hn with rfl | hn
+    · exact hin _ h1
+    · exact hin _ (h2 _ hn)) fun a ha n hn => hin n (hdecl a ha n hn)
   refine ⟨inputs, fun cx hcx => ?_⟩
   obtain ⟨h1, h2, h4, h3⟩ := h cx hcx
   refine ⟨h1, h2, h4, fun t ht => ?_, fun _ _ => rfl⟩

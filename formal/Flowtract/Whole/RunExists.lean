@@ -157,6 +157,12 @@ theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Stor
           · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rintro ⟨_, _, e'⟩; rw [e] at e'; cases e'
           · obtain ⟨_, _, e⟩ := Classical.not_not.1 hv; rintro ⟨_, e'⟩; rw [e] at e'; cases e'
     · exact ⟨_, _, .open (Option.isSome_iff_ne_none.2 h) nofun⟩
+  | .delete n :: cs, a, w, K, m => by
+    by_cases h : m.saved = none
+    · obtain ⟨C, hC⟩ := keeps_some m K
+      obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
+      exact ⟨r, S, .delete h .refl hC hr⟩
+    · exact ⟨_, _, .open (Option.isSome_iff_ne_none.2 h) nofun⟩
 
 theorem Job.few {f w : Store} {j a K m cs l i S} (hw : w.Few) (h : Job s k clock finds f j a w K m cs (some (l, i)) S) : l.Few := by
   generalize e : some (l, i) = r at h
@@ -164,7 +170,7 @@ theorem Job.few {f w : Store} {j a K m cs l i S} (hw : w.Few) (h : Job s k clock
   | done | returned => cases e; exact (written_few _ _).over ((routines_few _ _).over hw)
   | next _ _ _ ih => exact ih hw e
   | stops | endless | clash | kind | other | «open» => cases e
-  | view _ _ _ _ ih | drop _ _ _ _ _ ih => exact ih (((written_few _ _).over hw).put _ _) e
+  | view _ _ _ _ ih | drop _ _ _ _ _ ih | delete _ _ _ _ ih => exact ih (((written_few _ _).over hw).put _ _) e
 
 /-- Whatever stands in the warehouse, a tool that looks at it sees something that fits. -/
 theorem sight_some (s : Store) : ∃ x : Sight, x.Fits s := by

@@ -52,9 +52,9 @@ reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回�
   := Tree.LoopsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
-reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) :
-    "{its}は、{w}の処理{s}（引数の式：{es}、結果の入る変数：{v}）の代わりに、{d}の契約が宣言した効果を置いたものである"
-  note "引数の値を変数に入れる文と、宣言されたテーブルと、結果の場所の変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約は、ASSERT で呼ぶ。宣言されたテーブルと変数をちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s es v
+reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) (all : Option (List String)) :
+    "{its}は、{w}の処理{s}（引数の式：{es}、結果の入る変数：{v}、INTO の変数：{all}）の代わりに、{d}の契約が宣言した効果を置いたものである"
+  note "引数の値を変数に入れる文と、宣言されたテーブルと、結果の場所の変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約は、ASSERT で呼ぶ。宣言されたテーブルと変数をちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s es v all
 reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (m : Proto.Msg) (its : List Tree.Script.Item) (p : Tree.Control.Prog Tree.Part)
     (ops : List (Tree.Control.Op Tree.Part)) (cs : List Tree.Cut) :
     "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
@@ -95,14 +95,14 @@ reading_phrase flHooksSent (c : Adapter.Dbt.Context) (key : String) (e : Adapter
 /-! ## The entries of the artifact -/
 
 reading_phrase flEntry (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を読み取った要素が、{i}の成果物にあり、その要素に、読み取りの規則が挙げる、対応範囲外の理由は 1 つも無い"
-  note "名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。前後の文がほかのテーブルを書くビューでは、ビューと、その文だけを持つノードとの、どちらか一方である。" := Adapter.EntrySettled i n
+  note "前までの実行が残した内容を表すノードは、要素からではなく、作者の宣言から作ったものである。名前、種別、SQL、宣言された更新と送るジョブは、その要素から作ったものである。送るジョブの前に、呼ぶ関数を定義するほかのノードの SQL を加えることがある。前後の文がほかのテーブルを書くビューでは、ビューと、その文だけを持つノードとの、どちらか一方である。" := Adapter.EntrySettled i n
 reading_phrase flDataformAlone (t : Adapter.Json) : "Dataform のテーブル{t}の設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
   note "更新の宣言の文字列、分割の式、クラスタ化の列、additionalOptions の値について言う。" := Adapter.Dataform.TextsAlone t
 reading_phrase flDbtAlone (e : Adapter.Json) : "dbt の要素{e}の設定のうち、dbt が文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
   note "更新の宣言の文字列、強制する契約の列の名前と型、OPTIONS に書かれる設定について言う。" := Adapter.Dbt.TextsAlone e
 reading_phrase flDbtFunctionAlone (e : Adapter.Json) : "dbt の関数の要素{e}の、引数の名前と型、結果の型、本体は、どれも、書き入れる場所を終わらせない" := Adapter.Dbt.FunctionTextsAlone e
 reading_phrase flSettled (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を読み取った要素が、{i}の成果物にあり、その設定のうち、ツールが文にそのまま書き入れる文字列は、どれも、書き入れる場所を終わらせない"
-  note "Dataform の操作では、要素があることだけを言う。操作は、書かれた SQL のほかに何も送らない。" := Adapter.TextsSettled i n
+  note "前までの実行が残した内容を表すノードは、作者の宣言から作ったもので、設定を持たない。Dataform の操作では、要素があることだけを言う。操作は、書かれた SQL のほかに何も送らない。" := Adapter.TextsSettled i n
 
 /-! ## Names in the theorems -/
 

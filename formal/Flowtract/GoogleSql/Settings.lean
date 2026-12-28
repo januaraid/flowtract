@@ -96,13 +96,15 @@ def agedText (t : String) (k : TableKey) (p : String) : String :=
 * `unasked` — キーのテーブルを最後に書いたノード `node` が、どの実行でも終わりにキーを確かめる、とは言えない
 * `later` — キーのテーブルが最後に書かれた後で、ノード `node` が参照先を書く
 * `unwritten` — 読むノードより前のどのノードも、キーのテーブルを書かず、読むノードも確かめない
-* `shared` — ノード `node` の前後の文が書くキーのテーブルを、プロジェクトのほかの要素も書く -/
+* `shared` — ノード `node` の前後の文が書くキーのテーブルを、プロジェクトのほかの要素も書く
+* `older` — 読むノードが、キーのテーブルか参照先の、この実行が書く前の内容を読みうる -/
 inductive LooseCause where
   | both (node : String)
   | unasked (node : String)
   | later (node : String)
   | unwritten
   | shared (node : String)
+  | older
   deriving DecidableEq, Repr
 
 /-- The cause that applies, and only the ways out that remove it. Dropping the key removes every one.
@@ -121,6 +123,8 @@ def looseText (t : String) (k : TableKey) (cause : LooseCause) : String :=
     | .unwritten => ("no node before this one writes " ++ t ++ ", and this node does not check the key itself",
         ", or, if a node of the project makes " ++ t ++ ", let this node depend on it; if none does, read " ++ (if parent.isEmpty then t else "both tables") ++ " by name, in a table or an operation that writes " ++ (if parent.isEmpty then "it not" else "neither"))
     | .shared n => ("statements beside " ++ n ++ " write " ++ t ++ ", and another entry of the project writes it too", ", or let one entry alone write " ++ t)
+    | .older => ("the node can find rows that an earlier run left in " ++ (if parent.isEmpty then t else t ++ " or in " ++ parent) ++ ", and what this run has written since need not fit them",
+        ", or declare the dependency on the node that writes the table, where the rows of this run are meant")
   "this node reads or writes the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
     ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read: " ++ why.1 ++
     ". To go on, drop the declared key (BigQuery does not enforce it)" ++ why.2 ++ ". This is a limit of Flowtract for now"
@@ -149,12 +153,15 @@ def strayText (who t : String) (k : TableKey) : String :=
     " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
 /-- 意味: `who`（依存閉包の外の要素か、要素の作る手続き）がテーブル `t` に宣言するキー `k` を、実行の中で確かめることについての文。確かめる理由が、パイプラインの文だけからは分からないので、挙げる。
-`nodes` は、確かめるノードの名前。無いのは、行を変える文が無く、確かめることの残らないとき。 -/
-def askedText (who t : String) (k : TableKey) (nodes : List String) : String :=
+`first` は、最初の文の前に確かめるノードの名前。`nodes` は、`t` を読んで宣言されたキーを確かめる、変換が加えたノードの名前で、ほかのキーを確かめるものも含む。
+どちらも無いのは、行を変える文が無く、確かめることの残らないとき。 -/
+def askedText (who t : String) (k : TableKey) (first nodes : List String) : String :=
+  let shown (l : List String) (more : String) := ", ".intercalate (l.take 4) ++ (if l.length ≤ 4 then "" else ", and " ++ toString (l.length - 4) ++ more)
   who ++ " declares on the table " ++ t ++ " " ++ k.shown ++
     ", and Flowtract therefore checks the rows of the table against it in the run (" ++
-    (if nodes.isEmpty then "no statement leaves rows for which this has to be asked" else
-      ", ".intercalate (nodes.take 4) ++ (if nodes.length ≤ 4 then "" else ", and " ++ toString (nodes.length - 4) ++ " more nodes whose names end in #keyed")) ++
+    (if first.isEmpty && nodes.isEmpty then "no statement leaves rows for which this has to be asked" else
+      "; ".intercalate ((if first.isEmpty then [] else ["before the first statement of " ++ shown first " more"]) ++
+        if nodes.isEmpty then [] else ["the nodes that check declared keys and read the table, also those for its other keys: " ++ shown nodes " more nodes whose names end in #keyed"])) ++
     "). A key that is dropped again, or declared only in a procedure, whoever calls it and whenever, is taken as declared. If the table never has the key, the check asks more than is needed; confirm outside that it is meant."
 
 /-- 意味: 要素の文について、読み切れないか、変換が考えに入れないこと。

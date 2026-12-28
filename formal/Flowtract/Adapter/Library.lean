@@ -1,3 +1,4 @@
+import Flowtract.Schema.Earlier
 import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
 import Flowtract.Adapter.Once
@@ -173,7 +174,7 @@ def RawNode.library? (n : RawNode) : Option (List String) :=
 def waitsFor (nodes : List RawNode) : Nat → List String → List String
   | 0, seen => seen
   | fuel + 1, seen =>
-    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps)).eraseDups
+    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps).eraseDups
     if next.length = seen.length then seen else waitsFor nodes fuel next
 
 /-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
@@ -192,7 +193,7 @@ structure Waits where
   most : Nat
 
 /-- 意味: ノード `nodes` の `Waits`。プロジェクトに 1 回作る。 -/
-def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n.declaredDeps.map (n.name, ·)), nodes.length⟩
+def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => (awaited n.name n.declaredDeps).map (n.name, ·)), nodes.length⟩
 
 /-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
 def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
@@ -237,14 +238,14 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
 /-- Both follow the dependencies level by level. One looks at every node in every level, the other only at the names the last level added. -/
 private theorem mem_reached {nodes : List RawNode} (x : String) : ∀ (fuel : Nat) {front seen : List String} {s : Std.HashSet String},
-    (∀ y, y ∈ s ↔ y ∈ seen) → (∀ y ∈ front, y ∈ seen) → (∀ n ∈ nodes, n.name ∈ seen → n.name ∉ front → ∀ d ∈ n.declaredDeps, d ∈ seen) →
+    (∀ y, y ∈ s ↔ y ∈ seen) → (∀ y ∈ front, y ∈ seen) → (∀ n ∈ nodes, n.name ∈ seen → n.name ∉ front → ∀ d ∈ awaited n.name n.declaredDeps, d ∈ seen) →
     seen.eraseDups = seen → (x ∈ reached (waitsOf nodes).deps fuel front s ↔ x ∈ waitsFor nodes fuel seen)
   | 0, _, _, _, hs, _, _, _ => hs x
   | fuel + 1, front, seen, s, hs, hf, hc, hn => by
-    have hm (y : String) : y ∈ front.flatMap (fun k => (waitsOf nodes).deps.getD k []) ↔ ∃ n ∈ nodes, n.name ∈ front ∧ y ∈ n.declaredDeps := by
+    have hm (y : String) : y ∈ front.flatMap (fun k => (waitsOf nodes).deps.getD k []) ↔ ∃ n ∈ nodes, n.name ∈ front ∧ y ∈ awaited n.name n.declaredDeps := by
       simp only [List.mem_flatMap, waitsOf, mem_edges, List.mem_map, Prod.mk.injEq]
       exact ⟨fun ⟨k, hk, n, hn, d, hd, e, e'⟩ => ⟨n, hn, e ▸ hk, e' ▸ hd⟩, fun ⟨n, hn, hk, hd⟩ => ⟨_, hk, n, hn, _, hd, rfl, rfl⟩⟩
-    have hd (y : String) : y ∈ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) ↔ ∃ n ∈ nodes, n.name ∈ seen ∧ y ∈ n.declaredDeps := by
+    have hd (y : String) : y ∈ ((nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps) ↔ ∃ n ∈ nodes, n.name ∈ seen ∧ y ∈ awaited n.name n.declaredDeps := by
       simp [List.mem_flatMap, and_assoc]
     unfold reached waitsFor
     rw [← List.foldl_flatMap]
@@ -252,7 +253,7 @@ private theorem mem_reached {nodes : List RawNode} (x : String) : ∀ (fuel : Na
     have h2 (y : String) := (mem_round y (front.flatMap fun k => (waitsOf nodes).deps.getD k []) ([], s)).2
     simp only [List.not_mem_nil, false_or, hm, hs] at h1 h2
     generalize (front.flatMap fun k => (waitsOf nodes).deps.getD k []).foldl _ (([] : List String), s) = r at h1 h2 ⊢
-    generalize he : (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) = ds at hd ⊢
+    generalize he : ((nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps) = ds at hd ⊢
     have hall : r.1.isEmpty = true ↔ ∀ y ∈ ds, y ∈ seen := by
       rw [List.isEmpty_iff, List.eq_nil_iff_forall_not_mem]
       refine ⟨fun h y hy => ?_, fun h y hy => ?_⟩
@@ -447,12 +448,44 @@ theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
 /-- 意味: ノードが、実行の種類ごとに違う文を送る、dbt の `on-run-start` などのフックであること（`Dbt.operationRuns`）。 -/
 def RawNode.isHook (n : RawNode) : Bool := n.kind != .operation && n.runs.sqls.any (·.1 == .operation)
 
+/-- 意味: 対応範囲の外にあるノードで、`on-run-start` などのフックでないこと。 -/
+def RawNode.strays (d : RawNode) : Bool := !d.unsupported.isEmpty && !d.isHook
+
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。`on-run-start` などのフックは除く。フックは、待つと宣言されなくても先に動くので、
 使うものを、どの種類の実行でも先に作るかを、変換が調べる（`Adapter.Provides`、`Translate.step_makers`）。 -/
 def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty && !x.2.isHook).map fun x =>
+  ((strayFunctions waits made n).filter (·.2.strays)).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
+
+/-- 題名: 待たないノードが作る関数による断る理由は、断る理由になりうるノードだけを見て求めても、同じである
+
+So a project asks only these nodes (`linkFunctions`); most have none.
+
+変数:
+* `waits` — 待つものを引く表
+* `made` — ノードと、それが作る関数
+* `n` — 関数を呼ぶノード -/
+theorem strayReasons_only (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : strayReasons waits (made.filter (·.1.strays)) n = strayReasons waits made n := by
+  have key : ∀ l : List (RawNode × List String), (strayFunctions waits l n).filter (·.2.strays) =
+      ((l.filter (·.1.name != n.name)).flatMap fun d => (d.2.filter (reaches (calledIn n.callers))).map (·, d.1)).filter fun x => !(waits.before n.declaredDeps).contains x.2.name && x.2.strays := by
+    intro l
+    unfold strayFunctions
+    dsimp only
+    split
+    · rename_i h; rw [List.isEmpty_iff.1 h]; rfl
+    · rw [List.filter_filter]; exact List.filter_congr fun _ _ => Bool.and_comm _ _
+  unfold strayReasons
+  rw [key, key]
+  congr 1
+  induction made with
+  | nil => rfl
+  | cons d l ih =>
+    cases hs : d.1.strays <;> cases hn : d.1.name != n.name <;>
+      simp only [List.filter_cons, hs, hn, Bool.false_eq_true, ite_false, ite_true, List.flatMap_cons, List.filter_append, ih]
+    have h0 : ((d.2.filter (reaches (calledIn n.callers))).map (·, d.1)).filter (fun x => !(waits.before n.declaredDeps).contains x.2.name && x.2.strays) = [] :=
+      List.filter_eq_nil_iff.2 fun x hx => by obtain ⟨f, -, rfl⟩ := List.mem_map.1 hx; simp [hs]
+    rw [h0, List.nil_append]
 
 /-! ## Views written beside a node
 
@@ -512,13 +545,13 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 (`hasOutput: true` with the name of the function) declares no table.
 
 意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。待つと宣言されていない、対応範囲の外のノードが作る関数を呼ぶノードには、断る理由も
-加える（`strayReasons`）。プログラムが作るテーブルのノードは変えない。自分の名前の
+加える（`strayReasons`）。それには、対応範囲の外のノードだけを渡す。どのノードを渡しても同じ理由になることは、`strayReasons_only` が述べる。プログラムが作るテーブルのノードは変えない。自分の名前の
 関数を定義する操作は、自分の名前のテーブルを宣言していないものとする。 -/
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
   if nodes.all fun n => n.defines.isEmpty then nodes else
   let waits := waitsOf nodes
-  let made := madeBy nodes
+  let made := (madeBy nodes).filter fun d => d.1.strays
   let found := libraryTable waits defs
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n

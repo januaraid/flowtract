@@ -76,6 +76,24 @@ theorem Ask.full_ne {l m : List Char} {ja more moreJa ja' more' moreJa' : String
   rw [String.toList_append, String.toList_append, String.toList_ofList, String.toList_ofList] at e
   exact differ_append _ _ h e
 
+/-- The same condition alone with an explanation, and followed by a second condition: the texts differ if the explanation and the second condition do. -/
+theorem Ask.full_ne_next {l m : List Char} {en ja moreJa ja' moreJa' ja'' more'' moreJa'' : String} {bs : List Ask} (h : differ l m = true) :
+    Ask.full [{ en, ja, more := String.ofList l, moreJa }] ≠ Ask.full ({ en, ja := ja', more := "", moreJa := moreJa' } :: { en := String.ofList m, ja := ja'', more := more'', moreJa := moreJa'' } :: bs) := by
+  obtain ⟨s, h2⟩ := Ask.full_begins { en := String.ofList m, ja := ja'', more := more'', moreJa := moreJa'' } bs
+  have h1 : (String.ofList l).isEmpty = false := by
+    cases l with
+    | nil => cases h
+    | cons a l => rw [← Bool.not_eq_true, String.isEmpty_iff]; intro e; have := congrArg String.toList e; rw [String.toList_ofList] at this; cases this
+  intro e
+  have e1 : en ++ " " ++ String.ofList l = en ++ " " ++ (String.ofList m ++ s) := by
+    rw [← h2]
+    simpa only [Ask.full, Ask.text, h1, Bool.false_eq_true, ↓reduceIte, show "".isEmpty = true from rfl] using e
+  have e := congrArg String.toList e1
+  rw [String.toList_append, String.toList_append (s := en ++ " ") (t := String.ofList m ++ s)] at e
+  have e := List.append_cancel_left e
+  rw [String.toList_append, String.toList_ofList, String.toList_ofList, ← List.append_nil l] at e
+  exact differ_append _ _ h e
+
 /-- 意味: 前提の全文（日本語）。 -/
 def Ask.fullJa (as : List Ask) : String := String.join (as.map fun a => a.ja ++ a.moreJa)
 

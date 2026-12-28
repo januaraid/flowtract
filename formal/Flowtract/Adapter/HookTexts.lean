@@ -38,10 +38,51 @@ theorem besideNodes_other {files sources : List String} {writers : List Writer} 
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 意味: 対応していない種別のノードは、読み取りの残りの段を通っても、送る文が変わらない。 -/
-theorem linkedNodes_other {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) {s : String} (hk : n.kind = .other s) : ∃ k ∈ r.linkedNodes, k.SendsAs n := by
-  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other
-    (List.mem_map_of_mem hn : n.completed (Order.of r.extraction.content.nodes r.extraction.content.sources) ∈ impliedNodes r.extraction.content.sources r.extraction.content.nodes) hk) hk
-  exact ⟨_, List.mem_map_of_mem hm, h⟩
+theorem implied_kept {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) : ∃ k ∈ impliedNodes sources nodes, k.SendsAs n ∧ k.kind = n.kind ∧ k.name = n.name :=
+  ⟨_, List.mem_map_of_mem hn, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+
+theorem judged_nodes (writers : List Writer) (nodes0 : List RawNode) (xs : List (RawNode × List (String × Schema.Table))) : (judged writers nodes0 xs).map (·.1) = xs.map (·.1) := by
+  unfold judged; rw [List.map_map]; rfl
+
+theorem past_kept {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) :
+    ∃ k ∈ pastNodes sources writers declared nodes, k.SendsAs n ∧ k.kind = n.kind ∧ k.name = n.name := by
+  unfold pastNodes
+  split
+  · exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem (List.mem_map_of_mem hn)), ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+  · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+
+theorem drawn_kept {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) :
+    ∃ k ∈ drawnNodes sources writers declared nodes0 nodes, k.SendsAs n ∧ k.kind = n.kind ∧ k.name = n.name := by
+  unfold drawnNodes
+  dsimp only
+  split
+  · split
+    · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+    · obtain ⟨x, hx, e⟩ : ∃ x ∈ judged writers nodes0 (nodes.map fun n => (n, n.drawnReads (Order.of nodes0 sources) nodes0 declared)), x.1 = n := by
+        have h : n ∈ (judged writers nodes0 (nodes.map fun n => (n, n.drawnReads (Order.of nodes0 sources) nodes0 declared))).map (·.1) := by
+          rw [judged_nodes, List.map_map]; exact List.mem_map.2 ⟨n, hn, rfl⟩
+        exact List.mem_map.1 h
+      subst e
+      exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hx)), ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+  · exact ⟨n, hn, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+
+theorem RawNode.SendsAs.trans {a b c : RawNode} (h : a.SendsAs b) (g : b.SendsAs c) : a.SendsAs c :=
+  ⟨h.1.trans g.1, h.2.1.trans g.2.1, h.2.2.1.trans g.2.2.1, h.2.2.2.1.trans g.2.2.2.1, h.2.2.2.2.trans g.2.2.2.2⟩
+
+theorem staged_kept {r : Reading} {declared : List Schema.Table} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) :
+    ∃ k ∈ r.staged declared, k.SendsAs n ∧ k.kind = n.kind ∧ k.name = n.name := by
+  obtain ⟨a, h1, e1, e2, e3⟩ := implied_kept (sources := r.extraction.content.sources) hn
+  obtain ⟨b, h2, f1, f2, f3⟩ := past_kept (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared) h1
+  obtain ⟨c, h3, g1, g2, g3⟩ := drawn_kept (sources := r.extraction.content.sources) (writers := senders r.writers) (declared := declared)
+    (nodes0 := impliedNodes r.extraction.content.sources r.extraction.content.nodes) h2
+  exact ⟨c, h3, g1.trans (f1.trans e1), g2.trans (f2.trans e2), g3.trans (f3.trans e3)⟩
+
+theorem linkedNodes_other {r : Reading} {declared : List Schema.Table} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) {s : String} (hk : n.kind = .other s) :
+    ∃ k ∈ r.linkedNodes declared, k.SendsAs n := by
+  obtain ⟨n', hn', e, hk', -⟩ := staged_kept (declared := declared) hn
+  have hk' := hk'.trans hk
+  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other hn' hk') hk'
+  exact ⟨_, List.mem_map_of_mem hm, h.trans e⟩
 
 theorem Dbt.operation_kind {e : Json} (h : Dbt.isOperation e = true) : ∃ s, Dbt.kindOf e = .other s := by
   have h : e.getStr? "resource_type" = some "operation" := by simpa [Dbt.isOperation] using h
@@ -71,11 +112,12 @@ theorem Dbt.hook_node (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} 
 変数:
 * `c` — 作成の状態のコンパイル結果
 * `i`、`f` — 増分の状態のものと、全件更新のもの（あれば）
+* `declared` — 宣言されたスキーマ
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック -/
-theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) (declared : List Schema.Table) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
     (ho : Dbt.isOperation kv.2 = true) :
-    ∃ n ∈ (Dbt.read c i f).linkedNodes, n.origin = Dbt.nameOf "alias" kv.2 ∧ n.defined = [] ∧
+    ∃ n ∈ ((Dbt.read c i f).linkedNodes declared), n.origin = Dbt.nameOf "alias" kv.2 ∧ n.defined = [] ∧
       ∀ path, n.textsOn path = ((Dbt.renderingFor (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 path).bind (·.getStr? "compiled_code")).toList := by
   obtain ⟨mem, s, hk'⟩ := Dbt.hook_node c i f hm hkv ho
   obtain ⟨s', hs⟩ := Dbt.operation_kind ho
@@ -118,6 +160,7 @@ theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
 変数:
 * `c` — 作成の状態のコンパイル結果
 * `i`、`f` — 増分の状態のものと、全件更新のもの（あれば）
+* `declared` — 宣言されたスキーマ
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック
 * `x` — そのフックである作り手
@@ -125,10 +168,10 @@ theorem Dbt.hook_texts (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
 * `path` — 実行の種類
 * `e` — その種類の実行のために展開した要素
 * `s` — そのコード -/
-theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
-    (ho : Dbt.isOperation kv.2 = true) {x : Maker} (hx : x.entry.name = Dbt.nameOf "alias" kv.2) {o : Made} (hv : ∀ v, o ≠ .view v) (h : Provides (Dbt.read c i f).linkedNodes x o) :
+theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) (declared : List Schema.Table) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+    (ho : Dbt.isOperation kv.2 = true) {x : Maker} (hx : x.entry.name = Dbt.nameOf "alias" kv.2) {o : Made} (hv : ∀ v, o ≠ .view v) (h : Provides ((Dbt.read c i f).linkedNodes declared) x o) :
     ∀ path, ∃ e s, Dbt.renderingFor (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 path = some e ∧ e.getStr? "compiled_code" = some s ∧ Settled o (sentStatements [s]) := by
-  obtain ⟨n, h1, h2, h3, h4⟩ := Dbt.hook_texts c i f hm hkv ho
+  obtain ⟨n, h1, h2, h3, h4⟩ := Dbt.hook_texts c i f declared hm hkv ho
   intro path
   have hl : n.Leaves o := by
     rcases h with ⟨v, h⟩ | ⟨-, h⟩ | ⟨-, h, -⟩
@@ -193,29 +236,28 @@ theorem besideNodes_names (files sources : List String) (writers : List Writer) 
     exact fun n => apart_names rfl
 
 /-- 意味: 読み取りの残りの段は、ノードの名前を減らさない。 -/
-theorem linkedNodes_names (r : Reading) : (r.extraction.content.nodes.map (·.name)).Sublist (r.linkedNodes.map (·.name)) := by
-  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
-  have e : (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes)).map (·.name) = r.extraction.content.nodes.map (·.name) := by
-    have hi : (impliedNodes r.extraction.content.sources r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
-      simp only [impliedNodes, List.map_map]; rfl
-    rw [← hi]
-    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+theorem linkedNodes_names (r : Reading) (declared : List Schema.Table) : ((r.staged declared).map (·.name)).Sublist ((r.linkedNodes declared).map (·.name)) := by
+  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (r.staged declared))
+  have e : (linkFunctions (r.staged declared)).map (·.name) = (r.staged declared).map (·.name) := by
+    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same (r.staged declared))
   rw [e] at h
-  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map (·.name) := by
+  have e2 : (r.linkedNodes declared).map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (r.staged declared))).map (·.name) := by
     unfold Reading.linkedNodes; rw [List.map_map]; rfl
   rw [e2]; exact h
 
 /-- 意味: 名前に重複の無い読み取りでは、対応範囲外の理由の無いノードは、フックから来ていない。 -/
-theorem Dbt.hook_apart (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
-    (ho : Dbt.isOperation kv.2 = true) (hu : ((Dbt.read c i f).linkedNodes.map (·.name)).Nodup) {n : RawNode} (hn : n ∈ (Dbt.read c i f).linkedNodes) (h : n.unsupported = []) :
+theorem Dbt.hook_apart (c : Dbt.Compiled) (i f : Option Dbt.Compiled) (declared : List Schema.Table) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
+    (ho : Dbt.isOperation kv.2 = true) (hu : (((Dbt.read c i f).linkedNodes declared).map (·.name)).Nodup) {n : RawNode} (hn : n ∈ ((Dbt.read c i f).linkedNodes declared)) (h : n.unsupported = []) :
     n.origin ≠ Dbt.nameOf "alias" kv.2 := by
   intro e
-  obtain ⟨n0, h0, h1, h2⟩ := linked_from (r := Dbt.read c i f) (fun _ hn => (Dbt.nodes_plain hn).2) hn h
+  obtain ⟨n0, h0, h1, h2⟩ := linked_staged (r := Dbt.read c i f) (fun _ hn => Dbt.nodes_plain hn) hn h
   obtain ⟨hk, s, hs⟩ := Dbt.hook_node c i f hm hkv ho
-  have hu := (linkedNodes_names _).nodup hu
+  obtain ⟨k, hk, -, hs', hkn⟩ := staged_kept (declared := declared) hk
+  have hs := hs'.trans hs
+  have hu := (linkedNodes_names _ _).nodup hu
   have h3 := find_by_name _ hu n0 h0
   rw [← h2.2.1, e] at h3
-  have := Option.some.inj ((find_by_name _ hu _ hk).symm.trans h3)
+  have := Option.some.inj ((hkn ▸ find_by_name _ hu _ hk).symm.trans h3)
   exact other_unsupported (this ▸ hs) h1
 
 end Flowtract.Adapter

@@ -164,6 +164,8 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     intro r h
     split at h
     · exact fun t ht => passOver_retains _ h ht
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun t ht => List.mem_append_left _ ht
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))))
   case h_8 => exact functionOf_noted
@@ -278,6 +280,13 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     rename_i hi
     dsimp only at ht
     rw [ite_eq_right hi] at ht
+    split at h
+    · rename_i ho
+      rw [ite_eq_left ho] at ht
+      obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      simp only at e; rw [e]; exact List.mem_append_right _ ht
+    rename_i ho
+    rw [ite_eq_right ho] at ht
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
     exact List.mem_append_left _ (List.mem_append_right _ ht)
@@ -341,6 +350,10 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     split at h
     · rename_i hi
       exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ite_true]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
+    rename_i hi
+    split at h
+    · rename_i ho
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ho, ite_true, Bool.false_eq_true, ite_false]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
     obtain ⟨b, h1, h2⟩ := map_ok.1 h
     exact absurd (congrArg Prod.fst h2) (createOf_acts b h1)
   case h_8 => exact .inl ⟨_, rfl⟩
@@ -395,13 +408,14 @@ structure Scope.Beside (s s' : Scope) : Prop where
   copied : s'.copied = s.copied
   replaced : s'.replaced = s.replaced
   target : s'.target = s.target
+  ended : s'.ended = s.ended
 
 theorem unzoned_beside (s : Scope) : s.Beside s.unzoned ∧ s.unzoned.within = s.within := by
-  unfold Scope.unzoned; split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl⟩, rfl⟩
+  unfold Scope.unzoned; split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem inZone_beside (s : Scope) (z : ZoneSet) : s.Beside (s.inZone z) ∧ (s.inZone z).within = s.within := by
-  obtain ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩ := unzoned_beside { s with zone := some z, tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
-  exact ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩
+  obtain ⟨⟨h1, h2, h3, h4, h6, h7⟩, h5⟩ := unzoned_beside { s with zone := some z, tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
+  exact ⟨⟨h1, h2, h3, h4, h6, h7⟩, h5⟩
 
 theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : Stmt} {x : List Original × Scope} (h : s.setOf declared names q = .ok x) :
     s.Beside x.2 ∧ x.2.within = s.within := by
@@ -416,7 +430,7 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   · cases h
   cases h
   dsimp only
-  split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl⟩, rfl⟩
+  split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 /-- **Whatever kind of item is read, it leaves what `RawStmt.commands` leaves, or nothing that a later check of a table looks at has changed.** What is proved of `RawStmt.commands` is
 carried over to every statement of a script by this one theorem, so that a new kind of item is one more case here and nowhere else.
@@ -425,7 +439,7 @@ carried over to every statement of a script by this one theorem, so that a new k
 theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {x : List Original × Scope} (h : it.steps env s m read = .ok x) :
     (∃ (r : RawStmt) (joined : List (Col × String)) (y : List Command × Scope), r.commands s it.place joined = .ok y ∧ x.2 = y.2) ∨
       (s.Beside x.2 ∧ ((∀ b u, it.kind ≠ .transaction b u) → x.2.within = s.within)) := by
-  have same : s.Beside s := ⟨fun _ h => h, rfl, rfl, rfl, rfl⟩
+  have same : s.Beside s := ⟨fun _ h => h, rfl, rfl, rfl, rfl, rfl⟩
   have set {declared names q} (h : s.setOf declared names q = .ok x) : s.Beside x.2 ∧ ((∀ b u, it.kind ≠ .transaction b u) → x.2.within = s.within) :=
     (setOf_beside h).imp_right fun h _ => h
   unfold Script.Item.steps at h
@@ -437,22 +451,22 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
   · cases h
     dsimp only
     split
-    · exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    · exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
     · exact .inr ⟨same, fun _ => rfl⟩
-  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
-  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
-    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · rename_i hk
     refine .inr ⟨?_, fun hn => absurd hk (hn _ _)⟩
     split at h <;>
       (obtain ⟨_, _, h⟩ := bind_ok.1 h
        cases h
-       exact ⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩)
+       exact ⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl, rfl⟩)
   · cases h; exact .inr ((inZone_beside _ _).imp_right fun h _ => h)
   · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
@@ -484,7 +498,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     cases h
     dsimp only
     rw [e]
-    exact .inr ⟨⟨hn, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨hn, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
@@ -586,6 +600,8 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     intro r h
     split at h
     · exact passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact List.subset_append_left _ _
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_kinds b h1
   case h_8 => exact functionOf_kinds
@@ -949,6 +965,16 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
     · split at ht
       · cases List.mem_singleton.1 ht
         unfold idleText
+        rw [show "On the table " = "On " ++ "the table " from rfl]
+        simp only [String.append_assoc]
+        exact on_toConfirm _
+      rename_i c _ _
+      have more : t = openText c.name ∨ t ∈ describedNotes place c := by
+        split at ht
+        · exact List.mem_cons.1 ht
+        · exact .inr ht
+      rcases more with rfl | ht
+      · unfold openText
         rw [show "On the table " = "On " ++ "the table " from rfl]
         simp only [String.append_assoc]
         exact on_toConfirm _

@@ -15,7 +15,7 @@ namespace Reference
 
 /-- What asks for nothing but the names of the tables is met when every name will do. -/
 theorem from_all : Asks.From (ι := Empty) (fun e => nomatch e) (.within fun _ => True) :=
-  ⟨fun _ _ _ _ => trivial, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+  ⟨fun _ _ _ _ => trivial, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
 
 theorem expr_all (a : Expr) : a.Meets (.within fun _ => True) := Expr.Meets.of from_all a nofun
 theorem scan_all (s : Scan) : s.Meets (.within fun _ => True) := Scan.Meets.of from_all s nofun

@@ -347,7 +347,8 @@ theorem ofDays_loses (p : Option (String × Schema.PartitionUnit)) (d : Option S
 key whose value has not the expected type. `at` says where, for the message.
 
 意味: オブジェクト `obj` の形の欠陥の一覧（キーの表に照らして）。必須のキーが無い、値の型が規則の
-期待と違う。こうした成果物は「使えない」とし、そのキーが無いものとして読むことはしない。
+期待と違う。そのキーが無いものとして読むことはしない。どう断るかは、使う側で決まる。成果物、ノード、その設定の、いちばん外側のキーなら、成果物は「使えない」（3）。
+その中のオブジェクトのキーなら（`classifyObject`）、ノードは対応範囲の外にある（4）。外側のキーは、成果物を読むのに要る形であり、内側のキーは、1 つのノードの設定だからである。
 `loc` は、メッセージに書く場所。
 
 例: `protected` の値が文字列 `"yes"` なら、`… key protected has an unexpected type`。 -/
@@ -431,6 +432,17 @@ def isStrs (j : Json) : Bool := j.strs?.isSome
 def isStrOrNull (j : Json) : Bool := j.isNull || isStr j
 /-- 意味: 値が真偽値か `null` であること。 -/
 def isBoolOrNull (j : Json) : Bool := j.isNull || isBool j
+
+/-- 意味: 値がオブジェクトか `null` であること。 -/
+def isObjOrNull (j : Json) : Bool := j.isNull || j.isObj
+
+/-- A member that is read with a function for one type counts as missing if its value has another type. So every member a table reads has to refuse a value of some type.
+
+意味: 規則が値を読むキーなら、キーの表が、どれかの型の値を断ること。調べる値は、`null` と、真偽値、数、文字列、配列、オブジェクトを 1 つずつ。読まないキーでは、いつも真。 -/
+def Field.typed (f : Field) : Bool :=
+  match f.cls with
+  | .read => [Json.null, .bool true, .num "1", .str "", .arr [], .obj []].any (!f.shape ·)
+  | _ => true
 
 /-- 意味: 文字列が、空であるか、空白の文字だけからなること。SQL として読むキーの値がこうで
 あれば、SQL が無いものとして扱う（成果物は「使えない」）。 -/

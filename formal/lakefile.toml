@@ -2,11 +2,12 @@ name = "flowtract-formal"
 version = "0.1.0"
 defaultTargets = ["Flowtract"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
-# A module that needs more than 3,000 MB ends the build ("excessive memory consumption detected"), so that two modules at a time fit into
-# a computer with 8 GB. The largest needs about 2,300 MB. The usual cause is a proof in which the kernel takes a written text apart
+# A module that needs more than 3,300 MB ends the build ("excessive memory consumption detected"), so that two modules at a time fit into
+# a computer with 8 GB. Generator/Main.lean, which imports everything, needs about 3,000 MB (2026-12-28), nearly all of it
+# the compiled modules it reads, which two processes share. The usual cause is a proof in which the kernel takes a written text apart
 # (`decide` on `toList` of a literal: time and memory grow with the square of its length; see Flowtract/Ask.lean). The arguments do not
 # change what is rebuilt, and the package for users does not have them (scripts/lean_package_tag.py).
-weakLeanArgs = ["-M", "3000"]
+weakLeanArgs = ["-M", "3300"]
 # The programs below export none of their own symbols. `supportInterpreter`, which they need for another reason (see there), makes
 # lake compile every module with `-DLEAN_EXPORTING`; on Windows a program can export 65,535 symbols at most, and flowtract-model came
 # within 63 of that. `-Xclang` puts the argument behind lake's. Nothing looks for a symbol of ours by its name: the programs load

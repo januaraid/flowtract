@@ -333,7 +333,8 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
       if Schema.wellFormed [t] then (used, nodes.insertIfNew t.table t, use)
       else (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else if declaredNames.contains t.table then
-      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used")] })
+      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used" ++
+        if t.external && declared.any fun d => d.table == t.table && !d.external then ". The metadata say that it is an external table, and the declaration does not: add external := true to it, and take REQUIRED out" else "")] })
     else if !Schema.wellFormed [t] then
       (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else
@@ -342,7 +343,7 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
         if u = t then acc
         else (used, nodes, { use with refused := use.refused ++ [(t.table, "the table is given twice with different columns; the first is used")] })
       | none => (used ++ [t], nodes, { use with metadata := use.metadata ++ [t.table] })
-  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.notes })
+  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.said })
 
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=
@@ -386,7 +387,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
   | .ok inv =>
     let wantInc := (inv.get .compiledIncremental).isSome
     let wantFr := (inv.get .compiledFullRefresh).isSome
-    let read : ReadInput := { i.read with options := translateOptions inv "" }
+    let read : ReadInput := { i.read with options := translateOptions inv "", declared := (i.declared.map fun d => Translate.pastsIn d.2.1).getD [] }
     let bare : StepInput :=
       { framework := (inv.get .framework).getD "", dialect := (inv.get .dialect).getD ""
         engine := (inv.get .engine).getD "", target := "", format := "json", read
@@ -398,7 +399,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
     let answer := readAnswer (Shared.build sha bare recognised')
       { operation := Cli.Operation.read.name
         options := (Translate.readOptions read.options).filter (·.1 != Cli.Opt.target.name)
-        artifacts := read.artifacts }
+        artifacts := read.artifacts, declared := read.declared }
     match hr : recognised, answer.outcome with
     | .error _, _ => .error (.refused answer)
     | .ok _, .usage _ | .ok _, .input _ | .ok _, .unsupported (.combination _) => .error (.refused answer)
@@ -537,8 +538,8 @@ theorem targetInput_project {sha : ByteArray → String} (b : Base sha) (pool : 
   dsimp only
   split
   · generalize Translate.searchesIn _ _ = r
-    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
 
 /-- 意味: 対象 `t` の変換が使う契約。プロジェクトの契約と、閉包 `C` の `VECTOR_SEARCH` の呼び出しについて作った契約。 -/
 def targetContracts {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) : List Translate.ContractDecl :=
@@ -549,7 +550,7 @@ def closureBelow (shown : String → String) (reports : Std.HashMap String NodeR
   C.flatMap fun x =>
     match reports[x]? with
     | some r => r.obstacles.map (shown x, ·)
-    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed", []⟩)]
+    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed", [], none⟩)]
 
 /-- 意味: 対象 `x` の閉包のノード。対象かその依存先に欠陥があって閉包が定まらなければ、依存をたどって
 着けるノード。 -/
@@ -566,7 +567,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
     | .ok (_, _, T) =>
       if asAsked asked T.exchanges then (some (Rests.of (targetContracts b pool t C) T), [])
       else (none, [⟨.matter .toolFailure, none, .conversion,
-        "the conversion of this target asks the analyzer something else than the diagnosis asked", []⟩])
+        "the conversion of this target asks the analyzer something else than the diagnosis asked", [], none⟩])
     | .error s => (none, [ofStop none s])
 
 theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted sha b.shared)} {asked : Std.HashMap String String}
@@ -594,7 +595,7 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
     (⟨if u.2.1 = "node kind" then .matter .nodeKind else Feature.ofSetting u.2.1, none, .artifact,
-      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2, []⟩ : Obstacle)
+      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2, [], none⟩ : Obstacle)
   match targetClosure b.shared.nodes b.shared.order n.name with
   | none =>
     -- the target has a defect, or depends on a node with one: whatever can be reached is reported
@@ -715,12 +716,12 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
+ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードと、前までの実行が残した内容や、順序の決まっていない読み取りが見る内容を表すノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
-  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && (b.sentFor n.name).isNone
+  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && !Adapter.isPastName n.name && !Adapter.isSeenName n.name && (b.sentFor n.name).isNone
 
 /-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
@@ -1156,14 +1157,38 @@ private theorem done_good {sha : ByteArray → String} (b : Base sha) (x : Sessi
 
 private theorem sources {sha : ByteArray → String} {b : Base sha} {st : State} {u : NodeReport}
     (hu : u ∈ joinSent b.sentFor (inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)))) :
-    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
+    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse) (leaning st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
         (u.examined = true → s.examined = true) ∧ ∀ o ∈ s.obstacles, o ∈ u.obstacles) ∧
       (∀ q ∈ u.parts, ∃ s ∈ ss, q ∈ s.parts) ∧ ∀ d ∈ u.early, ∃ s ∈ ss, d ∈ s.early := by
   obtain ⟨ss, h1, h2⟩ := joinSent_sources hu
   refine ⟨ss, fun s hs => ⟨?_, (h1 s hs).2⟩, h2⟩
   obtain ⟨a, ha, k⟩ := settled_from (mem_inOrder.1 (h1 s hs).1)
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ha
-  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _).trans k⟩
+  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _ _).trans k⟩
+
+/-- 意味: 渡される診断で、列が契約の無い関数の型に頼るとされるノードは、`leaning` にある。 -/
+private theorem leans_marked {sentFor : String → Option String} {names : List String} {rs : List NodeReport} {v : NodeReport}
+    (hv : v ∈ joinSent sentFor (inOrder names (settled sentFor (assumeAll rs)))) (hm : v.leans = true) : (leaning rs).contains v.name = true := by
+  have key : ∀ w ∈ settled sentFor (assumeAll rs), w.leans = true → (leaning rs).contains w.name = true := by
+    intro w hw hl
+    unfold settled at hw
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hw
+    obtain ⟨a, ia, f, -, rfl⟩ := shareLists_from ha
+    obtain ⟨c, -, rfl⟩ := List.mem_map.1 ia
+    exact hl
+  unfold joinSent at hv
+  dsimp only at hv
+  split at hv
+  · exact key v (mem_inOrder.1 hv) hm
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hv
+  have hc := key c (mem_inOrder.1 (List.mem_filter.1 hc).1)
+  have same : ∀ ss, (c.withSent ss).name = c.name ∧ (c.withSent ss).leans = c.leans := fun ss => by
+    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl⟩
+  by_cases h : (sentFor c.name).isSome = true
+  · simp only [h, ite_true] at hm ⊢
+    exact hc hm
+  · simp only [h, ite_false, (same _).1, (same _).2, Bool.false_eq_true] at hm ⊢
+    exact hc hm
 
 /-- 題名: 渡された診断で、調べたノードのクエリが読むテーブルは、どれも、そのクエリを持つノードの宣言された依存先にあるか、増分クエリの読む自分のテーブルか、そのテーブルについての妨げが挙がっているかのどれかである
 
@@ -1220,7 +1245,7 @@ theorem early_reported {sha : ByteArray → String} (b : Base sha) (x : Session 
   obtain ⟨q', hq', e1, e2⟩ := k'.parts q hq
   refine ⟨n, hn, by rw [e, ← k'.name]; exact hw, earlier, ⟨later, a, hf, e.symm, q', hq', e1, e2⟩, fun d hd hne hself hp hm => ?_⟩
   have hd := hrec q' hq' d (e2 ▸ hd) hne hself hp hm
-  obtain ⟨o, h3, h4⟩ := ((told_early _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
+  obtain ⟨o, h3, h4⟩ := ((told_early _ _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
   exact ⟨o, ho o h3, h4⟩
 
 /-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、仮の列で調べたという妨げが挙がっている
@@ -1242,6 +1267,37 @@ theorem assumed_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
       ∀ v ∈ inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)), Tells u v :=
     fun u hu v hv => settled_tells (fun _ hu _ hv => assumeAll_tells hu hv) (mem_inOrder.1 hu) (mem_inOrder.1 hv)
   refine joinSent_tells h1 hu hv he hm (List.mem_eraseDups.2 (List.mem_append.2 (ht.imp id fun ⟨q, hq, h⟩ => List.mem_flatMap.2 ⟨q, hq, h⟩)))
+
+/-- 題名: 渡された診断で、調べたノードのクエリが読むほかのテーブルの列が、直接に、またはほかのテーブルを通して、契約の無い関数の型に頼るなら、そのことの妨げが挙がっている
+
+**No column that rests on the type a statement writes for a function without a contract is passed on unmarked.**
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `u` — その中の、調べたノードの診断
+* `q` — そのクエリの 1 つの診断
+* `v` — その中の、列が契約の無い関数の型に頼るテーブルの診断 -/
+theorem stated_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result) (hr : x.2 = .done r)
+    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.leans = true) {q : PartReport} (hq : q ∈ u.parts) (ht : v.name ∈ q.reads)
+    (hn : b.sentFor v.name = none) (hne : v.name ≠ u.name) :
+    ∃ o ∈ u.obstacles, o.feature = .matter .statedColumns ∧ o.detail = (statedObstacle v.name).detail := by
+  obtain ⟨⟨asked, pool, rfl⟩, -, -⟩ := done_good b x h r hr
+  have hv := leans_marked hv hm
+  obtain ⟨ss, h1, h2, -⟩ := sources hu
+  obtain ⟨s, hs, hq⟩ := h2 q hq
+  obtain ⟨⟨a, ha, k, k'⟩, hw, hx, ho⟩ := h1 s hs
+  obtain ⟨q', hq', -, e2⟩ := k'.parts q hq
+  have hsv : v.name ≠ a.name := by
+    rw [← k'.name]
+    rintro e
+    rcases hw with hw | hw
+    · exact hne (e.trans hw)
+    · rw [← e, hn] at hw; cases hw
+  obtain ⟨o, h3, h4, h5⟩ := told_stated (resting _) _ a (k'.examined ▸ hx he) hq' (e2 ▸ ht) hv hsv
+  obtain ⟨o', h6, h7, h8⟩ := k.obstacles o h3
+  exact ⟨o', ho o' h6, h7.trans h4, h8.trans h5⟩
 
 /-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる。ビューの前後の文だけのノードは、そのビューの診断にまとめられて現れることがある
 

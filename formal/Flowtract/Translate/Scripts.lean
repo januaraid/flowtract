@@ -95,13 +95,16 @@ structure Desk where
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
 
-/-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
-def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
-  t.contracts.filterMap fun c => c.effect.map fun e =>
+/-- 意味: 契約 1 つが宣言した、スクリプトの外の処理の効果。 -/
+def ContractDecl.served? (c : ContractDecl) : Option GoogleSql.Tree.Served :=
+  c.effect.map fun e =>
     { effect := e, fn := c.callee.fn, inputs := c.inputs,
       widths := if c.callee.model.isSome || !c.consts.isEmpty then none
         else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none
       outputs := match c.form with | .table _ o | .tables _ o => o.map (·.1) | _ => [] }
+
+/-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
+def Desk.served (t : Desk) : List GoogleSql.Tree.Served := t.contracts.filterMap (·.served?)
 
 /-- 意味: 本体を読んだ関数のうち、文 `sql` が、同じ関数でありうる名前（`GoogleSql.mayName`）の契約も使うもの。どちらに従うかを選ばないために断る。
 契約を使うとは、契約の書くとおりの名前で呼ぶこと。解析器に同じ名前を 2 度登録することになる契約（文が名前を挙げるもの、`mentions`）も数える。使わない契約は数えない。 -/
@@ -109,6 +112,64 @@ def declaredTwice? (cs : List ContractDecl) (s : Scope) (sql : String) : Option 
   let called := (Adapter.calledPaths sql).map fold
   let used := cs.filter fun c => called.contains (fold c.callee.fn) || mentions sql c
   s.callable.find? fun f => used.any fun c => GoogleSql.mayName c.callee.fn f && (called.contains (fold c.callee.fn) || fold c.callee.fn == fold f)
+
+/-- 意味: 文の前に見えるテーブル `n` の列の名前。スクリプトが作ったテーブルが、同じ名前の依存先に代わる。どちらでもなければ「なし」。宣言が挙げる疑似列も入る。 -/
+def columnsSeen (tables : List Schema.Table) (s : Scope) (n : String) : Option (List String) :=
+  match s.table? n with
+  | some t => some (t.cols.map (·.1))
+  | none => (tables.find? (·.table == n)).map (·.columns.map (·.name))
+
+/-- 意味: `names` のうち、どの `known` とも（大文字と小文字を除いて）違うもの。 -/
+def notAmong (known names : List String) : List String := names.filter fun x => !known.any (GoogleSql.Tree.sameColumn x)
+
+/-- 意味: 効果 `e` が、テーブル `t` について、結果に影響しないと述べる列。 -/
+def ignoredOf (e : GoogleSql.Core.OutsideEffect) (t : String) : List String := (e.ignores.filter (·.1 == t)).map (·.2)
+
+/-- 意味: 契約 `c` の関数に渡す、読むテーブルと、その列のうち `inputs` が挙げるもの。 -/
+def ContractDecl.readParts (c : ContractDecl) (e : GoogleSql.Core.OutsideEffect) : List (String × List String) :=
+  e.reads.zip (match c.form with | .tables is _ => GoogleSql.Tree.cutNames (is.map List.length) c.inputs | _ => [c.inputs])
+
+/-- **What `same` leaves unsaid.** A contract with an effect that promises equal results has to name every column of every table it reads: among its inputs, or among those without influence.
+
+意味: 同じ引数に同じ結果を約束する、効果の契約 `c` の、読むテーブルの列について、足りないか誤っていること。約束が列を番号で選ぶこと、結果に影響しないと述べる列が、読まないテーブルのものか、
+テーブルに無いか、`inputs` にも在ること、挙げていない列が在ること、テーブルの列が分からないこと。 -/
+def unsaid? (tables : List Schema.Table) (s : Scope) (c : ContractDecl) : Option String :=
+  match c.effect, c.same with
+  | some e, some k =>
+    if k.columns.isSome then some "its `same` chooses columns by their numbers; write `same := some ⟨…, none⟩`, and list the columns that have no influence on the result in `ignores` of the effect, as (\"table\", \"column\")"
+    else match e.ignores.find? fun x => !e.reads.contains x.1 with
+      | some x => some ("`ignores` lists a column of " ++ x.1 ++ ", which is not in `reads`")
+      | none => (c.readParts e).findSome? fun x => match columnsSeen tables s x.1 with
+        | none => some ("the columns of " ++ x.1 ++ ", which it reads, are not known here, so that nothing shows whether `inputs` and `ignores` name all of them: declare the table, write its name as it is declared, or leave `same` out")
+        | some cols => match notAmong (x.2 ++ ignoredOf e x.1) cols, (ignoredOf e x.1).filter fun n => !(notAmong x.2 cols).any (GoogleSql.Tree.sameColumn n) with
+        | [], [] => none
+        | [], ns => some ("`ignores` lists columns that " ++ x.1 ++ " does not have, or that `inputs` names for it: " ++ ", ".intercalate ns)
+        | ns, _ => some ("these columns of " ++ x.1 ++ ", which it reads, are named neither in `inputs` nor in `ignores` of the effect: " ++ ", ".intercalate ns ++
+            ". Add each to `inputs` if the result can depend on it; if it cannot, list it in `ignores` as (\"" ++ x.1 ++ "\", \"column\"), which the report names among what to confirm outside; or leave `same` out")
+  | _, _ => none
+
+/-- 意味: 文字の並び `p` が、もう 1 つの並びのどこかに、続いて現れること。 -/
+def occurs (p : List Char) : List Char → Bool
+  | [] => p.isEmpty
+  | c :: cs => p.isPrefixOf (c :: cs) || occurs p cs
+
+theorem occurs_of {p : List Char} : ∀ {l : List Char}, p <:+: l → occurs p l = true
+  | [], h => by simp [occurs, List.infix_nil.1 h]
+  | c :: cs, h => by
+    rw [occurs, Bool.or_eq_true]
+    exact (List.infix_cons_iff.1 h).imp List.isPrefixOf_iff_prefix.2 occurs_of
+
+/-- **A call that Flowtract writes is always found**: it writes the name of the function as the contract has it, between back quotes (`Tree.quotedName`), and the text is searched for just that. The words of the
+SQL (`Adapter.calledPaths`) find the calls that the author writes in other ways too.
+
+意味: 文 `sql` が、契約 `c` の関数を呼びうること。`called` は、文の語から見つけた、呼ばれる関数の名前。 -/
+def mayCall (called : List String) (sql : String) (c : ContractDecl) : Bool :=
+  called.contains (fold c.callee.fn) || (c.effect.isSome && occurs ("`" ++ c.callee.fn ++ "`").toList sql.toList)
+
+/-- 意味: 文 `sql` が関数を呼ぶ契約のうち、同じ結果の約束に、言っていないこと（`unsaid?`）があるもの。関数の名前と、その説明。 -/
+def unsaidCall? (cs : List ContractDecl) (tables : List Schema.Table) (s : Scope) (sql : String) : Option (String × String) :=
+  let called := (Adapter.calledPaths sql).map fold
+  (cs.filter (mayCall called sql)).findSome? fun c => (unsaid? tables s c).map (c.callee.fn, ·)
 
 /-- 意味: SQL が、見える関数 `f` を指しうる、`f` と違う名前で呼ぶとき、その書かれた名前と `f` の名前。違いは、大文字と小文字か、プロジェクトの
 有無である。BigQuery は関数の名前の大文字と小文字を区別するが、解析器は区別しない。プロジェクトの無い名前が指すものは、実行するプロジェクトで決まる。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
@@ -233,6 +294,10 @@ where
       let here := if t == .word "SAFE" && ts.head? == some (.sign '.') then (used.find? fun f => GoogleSql.mayName (path ts.tail) f.name).map (·.name) else none
       here.or (go ts)
 
+/-- 意味: SQL で書かれた関数 `f` を `SAFE.` 付きで呼ぶ文を断るときの説明。 -/
+def safeText (f : String) : String :=
+  "SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE"
+
 /-- BigQuery does not allow the two CREATE statements in this order in one script (observed, 2026-12-26); the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
 
 意味: 残る関数を作る文 `sql` が書く呼び出しのうち、一時的な関数のもの。 -/
@@ -339,13 +404,16 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
   let used := usedTemplates s it.sql
   let text := (widened s it).sql
   match safeCall? used text, shortLived? s it.sql with
-  | some f, _ => stopUnsupported t.node "SQL" ("SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE")
+  | some f, _ => stopUnsupported t.node "SQL" (safeText f)
   | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow in this order; let the body call functions that stay")
   | none, none =>
   match declaredTwice? t.contracts s text, miswritten? s text with
   | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract is about that name too, or about the same name without a project; remove the contract, and write the call as the function is defined")
   | none, some (c, f) => stopUnsupported t.node "SQL" ("the statement calls " ++ c ++ ", and the project defines " ++ f ++ ": BigQuery tells the names of functions apart by letter case, and gives a name without a project the project that runs the statement, which the artifact does not state; write the call as the function is defined")
   | none, none =>
+  match unsaidCall? t.contracts t.tables s text with
+  | some (f, why) => stopUnsupported t.node "SQL" ("the contract of " ++ f ++ " promises equal results for equal arguments (same), but " ++ why)
+  | none =>
   match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
       (contractEntries t.contracts text).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? s.callable) with
   | some (a, b) => stopAsk t.node [.confused a b]
@@ -376,6 +444,8 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
   · cases h
   · cases h
   split at h
+  · cases h
+  split at h
   · exact absurd h stopAsk_ne
   split at h
   · rename_i m hm
@@ -388,6 +458,106 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
     cases hx
     exact ⟨_, a, q, hq, ha, by rwa [← withBodies_split] at hs, hr⟩
   · exact absurd h stopAsk_ne
+
+/-- **Under `same` no column of a table that is read is passed over in silence.** Every column is handed over by name or listed by the author as having no influence; the report names the latter (`contractAsks_told`).
+
+題名: 同じ結果を約束する契約の関数を呼ぶ文では、処理が読むテーブルの列のどれもが、契約の関数に渡す列か、作者が結果に影響しないと名前を挙げた列である。挙げられるのは、読むテーブルに在り、渡していない列だけであり、約束は列を番号で選ばない
+
+述べていないこと: 宣言に無い疑似列。それが結果に影響しないことは、外部で確認する前提（`ignoredAsk`）に入る。Flowtract が CALL と EXECUTE IMMEDIATE の代わりに書く呼び出しのどれもが、ここで言う呼び出しであることは、`effects_columns` が述べる。
+
+変数:
+* `t` — 解析の状況
+* `j`、`k` — ジョブと文の番号
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `r` — 要求
+* `c` — 契約
+* `e` — 契約の述べる効果
+* `p` — 同じ引数に同じ結果を返すという約束
+* `n` — 処理が読むテーブル
+* `named` — 契約の関数に渡す、そのテーブルの列
+* `cols` — そのテーブルの列のすべて -/
+theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r)
+    {c : ContractDecl} (hc : c ∈ t.contracts) (hcall : fold c.callee.fn ∈ (Adapter.calledPaths (widened s it).sql).map fold ∨ ("`" ++ c.callee.fn ++ "`").toList <:+: it.sql.toList)
+    {e : GoogleSql.Core.OutsideEffect} {p : GoogleSql.Core.Same} (he : c.effect = some e) (hp : c.same = some p) :
+    p.columns = none ∧ (∀ x ∈ e.ignores, x.1 ∈ e.reads) ∧
+      ∀ n named, (n, named) ∈ c.readParts e → ∃ cols, columnsSeen t.tables s n = some cols ∧
+        (∀ x ∈ cols, (∃ y ∈ named, GoogleSql.Tree.sameColumn x y) ∨ ∃ y, (n, y) ∈ e.ignores ∧ GoogleSql.Tree.sameColumn x y) ∧
+        ∀ y, (n, y) ∈ e.ignores → ∃ x ∈ cols, GoogleSql.Tree.sameColumn y x ∧ ∀ z ∈ named, ¬ GoogleSql.Tree.sameColumn x z := by
+  have hu : unsaidCall? t.contracts t.tables s (widened s it).sql = none := by
+    unfold Desk.statement at h
+    dsimp only at h
+    split at h
+    · cases h
+    · cases h
+    split at h
+    · cases h
+    · cases h
+    split at h
+    · cases h
+    · assumption
+  have hu : unsaid? t.tables s c = none := by
+    have := List.findSome?_eq_none_iff.1 hu c (List.mem_filter.2 ⟨hc, by
+      rw [mayCall, Bool.or_eq_true, Bool.and_eq_true]
+      refine hcall.imp List.contains_iff_mem.2 fun hi => ⟨by rw [he]; rfl, occurs_of (hi.trans ?_)⟩
+      rw [show (widened s it).sql = it.sql ++ withBodies "" (usedTemplates s it.sql) from withBodies_split _ _, String.toList_append]
+      exact (List.prefix_append _ _).isInfix⟩)
+    simpa using this
+  unfold unsaid? at hu
+  rw [he, hp] at hu
+  dsimp only at hu
+  split at hu
+  · cases hu
+  rename_i h1
+  split at hu
+  · cases hu
+  rename_i h2
+  refine ⟨by simpa using h1, fun x hx => by simpa using List.find?_eq_none.1 h2 x hx, fun n named hn => ?_⟩
+  have h3 := List.findSome?_eq_none_iff.1 hu _ hn
+  dsimp only at h3
+  split at h3
+  · cases h3
+  rename_i cols hcols
+  refine ⟨cols, hcols, ?_⟩
+  split at h3
+  · rename_i h4 h5
+    simp only [notAmong, List.filter_eq_nil_iff, Bool.not_eq_true', Bool.not_eq_false, List.any_append, Bool.or_eq_true, List.any_eq_true, ignoredOf, List.mem_map, List.mem_filter, beq_iff_eq] at h4 h5
+    constructor
+    · intro x hx
+      rcases h4 x hx with h | ⟨y, ⟨⟨a, b⟩, ⟨ha, rfl⟩, rfl⟩, hy⟩
+      · exact .inl h
+      · exact .inr ⟨_, ha, hy⟩
+    · intro y hy
+      obtain ⟨x, ⟨hx, hx'⟩, hxy⟩ := h5 y ⟨(n, y), ⟨hy, rfl⟩, rfl⟩
+      exact ⟨x, hx, hxy, fun z hz hs => by simpa [hs] using List.any_eq_false.1 hx' z hz⟩
+  · cases h3
+  · cases h3
+
+/-- **What is written for a CALL or a text is among the calls that are examined.** With `step_effects`, which says that every such processing of a delivered translation is replaced so (`Tree.Declares`), no declared
+effect escapes the check of `unsaid?`.
+
+題名: 手続きの呼び出しや EXECUTE IMMEDIATE の代わりに書いた文の並びには、処理について宣言した契約のどれについても、その関数を呼ぶ文がある。その文を読んだなら、同じ結果の約束がある契約の、処理が読むテーブルの列は、どれも渡したか、影響しないと名前を挙げたものである
+
+変数:
+* `t` — 解析の状況
+* `own` — 書き直した文の並び
+* `what`、`statement` — 文の種類と、処理
+* `exprs` — 引数の式
+* `variable?`、`all` — 結果を受け取る変数
+* `c` — 契約
+* `e` — 契約の述べる効果
+* `p` — 同じ引数に同じ結果を返すという約束 -/
+theorem effects_columns {t : Desk} {own : List GoogleSql.Tree.Script.Item} {what statement : String} {exprs : List String} {variable? : Nat → Option String} {all : Option (List String)}
+    (h : GoogleSql.Tree.Declares t.served own what statement exprs variable? all) {c : ContractDecl} (hc : c ∈ t.contracts) {e : GoogleSql.Core.OutsideEffect} {p : GoogleSql.Core.Same}
+    (he : c.effect = some e) (hs : e.statement = statement) (hp : c.same = some p) :
+    ∃ it ∈ own, ∀ (j k : Nat) (s : Scope) (r : Request), t.statement j k s it = .ok r → ∀ n named, (n, named) ∈ c.readParts e → ∃ cols, columnsSeen t.tables s n = some cols ∧
+      ∀ x ∈ cols, (∃ y ∈ named, GoogleSql.Tree.sameColumn x y) ∨ ∃ y, (n, y) ∈ e.ignores ∧ GoogleSql.Tree.sameColumn x y := by
+  obtain ⟨v, hv, h1, h2⟩ : ∃ v, c.served? = some v ∧ v.effect = e ∧ v.fn = c.callee.fn := by
+    unfold ContractDecl.served?; rw [he]; exact ⟨_, rfl, rfl, rfl⟩
+  obtain ⟨it, hit, hn⟩ := h.called (List.mem_filterMap.2 ⟨c, hc, hv⟩) (by rw [h1, hs])
+  refine ⟨it, hit, fun j k s r hr n named hm => ?_⟩
+  obtain ⟨cols, h3, h4, -⟩ := (statement_columns hr hc (.inr (h2 ▸ hn)) he hp).2.2 n named hm
+  exact ⟨cols, h3, h4⟩
 
 /-! ## The replay -/
 

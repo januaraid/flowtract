@@ -57,16 +57,17 @@ structure Cause where
   of : List Candidate
   deriving DecidableEq, Repr
 
-/-- 意味: 解析の結果か、成果物か、変換から分かったことか。SQL の字面だけや、型か列を仮定した解析から分かったことは、入らない。 -/
+/-- 意味: 解析の結果か、成果物か、変換から分かったことか。SQL の字面だけや、型か列を仮定した解析から分かったことは、入らない。契約の無い関数を、それを作る文の書いた結果の型で宣言した解析も、入らない。引数の型を、その文と比べていないためである。 -/
 def Basis.seen : Basis → Bool
   | .artifact | .analysis | .conversion => true
-  | .syntaxOnly | .provisional | .assumedColumns => false
+  | .syntaxOnly | .provisional | .statedType | .assumedColumns => false
 
 /-- 意味: 原因が 1 つに決まっている妨げの、その原因。`seen` でなければ、候補とする。 -/
 def Cause.one (b : Basis) (l : Limit) : Cause :=
   if b.seen then ⟨.confirmed, [⟨l, ""⟩]⟩
   else ⟨.candidates, [⟨l, match b with
     | .provisional => "seen in an analysis with an assumed type of an unknown function; another type can give another result"
+    | .statedType => "seen in an analysis in which a function without an external contract has the result type that the project writes for it; the types of the arguments of its calls were not compared with that statement, so a call can be wrong itself"
     | .assumedColumns => "seen in an analysis with the columns that the metadata state for a table of the project; other columns can give another result"
     | _ => "seen in the words of the SQL only; the statement was not analysed"⟩]⟩
 
@@ -91,7 +92,7 @@ def cause (kind : String) (o : Obstacle) : Cause :=
   | .userFunction | .unknownFunction => ⟨.candidates, [
       ⟨.project, "there is no function of this name: it is misspelt, or its definition is missing"⟩,
       ⟨if o.cls = .additionalDefinition then .contract else .flowtract, "BigQuery has the function, or it is defined outside the project"⟩]⟩
-  | .matter .notExamined | .matter .toolFailure | .matter .unusableInput | .matter .upstreamColumns | .matter .assumedColumns => ⟨.unknown, []⟩
+  | .matter .notExamined | .matter .toolFailure | .matter .unusableInput | .matter .upstreamColumns | .matter .assumedColumns | .matter .statedColumns => ⟨.unknown, []⟩
   | .matter .contractList | .matter .contractMismatch => .one o.basis .contract
   | f =>
     if f.lacks then .one o.basis .information else
@@ -110,7 +111,7 @@ def cause (kind : String) (o : Obstacle) : Cause :=
 * `o` — 妨げ -/
 theorem confirmed_seen {kind : String} {o : Obstacle} (h : (cause kind o).certainty = .confirmed) :
     o.basis.seen = true ∧ (∃ c, (cause kind o).of = [c]) ∧
-      (refusal? kind o = none → ∀ m ∈ [Matter.rejected, .notExamined, .toolFailure, .upstreamColumns, .assumedColumns, .unorderedRead, .ownTableUnsure, .unknownTable], o.feature ≠ .matter m) := by
+      (refusal? kind o = none → ∀ m ∈ [Matter.rejected, .notExamined, .toolFailure, .upstreamColumns, .assumedColumns, .statedColumns, .unorderedRead, .ownTableUnsure, .unknownTable], o.feature ≠ .matter m) := by
   have one : ∀ {b l}, (Cause.one b l).certainty = .confirmed → b.seen = true ∧ ∃ c, (Cause.one b l).of = [c] := by
     intro b l h
     unfold Cause.one at h ⊢
@@ -129,7 +130,7 @@ theorem confirmed_seen {kind : String} {o : Obstacle} (h : (cause kind o).certai
   simp only [hr, Option.isSome_none, Bool.false_eq_true, ite_false] at h
   rw [hf] at h
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases h
+  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases h
 
 /-- 意味: 原因について書く文。 -/
 def Cause.text (c : Cause) : String :=

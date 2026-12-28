@@ -279,14 +279,12 @@ theorem Jobs.sets {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s
 /-- 意味: スクリプト `w` の始まりに知られていることが、対象のテーブルについて食い違わないこと。
 * `parts` — 対象の名前は `project.dataset.table` の形で、ROLLBACK のために行を控えるテーブルの名前でも、変数の値を持つテーブルの名前でもない
 * `vars` — 前のジョブから残る変数は無い
-* `ended` — 前のジョブとともに終わったテーブルは無い
 * `known` — 期限で消える行を書き加えるときの対象の列は、最初の文の前に見えるものである
 * `there` — 対象が在ると分かっているのは、その列が見えるときである
 * `first` — 最初の文の前に加えるものは、確認だけである -/
 structure Script.Begins (w : Script) : Prop where
   parts : (GoogleSql.Analyzer.nameParts? w.before.target).isSome = true ∧ NoSaved w.before.target ∧ GoogleSql.Tree.ofVariable w.before.target = false
   vars : w.before.vars = []
-  ended : w.before.ended = []
   known : KnownAs w.before.target w.there (w.before.columnNames w.before.target)
   there : w.start.has.lookup w.before.target = some true ↔ (w.before.columnNames w.before.target).isSome = true
   first : ∀ c ∈ w.first, c.idle = true
@@ -310,7 +308,7 @@ theorem namesColumns_holds {w : Script} {t t' : Desk} {cs : List Command} {s : S
   cases ht : s.table? w.before.target with
   | none => rfl
   | some u =>
-    have h1 := hj.columns hb.parts.2.1 hb.parts.1 (by rw [hb.ended]; exact List.not_mem_nil)
+    have h1 := hj.columns hb.parts.2.1 hb.parts.1
     have h2 : s.columnNames w.before.target = some (u.cols.map (·.1)) := by unfold Scope.columnNames; rw [ht]; rfl
     obtain ⟨h3, h4⟩ := commands_columns (t := t') (s := s) hb.first hw hb.known hs
     refine List.all_eq_true.2 fun y hy => ?_
@@ -351,10 +349,10 @@ theorem begins_of {n : RawNode} {moved : List String} {tables : List Schema.Tabl
     rw [List.append_nil, lookup_mapped, none_there]; rfl
   have first : ∀ o, ∀ c ∈ (startOf n moved tables).first n o, c.idle = true := fun _ => GoogleSql.Tree.firstChecks_idle
   have h3 : (Scope.start n.name (some own) (startOf n moved tables).there).columnNames n.name = some (own.cols.map (·.1)) := by
-    show Option.map (fun t : GoogleSql.Tree.ScopeTable => t.cols.map (·.1)) ((({ own with name := n.name, made := false } : GoogleSql.Tree.ScopeTable) :: besideTables n tables).find? (fun t : GoogleSql.Tree.ScopeTable => t.name == n.name)) = _
+    show Option.map (fun t : GoogleSql.Tree.ScopeTable => t.cols.map (·.1)) ((({ own with name := n.name, made := false, drawn := some own.limitTexts } : GoogleSql.Tree.ScopeTable) :: besideTables n tables).find? (fun t : GoogleSql.Tree.ScopeTable => t.name == n.name)) = _
     rw [List.find?_cons, show (n.name == n.name) = true from beq_self_eq_true _]; rfl
-  refine ⟨⟨⟨hp, hk, hv⟩, rfl, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩, ⟨⟨hp, hk, hv⟩, rfl, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩, ⟨⟨hp, hk, hv⟩, rfl, rfl, ⟨fun x hx => by cases hx; rfl, ?_⟩, ?_, first _⟩,
-    ⟨⟨hp, hk, hv⟩, rfl, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩⟩
+  refine ⟨⟨⟨hp, hk, hv⟩, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩, ⟨⟨hp, hk, hv⟩, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩, ⟨⟨hp, hk, hv⟩, rfl, ⟨fun x hx => by cases hx; rfl, ?_⟩, ?_, first _⟩,
+    ⟨⟨hp, hk, hv⟩, rfl, ⟨nofun, h1.symm⟩, ?_, first _⟩⟩
   · show (startOf n moved tables).names.has.lookup n.name = some true ↔ ((Scope.start n.name none (startOf n moved tables).there).columnNames n.name).isSome = true
     rw [h1, h2]; exact ⟨nofun, nofun⟩
   · show ((n.name, false) :: (startOf n moved tables).names.has).lookup n.name = some true ↔ ((Scope.start n.name none (startOf n moved tables).there).columnNames n.name).isSome = true
