@@ -39,6 +39,14 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
+  the text `"true"` as `enforced` of a contract or as `quote` of a column, a hook without `sql`, a primary key with `columns: "id"`, and every other member that is read inside
+  an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is
+  neither true, false nor null is unusable input (3).
+- **dbt `persist_docs.columns` on a materialized view with described columns is refused (4)**: dbt changes the schema of the view after it created it, and BigQuery refuses that for a
+  materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
+  confirm about descriptions and policy tags.
+- **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
 - The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
   a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
   not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
@@ -48,9 +56,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
 - **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
   BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
-- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
-  the text `"true"` as `enforced` of a contract, a hook without `sql`, and every other member with a declared type inside an object of a dbt or Dataform artifact. dbt itself
-  refuses such a `transaction` and `enforced` when it parses a project.
+- **A `description` of a dbt materialized view longer than 16,384 characters is refused (4) where `persist_docs.relation` is on**, as for the other kinds: dbt sends it to BigQuery
+  after it created the view, and BigQuery refuses it. Shorten the description or switch `persist_docs.relation` off. The number 0 as a switch of `persist_docs` counts as off, as in dbt.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.

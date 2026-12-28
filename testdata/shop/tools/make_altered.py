@@ -145,7 +145,7 @@ EXPECTED = {
     "dbt/settings-accepted/": (DELIVERED, VALID_ORDERS, ""),
     "dbt/hook-rendered-at-run-time/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/own-config-key/": (DELIVERED, VALID_ORDERS, ""),
-    "dbt/own-config-key-unconfirmed-version/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/own-config-key-unconfirmed-version/": (DELIVERED, VALID_ORDERS, ""),
     "dbt/unknown-schema-version/": (INPUT, "", UNSUPPORTED),
     "dbt/other-adapter/": (INPUT, "", UNSUPPORTED),
     "dbt/source-and-model/": (UNSUPPORTED, VALID_ORDERS, ""),
@@ -571,8 +571,8 @@ def dbt_cases():
              "model.shop.valid_orders has the config key `shop_owner`, which the project invented.",
              dbt_own_key)
     dbt_both("own-config-key-unconfirmed-version",
-             "The same key in artifacts of dbt 1.11.0, a version that was not examined: the key may be "
-             "a setting of that version.", dbt_own_key_other_version)
+             "The same key in artifacts of dbt 1.11.0, another version of dbt 1: accepted with a fact to "
+             "confirm, because the key may be a setting of that version.", dbt_own_key_other_version)
     dbt_both("unknown-schema-version",
              "metadata.dbt_schema_version is manifest/v99 (a format that is not known).",
              dbt_unknown_schema_version)
