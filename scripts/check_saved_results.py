@@ -38,7 +38,7 @@ from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
 SCHEMA = "flowtract-saved-result/6"
-ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer", "statements"]
+ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "acceptance", "analyzer", "statements"]
 
 
 def docs(r, project, out, args=(), env=None):
@@ -80,9 +80,11 @@ class Run:
 
     def shown(self, framework, project, results, compiled=None, what=""):
         """The one saved result as the catalog shows it, compared with the compiled artifacts."""
-        code, said, found = docs(self.r, project, self.fresh("catalog"), ["--results", results, "--framework", framework, *AXES, *(compiled or self.r.artifacts(framework))])
+        out = self.fresh("catalog")
+        code, said, found = docs(self.r, project, out, ["--results", results, "--framework", framework, *AXES, *(compiled or self.r.artifacts(framework))])
         ok = check(code == 0 and found is not None and len(found) == 1, f"{what}: docs ends with 0 and the catalog has one saved result (exit {code}: {text(said)[:300]})")
-        return found[0] if ok else {"correspondence": None, "comparisons": [], "result": {}}
+        state = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0] if ok else {}
+        return {**found[0], "state": state} if ok else {"correspondence": None, "comparisons": [], "result": {}, "state": {}}
 
 
 def check_saving(x, framework):
@@ -469,8 +471,8 @@ def check_refusals(x, project, data):
     r = x.r
     swap = lambda a, b: data.replace(a, b, 1)
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
-    # one of every kind of refusal; that every accepted document has the right identifications, conditions and first line, and
-    # that one with the statements of another version never corresponds, are theorems about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected,
+    # one of every kind of refusal; that every accepted document has the right identifications, conditions and facts, and
+    # that one with the trust statements of another version never corresponds, are theorems about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected,
     # other_statements_not_corresponds)
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
@@ -516,6 +518,13 @@ def check_refusals(x, project, data):
     (directory / NAME).write_bytes(data.replace(b"\n", b"\r\n"))
     s = x.shown("dataform", project, directory, what="other line ends")
     check(s["correspondence"] == "corresponds", "a file whose line ends were converted is still read")
+    # a trust statement as another version of Flowtract may word it
+    other = re.sub(rb'(\n  "trustBoundary": \[\n\s*")', rb"\1Otherwise. ", data, count=1)
+    assert other != data
+    (directory / NAME).write_bytes(rehashed(other))
+    s = x.shown("dataform", project, directory, what="another trust statement")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["statements"] and not missing(s) and s["state"]["requirements"] == [] and s["state"]["breakdown"] is None and "検証対象は一致します" in s["state"]["headlineJa"],
+          f"a result with another trust statement is read and needs re-verification for that alone, with no present state ({different(s)}, {missing(s)}, {s['state'].get('headlineJa')})")
 
 
 def check_writing(x, project):

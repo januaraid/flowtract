@@ -36,6 +36,12 @@ def live (st : State) (T : Tables) (M : Meaning) : List (String × Item) → Tab
 def Reference.World.Views (W : Reference.World) (T : Meaning → Tables) (its : List (String × Item)) (start : Names) : Prop :=
   ∀ st M n, st.lookup n = none → ∀ r, W.before st M n r ↔ live st (T M) M its (start.now n) r
 
+/-- **Tables that lack rows, beside views evaluated now.** What a view reads of a table with an expiration can lack rows by the query of the view itself (`Stmt.lossy`), at every evaluation.
+
+意味: 世界 `W` で、前からあるものを読むと、`out` に当たるテーブルでは、意味ごとの内容 `S'` のとおりであり、ほかは、`World.Views` のとおりであること。 -/
+def Reference.World.ViewsBut (W : Reference.World) (T : Meaning → Tables) (its : List (String × Item)) (start : Names) (out : String → Prop) (S' : Meaning → Tables) : Prop :=
+  ∀ st M n, st.lookup n = none → ∀ r, W.before st M n r ↔ (out n ∧ S' M n r) ∨ (¬ out n ∧ live st (T M) M its (start.now n) r)
+
 /-- 意味: 内容 `its` のどのビューも、テーブル `ws` のどれも指さないこと。 -/
 def ViewsOut (its : List (String × Item)) (ws : List String) : Prop := ∀ n s, (n, Item.view s) ∈ its → s.scan.only (unshown ws) = true ∧ unshown ws Core.workName = true
 
@@ -82,5 +88,14 @@ theorem live_same {ws : List String} {st : State} (hs : Reference.Wrote (· ∈ 
 * `ws` — スクリプトが書くテーブルの名前 -/
 theorem still_of_apart {W : Reference.World} {T : Meaning → Tables} {its : List (String × Item)} {start : Names} {ws : List String} (hW : W.Views T its start) (h : ViewsOut its ws) :
     W.Still (fun _ => True) (· ∈ ws) (fun M => before (T M) its start M) := fun st hs M n _ hn r => (hW st M n hn r).trans (live_same hs h _ r)
+
+/-- As `still_of_apart`, where tables lack rows. -/
+theorem still_of_but {W : Reference.World} {T : Meaning → Tables} {its : List (String × Item)} {start : Names} {ws : List String} {out : String → Prop} {S' : Meaning → Tables} (hW : W.ViewsBut T its start out S') (h : ViewsOut its ws)
+    (hS : ∀ n, ¬ out n → ∀ M r, S' M n r ↔ before (T M) its start M n r) : W.Still (fun _ => True) (· ∈ ws) S' := fun st hs M n _ hn r => by
+  refine (hW st M n hn r).trans ?_
+  by_cases ho : out n
+  · simp [ho]
+  · simp only [ho, false_and, false_or, not_false_eq_true, true_and]
+    exact (live_same hs h _ r).trans (hS n ho M r).symm
 
 end Flowtract.GoogleSql.Tree

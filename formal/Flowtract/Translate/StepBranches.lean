@@ -22,12 +22,18 @@ open Flowtract.GoogleSql.Tree (Part Scope State Tables Item Helpers)
 意味: `L` が、行が期限で消えうるテーブルで、`ks` が、読んだ文 `cmds` のそれぞれの、検証の対象にした並び `all` の中の番号であること。
 * `rises`、`inside`、`each` — 番号は、`cmds` の文ごとに 1 つあり、順に増える
 * どの番号が、どの文のものかは、この述語だけでは決まらない。読んだ文の番号が `ks` の中にあり、順に増え、その番号の意味で `KeepsLines` が成り立つことは、`step_lines_run` が述べる
-* `tables` — `known` なら、`cmds` の書くテーブルで、ノードの設定、文、宣言のどれかが期限を与えるもの（`Lapses`）は、どれも `L` に入る。`known` は、スクリプトがテーブルの写しで働かないと分かっていること -/
-structure LossPlaces (ages : List Schema.Table) (raw : RawNode) (fades : List String) (update : Bool) (cmds all : List GoogleSql.Tree.Command) (known : Prop) (L : String → Prop) (ks : List Nat) : Prop where
+* `tables` — `known` なら、`cmds` の書くテーブルで、ノードの設定、文、宣言のどれかが期限を与えるもの（`Lapses`）は、どれも `L` に入る。`known` は、スクリプトがテーブルの写しで働かないと分かっていること
+* `reads` — `known` なら、期限つきで宣言された依存先 `deps` のどれもが、読むたびに行が欠けていてよいもの `Out` に入る
+* `sole`、`own` — 最初の文の前に在り、その行が消えうる、スクリプト自身のテーブル `Own` は、対象のテーブルだけである。`known` なら、`L` に入り、最初の文の前に在ると分かっている対象のテーブルは、`Own` に入る -/
+structure LossPlaces (ages : List Schema.Table) (raw : RawNode) (fades : List String) (update : Bool) (cmds all : List GoogleSql.Tree.Command) (known : Prop) (deps : List Schema.Table) (before : Scope) (start : GoogleSql.Tree.Names)
+    (L Own : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (ks : List Nat) : Prop where
   rises : ks.Pairwise (· < ·)
   inside : ∀ k ∈ ks, k < all.length
   each : ks.length = cmds.length
   tables : known → ∀ m, Lapses ages raw fades update cmds m → L m
+  reads : known → ∀ f ∈ expiring deps, Out f
+  sole : ∀ m, Own m → m = before.target
+  own : known → ∀ m, Lapses ages raw fades update cmds m → start.has.lookup m = some true → Own m
 
 /-- **The rows that can be gone before a statement**: any row that is old enough at the moment when the list that is verified lets it go, behind the statement before.
 
@@ -36,44 +42,45 @@ structure LossPlaces (ages : List Schema.Table) (raw : RawNode) (fades : List St
 その時点の世界 `W` で、期限を過ぎていると言える（`GoogleSql.Tree.MayGo`、`GoogleSql.Tree.Fading.May`）。`names` は、`all` の文のそれぞれの名前、`M` は、その名前のノードの意味。 -/
 def Lapsing (L : String → Prop) (ks : List Nat) (names : List String) (all cmds : List GoogleSql.Tree.Command) (W : String → GoogleSql.Core.World) (M : String → Meaning) (G : Meaning → GoogleSql.Tree.Perish)
     (last : GoogleSql.Tree.Perish) : Prop :=
-  (∀ N m r, G N m r → GoogleSql.Tree.ofVariable m = false) ∧ GoogleSql.Tree.MayGo L W names all ks (GoogleSql.Tree.gapsOf G last (((GoogleSql.Tree.picksOf names ks).map M).zip cmds))
+  (∀ N m r, G N m r → GoogleSql.Tree.ofVariable m = false) ∧ GoogleSql.Tree.MayGo L W names all ks (GoogleSql.Tree.gapsOf G last (((GoogleSql.Tree.picksOf names ks).map M).zip cmds)) ∧
+    GoogleSql.Tree.MayOpen W names all ks (GoogleSql.Tree.goneBefore G last (((GoogleSql.Tree.picksOf names ks).map M).zip cmds))
 
 /-- Without a row that is gone nothing is asked. -/
 theorem Lapsing.none {L : String → Prop} {ks : List Nat} {names : List String} {all cmds : List GoogleSql.Tree.Command} {W : String → GoogleSql.Core.World} {M : String → Meaning} :
     Lapsing L ks names all cmds W M GoogleSql.Tree.noLoss fun _ _ => False :=
-  ⟨fun _ _ _ h => h.elim, fun _ _ hi _ _ hr => (GoogleSql.Tree.gapsOf_none (List.mem_of_getElem? hi) hr).elim⟩
+  ⟨fun _ _ _ h => h.elim, fun _ _ hi _ _ hr => (GoogleSql.Tree.gapsOf_none (List.mem_of_getElem? hi) hr).elim, fun _ _ hr => (GoogleSql.Tree.goneBefore_none hr).elim⟩
 
 /-- **The nodes made of a script permit what the script does along its branches.** What a statement finds outside belongs to its moment.
 
 意味: ノード `n` の文のノードの並び `ns` が、ジョブの文字列 `texts` の書いたスクリプトが分岐に沿ってすることを許すこと。`T i` は、時点 `i` の、パイプラインの外のテーブルの内容、`its` は、前のノードが残した内容、`start` は、
 スクリプトの前に分かっていること、`outs` は、残すテーブルの、スクリプトでの名前と、後のノードが読む名前の組、`M` は、文が使う関数の意味、`ρ` は、文のノードごとの、テーブルを見つける時点の番号。
-どの文も、その時点の内容を見つけるので、読むだけのテーブルの内容は、文と文の間に変わってよい。`G` は、文と条件の意味ごとの、その文や条件の始まる前に、スクリプトの持つテーブルから消えていてよい行、`last` は、最後の文の後に消えていてよい行。
+`S` は、文の意味ごとの、スクリプトの外に見つける内容、`st0` は、最初の文の前の、スクリプトの持つテーブルの状態である（`Elapsed`、`Opened`）。どの文も、その時点の内容を見つけるので、読むだけのテーブルの内容は、文と文の間に変わってよい。`G` は、文と条件の意味ごとの、その文や条件の始まる前に、スクリプトの持つテーブルから消えていてよい行、`last` は、最後の文の後に消えていてよい行。
 
 * ジョブの文字列は、読んだ文 `js` に分けてあり、分岐のあるスクリプト `ps` は、その文字列から来る（`FromTexts`）。`rs` は、`ps` の文と条件を、読んだものに置き換えたものである（`JobsRead`）。
 * 分岐に沿って成功して終わりうるなら、`ns` も成功して終わりえて、残すテーブルの行は同じである。
 * 分岐に沿って失敗することは無い。 -/
-def KeepsBranches (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names) (outs : List (String × String)) (T : Nat → Tables) (M : String → Meaning) (ρ : String → Nat)
+def KeepsBranches (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names) (outs : List (String × String)) (S : Meaning → Tables) (st0 : State) (T : Nat → Tables) (M : String → Meaning) (ρ : String → Nat)
     (G : Meaning → GoogleSql.Tree.Perish) (last : GoogleSql.Tree.Perish) (its : List (String × Item)) (ns : List GoogleSql.Tree.Node) : Prop :=
   ∀ M0 : Meaning, ∃ js ps rs, ∃ ms : List Meaning, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ ms.length = (GoogleSql.Tree.stmtsOf js).length ∧ (∀ N ∈ ms, ∃ n, N = (M n).on (ρ n)) ∧
     GoogleSql.Tree.JobsRead M0 ms ps js rs ∧
-    (∀ st new, AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (T N.moment) its start N) G last rs (.on st) → GoogleSql.Tree.Left st outs new →
+    (∀ st new, AlongBranches (start.has.lookup ·) S G last st0 rs (.on st) → GoogleSql.Tree.Left st outs new →
       ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => T (ρ n)) M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
-    ∀ st, ¬ AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (T N.moment) its start N) G last rs (.fail st)
+    ∀ st, ¬ AlongBranches (start.has.lookup ·) S G last st0 rs (.fail st)
 
 /-- **As `KeepsBranches`, with the node of every statement.**
 
 意味: `KeepsBranches` と同じことが、読んだ文の `k` 番目（先頭が 0）に、`names` の `is[k]` 番目のノードの意味を付けて成り立つこと。 -/
-def KeepsLines (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names) (outs : List (String × String)) (T : Nat → Tables) (M : String → Meaning) (ρ : String → Nat)
+def KeepsLines (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names) (outs : List (String × String)) (S : Meaning → Tables) (st0 : State) (T : Nat → Tables) (M : String → Meaning) (ρ : String → Nat)
     (G : Meaning → GoogleSql.Tree.Perish) (last : GoogleSql.Tree.Perish) (its : List (String × Item)) (ns : List GoogleSql.Tree.Node) : Prop :=
   ∀ M0 : Meaning, ∃ js ps rs, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ is.length = (GoogleSql.Tree.stmtsOf js).length ∧
     GoogleSql.Tree.JobsRead M0 (is.map fun i => (M (names.getD i "")).on (ρ (names.getD i ""))) ps js rs ∧
-    (∀ st new, AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (T N.moment) its start N) G last rs (.on st) → GoogleSql.Tree.Left st outs new →
+    (∀ st new, AlongBranches (start.has.lookup ·) S G last st0 rs (.on st) → GoogleSql.Tree.Left st outs new →
       ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => T (ρ n)) M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
-    ∀ st, ¬ AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (T N.moment) its start N) G last rs (.fail st)
+    ∀ st, ¬ AlongBranches (start.has.lookup ·) S G last st0 rs (.fail st)
 
-theorem KeepsLines.branches {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names} {outs : List (String × String)} {T : Nat → Tables}
-    {M : String → Meaning} {ρ : String → Nat} {its : List (String × Item)} {ns : List GoogleSql.Tree.Node} {G : Meaning → GoogleSql.Tree.Perish} {last : GoogleSql.Tree.Perish} (h : KeepsLines is names t before texts start outs T M ρ G last its ns) :
-    KeepsBranches t before texts start outs T M ρ G last its ns :=
+theorem KeepsLines.branches {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names} {outs : List (String × String)} {S : Meaning → Tables} {st0 : State} {T : Nat → Tables}
+    {M : String → Meaning} {ρ : String → Nat} {its : List (String × Item)} {ns : List GoogleSql.Tree.Node} {G : Meaning → GoogleSql.Tree.Perish} {last : GoogleSql.Tree.Perish} (h : KeepsLines is names t before texts start outs S st0 T M ρ G last its ns) :
+    KeepsBranches t before texts start outs S st0 T M ρ G last its ns :=
   fun M0 => by
     obtain ⟨js, ps, rs, h1, h2, h3, h4⟩ := h M0
     exact ⟨js, ps, rs, _, h1, h2, by simpa using h3, fun N hN => (by obtain ⟨i, -, rfl⟩ := List.mem_map.1 hN; exact ⟨_, rfl⟩), h4⟩
@@ -228,8 +235,8 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ViewsClear l p cmds ∧
-        ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ (is ks : List Nat) (L : String → Prop),
-        LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) L ks ∧ (∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false) ∧ is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
+        ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ (is ks : List Nat) (L Own : String → Prop) (Out : GoogleSql.Tree.Fading → Prop),
+        LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) tables before start L Own Out ks ∧ (∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false) ∧ is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         (splitWarning n.name ∉ d.warnings → ∀ c ∈ all, c.isBeside = false) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
@@ -238,7 +245,9 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
             (names.length = all.length ∧ names.Nodup ∧ (∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ (∀ y ∈ n.source.nodes n.name (p n.name), y.name ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ GoogleSql.Tree.Script.together all names = true) ∧
             (∀ j M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before (T j).stored its start M n r) ∧
             ∀ ρ : String → Nat, Finding H T ρ (n.source.nodes n.name (p n.name)) → (∀ e, ¬ d.EvAt cs p E H (.error e)) → ∀ G last, Lapsing L ks names all cmds (fun m => E.at m) (fun m => (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m).on (ρ m)) G last →
-              KeepsLines is names t before texts start outs (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ρ G last its (n.source.nodes n.name (p n.name)))) := by
+              ∀ S st0, Elapsed Out Own (AtNodes (GoogleSql.Tree.picksOf names ks) (fun m => (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m).on (ρ m)) (fun m => E.at m)) (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S →
+              Opened before Own (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) st0 →
+              KeepsLines is names t before texts start outs S st0 (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ρ G last its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, cs', hrep, hds, hc', facts⟩ := node_read h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
@@ -252,17 +261,16 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   obtain ⟨is, vs, i1, i2', i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
   have i2 : ∀ i ∈ is, i < cmds.length := fun i hi => (i2' i hi).elim fun _ h => (List.getElem?_eq_some_iff.1 h.1).1
   -- the numbers of the statements that were read, in the list that is verified, and what is asked of the contents
-  obtain ⟨ts, there, js0, L0, hts, hthere, htie, hcv⟩ : ∃ (ts : List GoogleSql.Tree.Fading) (there : String → Option GoogleSql.Tree.Target) (js0 : List Nat) (L : String → Prop),
-      (ts = [] ∨ (∀ f ∈ ts, f ∈ expiring tables) ∧ moved = movedBefore (d.trees.before raw.name) ∧ wearsKnown d.inputs (d.trees.before raw.name) raw tables = true) ∧
-      (∀ n u, there n = some u → ∃ x, before.table? n = some x ∧ u.types = x.cols.filterMap (·.2.sql?)) ∧
-        (copyWarning n.name ∉ d.warnings → ∀ m, Lapses i.ages raw fades n.source.isUpdate cmds m → L m) ∧ GoogleSql.Tree.Conveys start cmds all names L (GoogleSql.Tree.Fullness ts there) js0 := by
+  obtain ⟨ts, there, js0, L0, tb, hts, hcar, htie, hcv⟩ : ∃ (ts : List GoogleSql.Tree.Fading) (there : String → Option GoogleSql.Tree.Target) (js0 : List Nat) (L : String → Prop) (tb : List Schema.Table),
+      (ts = [] ∨ (∀ f ∈ ts, f ∈ expiring tables) ∧ moved = movedBefore (d.trees.before raw.name) ∧ wearsKnown d.inputs (d.trees.before raw.name) raw tables = true) ∧ Carrier tb before start cmds ts there L ∧
+        (copyWarning n.name ∉ d.warnings → (∀ m, Lapses i.ages raw fades n.source.isUpdate cmds m → L m) ∧ ∀ f ∈ expiring tables, f ∈ ts) ∧ GoogleSql.Tree.Conveys start cmds all names L (GoogleSql.Tree.Presented ts there L names all cmds js0) js0 := by
     by_cases hw : copyWarning n.name ∉ d.warnings
     · obtain ⟨u1, u2, u3, u4⟩ := uncopied hq hw
-      obtain ⟨ts, there, c1, c2, L0, js0, c0, c3⟩ := wears u1 (h1.untouched hkind u2)
-      exact ⟨ts, there, js0, L0, .inr ⟨c1, u3, u4⟩, c2, fun _ => c0, c3⟩
+      obtain ⟨ts, there, L0, js0, c0, c1, c3⟩ := wears u1 (h1.untouched hkind u2)
+      exact ⟨ts, there, js0, L0, _, .inr ⟨fun f => (c1.every f).1, u3, u4⟩, c1, fun _ => ⟨c0, fun f => (c1.every f).2⟩, c3⟩
     · obtain ⟨k, hk⟩ := hall.resolve_left hw
-      obtain ⟨ts, there, c1, c2, L0, js0, -, c3⟩ := plain k hk
-      exact ⟨ts, there, js0, L0, .inl (List.eq_nil_iff_forall_not_mem.2 fun f hf => nomatch c1 f hf), c2, fun h => absurd h hw, c3⟩
+      obtain ⟨ts, there, L0, js0, -, c1, c3⟩ := plain k hk
+      exact ⟨ts, there, js0, L0, _, .inl (List.eq_nil_iff_forall_not_mem.2 fun f hf => nomatch (c1.every f).1 hf), c1, fun h => absurd h hw, c3⟩
   let at_ (i : Nat) : Nat := js0.getD i 0
   have at_mem : ∀ i, i < cmds.length → at_ i ∈ js0 := fun i hi => by
     have hi : i < js0.length := hcv.each ▸ hi
@@ -275,7 +283,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     have hj : j < js0.length := hcv.each ▸ hj
     simp only [at_, List.getD, List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (Nat.lt_trans hij hj), Option.getD_some]
     exact List.pairwise_iff_getElem.1 hcv.rises i j _ _ hij
-  refine ⟨is.map at_, js0, L0, ⟨hcv.rises, hcv.inside, hcv.each, htie⟩, fun k hk => (by obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk; obtain ⟨c, h1, h2⟩ := i2' j hj; exact ⟨j, c, at_at j (i2 j hj), h1, h2⟩), List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, fun hs => hcv.alone (h1.unsplit hkind (split hq) a2 hs), fun con E U H hH hHk hE its hits T hT => ?_⟩
+  refine ⟨is.map at_, js0, L0, fun n => there n ≠ none ∧ L0 n, (· ∈ ts), ⟨hcv.rises, hcv.inside, hcv.each, fun h => (htie h).1, fun h => (htie h).2, fun m hm => hcar.sole m hm.1, fun h m hm he => ⟨hcar.held m ((htie h).1 m hm) he, (htie h).1 m hm⟩⟩, fun k hk => (by obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk; obtain ⟨c, h1, h2⟩ := i2' j hj; exact ⟨j, c, at_at j (i2 j hj), h1, h2⟩), List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, fun hs => hcv.alone (h1.unsplit hkind (split hq) a2 hs), fun con E U H hH hHk hE its hits T hT => ?_⟩
   · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
     exact at_lt j (i2 j hj)
   -- the names of the nodes before this one
@@ -355,7 +363,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
       have e := GoogleSql.Tree.Stages.signed_own (step_checked h).signed hx hk' h1 hy
       cases step_owner h hn (before' hk) e
       exact once hy hy
-  refine ⟨⟨len, (standing 0).turned.nodup, apart, fun y hy hm' => ?_, (standing 0).turned.together⟩, fun j M m r hm hr => ((standing j).starts.own m hm).2 r ((seen_old ((standing j).starts.own m hm).1).1 hr), fun ρ hρ normal G last hG M0 => ?_⟩
+  refine ⟨⟨len, (standing 0).turned.nodup, apart, fun y hy hm' => ?_, (standing 0).turned.together⟩, fun j M m r hm hr => ((standing j).starts.own m hm).2 r ((seen_old ((standing j).starts.own m hm).1).1 hr), fun ρ hρ normal G last hG S' st0 hS' ho M0 => ?_⟩
   · obtain ⟨z, hz, e⟩ := List.mem_map.1 hm'
     obtain ⟨k, hk, hz⟩ := List.mem_flatMap.1 hz
     have a := made _ (List.mem_map_of_mem hz)
@@ -386,8 +394,8 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     rw [e]; rfl
   have settles : Settles (fun N : GoogleSql.Tree.Meaning => (T N.moment).stored) before start := fun m x hx N N' r => by simp only [FullTables.stored, GoogleSql.Tree.Tables.stored, settled N.moment N'.moment m x hx]
   have starting := fun N : GoogleSql.Tree.Meaning => (standing N.moment).starts
-  have full : GoogleSql.Tree.Fullness ts there (fun m => GoogleSql.Tree.before (T (N m).moment).stored its start (N m)) := by
-    refine ⟨fun j f hf => ?_, fun m u hu => ?_⟩
+  have full : GoogleSql.Tree.Fullness ts (fun m => GoogleSql.Tree.before (T (N m).moment).stored its start (N m)) := by
+    refine fun j f hf => ?_
     · rcases hts with rfl | ⟨c1, rfl, c3⟩
       · cases hf
       have trees : ∀ {x}, x ∈ d.trees.before raw.name → ∃ k ∈ l, x = (k.name, k.source) := fun {x} hx => by
@@ -418,9 +426,6 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         · cases h
         · obtain ⟨k, hk, hy⟩ := List.mem_flatMap.1 hy
           exact ⟨_, back k hk, y, GoogleSql.Tree.Stage.nodes_every _ _ _ y hy, e, hw⟩
-    · obtain ⟨x, hx, e⟩ := hthere m u hu
-      obtain ⟨rows, hr⟩ := Starts.heldBy starting (fun N => ((standing N.moment).turned.steps free).choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.2.2) settles hx
-      exact ⟨rows, fun j => e ▸ hr _⟩
   obtain ⟨js, ps, rs, b1, b2, b3, b4, b5, b6⟩ := turned_lines (Z := fun N => (T N.moment).stored) h2 h3 hN (fun m => { truths_declared (D := d.caseDecls cs p) (cs := cs) (w := E.at m) (n := m) rfl with }) M0
     (fun N => (standing N.moment).turned) free starting settles
     (fun x hx y hy e => congrArg FullTables.stored (hρ.2 x hx y hy e))
@@ -439,7 +444,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     (fun j a b i1 e hev => let ⟨res, h1⟩ := goes (N j).moment a b i1 e (same (fun y hy => e ▸ List.mem_append_left _ hy) hev)
       ⟨res, GoogleSql.Tree.Nodes.evAt_const.1 (GoogleSql.Tree.nodesAt_as (GoogleSql.Tree.Nodes.evAt_const.2 h1) fun y _ => ⟨rfl, ρ y.name, .inl rfl⟩)⟩)
     (fun e he => safe e (same (fun _ h => h) he))
-    hcv full (D := d.caseDecls cs p) (ages_free rfl) (W := fun m => E.at m) (fun m => ⟨ρ m, rfl⟩)
+    hcar hcv full (D := d.caseDecls cs p) (ages_free rfl) (W := fun m => E.at m) (fun m => ⟨ρ m, rfl⟩)
     (ws := GoogleSql.Tree.placedAt μ is vs) (e2.symm ▸ i4)
     (fun x hx => by
       have := List.mem_map_of_mem (f := (·.1)) hx
@@ -449,7 +454,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
       rw [← e]
       simp only [Function.comp_def, List.getD, List.getElem?_eq_getElem h3, Option.getD_some]
       exact List.mem_map_of_mem (List.getElem_mem h3))
-    (e3 ▸ i5 μ fun i => hN _) hG.1 (hjobs.sets (by intro v hv; rw [h2] at hv; cases hv)) hG.2
+    (e3 ▸ i5 μ fun i => hN _) hG.1 (hjobs.sets (by intro v hv; rw [h2] at hv; cases hv)) hG.2.1 hG.2.2 hS' ho
   rw [e1] at b3 b4
   refine ⟨js, ps, rs, b1, b2, by simpa using b3, b4, fun st new hst hleft => ?_, b6⟩
   obtain ⟨its', c1, c2⟩ := b5 st new hst hleft
@@ -462,13 +467,13 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 検証の対象にした文の並びは、条件を変数に入れて、分岐を無くしたものである。スクリプトが分岐に沿って成功して終わりうるなら、並びも、同じ行を残して成功しうる。並びが失敗しえないなら、スクリプトも
 失敗しえない。条件が変数を読むだけのスクリプトも含む。
 
-仮定のうち、スクリプトについてのものは、変換の警告（`copyWarning`）に載らないこと、または、加わった文が前と後のキーの確認だけであること（`GoogleSql.Tree.Asserted`）だけである。期限で消える行のために文が加わるノードも含み、分岐に沿った実行の、文と文の間に、期限を過ぎた行が、スクリプトの書いたテーブルから消えてよい（`G`、`Lapsing`）。含まないのは、テーブルの写しで働きうるスクリプトである。パイプラインが失敗しえないことは、
+仮定のうち、スクリプトについてのものは、変換の警告（`copyWarning`）に載らないこと、または、加わった文が前と後のキーの確認だけであること（`GoogleSql.Tree.Asserted`）だけである。期限で消える行のために文が加わるノードも含み、分岐に沿った実行の、文と文の間に、期限を過ぎた行が、スクリプトの書いたテーブルと、前から在る対象のテーブルから消えてよい（`G`、`Lapsing`、`Opened`）。読むだけのテーブルの行は、前のノードの書いたものも、入力も、文や条件のそれぞれが読む時点で期限を過ぎていれば、欠けていてよい（`Elapsed`）。含まないのは、テーブルの写しで働きうるスクリプトである。パイプラインが失敗しえないことは、
 検証が成立したときに成り立つ（`Verify.verified_branches`）。ほかの仮定は、実行の前のテーブルと、外部の処理についてのものである。
 
 どの場合にも、`tables`（文から見えるテーブル）と `moved`（名前を後の内容へ替えたノード）は、渡されたノードを作ったときのものである（`Origin`）。スクリプトの無いノードは、
 送るものが 1 つの問い合わせだけである（`OneQuery`）。
 
-述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えること。同じ意味を持つ 2 つの文の前に、違う行が消えること（`G` は、意味で引く）。前の内容を持ち越す操作では、
+述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。同じ意味を持つ 2 つの文の前に、違う行が消えること（`G` は、意味で引く）。前の内容を持ち越す操作では、
 消えうると分かるテーブルとして、そのノードのテーブルだけを挙げる（`Lapses`）。
 
 この定理が成り立たなくなるのは、`Lapses` の挙げるテーブルから、期限を過ぎた行が 2 つの文の間に消える実行の結果を、ノードが許さないときである。`L` と `ks` は、`LossPlaces` が、読んだ文と宣言に結び付けているので、行の消えない場合だけを選んで満たすことはできない。
@@ -496,15 +501,17 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             ∀ (T : Nat → FullTables U) (ρ : String → Nat), d.Moments con p raw tables H T → Finding H T ρ (n.source.nodes n.name (p n.name)) →
             (copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) →
-            (∀ e, ¬ d.EvAt cs p E H (.error e)) → ∃ (ks : List Nat) (L : String → Prop), LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) L ks ∧
+            (∀ e, ¬ d.EvAt cs p E H (.error e)) → ∃ (ks : List Nat) (L Own : String → Prop) (Out : GoogleSql.Tree.Fading → Prop), LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) tables before start L Own Out ks ∧
             ∀ G last, Lapsing L ks names all cmds (fun m => E.at m) (fun m => (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m).on (ρ m)) G last →
-            KeepsBranches t before texts start outs (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ρ G last its (n.source.nodes n.name (p n.name))) := by
+            ∀ S st0, Elapsed Out Own (AtNodes (GoogleSql.Tree.picksOf names ks) (fun m => (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m).on (ρ m)) (fun m => E.at m)) (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S →
+            Opened before Own (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) st0 →
+            KeepsBranches t before texts start outs S st0 (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ρ G last its (n.source.nodes n.name (p n.name))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, -, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun con E U H g1 g2 g3 its hits T ρ g4 g5 hall normal => ?_⟩
-  obtain ⟨is, ks, L, k8, -, -, -, -, k5⟩ := k4 hall
-  exact ⟨ks, L, k8, fun G last hG => ((k5 con E U H g1 g2 g3 its hits T g4).2.2 ρ g5 normal G last hG).branches⟩
+  obtain ⟨is, ks, L, Own, Out, k8, -, -, -, -, k5⟩ := k4 hall
+  exact ⟨ks, L, Own, Out, k8, fun G last hG S st0 hS ho => ((k5 con E U H g1 g2 g3 its hits T g4).2.2 ρ g5 normal G last hG S st0 hS ho).branches⟩
 
 end
 
