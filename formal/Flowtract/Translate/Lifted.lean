@@ -15,6 +15,20 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
+/-- 題名: 読めた CREATE FUNCTION の文が作る関数の名前は、その後に見える、作った関数の一覧に入っている
+
+変数:
+* `s` — 文の前に見えるもの
+* `f` — CREATE FUNCTION の写し
+* `x` — 実行する文と、文の後に見えるもの -/
+theorem functionOf_listed {s : Scope} {f : RawFunction} {x : List Command × Scope} (h : s.functionOf f = .ok x) : pathName f.1.2.1 ∈ x.2.functions := by
+  have key : LeavesAll Scope.functions [pathName f.1.2.1] (s.functionOf f) := by
+    unfold Scope.functionOf
+    dsimp only
+    retains
+    all_goals exact retains_ok fun _ h => List.mem_singleton.1 h ▸ .head _
+  exact key x h (List.mem_singleton.2 rfl)
+
 /-- A statement that makes a temporary JavaScript function is read only where a contract answers for it. -/
 theorem item_coded {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl)
     {f : RawFunction} {joined : List (Col × String)} (hr : it.raw env s m = .ok (.function f, joined)) (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") :
@@ -113,9 +127,9 @@ theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 題名: 渡された変換のどのスクリプトでも、読み終えた文が作った、ジョブの後にも残る関数は、どれも、読み取りが見つけた、ノードの定義する関数（`RawNode.defines`）か、呼ばれる関数を定義する SQL としてノードの文の前に置いた文字列に、読み取りが見つけた関数である
 
-`EXECUTE IMMEDIATE` で実行する文字列の文も、読み終えた文に入る。そこで、`step_functions` の、定義するノードが多くても 1 つであることは、スクリプトが本当に作る関数のすべてについて言える。
+`EXECUTE IMMEDIATE` で実行する文字列の文も、読み終えた文に入る。`step_functions` は、定義するノードが多くても 1 つであることを述べる。
 
-述べていないこと: 閉包の外の処理が、同じ関数を定義しないこと。クエリ 1 つだけを送るノードは、関数を作らない。
+述べていないこと: 残る関数とは、読み取りが覚えたもの（`s.functions`）である。関数を作る文の名前がそこに入ることは `functionOf_listed` が述べ、後の文がそれを除かないことは述べない。閉包の外の処理が、同じ関数を定義しないことも述べない。クエリ 1 つだけを送るノードは、関数を作らない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -156,7 +170,7 @@ theorem step_lasting {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 
 いまの行をすべて除いてから、契約の関数の結果の行を、テーブルの制限を当てはめて入れる。結果の列の名前には、テーブルのすべての列がある。
 
-述べていないこと: 処理が本当に行だけを変えること。外部で確認する前提（`GoogleSql.Tree.effectNote`）である。
+述べていないこと: どの文が、契約の行を入れる文か。それは、書き直しが付けた印（`.refill`）による。処理が本当に行だけを変えること。外部で確認する前提（`GoogleSql.Tree.effectNote`）である。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -165,7 +179,8 @@ theorem step_lasting {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 * `d` — 渡された変換
 * `columns` — 契約の関数の結果の列。例: `id` と `s`
 * `x` — 文がすることと、文の後に見えるもの
-* `t` — 書くテーブル
+* `t`、`z` — 読み取りに渡すものと、読んだ文
+* `u` — 書くテーブル
 * `ss` — 入れる行を作る問い合わせ
 * `late` — 宣言されたキーを確かめる文
 * `y` — 文の前に見えていたテーブル
@@ -180,7 +195,7 @@ theorem step_refilled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 
 /-- 題名: 渡された変換のどのスクリプトでも、EXECUTE IMMEDIATE … INTO の文は、どれも、書いたとおりの形の問い合わせとして読まれている
 
-述べていないこと: 書いた形の問い合わせが、元の文のとおりの値を変数に入れること。`GoogleSql.Tree.picks_permits` と `held_permits` が、形についての仮定の下で述べる。
+述べていないこと: どの文が INTO の文か。それは、書き直しが付けた印（`.into`）による。書いた形の問い合わせが、元の文のとおりの値を変数に入れること。`GoogleSql.Tree.picks_permits` と `held_permits` が、形についての仮定の下で述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

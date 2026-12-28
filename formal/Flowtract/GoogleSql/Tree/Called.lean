@@ -15,7 +15,7 @@ open Flowtract.GoogleSql.Core (Rel SqlType Views Closure)
 /-- 意味: 文が使うもの 1 つ。呼び出される関数か、読むテーブルの名前と、読む列の、解析木での列と、テーブルの列の位置。値の意味を持つ列だけが入る。 -/
 inductive Used where
   | fn (f : Fn)
-  | table (name : String) (cols : List (Col × Nat))
+  | table (name : String) (cols : List Col) (places : List Nat)
 
 mutual
 /-- 意味: 式の中の、どの深さにあるものも含めた、呼び出される関数と、読むテーブル。副問い合わせの中も入る。 -/
@@ -63,7 +63,7 @@ def Scan.uses? : Option Scan → List Used
 書き直して読む走査（GROUPING SETS など）では、書き直したほうの中を見る。 -/
 def Scan.uses : Scan → List Used
   | .singleRow _ | .withRef .. | .recursiveRef _ => []
-  | .table h n _ is => [.table n (h.cols.zip (h.at is))]
+  | .table h n _ is => [.table n h.cols (h.at is)]
   | .filter _ i c => i.uses ++ c.uses
   | .project _ cs i => Computed.uses cs ++ i.uses
   | .join _ _ l r on _ => l.uses ++ r.uses ++ Expr.uses? on
@@ -83,13 +83,13 @@ end
 /-- 意味: 呼び出された関数 `f` に、変換が契約なしで意味を与えるか、宣言 `D` の契約のどれかが答えること。 -/
 def Decls.Grounded (D : Decls) (f : Fn) : Prop := f.Meant ∨ (D.extern? f.name f.sig).isSome = true
 
-/-- 意味: 列 `cs` の、解析木での名前が、名前の並び `names` の、その位置の名前であること。 -/
-def NamedAt (names : List String) (cs : List (Col × Nat)) : Prop := ∀ c ∈ cs, names[c.2]? = some c.1.name
+/-- 意味: 列 `cs` と位置 `is` の数が同じで、どの列の、解析木での名前も、名前の並び `names` の、同じ番目の位置の名前であること。 -/
+def NamedAt (names : List String) (cs : List Col) (is : List Nat) : Prop := cs.length = is.length ∧ ∀ c ∈ cs.zip is, names[c.2]? = some c.1.name
 
 /-- 意味: 宣言 `D` が、文の使うもの `u` を知っていること。関数なら `Decls.Grounded`。テーブルなら、宣言の中にあり、読む列の名前が、宣言の、その位置の名前であるか、再帰する問い合わせの作業テーブルであること。 -/
 def Decls.Serves (D : Decls) : Used → Prop
   | .fn f => D.Grounded f
-  | .table n cs => n = Core.workName ∨ ∃ l, D.tables n = some l ∧ NamedAt l.names cs
+  | .table n cs is => n = Core.workName ∨ ∃ l, D.tables n = some l ∧ NamedAt l.names cs is
 
 theorem Decls.serves_fn {D : Decls} {f : Fn} (h : D.extern? f.name f.sig = none → f.Meant) : D.Serves (.fn f) := by
   show D.Grounded f
@@ -100,7 +100,7 @@ theorem Decls.serves_fn {D : Decls} {f : Fn} (h : D.extern? f.name f.sig = none 
 theorem Decls.bind_serves {D : Decls} {ts : List SqlType} {u : Used} (h : (D.bind ts).Serves u) : D.Serves u := by
   cases u with
   | fn => exact h
-  | table n cs =>
+  | table n cs is =>
     rcases h with h | ⟨l, h1, h2⟩
     · exact .inl h
     · by_cases hn : n = Core.workName
@@ -253,8 +253,8 @@ theorem Scan.conv_uses (D : Decls) (W : Withs) (o : Outer) : ∀ (s : Scan) {x},
   | .singleRow _, _, _ | .withRef .., _, _ | .recursiveRef _, _, _ => all_nil
   | .table h' n _ is, _, h => by
     simp only [Scan.conv, bind_ok, bad_else, refuse_else, orRefuse_ok] at h
-    obtain ⟨l, h1, -, -, -, h2, -⟩ := h
-    refine all_cons (show D.Serves (.table n _) from .inr ⟨l, h1, fun c hc => ?_⟩) all_nil
+    obtain ⟨l, h1, -, e, -, h2, -⟩ := h
+    refine all_cons (show D.Serves (.table n _ _) from .inr ⟨l, h1, Decidable.not_not.1 e, fun c hc => ?_⟩) all_nil
     simp only [Bool.not_eq_true', Bool.not_eq_false, List.all_eq_true, beq_iff_eq] at h2
     exact h2 c hc
   | .filter _ i p, _, h => by
@@ -414,7 +414,7 @@ theorem Stmt.conv_uses {D : Decls} {s : Stmt} {r : List (String × SqlType) × R
 /-- 意味: パイプラインのノードの文が使うもの `u` を、宣言 `D` か、それより前のノード `before` が知っていること。テーブルなら、宣言の中のテーブルか、前のノードの作るもので、読む列の名前が、その、同じ位置の列の名前である。 -/
 def Decls.ServesAfter (D : Decls) (before : List Node) : Used → Prop
   | .fn f => D.Grounded f
-  | .table n cs => n = Core.workName ∨ (∃ l, D.tables n = some l ∧ NamedAt l.names cs) ∨ ∃ y ∈ before, y.name = n ∧ NamedAt (y.stmt.output.map (·.1)) cs
+  | .table n cs is => n = Core.workName ∨ (∃ l, D.tables n = some l ∧ NamedAt l.names cs is) ∨ ∃ y ∈ before, y.name = n ∧ NamedAt (y.stmt.output.map (·.1)) cs is
 
 theorem nodesConv_uses : ∀ {before : List Node} {x : Node} {after : List Node} {D : Decls} {C : Core.Decls} {vs : Views} {r : Closure},
     nodesConv D C vs (before ++ x :: after) = .ok r → ∀ u ∈ x.stmt.uses D, D.ServesAfter before u
@@ -438,7 +438,7 @@ theorem nodesConv_uses : ∀ {before : List Node} {x : Node} {after : List Node}
     have := key u hu
     cases u with
     | fn => exact this
-    | table n cs =>
+    | table n cs is =>
       rcases this with h | ⟨l, h2, h3⟩ | ⟨z, hz, h3⟩
       · exact .inl h
       · by_cases hn : n = y.name

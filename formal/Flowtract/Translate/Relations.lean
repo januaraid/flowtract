@@ -13,6 +13,8 @@ namespace Flowtract.Translate
 
 Dataform では、名前の全体を逆引用符で囲んだもので、それが名前そのものを表すことは `step_names_denote` が述べる。dbt では、名前の 3 つの部分をそれぞれ逆引用符で囲み、点でつないだものである。
 
+述べていないこと: 文字列の無い操作が、テーブルを作らないこと。出力を宣言した Dataform の操作に文字列があることは `Dataform.relation_written` が述べる。
+
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体

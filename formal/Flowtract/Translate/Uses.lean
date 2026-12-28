@@ -27,6 +27,8 @@ theorem step_uses {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p 
 
 呼び出しは、副問い合わせや集約関数の引数の中も含めて、文のどの深さにあるものも数える。両方に当たる呼び出しは無い（`meant_no_contract`）。表関数の呼び出しは、契約のある関数に限るので、ここには入れない（`tvf_registered`）。
 
+契約なしで意味を与えるとは、変換が、契約の結び付かない呼び出しとして、形式モデルの計算に直したことである（`Fn.Meant`）。直した先の意味が、その関数の公式の仕様のとおりであることは述べない。
+
 述べていないこと: GROUPING SETS や PIVOT のように、別の書き方に書き直して読む部分では、書き直した後の呼び出しについて述べる。
 
 変数:
@@ -65,13 +67,13 @@ theorem step_calls_known {cs : List ContractDecl} (hc : contractsOf sha i = .ok 
 * `x` — その場合に実行する文の 1 つ
 * `before`、`after` — その前と後に実行する文
 * `n` — 読むテーブルの名前。例: `p.stg.orders`
-* `cols` — 読む列と、テーブルの中での位置 -/
+* `cols`、`places` — 読む列と、テーブルの中でのそれぞれの位置。数は同じである -/
 theorem step_scans_named (p : String → Branch) {before after : List GoogleSql.Tree.Node} {x : GoogleSql.Tree.Node} (hx : d.trees.nodes p = before ++ x :: after) :
-    ∃ cs, contractsOf sha i = .ok cs ∧ ∀ (n : String) (cols : List (Col × Nat)), .table n cols ∈ x.stmt.uses (d.caseDecls cs p) →
-      n = GoogleSql.Core.workName ∨ (∃ t ∈ d.inputs ++ d.present p, t.table = n ∧ NamedAt (t.columns.map (·.name)) cols) ∨
-        ∃ y ∈ before, y.name = n ∧ NamedAt (y.stmt.output.map (·.1)) cols := by
+    ∃ cs, contractsOf sha i = .ok cs ∧ ∀ (n : String) (cols : List Col) (places : List Nat), .table n cols places ∈ x.stmt.uses (d.caseDecls cs p) →
+      n = GoogleSql.Core.workName ∨ (∃ t ∈ d.inputs ++ d.present p, t.table = n ∧ NamedAt (t.columns.map (·.name)) cols places) ∨
+        ∃ y ∈ before, y.name = n ∧ NamedAt (y.stmt.output.map (·.1)) cols places := by
   obtain ⟨cs, hc, -⟩ := step_contracts h
-  refine ⟨cs, hc, fun n cols hu => ?_⟩
+  refine ⟨cs, hc, fun n cols places hu => ?_⟩
   rcases step_uses h hc p hx _ hu with h | ⟨l, h1, h2⟩ | h
   · exact .inl h
   · obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 h1
