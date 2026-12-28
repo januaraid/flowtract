@@ -75,7 +75,7 @@ reading_phrase mwOperationAge (ages : List Schema.Table) (n : Adapter.RawNode) (
 reading_names Flowtract.Translate.Given.goes : "i" => "変換の入力", "d" => "渡された変換", "raw" => "成果物のノード", "n" => "変換したノード", "tables" => "依存先テーブル", "t" => "期限付きテーブル", "e" => "宣言された期限", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則", "a" => "期限付きの宣言"
 reading_names Flowtract.Translate.goes_target : "t" => "期限付きテーブル", "e" => "期限", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則"
 reading_names Flowtract.Translate.Script.age_found : "desk" => "読み取りの材料", "tables" => "渡した依存先", "moved" => "内容の変わったノード", "n" => "ノード", "b" => "場合", "w" => "スクリプト", "t" => "依存先", "u" => "宣言されたテーブル"
-reading_names Flowtract.Translate.operationAge_found : "i" => "変換の入力", "n" => "操作", "fading" => "期限を設定されたテーブル", "x" => "テーブル名", "a" => "期限付きの宣言"
+reading_names Flowtract.Translate.operationAge_found : "i" => "変換の入力", "n" => "操作", "fading" => "期限の設定先", "x" => "テーブル名", "a" => "期限付きの宣言"
 reading_names Flowtract.Translate.goes_only : "n" => "テーブル名", "cols" => "テーブルの列", "c" => "分割の列名", "unit" => "分割の単位", "ms" => "期限の長さ", "now" => "文の始まり", "r" => "テーブルの行", "f" => "消えうる行の規則", "i" => "分割の列の位置", "x" => "分割の列", "v" => "分割の列の値", "j" => "列の位置", "y" => "列"
 
 end Flowtract.Words
