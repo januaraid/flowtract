@@ -6,6 +6,19 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## Unreleased
+
+What changed since `v0.1.0-dev.6`. To move a project from `v0.1.0-dev.6`, do the steps below in this order; `flowtract upgrade --project <dir>` prints them too.
+
+<!-- steps: written from formal/Flowtract/Setup.lean by formal/scripts/WriteTables.lean; do not edit -->
+1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
+2. The goals of an earlier release are not the ones of this release; the generated goals module may not compile. Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again.
+3. Proofs: the declared modes of an input row. `InputRow.modes` is a function now, from "these are not the rows of the files of an external table". Write `(h.modes (by decide))` where it was `h.modes`. `h.notNull` and `h.stored.typed` stay as they are.
+4. Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion.
+5. A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification. If you keep saved results, write them again with `flowtract verify … --save-result <dir>`.
+6. The formats of the JSON output can have another version (the member `schema`). Adapt the programs that read it; CHANGELOG.md lists the versions and what changed.
+<!-- steps end -->
+
 ## v0.1.0-dev.6
 
 Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
@@ -16,7 +29,6 @@ To move a project from `v0.1.0-dev.5`, install this version, run `flowtract setu
 this order; `flowtract upgrade --project <dir>` prints them too. Where `lakefile.toml` names the package by a local path, `upgrade` changes
 nothing and prints no steps; the ones here hold all the same.
 
-<!-- steps: written from formal/Flowtract/Setup.lean by formal/scripts/WriteTables.lean; do not edit -->
 1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
 2. Contracts. The callee of a contract has a third field, so `⟨"ML.PREDICT", some "p.d.m"⟩` does not compile. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs` does not name, `translate` and `verify` list them: the promise says that the result does not depend on them. Write `callee := { fn := "ML.PREDICT", model := some "p.d.m" }`. If the result depends on a listed column, add it to `inputs`. A contract without `placement` can be used now, as long as the SQL reads the new columns by name.
 3. Assumptions. The field `absent` of `AssumptionDef` is gone: an assumption about a table says nothing in a run in which the table is not there, and every such run is a case of the goals. Delete `absent`. An assumption that only said that a table is not there has nothing left to say: delete it. A proposition stated under it, for the first run only, speaks of every run without it and usually does not hold. A proposition whose assumption is about the rows before the run covers the first run too, because the assumption asks for nothing there; whether it takes the place of the other is for the owner of the requirement to say.
@@ -37,7 +49,6 @@ nothing and prints no steps; the ones here hold all the same.
 18. Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion.
 19. A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification. If you keep saved results, write them again with `flowtract verify … --save-result <dir>`.
 20. The formats of the JSON output can have another version (the member `schema`). Adapt the programs that read it; CHANGELOG.md lists the versions and what changed.
-<!-- steps end -->
 
 ### Added
 

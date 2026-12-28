@@ -474,6 +474,7 @@ structure Scope where
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
   objects : List ScopeObject := []
+  altered : List String := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -3359,6 +3360,11 @@ def RawObject.note : RawObject → String
   | .files c => filesNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS") (filesDrops c.2.1)
   | .model c => modelNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS")
 
+/-- 意味: 保存した行を持たないものを作る文 `x` についての前提の文。`s` は、文の前に見えるもの。前の文が作ったものを残すだけなら、そのことを言う（`stayNote`）。 -/
+def Scope.objectNote (s : Scope) (x : RawObject) : String :=
+  let (what, mode) := match x with | .files c => ("CREATE EXTERNAL TABLE", c.1.2.2.2) | .model c => ("CREATE MODEL", c.1.2.2.2)
+  if mode == "CREATE_IF_NOT_EXISTS" && (s.object? x.name).any (·.there) then stayNote what x.name else x.note
+
 /-- 意味: `RawAside` の文を短く書いたもの。例: `CREATE SCHEMA IF NOT EXISTS`。 -/
 def RawAside.said : RawAside → String
   | .alter k _ => "ALTER " ++ k.said
@@ -3413,6 +3419,7 @@ def RawAside.instead (x : RawAside) (n : String) : String :=
 
 /-- 意味: 種類 `kind` のもの `name` を変えるか書き出す文が、前の文のためにいつも失敗することの理由。前の文が、それを消したか、別の種類のものとして作っていること。`quiet` は、IF EXISTS と書かれていること。 -/
 def Scope.otherwise? (s : Scope) (kind name : String) (apart quiet : Bool) : Option (String × String) :=
+  if let some other := s.alias? name apart then some (name ++ ", which can be the same as " ++ other ++ " of a statement before it", "one way to write the name") else
   match s.object? name apart with
   | none => none
   | some o =>
@@ -3452,7 +3459,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
   | .create c => describedNotes place c
   | .index x => [x.note]
-  | .unstored x => [x.note]
+  | .unstored x => [s.objectNote x]
   | .aside x => [x.note s.target]
   | .drop object quiet path _ => if (rowless.lookup object).isSome then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
   | _ => []
@@ -3570,7 +3577,7 @@ def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
     else if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
     else match LetterCase.sameLetters? (shape.map (·.1)) with
       | some (a, b) => notCovered what ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more"
-      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := s.make { name, kind := .files cols (parts.getD []).length (namesFiles options) } mode })
+      | none => .ok ([], { s with notes := s.notes ++ [s.objectNote (.files c)], objects := s.make { name, kind := .files cols (parts.getD []).length (namesFiles options) } mode })
 
 /-- 意味: スクリプトが作るか消すモデルの名前。後で消したものも入る。 -/
 def Scope.modelNames (s : Scope) : List String := ((s.objects.filter fun o => o.kind.said == "MODEL").map (·.name)).eraseDups
@@ -3601,12 +3608,18 @@ def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
       notCovered what ("the option " ++ o.2.1 ++ ", which the documentation of CREATE MODEL does not list") "an option that it lists"
     else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
     else if (options.map (·.2.1.map Char.toUpper)).eraseDups.length ≠ options.length then notCovered what "an option that is written twice, which BigQuery refuses" "every option once"
-    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := s.make { name, kind := .model } mode })
+    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [s.objectNote (.model c)], objects := s.make { name, kind := .model } mode })
 
 /-- 意味: `RawAside` の文の後の、保存した行を持たないものについての記録。データセットを作る文だけが変える。 -/
 def Scope.besides (s : Scope) : RawAside → List ScopeObject
   | .schema c => s.make { name := pathName c.1.1.2.1, kind := .schema } c.1.1.2.2.2
   | _ => s.objects
+
+/-- 意味: `RawAside` の文が、在るものとして変えるか書き出すモデルの名前。 -/
+def RawAside.models : RawAside → List String
+  | .alter .model a => [pathName a.1]
+  | .model c => [pathName c.1]
+  | _ => []
 
 /-- **A statement beside the tables** changes nothing that a query reads. The query of an EXPORT DATA has to succeed, as any other.
 
@@ -3614,7 +3627,7 @@ def Scope.besides (s : Scope) : RawAside → List ScopeObject
 def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
   match x.fault? s with
   | some (a, b) => notCovered x.said a b
-  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x })
+  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models })
 
 /-- 題名: テーブルの行にも列にも関わらない文は、読めれば、前提の文を 1 つ残し、作ったデータセットを記録するほかに、見えるものを何も変えない。実行する文として残るのは、EXPORT DATA の問い合わせだけである
 
@@ -3623,7 +3636,7 @@ def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
 * `x` — 読んだ文。例: `CREATE SCHEMA IF NOT EXISTS`
 * `r` — 文を読んだ結果 -/
 theorem asideOf_ok {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s.asideOf x = .ok r) :
-    r = (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x }) := by
+    r = (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models }) := by
   unfold Scope.asideOf at h
   split at h
   · cases h
@@ -3664,7 +3677,7 @@ theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : B
 * `r` — 文を読んだ結果 -/
 theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
     r = ([], { s with
-      notes := s.notes ++ [(RawObject.files c).note]
+      notes := s.notes ++ [s.objectNote (.files c)]
       objects := s.make { name := pathName c.1.2.1, kind := .files ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1) (c.2.2.2.2.2.2.2.getD []).length (namesFiles c.2.1) } c.1.2.2.2 }) := by
   unfold Scope.filesOf at h
   dsimp only at h
@@ -3683,7 +3696,7 @@ theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s
 * `r` — 文を読んだ結果 -/
 theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
     r = (c.2.2.2.1.toList.map fun q => .query false ⟨c.2.2.1, q, false⟩, { s with
-      notes := s.notes ++ [(RawObject.model c).note]
+      notes := s.notes ++ [s.objectNote (.model c)]
       objects := s.make { name := pathName c.1.2.1, kind := .model } c.1.2.2.2 }) := by
   unfold Scope.modelOf at h
   dsimp only at h
@@ -3801,7 +3814,7 @@ theorem asideOf_options {s : Scope} {x : RawAside} {r : List Command × Scope} (
     · cases hf
     exact Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hf _ ha)
 
-/-- For a property of a scope that a statement about something without rows does not touch: it changes `notes` and `objects` only. -/
+/-- For a property of a scope that a statement about something without rows does not touch: it changes `notes`, `objects` and `altered` only. -/
 macro "unstored" : tactic => `(tactic| (intro r h; first
   | (with_reducible have k := dropObject_ok h); obtain ⟨k, -⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := filesOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
@@ -4980,18 +4993,19 @@ structure Scope.Holds (s s' : Scope) : Prop where
   undoing : s'.undoing = s.undoing
   keys : s'.keys = s.keys
   objects : s'.objects = s.objects
+  altered : s'.altered = s.altered
 
 /-- 意味: `Scope.Holds` の検査。 -/
 def Scope.holdsB (s s' : Scope) : Bool :=
   sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
     decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
     decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
-    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys) && decide (s'.objects = s.objects)
+    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys) && decide (s'.objects = s.objects) && decide (s'.altered = s.altered)
 
 theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
   simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩ := h
-  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩ := h
+  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
 
 /-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
 def countsComputed (m : Msg) : Bool :=

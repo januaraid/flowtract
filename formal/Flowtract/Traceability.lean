@@ -1693,9 +1693,9 @@ def requirements : List Entry := [
             who := "外部テーブルの列の順を直した開発者"
             situation := "同じ操作に、列の順の違う CREATE EXTERNAL TABLE が 2 つ残っていて、後のものには IF NOT EXISTS がある"
             wants := "実際に残るのがどちらの列の順かに従って、下流のテーブルの列が検証される" }
-          limits := "1 つの文についての保証である。前のどの文も言っていない名前のものが、実行の前から在るかどうかは、分からない。"
-          confirm := [{ what := "前の文が何も言っていない名前のものを作るか消す文が、成功すること" }] },
-        statements := [``Flowtract.GoogleSql.Tree.Script.object_followed] },
+          limits := "1 つの文についての保証である。前のどの文も言っていない名前のものが、実行の前から在るかどうかは、分からない。IF NOT EXISTS の文が、実行の前から在るものを残すときに、その列が文のとおりかどうかも、分からない。"
+          confirm := [{ what := "前の文が何も言っていない名前のものを作るか消す文が、成功すること。それが IF NOT EXISTS の文で、同じ名前のものが在るなら、文と同じ種類、列、ファイルのものであること" }] },
+        statements := [``Flowtract.GoogleSql.Tree.Script.object_followed, ``Flowtract.GoogleSql.Tree.Script.present_known] },
       { title := "外部テーブル、モデル、データセットの文の設定は、扱いを決めたものだけを読む。いつも失敗する問い合わせを生む設定と、後の文の結果を変える設定は、読まない",
         description := {
           summary := "公式文書が挙げる設定を、ファイルの読み方だけを言うもの、行や値をエラーにせずに落としうるもの（前提の文が名前を挙げる）、断るものに分けて持つ。一覧に無い設定のある文は断る。"

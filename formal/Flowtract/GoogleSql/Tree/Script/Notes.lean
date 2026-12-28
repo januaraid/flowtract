@@ -975,6 +975,16 @@ theorem RawObject.note_toConfirm (x : RawObject) : toConfirm x.note = true := by
   obtain ⟨t, h⟩ := key
   rw [h]; exact on_toConfirm t
 
+theorem Scope.objectNote_toConfirm (s : Scope) (x : RawObject) : toConfirm (s.objectNote x) = true := by
+  have stay (what : String) : toConfirm (stayNote what x.name) = true := by
+    obtain ⟨t, h⟩ : ∃ t, stayNote what x.name = "On " ++ t := by unfold stayNote; exact ⟨_, by simp only [String.append_assoc]; rfl⟩
+    rw [h]; exact on_toConfirm t
+  unfold Scope.objectNote
+  split
+  split
+  · exact stay _
+  · exact RawObject.note_toConfirm x
+
 theorem RawAside.note_toConfirm (target : String) (x : RawAside) : toConfirm (x.note target) = true := by
   have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
   cases x <;> (unfold RawAside.note; exact passed _ _ _)
@@ -1019,7 +1029,7 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
     · cases List.mem_singleton.1 ht
       exact passed ..
     · cases List.mem_singleton.1 ht
-      exact RawObject.note_toConfirm _
+      exact Scope.objectNote_toConfirm _ _
     · cases List.mem_singleton.1 ht
       exact RawAside.note_toConfirm _ _
     · split at ht

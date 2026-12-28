@@ -552,6 +552,8 @@ structure Done where
   models : List String
   /-- Those of `models` that are not there after its statements (`GoogleSql.Tree.Scope.goneModels`). -/
   gone : List String := []
+  /-- The models that its statements change or write out, and so need (`GoogleSql.Tree.Scope.altered`). -/
+  altered : List String := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -1234,7 +1236,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups, (scopes.flatMap (·.altered)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1550,7 +1552,7 @@ def filesStep (sha : ByteArray → String) (a : Around) (tables : List Schema.Ta
       checkScopes n tables none [s]
       let cols := withFileName n.name named (← filesColumns a.declared n.name written parts)
       let conv ← convertedAll n.name (treeDecls [filesTable n.name cols] []) [⟨n.name, true, filesQuery n.name cols, none⟩]
-      .ok (.done { models := s.modelNames, gone := s.goneModels, raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
+      .ok (.done { models := s.modelNames, gone := s.goneModels, altered := s.altered, raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
                    notes := (operationPremise :: s.notes).eraseDups, fading := s.fading, leaves := s.tables, assumed := s.assumed, kinds := s.kinds, replaced := s.replaced
                    made := s.routines.eraseDups, answered := s.answered, unread := s.unread, keys := [s.keys], visits := s.visits }
         (conv.flatMap (·.1)) (exchange sha x.request x.payload :: ex))
@@ -1611,7 +1613,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups, (scopes.flatMap (·.altered)).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 文が分割の期限を設定したテーブル `fading` に自分のテーブルがあれば、その期限を持つものとしたノード。スクリプトを読むときにだけ使う。 -/
@@ -1890,40 +1892,55 @@ theorem outerFault_plain {f : Fixed} {done : List Done} (h : outerFault? f done 
   · cases h
 
 /-- **A model that the pipeline makes is there before it is used.** A statement that uses the model has to come after the node that makes it, and only one
-node may make it: otherwise the statement would use a model of an earlier run, or none, and one contract would speak about two models.
+node may make it: otherwise the statement would use a model of an earlier run, or none, and one contract would speak about two models. ALTER MODEL and EXPORT MODEL need the model as well; in the
+node that makes it their order is checked statement by statement (`Scope.otherwise?`).
 
-意味: 閉包のノードが作るか消すモデルを、そのノードを待たない文か、同じノードの文が使うか、消された後に使うか、2 つのノードが同じモデルを作るか消すことの理由。 -/
+意味: 閉包のノードが作るか消すモデルを、そのノードを待たない文か、同じノードの文が使うか、消された後に使うか、2 つのノードが同じモデルを作るか消すことの理由。使うとは、関数に渡すことと、変えることと、書き出すことである。
+同じノードの中で変えるか書き出すことは、文を読むときに調べてある。 -/
 def modelFault? (done : List Done) : Option (String × String × String) :=
   let deps := done.map fun d => (d.raw.name, d.raw.declaredDeps)
   done.findSome? fun d => d.models.findSome? fun m => done.findSome? fun e =>
-    if (e.raw.name == d.raw.name || d.gone.contains m || !(waiters d.raw.name deps).contains e.raw.name) && e.calls.any fun c => c.model.any (GoogleSql.mayName · m) then
+    let missing := d.gone.contains m || !(waiters d.raw.name deps).contains e.raw.name
+    if (e.raw.name == d.raw.name || missing) && e.calls.any fun c => c.model.any (GoogleSql.mayName · m) then
       some (e.raw.name, "a model that the pipeline makes", "node " ++ e.raw.name ++ " uses the model " ++ m ++ ", which node " ++ d.raw.name ++ " " ++ (if d.gone.contains m then "drops" else "makes") ++ ", " ++
-        (if e.raw.name == d.raw.name then "in the same node; make the model in a node of its own" else if d.gone.contains m then "so that it is not there; drop it in a node outside of what the target needs" else "but does not declare a dependency on that node; declare it, so that the model is made first"))
+        (if e.raw.name == d.raw.name then "in the same node; make the model in a node of its own" else instead d m))
+    else if e.raw.name != d.raw.name && missing && e.altered.any (GoogleSql.mayName · m) then
+      some (e.raw.name, "a model that the pipeline makes", "node " ++ e.raw.name ++ " changes or exports the model " ++ m ++ ", which node " ++ d.raw.name ++ " " ++ (if d.gone.contains m then "drops" else "makes") ++ ", " ++ instead d m)
     else if e.raw.name != d.raw.name && e.models.any (GoogleSql.mayName · m) then some (d.raw.name, "a model that the pipeline makes", "the nodes " ++ d.raw.name ++ " and " ++ e.raw.name ++ " both make or drop the model " ++ m)
     else none
+where
+  instead (d : Done) (m : String) : String :=
+    if d.gone.contains m then "so that it is not there; drop it in a node outside of what the target needs" else "but does not declare a dependency on that node; declare it, so that the model is made first"
 
-/-- 題名: 閉包のノードが作るモデルを使うノードは、作るノードとは別で、作るノードを待ち、モデルは消されずに残り、同じモデルを作るか消すノードはほかに無い
+/-- 題名: 閉包のノードが作るモデルを使うノードは、作るノードとは別で、作るノードを待ち、モデルは消されずに残り、同じモデルを作るか消すノードはほかに無い。ほかのノードがモデルを変えるか書き出すときも、作るノードを待ち、モデルは残っている
 
 述べていないこと: 作られたモデルが、契約を満たすこと。 -/
 theorem modelFault_none {done : List Done} (h : modelFault? done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) {m : String} (hm : m ∈ d.models) :
     ((∃ c ∈ e.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
       e.raw.name ≠ d.raw.name ∧ m ∉ d.gone ∧ e.raw.name ∈ waiters d.raw.name (done.map fun d => (d.raw.name, d.raw.declaredDeps))) ∧
+    (e.raw.name ≠ d.raw.name → (∃ k ∈ e.altered, GoogleSql.mayName k m = true) → m ∉ d.gone ∧ e.raw.name ∈ waiters d.raw.name (done.map fun d => (d.raw.name, d.raw.declaredDeps))) ∧
     (e.raw.name ≠ d.raw.name → ∀ k ∈ e.models, GoogleSql.mayName k m = false) := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) m hm) e he
+  dsimp only at h1
   split at h1
   · cases h1
   · rename_i h2
     split at h1
     · cases h1
-    · rename_i h3
-      refine ⟨fun ⟨c, hc, k, hk, hn⟩ => ?_, fun hn k hk => ?_⟩
-      · have : (e.calls.any fun c => c.model.any (GoogleSql.mayName · m)) = true := List.any_eq_true.2 ⟨c, hc, by simp [hk, hn]⟩
-        simpa [this, and_assoc] using h2
-      · cases hq : GoogleSql.mayName k m with
-        | false => rfl
-        | true =>
-          have : e.models.any (GoogleSql.mayName · m) = true := List.any_eq_true.2 ⟨k, hk, hq⟩
-          simp [this, hn] at h3
+    · rename_i h4
+      split at h1
+      · cases h1
+      · rename_i h3
+        refine ⟨fun ⟨c, hc, k, hk, hn⟩ => ?_, fun hn ⟨k, hk, hq⟩ => ?_, fun hn k hk => ?_⟩
+        · have : (e.calls.any fun c => c.model.any (GoogleSql.mayName · m)) = true := List.any_eq_true.2 ⟨c, hc, by simp [hk, hn]⟩
+          simpa [this, and_assoc] using h2
+        · have : e.altered.any (GoogleSql.mayName · m) = true := List.any_eq_true.2 ⟨k, hk, hq⟩
+          simpa [this, hn] using h4
+        · cases hq : GoogleSql.mayName k m with
+          | false => rfl
+          | true =>
+            have : e.models.any (GoogleSql.mayName · m) = true := List.any_eq_true.2 ⟨k, hk, hq⟩
+            simp [this, hn] at h3
 
 /-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。または、`outerFault?` の理由。 -/
 def declaredFault? (f : Fixed) (done : List Done) : Option String :=
@@ -1954,6 +1971,7 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     calls := d.calls
     models := d.models
     gone := d.gone
+    altered := d.altered
     source := d.source }
 
 /-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/

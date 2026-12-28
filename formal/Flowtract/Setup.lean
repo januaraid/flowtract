@@ -519,6 +519,10 @@ def migrations : List Migration :=
     { last := some 5
       what := "Proofs: the input tables and the assumptions. The premises about them lie one level deeper, and a stated assumption is a function from \"its tables are there\"."
       how := "Write `inputsConform_iff.1 ha.1.1` where it was `inputsConform_iff.1 ha.1`, and `ha.1.2 a mem there` for an assumption `a` where it was `(ha.2 a mem).2`; `there` is `by simp [a, …]` with the tables found before. Where the SQL reads an input several times, the plan of a proof names the reading: `.scan \"raw.orders@mart.sales\"`; a proof that used the same rows for two statements does not hold any more. The list of the inputs then has the plain name and every reading, so positions in it (`n := 0`) and the cases of a satisfiability theorem move, and that theorem gives rows for each of them: take its beginning from the frame in the new instruction text." },
+    { last := some 6
+      who := "projects with a proof that uses `InputRow.modes`,"
+      what := "Proofs: the declared modes of an input row. `InputRow.modes` is a function now, from \"these are not the rows of the files of an external table\"."
+      how := "Write `(h.modes (by decide))` where it was `h.modes`. `h.notNull` and `h.stored.typed` stay as they are." },
     { last := some 5
       what := "Proofs: the place of a call or a scan (`Site`) has a third part, and the queries below a filter and a join stand at places of their own. This changes `Rel.filter_rows`, `Rel.filter_adds`, `Rel.join_rows`, `Rel.join_adds`, `Rel.first_rows`, `Closure.Steps.table`, `Closure.StoredSteps.table`, `Closure.Goal.single`, `Closure.Goal.single_write` and `Rel.run_errs`."
       how := "Write `.top \"p.mart.scores\"` where it was `⟨\"p.mart.scores\", []⟩`. The query below a filter `p` stands at `s.under p.drops` (before: `s`), the sides of a join of the kind `k` at `s.left k` and `s.right k` (before: `s.at 0` and `s.at 1`), the rows of `Rel.first_rows` at `(s.under true).at 0` (before: `s.at 0`). `Rel.first_rows` has at the end an argument `h1` more, that the number of the comparison is 1; it proves itself where the plan is written out. In `Rel.join_adds` the hypothesis `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side (`Den.partners`). `Tree.where_errs`, `Rel.push_placed` and `Placed.where` take a proof that every condition can drop a row (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out). `Placed` names two places, first the one of `q`, then the one of `p`; the hypothesis of `Placed.filter` is about `q` at `s'.under e.drops`." },
@@ -596,7 +600,7 @@ writes it there, and the check of the tables compares it.
 
 意味: 1 つ前のリリースのプロジェクトに要る手順を、`CHANGELOG.md` の番号付きの一覧にしたもの。 -/
 def changelogSteps : String :=
-  String.join ((stepsFrom (some 5)).zipIdx.map fun (m, k) => toString (k + 1) ++ ". " ++ m.what ++ " " ++ m.how ++ "\n")
+  String.join ((stepsFrom (some 6)).zipIdx.map fun (m, k) => toString (k + 1) ++ ". " ++ m.what ++ " " ++ m.how ++ "\n")
 
 /-- Whether `lean-toolchain` differs from the toolchain of the release. -/
 def toolchainChanges (r : Release) (p : ProjectFiles) : Bool :=

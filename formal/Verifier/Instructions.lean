@@ -87,12 +87,12 @@ def withContents (head first reference : List String × List (List String)) : Li
     one.1 ++ one.2.flatten ++ two.1 ++ two.2.flatten
 
 /-- The columns of a declared table that are in the model, as a proof meets them: position, name, type,
-and whether the column is never NULL. -/
+and whether the column is never NULL. Of the rows of the files of an external table (`<table>@@files`) only the types are a premise. -/
 def modelRowLine (t : Schema.Table) : String :=
   let kept := (modelColumns t).zipIdx.map fun (c, k) =>
     toString k ++ " `" ++ c.1.name ++ "` " ++ c.2.text ++
-      (if c.1.mode == .required then " (REQUIRED: not NULL)" else if c.1.mode == .repeated then " (REPEATED: not NULL, no NULL element)" else "") ++
-      (match c.1.type.requiredPaths with
+      (if GoogleSql.Core.fromFiles t.table then "" else if c.1.mode == .required then " (REQUIRED: not NULL)" else if c.1.mode == .repeated then " (REPEATED: not NULL, no NULL element)" else "") ++
+      (match if GoogleSql.Core.fromFiles t.table then [] else c.1.type.requiredPaths with
         | [] => ""
         | ps => " (REQUIRED inside it, not NULL in a STRUCT that is there: " ++ ", ".intercalate (ps.map (".".intercalate ·)) ++ ")")
   let dropped := (leftOut t).map fun c => "`" ++ c.name ++ "`"
@@ -280,7 +280,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
         "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
         "* **A JOIN does not either.** An expression over columns of both sides may be computed on every pair of rows, also on pairs the ON condition rejects. An assumption that excludes an overflow or another error of such an expression has to cover all pairs, not only those with equal keys.",
-        "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`, and `h.modes` is the check of all declared modes, the REQUIRED fields inside a STRUCT included). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `h.stored.typed.each fun v0 h0 v1 h1 => ?_` writes the row as the list of its values (`Row.Typed.each`; `Row.Typed.uncons` takes off one column), and `Value.int_cases`, `Value.str_cases` and the like give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
+        "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`, and `h.modes` is the check of all declared modes, the REQUIRED fields inside a STRUCT included). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema (not for the rows of the files of an external table, `<table>@@files`: of them only the types are a premise, any value may be NULL, an array may be NULL or have NULL elements, and `h.notNull`, `h.modes` and `h.stored.lasting` ask for a proof that the table is none of files); it is not listed among the stated assumptions and need not be stated. `h.stored.typed.each fun v0 h0 v1 h1 => ?_` writes the row as the list of its values (`Row.Typed.each`; `Row.Typed.uncons` takes off one column), and `Value.int_cases`, `Value.str_cases` and the like give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
         i.model.inputs.map (fun t => "  " ++ inputRowLine i.translation t) ++
         (if i.model.states.isEmpty then [] else
           ["* Tables that keep their content between runs, with the columns they have where they exist before the run:"] ++

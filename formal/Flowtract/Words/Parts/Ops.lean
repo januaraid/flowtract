@@ -36,6 +36,7 @@ reading_phrase opWithFileName (n : String) (b : Bool) (cs : List GoogleSql.Tree.
 reading_phrase opDeclared (i : Translate.StepInput) : "{i}が運ぶ、プロジェクトのスキーマの宣言" := i.declared
 reading_phrase opModels (n : Translate.CoreNode) : "{n}の文が作るモデルの名前の一覧" := n.models
 reading_phrase opGoneOf (n : Translate.CoreNode) : "{n}の文が作るモデルのうち、文の後に無いものの名前の一覧" := n.gone
+reading_phrase opAlteredOf (n : Translate.CoreNode) : "{n}の文が変えるか書き出すモデルの名前の一覧" := n.altered
 reading_phrase opMayShow (n : Adapter.RawNode) : "{n}がビューでありうるかどうか"
   note "ビュー、マテリアライズドビューか、VIEW という語を含む文を送る操作。" := n.mayShow
 reading_phrase opWaiters (n : String) (l : List (String × List String)) : "依存{l}をたどって{n}に着くノードの名前の一覧（そのノード自身を含む）" := Translate.waiters n l
@@ -77,18 +78,24 @@ reading_phrase opOtherwise (s : GoogleSql.Tree.Scope) (k n : String) (d q : Bool
 reading_phrase opGoneModels (s : GoogleSql.Tree.Scope) : "{s}で、消されていて無いと分かっているモデルの名前の一覧" := s.goneModels
 reading_phrase opGone (d : Translate.Done) : "{d}の文の後に、無いと分かっているモデルの名前の一覧" := d.gone
 
-reading_noun opThings : "BigQuery に在る、行を保存しないものの一覧" note "データセットかどうかと、名前ごとに、種類を表す SQL の語。" := GoogleSql.Tree.Script.Things
-reading_phrase opCreated (k m : String) (v : Option String) : "作り方{m}で種類{k}のものを作る文の後に、その名前で在るもの（文の前に在るもの：{v}）"
+reading_phrase opAltered (s : GoogleSql.Tree.Scope) : "{s}で、文が変えるか書き出したモデルの名前の一覧" := s.altered
+reading_phrase opAlteredDone (d : Translate.Done) : "{d}の文が変えるか書き出すモデルの名前の一覧" := d.altered
+reading_phrase opAsideModels (x : GoogleSql.Tree.RawAside) : "{x}が、在るものとして変えるか書き出すモデルの名前の一覧" := x.models
+reading_phrase opObjectNote (s : GoogleSql.Tree.Scope) (x : GoogleSql.Tree.RawObject) : "{s}の後で{x}を作る文について、外部で確認する前提の文" := s.objectNote x
+
+reading_noun opThings : "BigQuery に在る、行を保存しないものの一覧" note "データセットかどうかと、名前ごとに、その種類。外部テーブルなら、その列も言う。ビューの問い合わせと、モデルの学んだことは、言わない。" := GoogleSql.Tree.Script.Things
+reading_phrase opCreated (k : GoogleSql.Tree.ObjectKind) (m : String) (v : Option GoogleSql.Tree.ObjectKind) : "作り方{m}で{k}のとおりのものを作る文の後に、その名前で在るもの（文の前に在るもの：{v}）"
   note "公式文書のとおりに、この仕様で定める。文が失敗するなら、値なし。" := GoogleSql.Tree.Script.created k m v
-reading_phrase opDropped (k : String) (q : Bool) (v : Option String) : "種類{k}のものを消す文の後に、その名前で在るもの（IF EXISTS：{q}、文の前に在るもの：{v}）"
+reading_phrase opDropped (k : GoogleSql.Tree.ObjectKind) (q : Bool) (v : Option GoogleSql.Tree.ObjectKind) : "{k}と同じ種類のものを消す文の後に、その名前で在るもの（IF EXISTS：{q}、文の前に在るもの：{v}）"
   note "公式文書のとおりに、この仕様で定める。文が失敗するなら、値なし。" := GoogleSql.Tree.Script.dropped k q v
-reading_phrase opEffect (st : GoogleSql.Tree.RawStmt) : "{st}が作るか消すものの、種類と、名前と、同じ名前で在るものに対してすること"
+reading_phrase opEffect (st : GoogleSql.Tree.RawStmt) : "{st}が作るか消すものと、その名前と、同じ名前で在るものに対してすること"
   note "外部テーブル、ビュー、モデルを作るか消す文のほかでは、値なし。" := GoogleSql.Tree.Script.effect? st
 reading_phrase opKnows (w : GoogleSql.Tree.Script.Things) (s : GoogleSql.Tree.Scope) : "{s}に残る記録は、どの名前についても、{w}のとおりである" := GoogleSql.Tree.Script.Knows w s
-reading_phrase opPut (w : GoogleSql.Tree.Script.Things) (d : Bool) (n : String) (v : Option String) : "{w}のうち、名前{n}で在るものだけを{v}に替えたもの（データセットの名前であること：{d}）" := GoogleSql.Tree.Script.put w d n v
+reading_phrase opPut (w : GoogleSql.Tree.Script.Things) (d : Bool) (n : String) (v : Option GoogleSql.Tree.ObjectKind) : "{w}のうち、名前{n}で在るものだけを{v}に替えたもの（データセットの名前であること：{d}）" := GoogleSql.Tree.Script.put w d n v
 
 reading_names Flowtract.GoogleSql.Tree.Script.object_followed : "w" => "文の前の状態", "s" => "文の前の範囲", "st" => "文", "place" => "文の場所", "joined" => "文の外の列", "r" => "読んだ結果", "kind" => "種類",
   "name" => "名前", "f" => "文の効果", "v" => "文の後の状態"
+reading_names Flowtract.GoogleSql.Tree.Script.present_known : "w" => "後の状態", "s" => "スクリプトの後の範囲", "o" => "在るもの"
 
 /-! ## Options of external tables, models and datasets -/
 

@@ -166,6 +166,11 @@ def modelNote (name : String) (kept : Bool) : String :=
     external contract of the function alone." ++
     if kept then " The statement says IF NOT EXISTS: a model of this name that is there already stays, with what it learned from earlier data; the contract has to hold for that one as well." else ""
 
+/-- 意味: 前の文が作った `name` を、もう 1 度 IF NOT EXISTS で作る文についての前提の文。`what` は、文の種類。前の文のものが残るので、この文の列や設定について確かめることは無い。 -/
+def stayNote (what name : String) : String :=
+  "On " ++ name ++ ": " ++ what ++ " IF NOT EXISTS makes nothing here, because a statement before it makes this name. What that statement makes stays as it is; what this one says of it (columns, files, options, query) has no effect. Confirm \
+    outside that the statement succeeds."
+
 /-- 意味: ビュー `name` を作る文についての前提の文。 -/
 def viewNote (name : String) : String :=
   "On " ++ name ++ ": a view stores no rows; every statement that reads it computes its query. Confirm outside that CREATE VIEW succeeds: no table and no materialized view has this name."

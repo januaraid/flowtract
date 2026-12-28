@@ -1081,11 +1081,14 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
   · unfold modelFault?
     refine of_findSome fun d hd' => of_findSome fun _ _ => of_findSome fun e he y h => ?_
+    dsimp only at h
     split at h
     · cases h; exact hd e he
     · split at h
-      · cases h; exact hd d hd'
-      · cases h
+      · cases h; exact hd e he
+      · split at h
+        · cases h; exact hd d hd'
+        · cases h
   · unfold keyFault?
     refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
     · unfold referenceFault?
