@@ -88,12 +88,13 @@ reading_phrase pcWritable (t : Schema.Table) : "宣言{t}のテーブルを文�
   note "どの列も、値の意味を持ち、配列を含まない型で、疑似列でも、NOT NULL の項目を持つ STRUCT でもないこと。" := Translate.writable? t
 reading_phrase pcBesideFree (ts : List Schema.Table) (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルの宣言（{ts}にあるもの）を、どれも文から書けることの確認（書けなければ止まる理由）" := Translate.besideFree ts n
 reading_phrase pcAppends (own : List String) (x : Tree.Node) : "{x}が、{own}のどれかに、それを読まずに求めた行を加えるだけの文かどうか" := Translate.appends own x
-reading_phrase pcOnlyAppends (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := d.onlyAppends w
 reading_phrase pcKeepsBeside (d : Translate.Done) (t : Tree.ScopeTable) : "{d}のどのスクリプトの後にも、{t}が、宣言された列と制限のまま残り、既定の値も付いていないかどうか" := d.keepsBeside t
 reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}の文が残す、テーブル{w}の版の名前の一覧" := Translate.versionsLeft n s w
-reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
 reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
-  note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
+  note "書く前の内容を 2 つ以上の文が同じものとして読む場合も含む。読んだ行によらない行を加えるだけの文と、期限のために書き加えた文は、数えない。" := Translate.readsBack n s w
+reading_phrase pcOpenings (n : String) (xs : List Tree.Node) (w : String) : "ノード{n}の文の並び{xs}のうち、テーブル{w}を書く最初の文より前に、期限のために書き加えた文が残す版の名前の一覧" := Translate.openings n xs w
+reading_phrase pcIsLoss (s : Tree.Stmt) : "{s}が、消えうる行のために Flowtract が書き加えた DELETE の翻訳かどうか" := s.isLoss
+reading_phrase pcLossOnly (e : Tree.Expr) : "{e}が、定数と列と、消えうる行の条件に使う関数だけからできているかどうか" := e.lossOnly
 reading_phrase pcRelies (n : String) (s : GoogleSql.Tree.Stage) (w : String) : "ノード{n}の処理{s}の翻訳が、テーブル{w}をほかの誰も書かないことによるかどうか"
   note "書いた後の内容を後の文が読むか、条件の付いた文が、ほかの文の読んだ内容を残すとき、そうである。" := Translate.relies n s w
 reading_phrase pcAloneText (us : List String) (w : String) : "実行の間にほかの誰もテーブル{w}を書かず、行と値が実行するアカウントから隠されていないという、外部で確認する前提の文（実行するもののすべては成果物から分からない要素：{us}）" := Translate.aloneText us w
@@ -126,6 +127,7 @@ reading_phrase pcWriterWrites (x : Adapter.Writer) (w : String) : "{x}の SQL �
 reading_noun pcWord : "SQL の語" := Adapter.Word
 reading_phrase pcWordSign (c : Char) : "記号{c}" := Adapter.Word.sign c
 reading_phrase pcWordsOf (s : String) : "文字列{s}の語の並び" note "注釈は除く。" := Adapter.wordsOf s
+reading_phrase pcWriterRuns (x : Adapter.Writer) : "{x}が送る SQL の文字列と、その中の定数の EXECUTE IMMEDIATE が実行する文の並び" := x.runs
 reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字列の並び" := x.texts
 reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
   note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
@@ -161,7 +163,7 @@ reading_phrase pcStartNames (moved deps : List String) :
   note "増分更新で内容の変わった依存先は、その実行の後の内容を読む。" := Translate.startNames moved deps
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
-  note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
+  note "実行計画も解析木の走査も、そのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
 reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
     "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n

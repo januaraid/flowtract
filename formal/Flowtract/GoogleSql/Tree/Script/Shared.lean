@@ -20,6 +20,9 @@ namespace Flowtract.GoogleSql.Tree
 /-- 意味: テーブル `w` の行を変える文 1 つが、代わりに変える写しの名前。 -/
 def copyName (w : String) : String := w ++ ":copy"
 
+/-- 意味: `ws` のどのテーブルの写しの名前でもないこと。 -/
+def noCopy (ws : List String) (n : String) : Bool := ws.all fun w => n != copyName w
+
 /-- 意味: 文が行を変えるテーブル。条件の付いた文では、条件が成り立つときに変えるもの。 -/
 def Command.target? : Command → Option Target
   | .dml t _ => some t
@@ -41,6 +44,10 @@ def onCopies (ws : List String) (part : List Command) : List Command → List Co
     else match c.target?.filter fun t => ws.contains t.name with
       | some t => .create (copyName t.name) .replace true t.all :: ((part ++ [c]).map (·.rename (toCopy t.name)) ++ onCopies ws [] cs)
       | none => part ++ c :: onCopies ws [] cs
+
+/-- 意味: 文が、`ws` のどのテーブルの写しの名前も、読みも、書きも、作りも、消しもしないこと。 -/
+def Command.leavesCopies (ws : List String) (c : Command) : Bool :=
+  c.only (noCopy ws) && c.writes.all (noCopy ws) && (c.creates.all fun x => noCopy ws x.1) && c.dropped.all (noCopy ws)
 
 /-- 題名: ほかの者も書くテーブルが無ければ、文の並びは変わらない
 
@@ -124,7 +131,9 @@ theorem onCopies_untouched {ws : List String} (hw : ∀ w ∈ ws, copyName w ∉
 * `c` — 文。写しの名前は読まない
 * `res` — 結果
 
-述べていないこと: 文の並びの全体について、写しに替えた並び（`onCopies`）が、書かれた並びと同じ結果を許すこと。 -/
+文の並びの全体について、書かれた並びの結果を、写しに替えた並び（`onCopies`）が許すことは、`Script.among_worn` が述べる。
+
+述べていないこと: 並びの全体についての、逆の向き。 -/
 theorem Command.copy_ev {M : Meaning} {w : String} {T T' : Tables} (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hc : ∀ r, T w r ↔ T' (copyName w) r) (ho : ∀ n, n ≠ w → n ≠ copyName w → ∀ r, T n r ↔ T' n r)
     {c : Command} (h : c.only (· != copyName w) = true) {res} : Command.Ev M T c res ↔ Command.Ev M T' (c.rename (toCopy w)) res := by
   refine Command.ev_rename (p := (· != copyName w)) (σ := toCopy w) (τ := fun n => if n = copyName w then w else n) ⟨fun n hp r => ?_, by simpa using hn.symm, ite_eq_right hw.symm⟩ (fun n hp => ?_) h

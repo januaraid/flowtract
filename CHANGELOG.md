@@ -8,11 +8,28 @@ correctness or about an approval.
 
 ## Next development build (not published)
 
+Compared with `v0.1.0-dev.6`.
+
+**Goals have to be made again** (`flowtract instruct --task prove`): in pipelines with a table that loses rows by an expiration, or with a table that SQL around a
+query writes, the names of statements and the plans of the goals change. A proof that names a statement or writes a plan out has to be adapted; `flowtract check --artifact proof` reports it.
+
+### Added
+
+- **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
+  there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
+  statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
+  a table that is only appended to needs no such premise. If another entry of the project writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
 - The release carries the compiled modules of the Flowtract Lean package that a verification reads. `flowtract init` and
   `flowtract upgrade --apply yes` place them in the project, so that the first verification need not compile the package
   (some minutes). What was compiled there before is moved to `build-before-<new version>` beside it, never
   deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
   `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
+
+### Changed
+
+- A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
+- The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
 
 What to change in a project that comes from `v0.1.0-dev.5` or an earlier build, in this order (`flowtract upgrade --project <dir>`
 prints it too; the section of `v0.1.0-dev.6` below has the steps as that build stated them):

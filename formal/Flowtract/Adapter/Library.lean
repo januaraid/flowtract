@@ -421,7 +421,7 @@ def strayFunctions (waits : Waits) (made : List (RawNode × List String)) (n : R
   let before := waits.before n.declaredDeps
   found.filter fun x => !before.contains x.2.name
 
-/-- 題名: 「待たないノードが作る関数」は、プロジェクトのノードを毎回すべて見て求めたものと同じである
+/-- 題名: 「待たないノードが作る関数」は、重なりを除いた依存先について、プロジェクトのノードを毎回すべて見て求めたものと同じである
 
 No premise. A dependency that a node names twice counts once (`eraseDups`).
 

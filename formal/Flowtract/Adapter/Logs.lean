@@ -663,21 +663,38 @@ def mayChangeAll (d : List Char) (before : List Word) (w : Word) (after : List W
     | some (n, _) => (Word.name n).mayEnd d
     | none => true
 
+/-- 意味: SQL の文字の並びの中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文。 -/
+def immediateIn (cs : List Char) : List String := ((GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).splitOnP (·.is ';')).flatMap fun ps => (immediateTexts ps).filterMap id
+
+/-- 意味: 文字列の並び `ts` と、その中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文（`immediateIn`）。`depth` は、その文の中の `EXECUTE IMMEDIATE` も見る深さ。 -/
+def withImmediate : (depth : Nat) → List String → List String
+  | 0, ts => ts
+  | d + 1, ts => ts ++ match ts.flatMap fun t => immediateIn t.toList with
+    | [] => []
+    | us => withImmediate d us
+
+theorem withImmediate_all : ∀ {d : Nat} {ts : List String}, ts ⊆ withImmediate d ts
+  | 0, _ => fun _ h => h
+  | _ + 1, _ => List.subset_append_left _ _
+
+/-- 意味: 要素の送る SQL の文字列と、その中の定数の `EXECUTE IMMEDIATE` が実行する文。 -/
+def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
+
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
-数える。そのデータセットを、中のテーブルごと変えうる文も数える。文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
+数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
 def Writer.writes (x : Writer) (w : String) : Bool :=
   let ps := (Word.name w).parts.reverse
   let t := ps.headD []
   let d := (ps.drop 1).headD []
-  x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+  x.runs.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
   let t := (Word.name w).parts.getLast?.getD []
-  x.texts.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
+  x.runs.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
-def Writer.drops (x : Writer) : Bool := x.texts.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
+def Writer.drops (x : Writer) : Bool := x.runs.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
 
 /-- 意味: 要素の実行するもののすべては、文字列から分からないこと。成果物に文が無いもの（`hidden`）のほか、手続きを呼びうるもの、実行時に文を作るもの、テーブルの名前を変えるものと、語に分けられないもの。
 `CALL` と `EXECUTE` は、文の初めでなくても数える。 -/
@@ -712,11 +729,11 @@ def Names (w : String) (path : List Word) : Prop :=
 
 変数:
 * `x` — 成果物の要素
-* `text` — それが送る SQL の文字列の 1 つ。例: ``REPEAT UPDATE `p.log.audit` SET v = 1 WHERE TRUE; UNTIL TRUE END REPEAT``
+* `text` — それが送る SQL の文字列か、その中の `EXECUTE IMMEDIATE` が実行する定数の文の 1 つ。例: ``REPEAT UPDATE `p.log.audit` SET v = 1 WHERE TRUE; UNTIL TRUE END REPEAT``
 * `a`、`b` — 名前の前と後の語
 * `path` — 名前。例: `` `p.log.audit` ``
 * `w` — テーブル。例: `p.log.audit`。`ha`: 名前の途中からではない -/
-theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.texts) {a path b : List Word} (h : wordsOf text = a ++ path ++ b) {w : String} (hp : Names w path)
+theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.runs) {a path b : List Word} (h : wordsOf text = a ++ path ++ b) {w : String} (hp : Names w path)
     (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
@@ -797,13 +814,18 @@ example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM 
 
 /-- For the examples: the kernel gets the characters of each SQL text (`Flowtract.Ask`, "Telling two texts apart"). -/
 private theorem writes_text {n w : String} {l : List Char} : ({ name := n, texts := [String.ofList l] } : Writer).writes w =
-    anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
-      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) [] (wordsIn l) := by
-  simp only [Writer.writes, List.any_cons, List.any_nil, Bool.or_false, wordsOf_text]
+    let p := anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
+      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) []
+    (p (wordsIn l) || (match immediateIn l with | [] => [] | us => withImmediate 2 us).any fun t => p (wordsOf t)) := by
+  simp only [Writer.writes, Writer.runs, withImmediate, List.flatMap_cons, List.flatMap_nil, List.append_nil, String.toList_ofList, List.cons_append, List.nil_append, List.any_cons, wordsOf_text]
 
 private theorem all_text {p : String → Bool} {q : List Char → Bool} (h : ∀ l, p (String.ofList l) = q l) {l : List Char} {L : List String} (hl : q l = true)
     (hL : L.all p = true) : (String.ofList l :: L).all p = true := by
   rw [List.all_cons, h, hl, hL]; rfl
+
+#guard ["begin execute immediate 'delete from p.log.a where true'; end", "execute immediate \"execute immediate 'insert into log.a (v) values (1)'\"", "execute immediate concat('truncate table ', 'p.log.a')",
+    "select 1", "execute immediate 'select v from p.log.a' into x", "execute immediate 'insert into p.log.b (v) values (1)'"].map (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") =
+  [true, true, true, false, false, false]
 
 -- a long text is one term per character
 set_option maxRecDepth 4000 in
@@ -973,7 +995,7 @@ theorem apart_looked {writers : List Writer} {deps : List String} {m n : RawNode
 
 題名: 前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに、ノードに書かれている
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。成果物の要素のすべてが `writers` にあること。
+述べていないこと: 文字列から見つけられない書き込み（定数だけからできていない EXECUTE IMMEDIATE、手続きの中の文）が無いこと。成果物の要素のすべてが `writers` にあること。
 
 変数:
 * `files`、`sources` — ツールが読み込むファイルのテーブルと、宣言されたソース
