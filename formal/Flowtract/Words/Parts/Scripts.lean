@@ -73,6 +73,7 @@ reading_phrase nmTable (c : Proto.Msg) : "{c}で、解析器が見つけたテ�
 reading_phrase nmText (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所に書かれた、テーブルの名前（場所が分からなければ値なし）"
   note "引用符と空白は除く。大文字と小文字は書かれたままである。" := Tree.tableWritten sql c
 reading_phrase nmTableNamed (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
+  note "前までの実行が残した内容の名前（p.d.t (before) の形）では、もとのテーブルの名前でもよい。"
   := Tree.TableNamed sql c
 reading_phrase nmLike (t : String) : "新しいテーブルの名前に続く文字{t}から読んだ、LIKE の元のテーブルの名前（無ければ値なし）" := Tree.likeSource t
 reading_phrase nmAsWritten (sql : String) (m : Proto.Msg) : "答え{m}の挙げるどのテーブルの名前も、文{sql}に、大文字と小文字まで同じに書かれている"

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.ByName
+import Flowtract.Schema.Earlier
 
 /-!
 # Flowtract.GoogleSql.Tree.Named — a call names exactly the function and the model that were declared
@@ -269,16 +270,18 @@ def tableWritten (sql : String) (c : Msg) : Option String :=
 
 /-- **The table is written as it is named.**
 
-意味: 答えが述べるテーブルの名前と、文 `sql` のその所に書かれている名前が、大文字と小文字の区別も含めて同じであること。 -/
-def TableNamed (sql : String) (c : Msg) : Prop := ∃ n, tableNamed c = some n ∧ tableWritten sql c = some n
+意味: 答えが述べるテーブルの名前と、文 `sql` のその所に書かれている名前が、大文字と小文字の区別も含めて同じであること。答えの名前が、前までの実行が残した内容の名前
+（例: `p.d.t (before)`）なら、書かれているのは、もとのテーブルの名前（`p.d.t`）でよい。解析器がこの名前で答えるのは、その内容を読むノードの文だけである。 -/
+def TableNamed (sql : String) (c : Msg) : Prop :=
+  ∃ n, tableNamed c = some n ∧ (tableWritten sql c = some n ∨ tableWritten sql c = some (Adapter.pastTable n))
 
 /-- 意味: 文を、テーブルの名前の書き方のために断る理由。 -/
 def tableReasons (sql : String) (m : Msg) : List ReadRefusal := (tablesOf m).flatMap fun c =>
   match tableNamed c with
   | none => [.written (tableWritten sql c) ""]
-  | some n => if tableWritten sql c = some n then [] else [.written (tableWritten sql c) n]
+  | some n => if tableWritten sql c = some n ∨ tableWritten sql c = some (Adapter.pastTable n) then [] else [.written (tableWritten sql c) n]
 
-/-- 題名: 断る理由が無ければ、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
+/-- 題名: 断る理由が無ければ、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前（前までの実行が残した内容では、もとのテーブルの名前）と、大文字と小文字まで同じに書かれている
 
 変数:
 * `sql` — 解析した文

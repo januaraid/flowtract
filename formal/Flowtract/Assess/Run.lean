@@ -579,12 +579,12 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
+ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードと、前までの実行が残した内容を表すノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
-  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && (b.sentFor n.name).isNone
+  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && !Adapter.isPastName n.name && (b.sentFor n.name).isNone
 
 /-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=

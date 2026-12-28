@@ -509,7 +509,7 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
 def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
 
-/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`。何も送らない）では、偽。 -/
+/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`。モデルの中だけのもので、実際には何も送らない）では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
   !isPastName n.name && (p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
     p == emptyTablePremise && n.makesEmpty)

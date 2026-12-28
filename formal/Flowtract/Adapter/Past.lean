@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Order
+import Flowtract.Schema.Earlier
 
 /-!
 # Reading what earlier runs left in a table
@@ -16,22 +17,8 @@ The author asks for this by declaring the columns under that name. Without the d
 
 namespace Flowtract.Adapter
 
-/-- 意味: 前までの実行が残した内容を表す名前の、終わりの印。BigQuery のテーブルの名前に括弧は使えない。 -/
-def pastSuffix : String := " (before)"
-
-/-- 意味: テーブル `t` に前までの実行が残した内容の名前。例: `p.d.t (before)`。 -/
-def pastName (t : String) : String := t ++ pastSuffix
-
-/-- 意味: 名前が、前までの実行が残した内容の名前（`pastName`）の形であること。 -/
-def isPastName (n : String) : Bool := pastSuffix.toList.isSuffixOf n.toList
-
-/-- 意味: `pastName` から、もとのテーブルの名前。その形でない名前は、そのまま。 -/
-def pastTable (n : String) : String := if isPastName n then String.ofList (n.toList.take (n.length - pastSuffix.length)) else n
-
 /-- 意味: ノード `n` の SQL に書かれたテーブルの名前 `t` が、`n` にとって表すもの。前までの実行が残した内容を読むテーブルでは、その内容の名前。ほかでは、そのまま。 -/
 def RawNode.meant (n : RawNode) (t : String) : String := if n.past.contains t then pastName t else t
-
-#guard pastTable (pastName "p.d.t") == "p.d.t" && isPastName (pastName "p.d.t") && !isPastName "p.d.t"
 
 mutual
 /-- 意味: 列の型を、SQL に書く形にしたもの。長さ、桁、NOT NULL は書かない。 -/
@@ -52,7 +39,7 @@ def missingQuery (t : Schema.Table) : String :=
     "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++
     " FROM (SELECT 1 AS `one`) WHERE CAST(ERROR('the table is not there before the first run') AS BOOL)"
 
-/-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では何も送らず、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
+/-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では、行の無い問い合わせの結果を加えるだけで、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
 全件更新は無い。 -/
 def pastNode (t : Schema.Table) : RawNode where
   name := t.table
@@ -64,7 +51,6 @@ def pastNode (t : Schema.Table) : RawNode where
     query := some ("SELECT * FROM " ++ backquoted t.table ++ " WHERE FALSE"), strategy := none, uniqueKey := .columns [], update := .append, fullRefresh := .never
     statement := .dataform { method := .insert } }
   relation := backquoted t.table
-  runs := { incremental := [] }
 
 /-! ### Who runs the statements that read through a node
 
