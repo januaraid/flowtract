@@ -1,0 +1,23 @@
+from cases import *
+pa={'mart.a (before)':oc}
+R=lambda q='SELECT x.order_id, y.amount FROM {mart.a} x JOIN {mart.a} y ON x.order_id = y.order_id',deps=[],n='mart.r',**k: table(n,q,deps,**k)
+Fin=lambda d='mart.r',extra=[]: table('mart.final','SELECT order_id, amount FROM {%s}'%d,[d]+extra)
+go('d_two',[A,R(),Fin()],meta=pa)
+go('d_nodecl',[A,R(),Fin()])
+go('d_both',[A,R(),table('mart.final','SELECT r.order_id, a.amount FROM {mart.r} r JOIN {mart.a} a ON a.order_id=r.order_id',['mart.r','mart.a'])],meta=pa)
+one='SELECT order_id, amount FROM {%s}'
+go('d_circle',[table('mart.a',one%'mart.r',[]),R(one%'mart.a'),Fin()],meta={**pa,'mart.r (before)':oc})
+go('d_viewr',[A,R(type='view',enumType='VIEW'),Fin()],meta=pa)
+go('d_viewa',[table('mart.a',src,D,type='view',enumType='VIEW'),R(),Fin()],meta=pa)
+go('d_incm',[inc('mart.a',src,src,D),R(),Fin()],meta=pa)
+go('d_incr',[A,inc('mart.r',one%'mart.a',one%'mart.a',[]),Fin()],meta=pa)
+go('d_writer',[A,R(),Fin()],[op('mart.w',['DELETE FROM {mart.a} WHERE TRUE'],[],False)],meta=pa)
+go('d_unclear',[A,R(),Fin()],[op('mart.w',['CALL {mart.proc}()'],[],False)],meta=pa)
+go('d_pre',[A,R(preOps=['SELECT 1']),Fin()],meta=pa)
+go('d_cols',[A,R('SELECT order_id, 1 AS amount FROM {mart.a}'),Fin()],meta={'mart.a (before)':oc[:1]})
+go('d_colsx',[A,R('SELECT order_id, 1 AS amount FROM {mart.a}'),Fin()],meta={'mart.a (before)':oc[:1]+[('total','INT64')]})
+go('d_readers',[A,R(n='mart.r'),R(n='mart.q'),table('mart.final','SELECT r.order_id, q.amount FROM {mart.r} r JOIN {mart.q} q ON q.order_id=r.order_id',['mart.r','mart.q'])],meta=pa)
+V2=table('mart.v',one%'mart.a',['mart.a'],type='view',enumType='VIEW')
+go('d_through',[A,V2,R('SELECT x.order_id, x.amount FROM {mart.a} x JOIN {mart.v} v ON v.order_id=x.order_id'),Fin()],meta=pa)
+go('d_target',[A,table('mart.final',one%'mart.a',[])],meta=pa)
+go('d_left',[A,R('SELECT x.order_id, y.amount FROM {mart.a} x LEFT JOIN {mart.a} y ON x.order_id = y.order_id'),Fin()],meta=pa)

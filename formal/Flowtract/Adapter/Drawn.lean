@@ -12,7 +12,7 @@ decided. The reading is modelled by a node of its own, `<table> (seen by <reader
 * **The first run.** The table can be missing when the reader comes first, and then the reader fails. This is part of the node for the earlier contents (`maybeMissingQuery`), so that normal execution cannot be
   established as long as no order is declared.
 * **In the list the maker stands before its reader.** The new node depends on the table and on its earlier contents. This is no order that a tool keeps, and nothing is concluded from it
-  (`Translate.Delivered.apartFrom`).
+  (`awaited`); that the model still has every end of a parallel run is `Translate.step_unordered`.
 
 The author asks for this by declaring the columns of `<table> (before)`, as for any read of earlier contents. Without the declaration, and in every case not covered here, the read stays refused with the reason.
 -/
@@ -65,7 +65,7 @@ def RawNode.drawnReads (o : Order) (nodes : List RawNode) (declared : List Schem
 /-- 意味: 列の名前のどれとも違う、番号の列の名前。どれよりも長い。 -/
 def tagName (t : Schema.Table) : String := String.ofList (List.replicate ((t.columns.map (·.name.length)).foldl max 0 + 1) 'k')
 
-/-- 意味: 前までの実行が残した内容 `past` と、テーブル `t` のいまの内容の、どちらか 1 つの全体を結果とする問い合わせ。`d` は、列を述べる宣言。変換した形は `Core.Rel.drawn` である（`Translate.seenFault?` が確かめる）。 -/
+/-- 意味: 前までの実行が残した内容 `past` と、テーブル `t` のいまの内容の、どちらか 1 つの全体を結果とする問い合わせ。`d` は、列を述べる宣言。変換した形は `Core.Rel.drawn` である（`Translate.Delivered.Drawn` が確かめる）。 -/
 def seenQuery (d : Schema.Table) (t : String) : String :=
   let cols := d.columns.map (backquoted ·.name)
   let k := tagName d

@@ -3,6 +3,7 @@ import Flowtract.Words.EngineMore
 import Flowtract.Translate.Parallel
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Begun
+import Flowtract.Translate.Unordered
 
 /-!
 # Flowtract.Words.Parts.Order — words for the order of the nodes, parallel runs and the contents of earlier runs
@@ -114,5 +115,30 @@ reading_phrase orOpeningName (o : GoogleSql.Tree.Opening) : "{o}の名前" := o.
 reading_phrase orMeantBy (o : GoogleSql.Tree.Opening) (n : String) : "{n}が、テーブル{o}か、前までの実行がそこに残した内容の名前かどうか" := o.meantBy n
 reading_names Flowtract.GoogleSql.Tree.item_finds : "env" => "木の外の情報", "s" => "文の前の範囲", "it" => "読む文", "m" => "解析器の答え", "x" => "読んだ結果", "c" => "挙げる所",
   "n" => "挙げられた名前", "o" => "以前の内容の表", "k" => "読み取った文", "n'" => "読まれる名前"
+
+/-! ## Reads without a declared order (`Adapter.Drawn`, `Translate.Unordered`) -/
+
+reading_phrase orSeenName (t r : String) : "ノード{r}が、順序の決まっていないテーブル{t}に見る内容を表す名前" := Adapter.seenName t r
+reading_phrase orIsSeenName (n : String) : "{n}が、順序の決まっていない読み取りの見る内容を表す名前かどうか" := Adapter.isSeenName n
+reading_phrase orAwaited (n : String) (ds : List String) : "ノード{n}の依存先{ds}のうち、ツールが実際に終わりを待つもの"
+  note "見る内容を表す名前のノードは、もとのテーブルの後に並べるが、実際の実行で、それを待つものは無い。" := Adapter.awaited n ds
+reading_phrase orDrawnNodes (ss : List String) (ws : List Adapter.Writer) (ts : List Schema.Table) (ns0 ns : List Adapter.RawNode) :
+    "{ns}に、順序の決まっていない読み取りの見る内容を表すノードを加えたもの（ソース：{ss}、要素の SQL：{ws}、作者の宣言：{ts}、プロジェクトのノード：{ns0}）" := Adapter.drawnNodes ss ws ts ns0 ns
+reading_phrase orDrawn (n : Adapter.RawNode) : "{n}が、順序の決まっていないまま読むとして受け付けたテーブル" := n.drawn
+reading_phrase orOneQuery (n : Adapter.RawNode) : "{n}が、1 つのクエリの結果を自分のテーブルに書くだけかどうか" note "前後の文も、更新も、契約も無い。" := n.oneQuery
+reading_phrase orUnclear (w : Adapter.Writer) : "{w}の実行するもののすべては、成果物から分からないかどうか" := w.unclear
+reading_phrase orScript (V : Type) : "参照で書いた文を順に送るノード（内容の型：{V}）" := Parallel.Script V
+reading_phrase orItem (V : Type) : "ノードの文か、2 つの内容の一方を選ぶ文（内容の型：{V}）" := Parallel.Item V
+reading_phrase orScriptJob {V : Type} (j : Parallel.Script V) : "{j}が実際に送る文" := j.job
+reading_phrase orItemStmt {V : Type} (x : Parallel.Item V) : "{x}の、読むテーブルと書くテーブルの決まった文" := x.stmt
+reading_phrase orLines {V : Type} (d : Translate.Delivered) (all : List (Parallel.Script V)) (ns : List Translate.CoreNode) (js : List (Parallel.Script V)) (xs : List (Parallel.Item V)) :
+    "{d}のノードの並び{ns}を、同じ順に、実際に送る文{js}と、モデルの文{xs}が表す（並行に動くもの：{all}）"
+  note "前までの内容を表すノードには、文が無い。見る内容を表すノードには、前までの内容と、いまの内容の、一方を選ぶ文が 1 つある。ほかのノードの文は、どちらでも同じで、実際に送る文は、見る内容の代わりに、始まった時点のもとのテーブルを読む。" := d.Lines all ns js xs
+reading_names Flowtract.Adapter.drawn_sound : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes0" => "プロジェクトのノード", "nodes" => "加えた後のノード", "n" => "読むノード",
+  "t" => "読むテーブル", "m" => "作るノード", "w" => "書く要素", "d" => "内容の宣言", "s" => "見る内容のノード"
+reading_names Flowtract.Translate.step_unordered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "V" => "内容の型", "js" => "送られる文", "is" => "モデルの文", "s" => "実行の前の内容",
+  "c" => "途中の状態", "n" => "見る内容のノード", "e" => "モデルの終わりの内容", "x" => "テーブル"
+reading_names Flowtract.Translate.step_seen : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "見る内容のノード", "q" => "問い合わせ", "cols" => "列の型", "w" => "実行の環境", "db" => "テーブルの内容",
+  "m" => "ノードの名前", "A" => "以前の行", "B" => "今回の行", "x" => "結果", "t" => "結果の行", "r" => "行"
 
 end Flowtract.Words

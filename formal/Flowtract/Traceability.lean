@@ -10,6 +10,7 @@ import Flowtract.Translate.Warned
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Begun
 import Flowtract.Translate.Parallel
+import Flowtract.Translate.Unordered
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
@@ -3875,13 +3876,13 @@ def requirements : List Entry := [
         statements := [``Flowtract.Dependency.unread_dependency_accepted, ``Flowtract.Translate.step_reads_declared, ``Flowtract.Translate.step_inputs_read, ``Flowtract.Verify.inputs_legitimate, ``Flowtract.Verify.readings_legitimate, ``Flowtract.Verify.unread_reported, ``Flowtract.Verify.reports_same_items, ``Flowtract.GoogleSql.Core.Closure.good_view] },
       { title := "依存先に宣言されていないテーブルを SQL が読むとき、この実行の結果を読むとして変換するのは、宣言された依存をたどれば、それを作るノードが必ず先に終わる場合だけである",
         description := {
-          summary := "上流のさらに上流のように、順序が宣言から決まっているテーブルと、宣言されたソースは、名前を直接書いて読んでもよい。どちらが先に動くかが宣言から決まらない読み取りは、理由を示して断る。ノードの文にある CREATE TABLE IF NOT EXISTS は、作るテーブルを、必ず先に終わる別のノードが残しているときに、何もしない文として扱う。"
+          summary := "上流のさらに上流のように、順序が宣言から決まっているテーブルと、宣言されたソースは、名前を直接書いて読んでもよい。どちらが先に動くかが宣言から決まらない読み取りは、この実行の結果を読むとはしない。作者の宣言があれば、別の条件の扱いになり、無ければ、理由を示して断る。ノードの文にある CREATE TABLE IF NOT EXISTS は、作るテーブルを、必ず先に終わる別のノードが残しているときに、何もしない文として扱う。"
           scene := some {
             who := "上流のテーブルの名前を、依存を宣言する書き方を使わずに書いている開発者"
             situation := "そのテーブルは、宣言した依存先のさらに上流にある"
             wants := "SQL を書き換えずに検証でき、順序の決まらない読み取りだけを指摘してほしい" }
           technical := "依存先に加えたテーブルは、宣言された順序で必ず先に来るか、宣言されたソースである（implied_sound）。加えても、順序は増えない（implied_order）。必ず在るとするテーブルは、先に終わる、テーブルを残すノードのものである（standing_sound）。閉包の並びで前にあることは、理由にしない。"
-          limits := "順序の決まらない読み取りは、まだ対応していない。" },
+          limits := "順序の決まらない読み取りの扱いは、「読むノードと作るノードのどちらが先に動くかが宣言から決まらない読み取り」の条件が述べる。" },
         statements := [``Flowtract.Adapter.implied_sound, ``Flowtract.Adapter.implied_order, ``Flowtract.Adapter.standing_sound] },
       { title := "ノードが宣言された順序だけを守って並行に動いても、その結果も失敗も、ノードを 1 つずつ順に動かす実行のどれかと同じになる",
         description := {
@@ -3915,6 +3916,18 @@ def requirements : List Entry := [
           technical := "作るノードと、書くと読み取った要素のすべてが、宣言された順序で必ず後に来る（past_sound）。読むノードがビューなら、それを開いて読むどのノードについてもそうである。実行するもののすべては成果物から分からない要素で、先に動きうるものは、名前を挙げる（past_unclear）。読むノードと書く要素の間に入る要素も挙げる（past_between）。書くものがすべて後に来るなら、読むノードが終わるまで、どのノードが並行に動いていても、テーブルの内容は実行の始まりのままか、無いテーブルを行の無いものとして作っただけのものである（past_untouched）。対象のビューは、実行が終わってから読まれるので、前までの内容を読むものは受け付けない（step_shown_now）。テーブルを作るノードが行を持ち越すなら、読む内容は、そのノード自身が実行の前に見つける内容と同じである（Program.InCase.same）。最初の実行を行の無いテーブルから始まるものとするのは、読むどのノードよりも先に、テーブルを無ければ作る文が必ず動くときだけである（step_begun）。文が挙げるテーブルは、文に何もすることが無くても、在ることが要る。最初の実行では無いかもしれないテーブルを挙げながら、それを読む `Command` の無い文は断る（item_finds）。その文を除いたスクリプトは、同じ結果になる（begun_script）。"
           limits := [.list ["読むテーブルがビューか、行が期限で消えるテーブルのとき、そのテーブルを作る閉包のノードが操作のときは、まだ対応していない。", "何回もの実行にわたって前提が保たれることは、ここでは示さない。", "必ず何もしない CREATE TABLE IF NOT EXISTS が、このテーブルを元に挙げるとき、テーブルを作る文がほかのノードにだけあれば、まだ対応していない。同じノードの前に、その文を書けば読める。"]] },
         statements := [``Flowtract.Adapter.past_sound, ``Flowtract.Adapter.past_unclear, ``Flowtract.Adapter.past_between, ``Flowtract.Translate.past_untouched, ``Flowtract.Translate.step_shown_now, ``Flowtract.Verify.Program.InCase.same, ``Flowtract.Translate.step_begun, ``Flowtract.GoogleSql.Tree.item_finds, ``Flowtract.GoogleSql.Tree.begun_script] },
+      { title := "読むノードと作るノードのどちらが先に動くかが宣言から決まらない読み取りは、前までの内容の全体を読む実行と、この実行の結果の全体を読む実行の両方を対象にし、並行に動いた結果も失敗も、モデルの実行のどれかで得られる",
+        description := {
+          summary := "作者が、前までの内容の列を「 (before)」の名前で宣言したときだけ、受け付ける。1 つの文にあるそのテーブルへの参照は、どれも同じ 1 つの内容を読む。読むノードが違えば、違う内容を読んでもよい。最初の実行では、テーブルがまだ無いうちに読んで失敗しうる。だから、順序を宣言しない限り、正常に実行されることは証明できず、検証は成立しない。要件の文が、成功したどの実行でも成り立つことは証明できる。"
+          scene := some {
+            who := "依存先の宣言が抜けているパイプラインを引き継いだ開発者"
+            situation := "テーブルの名前を直接書いて読んでおり、日によって、前日の内容を読んだり、今日の内容を読んだりしている"
+            wants := "どちらを読んでも要件が成り立つのか、宣言の抜けが実際に害になるのかを、区別して知る" }
+          technical := "読むノードごとに、見る内容を表すノードを 1 つ加える。その問い合わせは、2 つの内容の一方の全体を結果とし、どちらも起こり、失敗しない（step_seen）。それを加えたモデルの文を 1 つずつ実行すれば、並行な実行の終わりの内容と失敗が、すべて得られる（step_unordered）。受け付けるのは、読むノードと作るノードが、どちらも 1 つのクエリでテーブルを作り、ほかにそのテーブルに書くと分かる要素が無いときである（drawn_sound）。"
+          limits := [.list ["ビュー、増分更新、操作、前後に文を送るノードが、読むか作るとき、期限で行が消えるか分割の絞り込みを求めるテーブルのとき、順序の無い読み取りが互いに待ち合って輪になるときは、まだ対応していない。",
+            "読む前にテーブルを無ければ作る文を、このような読み取りと合わせて使うことは、まだできない。それができれば、最初の実行の失敗を除いて、検証を成立させる道が開く。", "いまは、依存先を宣言して順序を決めるのが、検証を成立させるただ 1 つの方法である。"]]
+          trust := "文が、始まったときの内容を読み、書いたものが、終わったときに一度に現れること。宣言の外の誰かと、実行するもののすべては成果物から分からない要素が、読むノードの終わるまで、そのテーブルに書かないこと。後のものは、外部で確認するものとして報告に載る。" },
+        statements := [``Flowtract.Translate.step_unordered, ``Flowtract.Translate.step_seen, ``Flowtract.Adapter.drawn_sound] },
       { title := "SQL が読まない依存先の宣言を加えても、その依存先の処理が対応範囲にある限り、変換の全体がそれを理由に断ることは無い",
         description := {
           scene := some {
