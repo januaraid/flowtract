@@ -608,9 +608,9 @@ end
 /-- 意味: 渡された変換のノード `n` が、場合 `p` に、成果物にある SQL と、枠組みが送るジョブの文を、読んだとおりに行うときにすることが `q` であること（`Meanwhile`）。`tables` は、宣言された依存先で、どのテーブルがどの期限を持つかは、
 宣言のとおりである（`Given`）。渡された木 `n.source` も、同じ SQL と同じ `tables` から来る（`Origin`）。`q` に渡すのは、文の名前ごとの、行う時点と、外部の処理の答えである。 -/
 def AsRead (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (n : CoreNode) (q : RunWorld → Doing) : Prop :=
-  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables moved snap w, queryOf cs raw = .ok sql ∧ Given i d raw n tables ∧
-    Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
-    Meanwhile (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (d.caseDecls cs p) w q
+  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables snap w, queryOf cs raw = .ok sql ∧ Given i d raw n tables ∧
+    Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+    Meanwhile (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source (p n.name) (d.caseDecls cs p) w q
 
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
@@ -654,7 +654,7 @@ theorem step_meanwhile (h : step sha i = .done format toFile d) {cs : List Contr
         (∀ rows, Leaves (.ok rows) → d.EvAt cs p E H (.ok rows)) ∧ ∀ e, Leaves (.error e) → ∃ e, d.EvAt cs p E H (.error e) := by
   obtain ⟨rep, ds, ws, xs, hrep, hds, hws, e1, hnodes, e3, e5, e6, e4⟩ := step_pieces h hc p
   obtain ⟨ps, h1, h2⟩ := each_pick (Q := fun n w q => AsRead i d rep ds cs p n q ∧ ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) w)
-    (fun ⟨raw, a, b, sql, tables, moved, snap, e, f, g, hs⟩ => let ⟨q, hq, hw⟩ := hs.meanwhile (ages_free (cs := cs) rfl) g; ⟨q, ⟨raw, a, b, sql, tables, moved, snap, _, e, f, g, hq⟩, hw⟩) hws
+    (fun ⟨raw, a, b, sql, tables, snap, e, f, g, hs⟩ => let ⟨q, hq, hw⟩ := hs.meanwhile (ages_free (cs := cs) rfl) g; ⟨q, ⟨raw, a, b, sql, tables, snap, _, e, f, g, hq⟩, hw⟩) hws
   refine ⟨rep, ds, ps, hrep, hds, each_imp (fun ⟨_, h, _⟩ => h) h1, fun E all U H hH hf => ?_⟩
   have hx := fun x hx k => e4 all U (H k) (hH.fits k) (hf k) x hx
   have named : ∀ n, GoogleSql.Tree.ofVariable n = true → n ∉ d.trees.names ∧ n ∉ d.inputs.map (·.table) := by

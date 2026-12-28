@@ -67,6 +67,7 @@ import Flowtract.Words.Parts.Sound
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems

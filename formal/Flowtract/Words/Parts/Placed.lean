@@ -43,12 +43,19 @@ reading_phrase plAnswerParts (a : Adapter.Json) : "仮定した答え{a}の表�
 
 reading_phrase plReqList (c : Ctx) (t m : String) (xs : List Listed) : "{c}で作った、見出しが{t}である要件の一覧（変更の種類：{m}、要件：{xs}）" := reqList c t m xs
 reading_phrase plReqDiff (c : Ctx) (D : Delta) (r : Req) : "{c}と{D}で作った、要件{r}の差分の内容の並び" := reqDiff c D r
+reading_phrase plPassedFold (c : Ctx) (k : String) (r : Adapter.Json) (ps : List Adapter.Json) : "検証結果{r}の読み飛ばした文{ps}を並べた、この結果が成功を保証しない文の塊（場所：{k}、{c}）" := c.passedFold k r ps
+reading_phrase plEnvironmentFold (c : Ctx) (n : String) (ts : Adapter.Json) : "検証対象{n}の状況{ts}から作った、実行環境について確認することの塊（{c}）" := c.environmentFold n ts
+reading_phrase plModelView (c : Ctx) (k : String) (ts r : Adapter.Json) : "状況{ts}と検証結果{r}から作った、実行環境について確認することの項目と、検証の報告の文の塊の並び（場所：{k}、{c}）" := c.modelView k ts r
+reading_phrase plInputMark (x t : Adapter.Json) : "反例の内容{x}の、入力テーブル{t}の行のうち、確認された原因の行の印（無ければ値なし）" := inputMark x t
+reading_phrase plKindsOf (x : Adapter.Json) : "要件の変更の記録{x}が挙げる、違いの種類の並び" := Viewer.kindsOf x
+reading_phrase plConfirmPart (c : Ctx) (n : String) (ts : Adapter.Json) : "検証対象{n}の状況{ts}から作った、別途確認することの内容（{c}）" := c.confirmPart n ts
+reading_phrase plOneSidedPart (c : Ctx) (D : Delta) (r : Req) : "{c}と{D}で作った、要件{r}の、読み下しを比べていないという文と、そのような命題の一覧の並び" := oneSidedPart c D r
 reading_phrase plRereadPart (c : Ctx) (D : Delta) (r : Req) : "{c}と{D}で作った、要件{r}の、言い回しだけの違いとは言えない命題の見出しと、その下の塊の並び" := rereadPart c D r
 reading_phrase plOneSidedLine (c : Ctx) (D : Delta) (r : Req) (n : String) : "{c}と{D}で作った、要件{r}の、片方の版にしか読み下しの無い命題{n}の行" note "命題の題名と、どちらの版に読み下しが無いかが並ぶ。" := oneSidedLine c D r n
 reading_phrase plFoldRow (k : String) (s n : Nat) : "表{k}の、位置{s}（先頭が位置 0）から{n}行の変更のない行をまとめた行" := foldRow k s n
 
 reading_names Flowtract.Viewer.reread_said : pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し", o => "前の読み下しの行", n => "後の読み下しの行", s => "命題項目", B => "命題の塊"
 reading_names Flowtract.Viewer.reworded_said : pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し", o => "前の読み下しの行", n => "後の読み下しの行", s => "命題項目", B => "命題の塊", t => "変わったものの種類", f => "塊の中身"
-reading_names Flowtract.Viewer.oneSided_said : s => "命題項目"
+reading_names Flowtract.Viewer.oneSided_said : s => "命題項目", n => "表示の部分"
 
 end Flowtract.Words

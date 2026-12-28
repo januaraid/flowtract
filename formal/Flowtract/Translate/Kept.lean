@@ -19,7 +19,7 @@ include h
 
 検査を通ったものの性質は、`cachedFault?_sound`、`cachedFault?_reading`、`cachedFault?_stale` が述べる。そこで `done` と呼ぶ並びは、渡されたノードと、名前、種別、読むもの、解析木が、順も同じである。
 
-述べていないこと: `done` が記録している、変換が書き加える前の計画（`Done.plain`）が何であるか。
+検査は、変換が書き加える前の計画（`Done.plain`）も見る。それが、ノード自身の SQL への解析器の答えを読んだ文の計画であることは、`ReadInTurn` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -27,17 +27,19 @@ include h
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `ks` — 渡された契約の全体
 * `sources` — 外部の入力テーブル。渡された変換の入力（`Delivered.inputs`）を含み、それぞれ、読み取った対象のソースか、宣言された、テーブルの過去の版である
 * `done` — 読み終えたノードの並び
 * `cs` — その変換の並び -/
-theorem step_kept_checked : ∃ rep tr sources done cs, i.reading.report = some rep ∧ rep.target = some tr ∧ d.inputs ⊆ sources ∧ (∀ t ∈ sources, t.table ∈ tr.sources ∨ GoogleSql.Tree.current t.table ≠ t.table) ∧ (∀ e ∈ done, e.raw ∈ rep.reading.extraction.content.nodes) ∧
+theorem step_kept_checked : ∃ rep ds ks tr sources done cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok ks ∧ ReadInTurn i d ds ks done ∧ rep.target = some tr ∧ d.inputs ⊆ sources ∧ (∀ t ∈ sources, t.table ∈ tr.sources ∨ GoogleSql.Tree.current t.table ≠ t.table) ∧ (∀ e ∈ done, e.raw ∈ rep.reading.extraction.content.nodes) ∧
     d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map (fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)) ∧
     d.trees = done.map (fun e => (e.raw.name, e.source)) ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
     cachedFault? (sources.map (·.table)) done cs = none := by
-  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨cs, -, hs, hc, ht, hi⟩ := hd.fits
   obtain ⟨vs, hv, -, hv'⟩ := hf.sources
-  refine ⟨_, _, f.static.sources, done, cs, hf.report, hf.target, hi, fun t hm => ?_, fun e he => (hd.read e he).elim fun _ h => (hf.nodes _ h.1).1, hd.same, ht, hs, hc⟩
+  refine ⟨_, ds, _, _, f.static.sources, done, cs, hf.report, hds, hf.contracts, hd.inTurn hf, hf.target, hi, fun t hm => ?_, fun e he => (hd.read e he).elim fun _ h => (hf.nodes _ h.1).1, hd.same, ht, hs, hc⟩
   have hm := List.mem_map_of_mem (f := Schema.Table.table) hm
   rw [show f.static.sources.map Schema.Table.table = _ from hv] at hm
   rcases List.mem_append.1 hm with hm | hm
@@ -61,7 +63,7 @@ theorem step_kept_checked : ∃ rep tr sources done cs, i.reading.report = some 
 * `raw` — 成果物から読み取った、同じ名前のノード -/
 theorem step_kept_current : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols →
     ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ raw.serves = .current := by
-  obtain ⟨rep, -, sources, done, cs, hr, -, -, -, hm, h1, -, h2, hc⟩ := step_kept_checked h
+  obtain ⟨rep, -, -, -, sources, done, cs, hr, -, -, -, -, -, -, hm, h1, -, h2, hc⟩ := step_kept_checked h
   refine ⟨rep, hr, fun n hn q cols hq => ?_⟩
   obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
   have hl : done.length = d.nodes.length := by simpa using (congrArg List.length h1).symm

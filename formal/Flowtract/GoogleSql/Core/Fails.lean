@@ -550,22 +550,37 @@ theorem Rel.told : ∀ (q : Rel) (ch : Choice) (s : Site) (o : Row) (rev : List 
 /-- 意味: 問い合わせの全体でのエンジンの選択が `ch` のときの、位置 `path` の演算の選択。 -/
 def Choice.along (ch : Choice) (path : List Nat) : Choice := path.foldl Choice.kid ch
 
+/-- 意味: 問い合わせの計算の場所が `s` のときの、その `j` 番目の入力の計算の場所。条件と結合の下では、行の一部しか要らないことを印す。 -/
+def Rel.siteKid : Rel → Site → Nat → Site
+  | .filter p _, s, _ => s.under p.drops
+  | .join k .., s, 0 => s.left k
+  | .join k .., s, _ => s.right k
+  | .unnest _ o _, s, _ => (s.at 0).under (!o)
+  | _, s, j => s.at j
+
+/-- 意味: 問い合わせの計算の場所が `s` のときの、その中の位置 `path` の演算の計算の場所。その位置に演算が無ければ、行き着いたところまでの場所。 -/
+def Rel.siteAt : Rel → Site → List Nat → Site
+  | _, s, [] => s
+  | q, s, j :: path => match q.kids[j]? with
+    | some k => k.siteAt (q.siteKid s j) path
+    | none => s
+
 /-- **What an entry with an expression is**: as `Rel.Places`, and more: the row is one the operator reads in the written
 order, and the expression has no value on it.
 
 意味: `c` が、問い合わせ `q` の中の演算と、その何番目かの式を指すとき、その演算の入力は書かれた順の評価で結果を持ち、`c.row` はその入力の
-行の 1 つで、その行の上で式が値を持たない原因の 1 つが、`c.sub` の位置のエラー `c.err` であること。その評価でのエンジンの選択は、`q` のものが `ch` のときの、その演算のものである。ノードの名前は `node`。演算があるテーブルの行をそのまま読む
+行の 1 つで、その行の上で式が値を持たない原因の 1 つが、`c.sub` の位置のエラー `c.err` であること。その評価でのエンジンの選択と計算の場所は、`q` のものが `ch` と `s` のときの、その演算のものである。演算があるテーブルの行をそのまま読む
 なら、`c.row` はそのテーブルの行である。 -/
-def Rel.FailsAt (w : World) (db : Database) (ch : Choice) (node : String) (out : Cells) (q : Rel) (rev : List Nat) (c : Cause) : Prop :=
+def Rel.FailsAt (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cells) (q : Rel) (rev : List Nat) (c : Cause) : Prop :=
   ∀ i, c.expr = some i → ∃ path op e, c.path = rev.reverse ++ path ∧ q.at path = some op ∧ op.exprs[i]? = some e ∧
     (c.sub, c.err) ∈ e.fails w.env out c.row ∧
-    (∃ s rows, s.node = node ∧ op.inputRows w db (ch.along path) s out = some rows ∧ ∃ r ∈ rows, c.row = r.full) ∧
+    (∃ rows, op.inputRows w db (ch.along path) (q.siteAt s path) out = some rows ∧ ∃ r ∈ rows, c.row = r.full) ∧
     ∀ n, op.source = some n → ∃ t, db n = some t ∧ ∃ r ∈ t, c.row = r.full
 
-theorem Rel.FailsAt.kid {ch : Choice} {node : String} {out : Cells} {q k : Rel} {j : Nat} {rev : List Nat} {c : Cause}
-    (h : k.FailsAt w db (ch.kid j) node out (j :: rev) c) (hk : q.kids[j]? = some k) : q.FailsAt w db ch node out rev c := fun i hi => by
+theorem Rel.FailsAt.kid {ch : Choice} {s : Site} {out : Cells} {q k : Rel} {j : Nat} {rev : List Nat} {c : Cause}
+    (h : k.FailsAt w db (ch.kid j) (q.siteKid s j) out (j :: rev) c) (hk : q.kids[j]? = some k) : q.FailsAt w db ch s out rev c := fun i hi => by
   obtain ⟨path, op, e, h1, h2, h3⟩ := h i hi
-  exact ⟨j :: path, op, e, by simp [h1], by simp [Rel.at, hk, h2], h3⟩
+  exact ⟨j :: path, op, e, by simp [h1], by simp [Rel.at, hk, h2], by simpa only [Rel.siteAt, hk, Choice.along, List.foldl_cons] using h3⟩
 
 theorem source_rows {q : Rel} {ch : Choice} {s : Site} {out : Cells} {rows : List Row} (h : q.inputRows w db ch s out = some rows)
     {n : String} (hn : q.source = some n) {r : Row} (hr : r ∈ rows) : ∃ t, db n = some t ∧ ∃ r' ∈ t, r.full = r'.full := by
@@ -576,7 +591,7 @@ theorem source_rows {q : Rel} {ch : Choice} {s : Site} {out : Cells} {rows : Lis
   all_goals cases hn
 
 theorem failsHere_at {q : Rel} {ch : Choice} {s : Site} {out : Cells} {rev : List Nat} :
-    ∀ c ∈ q.failsHere w db ch s out rev.reverse, q.FailsAt w db ch s.node out rev c := by
+    ∀ c ∈ q.failsHere w db ch s out rev.reverse, q.FailsAt w db ch s out rev c := by
   intro c hc i hi
   unfold Rel.failsHere at hc
   split at hc
@@ -590,11 +605,11 @@ theorem failsHere_at {q : Rel} {ch : Choice} {s : Site} {out : Cells} {rev : Lis
       simp only [exprFails, List.mem_flatMap, List.mem_map] at hc
       obtain ⟨r, hr, ⟨e, k⟩, he, x, hx, rfl⟩ := hc
       cases hi
-      exact ⟨[], q, e, by simp, rfl, List.mem_zipIdx_iff_getElem?.1 he, hx, ⟨s, rows, rfl, hrows, r, hr, rfl⟩,
+      exact ⟨[], q, e, by simp, rfl, List.mem_zipIdx_iff_getElem?.1 he, hx, ⟨rows, hrows, r, hr, rfl⟩,
         fun n hn => source_rows hrows hn hr⟩
 
 theorem Rel.failures_at (out : Cells) (q : Rel) : ∀ (ch : Choice) (s : Site) (rev : List Nat),
-    ∀ c ∈ q.failures w db ch s out rev, q.FailsAt w db ch s.node out rev c := by
+    ∀ c ∈ q.failures w db ch s out rev, q.FailsAt w db ch s out rev c := by
   induction q <;> intro ch s rev c hc <;> unfold Rel.failures at hc
   case scan => exact failsHere_at c hc
   case values => cases hc
@@ -767,7 +782,7 @@ section
 variable {E : RunWorld}
 
 theorem answerFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
-    ∀ c ∈ q.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch node [] [] c.at_ := by
+    ∀ c ∈ q.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch (.top node) [] [] c.at_ := by
   intro c hc
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
   refine ⟨rfl, ?_⟩
@@ -780,8 +795,8 @@ theorem answerFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node 
 
 /-- A statement that is not run computes no expression, so none is named. -/
 theorem pickFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
-    ∀ c ∈ (cols.pick db q).answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch node [] [] c.at_ :=
-  Delivery.picked (P := fun p => ∀ c ∈ p.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch node [] [] c.at_)
+    ∀ c ∈ (cols.pick db q).answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch (.top node) [] [] c.at_ :=
+  Delivery.picked (P := fun p => ∀ c ∈ p.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db ch (.top node) [] [] c.at_)
     answerFailures_at fun g _ c hc => by
       obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
       refine ⟨rfl, fun i hi => ?_⟩
@@ -807,7 +822,7 @@ def Reached (E : RunWorld) (nodes : Closure) (st : Nat → Step) (db : Database)
 
 theorem nodeFailures_at : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
     ∀ c ∈ nodeFailures E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db' errs, writtenPlan.go c.node vs nodes = some p ∧
-      p.FailsAt (E.at c.node) db' (st (nodes.takeWhile (·.1 ≠ c.node)).length).choice c.node [] [] c.at_ ∧ writtenNodes E vs (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
+      p.FailsAt (E.at c.node) db' (st (nodes.takeWhile (·.1 ≠ c.node)).length).choice (.top c.node) [] [] c.at_ ∧ writtenNodes E vs (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
   | [], _, _, _, _, c, hc => nomatch hc
   | (n, .view q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
@@ -856,17 +871,18 @@ row is one of that table; for a table no node writes, one of the input.
 * `db` — 入力のデータベース。例: `raw.orders` に、金額が 0 の行が 1 つ
 * `c` — 挙げた場所。例: `mart.valid_orders` の射影の 2 番目の式と、その行
 * `db'` — 書かれたとおりの実行で、`c.node` より前のノードがどれも成功して終わったときの、テーブルの状態。例: 入力のまま
-* `s`、`rows` — その演算の、ノードの中の場所と、その演算が読む行 -/
+* `p` — 条件を書かれた位置に置いた、ノード `c.node` の実行計画
+* `rows` — その演算が、その実行で、計画の中のその位置（`Rel.siteAt`）で読む行 -/
 theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database)
     (hd : (nodes.map (·.1)).Nodup) : ∀ c ∈ failures E nodes target st db, c.at_.expr ≠ none →
-    ∃ (op : Rel) (e : Expr) (db' : Database), Reached E nodes st db c.node db' ∧
-      placeIn (writtenPlan nodes c.node) c.at_ = some (op, e) ∧
+    ∃ (p op : Rel) (e : Expr) (db' : Database), Reached E nodes st db c.node db' ∧ writtenPlan nodes c.node = some p ∧
+      placeIn (some p) c.at_ = some (op, e) ∧
       Expr.Raises (E.env c.node) [] c.at_.row e c.at_.sub c.at_.err ∧ (e.eval (E.env c.node) [] c.at_.row).ok = false ∧
-      (∃ s rows, s.node = c.node ∧ op.inputRows (E.at c.node) db' ((st (turn nodes c.node)).choice.along c.at_.path) s [] = some rows ∧ ∃ r ∈ rows, c.at_.row = r.full) ∧
+      (∃ rows, op.inputRows (E.at c.node) db' ((st (turn nodes c.node)).choice.along c.at_.path) (p.siteAt (.top c.node) c.at_.path) [] = some rows ∧ ∃ r ∈ rows, c.at_.row = r.full) ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
   intro c hc hx
-  have key : ∃ p db' errs, writtenPlan nodes c.node = some p ∧ p.FailsAt (E.at c.node) db' (st (turn nodes c.node)).choice c.node [] [] c.at_ ∧ writtenNodes E [] (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧
+  have key : ∃ p db' errs, writtenPlan nodes c.node = some p ∧ p.FailsAt (E.at c.node) db' (st (turn nodes c.node)).choice (.top c.node) [] [] c.at_ ∧ writtenNodes E [] (nodes.takeWhile (·.1 ≠ c.node)) st db = ⟨db', true, errs⟩ ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
     unfold failures at hc
     split at hc
@@ -885,8 +901,8 @@ theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : 
   obtain ⟨i, hi⟩ := Option.ne_none_iff_exists'.1 hx
   obtain ⟨path, op, e, h4, h5, h6, h7, h8, h9⟩ := h2 i hi
   simp only [List.reverse_nil, List.nil_append] at h4
-  refine ⟨op, e, db', ⟨errs, h0⟩, by simp [placeIn, h1, h4, h5, hi, h6], Expr.fails_raised _ _ _ e h7, ?_, by rw [h4]; exact h8, h9, h3⟩
-  obtain ⟨_, _, _, _, r, _, hr⟩ := h8
+  refine ⟨p, op, e, db', ⟨errs, h0⟩, h1, by simp [placeIn, h4, h5, hi, h6], Expr.fails_raised _ _ _ e h7, ?_, by rw [h4]; exact h8, h9, h3⟩
+  obtain ⟨_, _, r, _, hr⟩ := h8
   rw [hr] at h7 ⊢
   exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h7 ((Expr.fails_nil (E.env c.node) [] r e).2 hk)
 

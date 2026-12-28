@@ -796,6 +796,24 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
             · have := Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 a (e ▸ ha))
               simpa using List.find?_eq_none.1 this n hn
 
+/-- No accepted declaration is of a node of the project. -/
+theorem declaredSchemas_free {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : ∀ t ∈ declared, t.table ∉ content.names := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i h1
+          split at h <;> cases h
+          intro t ht hc
+          exact absurd (List.find?_eq_none.1 h1 t ht) (by simpa using hc)
+
 theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
     (h : declaredSchemas sha i content = .ok (declared, digest)) {a b : Schema.Table} (ha : a ∈ declared) (hb : b ∈ declared) (hn : a.table = b.table) : a = b := by
   have hw : Schema.wellFormed declared = true := by

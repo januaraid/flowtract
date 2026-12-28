@@ -88,7 +88,8 @@ theorem setOptions_forms {s : Scope} {place : Option String} {view : Bool} {name
   · exact forms_notCovered
   · refine fun r h => forms_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h y hy
-    exact (passOver_forms r h y hy).imp_left fun h => forms_of (by unfold Scope.fades; split <;> rfl) h
+    refine (passOver_forms r h y hy).imp_left fun h => ?_
+    exact forms_of (by unfold Scope.fades; split <;> rfl) h
 
 theorem alterOf_forms {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Forms s.forms P (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf

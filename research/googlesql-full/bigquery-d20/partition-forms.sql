@@ -288,7 +288,8 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 -- Part S: MERGE with WHEN NOT MATCHED BY SOURCE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. t is partitioned by a DATE column d that can be NULL and demands a filter,
 -- the source u is a plain table, joined by s.k = t.k.
 --   with WHEN NOT MATCHED [BY TARGET] THEN INSERT and WHEN NOT MATCHED BY SOURCE: refused with d >= a constant or d = a constant in ON, in the condition of BY SOURCE, in WHEN MATCHED, or in all of them;
---     with and without WHEN MATCHED; BY SOURCE with DELETE and with UPDATE. Accepted: ON FALSE with the INSERT and a filter in the condition of BY SOURCE, also (d IS NULL OR d IS NOT NULL).
+--     with and without WHEN MATCHED; BY SOURCE with DELETE and with UPDATE. One of them, ON t.d >= a constant AND s.k = t.k with t.d >= a constant in BY SOURCE, was run once more on the same day and refused again
+--     ("Cannot query over table ... without a filter over column(s) 'd'"). Accepted: ON FALSE with the INSERT and a filter in the condition of BY SOURCE, also (d IS NULL OR d IS NOT NULL).
 --   with WHEN MATCHED and BY SOURCE, no INSERT:
 --     accepted with d >=, = or != a constant, an OR of two equalities, or DATE_TRUNC(d, MONTH) = a constant, in ON and in the condition of BY SOURCE; with the filter in the condition of BY SOURCE only;
 --       with d IS NOT NULL in ON and d >= a constant in the condition of BY SOURCE.
@@ -300,6 +301,15 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 --     NULL in the list of NOT IN; _PARTITIONTIME != a constant; a constant IN (d).
 --   TIMESTAMP_TRUNC with the zones Asia/Kolkata and America/New_York and with a zone in a variable; a variable in OR and in !=.
 --   on TIMESTAMP columns partitioned by month and by hour: TIMESTAMP_TRUNC, DATE_TRUNC, TIMESTAMP_DIFF, EXTRACT(DATE FROM ...), IS NULL OR IS NOT NULL.
+
+-- Part U: statements behind the CREATE of the same script. Run on 2026-12-28, one run each, invented data; reported with the parts marked ... left out, so no complete statements stand here.
+-- Each script began with CREATE OR REPLACE TABLE ds.d20f_u PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT ...
+--   refused ("Cannot query over table ... without a filter over column(s) 'd'"):
+--     MERGE ds.d20f_u t USING ... s ON s.k = t.k WHEN MATCHED THEN UPDATE ...
+--     UPDATE ds.d20f_u SET v = 20 WHERE k = 1
+--   accepted:
+--     MERGE ds.d20f_u t USING ... s ON s.k = t.k AND t.d > '2000-01-01' WHEN MATCHED THEN UPDATE ...
+--     MERGE ds.d20f_u t USING ... s ON FALSE WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE
 
 -- Cleanup
 DROP TABLE ds.d20f_d;

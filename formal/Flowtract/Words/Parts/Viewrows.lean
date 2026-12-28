@@ -50,6 +50,6 @@ reading_phrase vrAsk (s : Analyzer.Settings) (ts : List Schema.Table) (cs : List
     "テーブル{ts}と契約{cs}を宣言し、設定{s}で文{q}の解析を求める要求（作れなければ、その理由）" := Translate.ask s ts cs q
 
 reading_names Flowtract.Translate.cachedFault?_reading : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "k" => "並びの中の位置", "d" => "その位置のノード", "x" => "その変換", "q" => "問い合わせの計画", "r" => "行の渡し方"
-reading_names Flowtract.Translate.step_view_rows : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "moved" => "内容の変わったノード", "s" => "ビューの問い合わせ"
+reading_names Flowtract.Translate.step_view_rows : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "s" => "ビューの問い合わせ"
 
 end Flowtract.Words
