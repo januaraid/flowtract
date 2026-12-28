@@ -73,6 +73,8 @@ structure Summary where
   /-- Every table in one count, as at the top of the diagnosis: of the final tables, and of all. -/
   finalCounts : Counts
   allCounts : Counts
+  /-- The operations that leave neither a table nor a view, by what they make. They are in no count of tables. -/
+  apart : List (Apart × Nat)
 
 /-- 意味: 妨げのある場所で分けた、対象の件数。どの対象も、ちょうど 1 つに数える。 -/
 def originsOf (ts : List TargetReport) : Origins :=
@@ -241,6 +243,13 @@ theorem premise_told {sha : ByteArray → String} (b : Base sha) (r : Result) (c
 def premiseCount (told : List String) (ts : List TargetReport) (i : Fin Topic.all.length) : Nat :=
   (ts.filter fun t => (t.others told).any fun p => (premiseTopic p).nameEn == Topic.all[i].nameEn).length
 
+/-- 意味: テーブルにもビューにも数えない操作の、作るものの種類ごとの数。0 件のものは除く。 -/
+def apartCounts (r : Result) : List (Apart × Nat) :=
+  Apart.all.filterMap fun a =>
+    match (r.nodes.filter (·.apart == some a)).length with
+    | 0 => none
+    | n => some (a, n)
+
 /-- 意味: 診断の結果を集計する。テストとアサーションは、テーブルを作らないので、成果物の欠陥のほかは、妨げの件数に
 入れない。 -/
 def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary :=
@@ -288,7 +297,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       | 0 => none
       | n => some (i, n)
     finalCounts := .of finals
-    allCounts := .of r.targets }
+    allCounts := .of r.targets
+    apart := apartCounts r }
 
 /-! ## What is printed -/
 
@@ -305,6 +315,7 @@ inductive Label where
   | tablePremises | about
   | counted | countedText | defectiveNodes | defects | defectsText
   | overview | allTables | restingOnContract | standing (s : Standing)
+  | withoutRows | apart (a : Apart)
   deriving DecidableEq
 
 def Label.all : List Label :=
@@ -315,11 +326,12 @@ def Label.all : List Label :=
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
     .tablePremises, .about, .counted, .countedText, .defectiveNodes, .defects, .defectsText,
-    .overview, .allTables, .restingOnContract] ++ Standing.all.map .standing
+    .overview, .allTables, .restingOnContract, .withoutRows] ++ Standing.all.map .standing ++ Apart.all.map .apart
 
 theorem Label.mem_all (l : Label) : l ∈ Label.all := by
   cases l with
   | standing s => cases s <;> decide
+  | apart a => cases a <;> decide
   | _ => decide
 
 def Label.text : Label → String
@@ -375,11 +387,13 @@ def Label.text : Label → String
   | .about => "about"
   | .counted => "counted"
   | .countedText =>
-    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
+    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output, except those in operationsWithoutTable. operationsWithoutTable: the operations whose statements make only external tables, models or indexes, by the first of these. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
   | .overview => "overview"
   | .allTables => "allTables"
   | .restingOnContract => "withinRestingOnContract"
   | .standing s => s.word
+  | .withoutRows => "operationsWithoutTable"
+  | .apart a => a.name
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>
@@ -457,6 +471,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.counted, l .countedText),
         (.overview, .obj [(.finalTables, s.finalCounts.doc), (.allTables, s.allCounts.doc)]),
         (.nodes, .arr (s.nodes.map fun x => .obj [(.kind, .text (.sort x.1)), (.count, .count x.2)])),
+        (.withoutRows, .arr (s.apart.map fun x => .obj [(.kind, .text (.label (.apart x.1))), (.count, .count x.2)])),
         (.defectiveNodes, .count s.defective),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
         (.tables, classes s.targets), (.finalTables, classes s.finals),

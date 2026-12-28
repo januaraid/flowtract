@@ -568,10 +568,10 @@ def makesTable (n : RawNode) : Bool :=
 
 /-- 意味: 最終のテーブル: ほかのテーブルやビューを作るノードに読まれないもの。何を読むかは、SQL が挙げる
 テーブルで決める（分からないノードでは、宣言された依存先のすべて）。実行の順だけを決める依存は、読む
-ことにならない。 -/
+ことにならない。索引だけを作る操作も、索引を付けるテーブルを読むことにならない。 -/
 def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : String → Bool :=
   let read : Std.HashSet String := nodes.foldl (fun s n =>
-    if makesTable n || NodeSort.of n.kind == .ephemeral then
+    if (makesTable n && (reports[n.name]?.bind (·.apart)) != some .index) || NodeSort.of n.kind == .ephemeral then
       let reads := match reports[n.name]? with
         | some r => r.reads
         | none => n.declaredDeps
@@ -579,12 +579,12 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
-def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
+ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードと、`reports` から、テーブルもビューも残さないと分かる操作は含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
+def targetsOf {sha : ByteArray → String} (b : Base sha) (reports : Std.HashMap String NodeReport) : List RawNode :=
   if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
-  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && (b.sentFor n.name).isNone
+  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => (makesTable n && (reports[n.name]?.bind (·.apart)).isNone) && (b.sentFor n.name).isNone
 
 /-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
@@ -625,7 +625,34 @@ def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap Stri
   -- without a target the statements are not converted
   let once := Thunk.mk fun _ => b.once pool
   { nodes := joinSent b.sentFor (inOrder (b.nodes.map (·.name)) s.finished.reverse)
-    targets := (targetsOf b).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
+    targets := (targetsOf b s.done).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
+
+/-- 題名: 全体の診断で、テーブルを作るノードが対象の一覧に無いのは、テーブルを残しうる文を 1 つも送らない操作だけである
+
+**Only an operation without a statement that can leave a table is left out of the counts of tables.** What it makes is counted apart (`apartCounts`).
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `asked`、`pool` — 解析器への要求の識別値と、その答え
+* `s` — ノードの診断がそろった状態
+* `n` — 欠陥の無いノード。例: 出力を宣言した、CREATE MODEL を送る操作 -/
+theorem left_out_apart {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) (s : State)
+    (hb : b.target = none) (hc : b.project.collecting = false) {n : RawNode} (hn : n ∈ b.nodes) (hm : makesTable n = true)
+    (hs : (b.sentFor n.name).isNone = true) :
+    (∃ t ∈ (result b asked pool s).targets, t.name = n.name) ∨ ∃ r, s.done[n.name]? = some r ∧ ∃ a, r.apart = some a := by
+  by_cases h : (s.done[n.name]?.bind (·.apart)).isNone
+  · refine .inl ⟨_, List.mem_map_of_mem (a := n) ?_, ?_⟩
+    · unfold targetsOf
+      rw [hc, hb]
+      simp only [Bool.false_eq_true, ite_false]
+      exact List.mem_filter.2 ⟨List.mem_append_left _ hn, by simp only [hm, h, hs, Bool.and_self]⟩
+    · unfold judgeOne; dsimp only; split <;> rfl
+  · cases hr : s.done[n.name]? with
+    | none => simp [hr] at h
+    | some r =>
+      cases ha : r.apart with
+      | none => simp [hr, ha] at h
+      | some a => exact .inr ⟨r, rfl, a, ha⟩
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
 

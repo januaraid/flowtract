@@ -41,7 +41,7 @@ def notes : List String :=
     "Where an obstacle is \"not accepted by\" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
-    "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
+    "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table, unless its statements are seen to make only external tables, models or indexes; such operations are counted apart; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
@@ -70,6 +70,7 @@ def columnJson (c : Schema.Column) : Json :=
 
 def nodeJson (r : NodeReport) : Json :=
   .obj [("name", .str r.name), ("kind", .str r.kind), ("sort", .str r.sort.name),
+    ("makesInsteadOfATable", match r.apart with | some a => .str a.name | none => .null),
     ("dependencies", strs r.deps), ("unreadDependencies", strs r.unread), ("classes", classesJson r.countedClasses),
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
@@ -251,7 +252,10 @@ def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
           "; " ++ toString (withinUnderContract finals).length ++ " of them only as far as the external processing keeps to the declared contracts"
         else ""))) ++
   (if b.target.isSome then [] else
-    ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " " ++ Class.inRange.name])
+    ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " " ++ Class.inRange.name]) ++
+  (match apartCounts r with
+    | [] => []
+    | xs => ["Not counted as tables, because no statement of theirs leaves a table or a view: operations that make " ++ ", ".intercalate (xs.map fun x => countText x.2 (x.1.name ++ "(s)"))])
 
 /-- 意味: 次にできることを書く行。スキーマの分からないテーブルは、すべて挙げる。ほかの名前は、多ければ初めの 10 個だけを書く。 -/
 def nextLines (x : NextStep) : List String :=

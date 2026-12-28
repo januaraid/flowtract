@@ -1090,11 +1090,11 @@ def PartReport.withKinds (n : RawNode) (kinds : Option (List String)) (q : PartR
     { q with used := (q.used ++ namedKinds (kinds.getD [])).eraseDups, apart := if n.kind = .operation then kinds.bind apartOf else none }
   else q
 
-/-- 意味: 物の種類だけが分かっている妨げに、ノードの文の種類から分かる名前を付けたもの。 -/
+/-- 意味: 文の種類についての妨げの種類を、ノードの文の種類から分かる限り、細かい名前にしたもの。 -/
 def Obstacle.withKinds (kinds : Option (List String)) (o : Obstacle) : Obstacle :=
-  match o.feature, objectKind? (kinds.getD []) o.detail with
-  | .matter .rejected, some k => { o with feature := Feature.ofStatement k }
-  | _, _ => o
+  match o.feature with
+  | .statement w => { o with feature := Feature.ofStatement (sharper (kinds.getD []) w.text) }
+  | _ => o
 
 /-- 意味: 作者がクエリの前後に書いた SQL を、変換できなかったときの報告。字面から分かることだけを述べ、読むテーブルは挙げない
 （分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/

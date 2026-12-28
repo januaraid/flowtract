@@ -23,8 +23,7 @@ def Feature.ofStatement (kind : String) : Feature := ((Word.find? statementNames
 def before? (p s : String) : Option String :=
   (Feature.after? (String.ofList p.toList.reverse) (String.ofList s.toList.reverse)).map fun r => String.ofList r.toList.reverse
 
-/-- 意味: 構文木のフィールドの名前が文の種類を表すなら、その種類の、SQL の言葉。文をまとめるだけのフィールド（`ast_ddl_statement_node` など）は、
-`statementNames` に無い語になる。
+/-- 意味: 構文木のフィールドの名前が文の種類を表すなら、その種類の、SQL の言葉。ほかのフィールドでは「なし」。
 
 例: `ast_create_external_table_statement_node` では `CREATE EXTERNAL TABLE`、`ast_aux_load_data_statement_node` では `LOAD DATA`。 -/
 def statementWords? (field : String) : Option String :=
@@ -59,8 +58,11 @@ def refinedWords (words : String) (m : Msg) : String :=
   else if words = "DROP ENTITY" then entity "entity_type"
   else words
 
+/-- 意味: いくつかの種類の文をまとめるだけのメッセージ（`AnyASTDdlStatementProto` など）であること。 -/
+def isGroup (m : Msg) : Bool := ((m.type.splitOn ".").getLastD "").startsWith "Any"
+
 mutual
-/-- 意味: 構文木 `m` の中のすべての文の種類。まとめるだけのフィールドの語も含む。手続きと関数の本体の中の文は、そのとき実行されないので含めない。 -/
+/-- 意味: 構文木 `m` の中のすべての文の種類。手続きと関数の本体の中の文は、そのとき実行されないので含めない。 -/
 def statementsIn : Msg → List String
   | .mk _ fs => statementsInF fs
 def statementsInF : List (String × List Val) → List String
@@ -71,7 +73,7 @@ def statementsInV (words : Option String) : List Val → List String
   | .msg m :: vs =>
     (match words with
       | none => statementsIn m
-      | some w => refinedWords w m :: if w = "CREATE PROCEDURE" || w = "CREATE FUNCTION" || w = "CREATE TABLE FUNCTION" then [] else statementsIn m) ++
+      | some w => (if isGroup m then [] else [refinedWords w m]) ++ if w = "CREATE PROCEDURE" || w = "CREATE FUNCTION" || w = "CREATE TABLE FUNCTION" then [] else statementsIn m) ++
       statementsInV words vs
   | _ :: vs => statementsInV words vs
 end
@@ -85,6 +87,11 @@ inductive Apart where
 
 def Apart.all : List Apart := [.externalTable, .model, .index]
 
+def Apart.name : Apart → String
+  | .externalTable => "external table"
+  | .model => "model"
+  | .index => "index"
+
 theorem Apart.mem_all (a : Apart) : a ∈ Apart.all := by cases a <;> decide
 
 /-- 意味: その種類のものを作る文。 -/
@@ -95,9 +102,9 @@ def Apart.makers : Apart → List String
 
 /-- Everything else — CREATE TABLE, CREATE VIEW, LOAD DATA, CALL, EXECUTE IMMEDIATE and any kind not named here — can leave a table.
 
-意味: テーブルもビューも作らず、行も変えないと分かっている文と、文をまとめるだけのフィールドの語。`Apart.makers` の文は含まない。 -/
+意味: テーブルもビューも作らず、行も変えないと分かっている文。`Apart.makers` の文は含まない。 -/
 def tableless : List String :=
-  ["DDL", "SCRIPT", "CREATE", "QUERY", "ASSERT", "IF", "RAISE", "RETURN", "GRANT", "REVOKE",
+  ["QUERY", "ASSERT", "IF", "RAISE", "RETURN", "GRANT", "REVOKE",
     "DROP EXTERNAL TABLE", "DROP MODEL", "ALTER MODEL", "DROP INDEX", "DROP SEARCH INDEX", "DROP VECTOR INDEX", "DROP AI INDEX",
     "ALTER INDEX", "ALTER SEARCH INDEX", "ALTER VECTOR INDEX", "ALTER AI INDEX"]
 
@@ -127,12 +134,10 @@ theorem apartOf_tableless {kinds : List String} {a : Apart} (h : apartOf kinds =
 /-- 意味: 文の種類のうち、診断が名指しするもの（`statementNames`）。INSERT や CREATE TABLE のような、解析した文の構文として数えるものは含まない。 -/
 def namedKinds (kinds : List String) : List Feature := (kinds.filterMap fun k => (Word.find? statementNames k).map Feature.statement).eraseDups
 
-/-- The analyzer tells of CREATE RESERVATION and its like only the word of the object, not whether it is made, changed or dropped.
+/-- The analyzer names the statement `CREATE INDEX` for every sort of index.
 
-意味: 「この種類の物には対応していない」という解析器の答えの文 `text` が述べる物の、文の種類。`kinds` は、ノードの送る文の種類。 -/
-def objectKind? (kinds : List String) (text : String) : Option String :=
-  match text.splitOn " is not a supported object type" with
-  | object :: _ :: _ => kinds.find? fun k => (before? (" " ++ Feature.upper ((object.splitOn " ").getLastD "")) k).isSome
-  | _ => none
+意味: 解析器の述べる種類 `kind` を、ノードの送る文の種類 `kinds` から分かる限り、細かい名前にしたもの。 -/
+def sharper (kinds : List String) (kind : String) : String :=
+  if Apart.index.makers.contains kind then (kinds.find? Apart.index.makers.contains).getD kind else kind
 
 end Flowtract.Assess
