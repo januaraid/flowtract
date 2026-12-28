@@ -293,7 +293,7 @@ def nextLines (x : NextStep) : List String :=
       | q => ["  One way: save this query as metadata.sql, outside the repository, and run",
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
-          "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
+          "  all their rows in ONE flat JSON array, no array inside it, not one object per line). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
           "  The same file later gives the declarations in the Lean project (flowtract import-bq-schema).",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
