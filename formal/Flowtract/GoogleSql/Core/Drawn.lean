@@ -302,6 +302,33 @@ theorem takeOne_rows {second : Bool} : (Rel.either.den w db (((takeOne second).k
   simp only [List.map_nil, hr, Den.settle, ↓reduceIte]
   cases second <;> rfl
 
+/-- 意味: まだ無いかもしれないテーブルを表す問い合わせ（`Adapter.maybeMissingQuery`）の条件を、あるべき所に置いた形。選んだ番号が 0 なら失敗し、1 なら偽。`m` はエラーの文。 -/
+def Expr.perhaps (m : String) : Expr :=
+  .conn false [.ite (.call .eq [.col 0, .lit .int64 (some (.int 0))]) (.call (.builtin (.typed (.mk (.raiseAs .bool) [.string]))) [.lit .string (some (.str m))]) (.lit .bool (some (.bool false)))]
+
+/-- **A table that may be missing gives no row**, whichever number is drawn. For a proof about the runs that end (`Closure.OkSteps`).
+
+題名: まだ無いかもしれないテーブルを表す問い合わせの結果に、行は無い
+
+変数:
+* `w`、`db`、`ch`、`s`、`out` — 時刻など、テーブルの内容、エンジンの選択、場所、外側の行
+* `m` — エラーの文
+* `es` — 列の式 -/
+theorem perhaps_rows {m : String} {es : List Expr} : ((Rel.project es (.filter (Expr.perhaps m) .either)).den w db ch s out).rows = [] := by
+  obtain ⟨i, hi, h, -⟩ := either_den (w := w) (db := db) (ch := (ch.kid 0).kid 0) (s := (s.at 0).under (Expr.perhaps m).drops) (out := out)
+  have key : ((Rel.filter (Expr.perhaps m) .either).den w db (ch.kid 0) (s.at 0) out).rows = [] := by
+    unfold Rel.den Den.filter Den.settle
+    dsimp only
+    split
+    · rw [h]
+      rcases hi with rfl | rfl <;> rfl
+    · rfl
+  unfold Rel.den Den.project Den.settle
+  dsimp only
+  split
+  · rw [key]; rfl
+  · rfl
+
 /-- **Exactly the two contents are permitted, each as a whole.**
 
 題名: どちらか一方の内容を表す問い合わせの結果は、2 つのテーブルのどちらかの行の全体に限られ、どちらも起こり、失敗はしない

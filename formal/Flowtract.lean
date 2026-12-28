@@ -123,6 +123,7 @@ import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Checked
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Ended
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps

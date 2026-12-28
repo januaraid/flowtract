@@ -46,17 +46,17 @@ def emptyQuery (t : Schema.Table) : String :=
   "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
     "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++ " FROM (SELECT 1 AS `one`) WHERE FALSE"
 
-/-- **The query that stands for a table that may be missing when it is read**: no row, and an error that BigQuery may or may not meet. The table is missing before the first run; whether the reader comes
-before the node that makes it is not declared.
+/-- **The query that stands for a table that may be missing when it is read**: it fails or gives no row, and which of the two is not decided. The table is missing before the first run; whether the reader comes
+before the node that makes it is not declared. The choice is that of the row a LIMIT keeps, so that the failure is no matter of the order in which an engine evaluates a condition.
 
-意味: テーブルがまだ無い実行で、読む文がテーブルを作るノードより先に動くかもしれず、動けば失敗することを表す問い合わせ。宣言された列を持ち、行は無く、失敗しうる。 -/
+意味: テーブルがまだ無い実行で、読む文がテーブルを作るノードより先に動くかもしれず、動けば失敗することを表す問い合わせ。宣言された列を持ち、失敗するか、行が無い。どちらかは決まっていない。 -/
 def maybeMissingQuery (t : Schema.Table) : String :=
   "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
     "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++
-    " FROM (SELECT 1 AS `one`) WHERE FALSE AND CAST(ERROR('the table may not be there yet in the first run') AS BOOL)"
+    " FROM (SELECT k FROM UNNEST([0, 1]) AS k LIMIT 1) AS p WHERE IF(p.k = 0, CAST(ERROR('the table is not there yet when it is read in the first run') AS BOOL), FALSE)"
 
 /-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では、行の無い問い合わせの結果を加えるだけで、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
-ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。読むノードと作るノードの順序が決まっていない（`unsure`）なら、行は無く、失敗しうる（`maybeMissingQuery`）。全件更新は無い。 -/
+ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。読むノードと作るノードの順序が決まっていない（`unsure`）なら、失敗するか、行が無い（`maybeMissingQuery`）。全件更新は無い。 -/
 def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) (between : List String := []) (unsure : Bool := false) : RawNode where
   name := t.table
   kind := .incremental
