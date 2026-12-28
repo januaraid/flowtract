@@ -168,14 +168,14 @@ theorem unmet_else {s : Nat} (hs : m.now ≤ s) {c : Expr} {M : Meaning} {v : Va
   have key : W.Choice m c (p.Run W n) (q.Run W n) o := ⟨_, M, .at hs, hM, .inl ⟨some false, ht, hq⟩⟩
   cases n <;> exact key
 
-/-- 題名: ROLLBACK の後のテーブルは、トランザクションの始まりのものである。始まりが無ければ、失敗する
+/-- 題名: ROLLBACK は、中の文が書いたテーブルを、トランザクションの始まりのものに戻す（`Memory.restored`）。ほかのテーブルから期限によって消えた行は、戻さない。始まりが無ければ、失敗する
 
 変数:
 * `W` — スクリプトの周り
 * `n` — 追う深さ
 * `m` — 始まりの状態
 * `o` — 終わり方 -/
-theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = some s ∧ o = .on t ∧ t.tables = s.tables ∧ t.saved = none) ∨ (m.saved = none ∧ o = .failed m) := by
+theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = some s ∧ o = .on t ∧ t.tables = m.restored s.tables ∧ t.saved = none) ∨ (m.saved = none ∧ o = .failed m) := by
   have key : RolledBack m o := by cases n <;> exact h
   unfold RolledBack at key
   split at key

@@ -4,7 +4,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
 # Flowtract.GoogleSql.Tree.Script.Said.Transaction — transactions, from what was read
 
 * `committed_matched` — BEGIN TRANSACTION, statements and COMMIT: nothing is read for the two, and nothing is asked but that no transaction is open.
-* `undone_matched` — with ROLLBACK, where rows go by expiration before BEGIN and behind the end but not inside: the first statements copy the rows of every table that is changed, the last ones write them back (`Restored`; `restoredB` computes it).
+* `rolled_matched` — with ROLLBACK, where rows may go by expiration at any time and only the tables that are put back are written inside (`Code.Writes`): the first statements copy the rows of every table that is changed, the last ones write them back (`Restored`; `restoredB` computes it).
+* `undone_matched` — the same for surroundings in which no row expires, whatever is written inside.
 * `read_changes` — which tables the statements between change, from the statements that were read.
 * `inside_matched` — a statement on tables where a transaction may be open.
 
@@ -104,7 +105,7 @@ theorem each_of_map {β γ δ : Type} {Q : γ → δ → Prop} {g : β → γ} :
 
 /-- 題名: 変えるテーブルの行を控え、中の文を行い、控えた行を戻すと読んだものは、`ROLLBACK` で終わるトランザクションに対応する
 
-トランザクションの中では、行は期限によって消えない。だから中の文 `p` は、行の消えない周り `W.still` で対応すればよく、`hq` は、`p` のすることがそこでも同じことである（`Code.Plain.calm`）。仮定 `hw` は、`BEGIN` までにスクリプトがそのテーブルに書いた行が、`BEGIN` でのテーブルの列に合うことで（`Γ.holds`）、`hb` は、`BEGIN` までに書いていないかもしれないテーブルの、スクリプトの前の内容についての、同じことである。
+トランザクションの中でも、始まりに期限の過ぎていた行は消えうる。消えた行は `ROLLBACK` で戻らず、元に戻すテーブルのほかに `p` が何かを書けば、それは戻される。だから `hq` は、`p` が元に戻すテーブルだけを書くことである（`Code.Plain.writes`）。仮定 `hw` は、`BEGIN` までにスクリプトがそのテーブルに書いた行が、`BEGIN` でのテーブルの列に合うことで（`Γ.holds`）、`hb` は、`BEGIN` までに書いていないかもしれないテーブルの、スクリプトの前の内容についての、同じことである。
 
 変数:
 * `W` — スクリプトの周り
@@ -118,9 +119,9 @@ theorem each_of_map {β γ δ : Type} {Q : γ → δ → Prop} {g : β → γ} :
 * `ss` — 元に戻すテーブル
 * `as`、`f`、`bs` — 行を控える文と、中の文と、行を戻す文の場所
 * `p` — 中の文 -/
-theorem undone_matched (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hv : ∀ M n r, P n = true → ¬ S M n r) {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
+theorem rolled_matched (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hv : ∀ M n r, P n = true → ¬ S M n r) {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
     (hs : Γ.saved = none) (hc : Γ.callers = []) {J : AtPlace} (hw : ∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) (hb : ∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target)
-    (hq : p.Calm W Γ.procs) (hp : ∀ v, Matched W.still S P rd wr Can (places α) { Γ with saved := some v } p f { Γ with vars := V, saved := some v, holds := J }) :
+    {X : String → Prop} (hX : ∀ n, X n → n ∈ ss.map (·.target.name) ∨ W.Lasting) (hq : p.Writes W Γ.procs X) (hp : ∀ v, Matched W S P rd wr Can (places α) { Γ with saved := some v } p f { Γ with vars := V, saved := some v, holds := J }) :
     Matched W S P rd wr Can (places α) Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ with vars := V } := by
   have kept : ∀ s ∈ ss, s.kept ∉ ss.map (·.target.name) := fun s hs hk => by
     obtain ⟨u, hu, e⟩ := List.mem_map.1 hk
@@ -134,8 +135,19 @@ theorem undone_matched (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (
       vars := fun x hx => changes_skirts (fun hq => hq.elim (fun hq => by
         obtain ⟨s, hs, e⟩ := List.mem_map.1 hq
         exact (h.own s hs).2.2.2 (e ▸ List.mem_map_of_mem hx)) fun hq => hq.2.1 (List.mem_map_of_mem hx)) f h.inside }
-  have := Matched.undone (rd := rd) (Can := Can) (Γ' := { Γ with vars := V, holds := J }) hs key hc hc rfl rfl hq fun v => straight_sim (W := W.still) hC hS hv (hp v)
+  have := Matched.undone (rd := rd) (Can := Can) (Γ' := { Γ with vars := V, holds := J }) hs key hc hc rfl rfl hX hq fun v => straight_sim (W := W) hC hS hv (hp v)
   rwa [← hs] at this
+
+/-- 補助定理: `rolled_matched` のうち、どの行も期限で消えない周りのもの。 -/
+theorem undone_matched (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hv : ∀ M n r, P n = true → ¬ S M n r) {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
+    (hs : Γ.saved = none) (hc : Γ.callers = []) {J : AtPlace} (hw : ∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) (hb : ∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target)
+    (hq : p.Calm W Γ.procs) (hp : ∀ v, Matched W.still S P rd wr Can (places α) { Γ with saved := some v } p f { Γ with vars := V, saved := some v, holds := J }) :
+    Matched W S P rd wr Can (places α) Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ with vars := V } := by
+  obtain ⟨hL, hq⟩ := hq
+  have e : W.still = W := by
+    have : (fun _ _ _ => False) = W.gone := funext fun k => funext fun n => funext fun r => propext ⟨False.elim, hL k n r⟩
+    unfold World.still; rw [this]
+  exact rolled_matched hC hS hv h hs hc hw hb (fun _ _ => .inr hL) hq fun v => e ▸ hp v
 
 /-! ## From the statements that were read -/
 

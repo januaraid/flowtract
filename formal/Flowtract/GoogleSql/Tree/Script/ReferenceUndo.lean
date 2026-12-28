@@ -9,8 +9,8 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 * `sim_undone` — with ROLLBACK, the rows of every table that is changed are kept before the first statement and put back behind the last one. What the documents leave open for variables, functions and the default time zone
   (they are as they are, or as they were at BEGIN) makes no difference, because the reader accepts no statement inside that changes one that was there before (`Skirts`, and the premises on `Γ'`).
 
-**Rows that expire** go before BEGIN and behind the end, not between the statements inside (`World.Ages`). For ROLLBACK that matters: a row the read script had lost inside from a table nothing writes would not come back. So the
-statements inside are followed in a world in which nothing goes (`World.still`), and `hq` says that they do the same there; `Code.Plain.calm` shows it.
+**Rows that expire** go before BEGIN, between the statements inside, and behind the end (`World.Ages`). For ROLLBACK that matters: a row the read script has lost inside from a table that is not put back stays away, so what
+the written script leaves must be the same (`Memory.restored`), and only the tables in `ss` may be written inside (`Code.Writes`; `Code.Plain.writes` shows it).
 
 **A premise on the tables**: the rows a table holds at BEGIN fit the columns by which it was read, or reading it fails (`rows_begun`). For a table the script wrote before, this follows from the statement that wrote it: `Undoes.written` asks it of
 `Γ.holds`, the condition on the written tables at BEGIN, which every statement up to there has to keep (`Command.Leaves`, `Matched.holds`). For a table that the script may not have written by then it is the outside premise on its columns, and that it holds one certain content (`Undoes.before`). Neither is asked of states in which only the names
@@ -258,7 +258,13 @@ structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (R :
   kept : ∀ x ∈ ss, Skirts R x.kept f
   vars : ∀ x ∈ Γ.vars, Skirts R x.1 f
 
-theorem Like.still {s : State} (h : Like W S P wr Γ m s) : Like W.still S P wr Γ m s := ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
+theorem lookup_mapped {f : String → Option (List (List Value))} {st : State} {n : String} : ∀ {l : List String}, (l.map (fun k => (k, f k)) ++ st).lookup n = if n ∈ l then some (f n) else st.lookup n
+  | [] => by simp
+  | k :: l => by
+    rw [List.map_cons, List.cons_append, List.lookup_cons, lookup_mapped (l := l)]
+    by_cases h : n = k
+    · subst h; simp
+    · simp [h, beq_false_of_ne h]
 
 /-- 題名: `ROLLBACK` で終わるトランザクションは、変えるテーブルの行を控え、中の文を行い、控えた行を戻すと読んだものが、許すか、失敗しうる
 
@@ -273,15 +279,15 @@ theorem Like.still {s : State} (h : Like W S P wr Γ m s) : Like W.still S P wr 
 * `ss` — 元に戻すテーブル
 * `as` — 行を控える文の場所
 * `bs` — 行を戻す文の場所
+* `X` — 中の文が書いてよい名前。元に戻すテーブルのものか、行が期限で消えない周りなら、何でもよい
 * `p` — 中の文
 * `f` — その、読んだもの -/
 theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} (hs : Γ.saved = none) (hu : Undoes W S P R Γ ss as bs f)
     (hc : Γ.callers = []) (hc' : Γ'.callers = []) (hf : Γ'.funs = Γ.funs) (hz : Γ'.zone = Γ.zone)
-    (hq : p.Calm W Γ.procs) (hp : ∀ v, Sim W.still (Level W.still S P wr { Γ with saved := some v }) (Level W.still S P wr { Γ' with saved := some v }) (readsAny Can (W.still.Off P) R W.there S) p f) :
+    {X : String → Prop} (hX : ∀ n, X n → n ∈ ss.map (·.target.name) ∨ W.Lasting) (hq : p.Writes W Γ.procs X)
+    (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can (W.Off P) R W.there S) p f) :
     Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none, holds := Γ.holds }) (readsAny Can (W.Off P) R W.there S) (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) :=
     .of fun n m s hm o ho => by
-  have hL : W.still.Lasting := fun _ _ _ h => h
-  have more : ∀ {s o}, (readsAny Can (W.still.Off P) R W.there S).Ends f s o → (readsAny Can (W.Off P) R W.there S).Ends f s o := ends_more (fun _ _ _ h => (hL.off h).elim) f
   obtain ⟨m, ha, ho⟩ := run_begun (hm.1.choose_spec.2.saved.trans hs) ho
   obtain ⟨st, hl, hm0, hk, _⟩ := hm.even ha
   refine Meets.lag (s0 := (st, m.clock)) ?_ hl
@@ -306,18 +312,20 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
       rw [(hu.held y hy).1] at hn; cases hn
     · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (hm0.scope ▸ hx)
       exact h4 _ (own y hy)
-  have hb := Level.begun hm1.still (h2 ▸ hk)
+  have hb := Level.begun hm1 (h2 ▸ hk)
   refine Meets.append (L1 := fun t v => t = m ∧ v = u) (t := m) ⟨fun t e => by cases e; exact .inl ⟨u, h1, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
-  rcases run_seq.1 ho with ⟨t, h5, h6⟩ | ⟨h5, h6⟩ <;> replace h5 := hq _ _ _ rfl (congrArg (·.1) hm0.rest) h5
+  rcases run_seq.1 ho with ⟨t, h5, h6⟩ | ⟨h5, h6⟩
   rotate_left
   · exact ⟨fun t e => by subst e; exact h6.elim, fun h => by
       obtain ⟨u, h7⟩ := ((hp _).meets hb h5).2 h
-      exact ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, more h7⟩)⟩⟩
+      exact ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h7⟩)⟩⟩
   rcases ((hp _).meets hb h5).1 t rfl with ⟨w, h7, h8⟩ | ⟨w, h7⟩
   rotate_left
-  · exact .fail ⟨w, Walk.ends_append.2 (.inl ⟨w, rfl, more h7⟩)⟩
-  have h8' := h8.lasting hL
+  · exact .fail ⟨w, Walk.ends_append.2 (.inl ⟨w, rfl, h7⟩)⟩
+  have hI := hq _ _ _ _ rfl (congrArg (·.1) hm0.rest) rfl h5
+  obtain ⟨⟨w', h7', h8'⟩, h8⟩ := h8
+  have own' : ∀ n, P n = true → w'.lookup n = w.1.lookup n := fun n hn => h7'.same fun r hr => by rw [hr.1] at hn; cases hn
   -- the rows are put back
   rcases keeps_end (W := W) (S := S) (R := R) (src := fun x : Tree.Saved => x.held) (dst := fun x => x.target.name) (temp := fun x => x.temp) (Q := fun x K =>
       s.1.lookup x.target.name = some (some K) ∨ (s.1.lookup x.target.name = none ∧ W.there x.target.name = some true ∧ ∀ M r, S M x.target.name r ↔ r = .ok (K.map store))) hC (s := w) hu.backs hu.fine.names
@@ -328,7 +336,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
         unfold State.tables
         rw [show w.1.lookup x.held.name = some (some K) from (ends_skirts (World.Off.own (hu.held x hx).1) (hu.kept x hx) h7).trans h11]) with ⟨z, h9, h10, h11, h12⟩ | ⟨z, h9⟩
   rotate_left
-  · exact .fail ⟨z, Walk.ends_append.2 (.inr ⟨w, more h7, h9⟩)⟩
+  · exact .fail ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩)⟩
   have h6 : RolledBack t o := by cases n <;> exact h6
   unfold RolledBack at h6
   rw [h8'.saved] at h6
@@ -346,7 +354,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
         rw [c1, List.flatten_nil, List.append_nil] at hv
         have k1 : (v.name, v.type, v.limit) ∈ Γ.vars := hm0.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) hv
         have k2 := (hm0.vars v hv).2
-        have k3 := (h8'.vars x hx).2
+        have k3 := (own' _ (h8'.vars x hx).1).symm.trans (h8'.vars x hx).2
         rw [← b1, ends_skirts (World.Off.own (hm0.vars v hv).1) (hu.vars _ k1) h7, h4 _ (own v hv), k2, b2] at k3
         simp only [Option.some.injEq, List.cons.injEq, and_true] at k3
         exact b3.trans (heldAs_inj k3)
@@ -359,29 +367,70 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
     obtain ⟨y, hy, e⟩ := List.mem_map.1 h
     have := (h8'.vars x hx).1
     rw [← e, (hu.held y hy).2.2] at this; cases this
-  refine .inl ⟨z, Walk.ends_append.2 (.inr ⟨w, more h7, h9⟩), Like.level ⟨fun n => ?_, hm0.clean, h8'.scope, nd, fun x hx => ⟨(h8'.vars x hx).1, (h12 _ (out x hx)).trans (h8'.vars x hx).2⟩, h8'.funs, h8'.rest, rfl, h8'.zone,
-    ⟨hm0.wrote.1, nofun⟩, hm0.holds⟩ ⟨h10 ▸ Nat.le_trans h8.2.1 h8.2.2, Nat.le_refl _⟩⟩
-  show z.1.lookup n = m.tables.lookup n ∨ _
-  by_cases hn : n ∈ ss.map (·.target.name)
-  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+  -- the tables behind ROLLBACK are those at the beginning, less rows that have gone by their age
+  obtain ⟨hR, hN⟩ := hI.restored
+  have hn0 : m.saved = none := hm0.saved.trans hs
+  have hA : W.Ages m { m with tables := t.restored m.tables } := ⟨m.now, _, Nat.le_refl _, by
+    have : (m.at m.now).clock = m.now := by simp only [Memory.clock, Memory.at, hn0, Option.elim]
+    rw [this]; exact hR, rfl⟩
+  have hJ : Γ.holds.Met (t.restored m.tables) := hm0.holds.ages hA
+  obtain ⟨st0, l1, l2⟩ := hm0.ages hA
+  have c3 : m.clock = m.now := by simp only [Memory.clock, hn0, Option.elim]
+  have c4 : t.clock = m.now := by simp only [Memory.clock, h8'.saved, Option.elim]
+  have late : ∀ n r, W.Off P m.now n r → W.Off P t.now n r := fun _ _ => World.Off.later (c4 ▸ h8.2)
+  have l1 : s.1.Worn (W.Off P t.now) st0 := by
+    have : ({ m with tables := t.restored m.tables } : Memory).clock = m.now := c3
+    exact (this ▸ l1).mono late
+  have h7' : w.1.Worn (W.Off P t.now) w' := (c4 ▸ h7').mono late
+  let T0 : State := (ss.map (·.target.name)).map (fun n => (n, ((st0.lookup n).or (z.1.lookup n)).getD none)) ++ w'
+  have out0 : ∀ n, n ∉ ss.map (·.target.name) → T0.lookup n = w'.lookup n := fun n hn => by simp only [T0]; rw [lookup_mapped, ite_eq_right hn]
+  have key : ∀ n, n ∈ ss.map (·.target.name) → (T0.lookup n = z.1.lookup n ∨ ∃ rows rows', z.1.lookup n = some (some rows) ∧ T0.lookup n = some (some rows') ∧ (∃ r ∈ rows, W.Off P t.now n r) ∧ Lost (W.Off P t.now n) rows rows') ∧
+      (T0.lookup n = (t.restored m.tables).lookup n ∨ ((t.restored m.tables).lookup n = none ∧ P n = true) ∨
+        ((t.restored m.tables).lookup n = none ∧ W.there n = some true ∧ ∃ rows, T0.lookup n = some (some rows) ∧ ∀ M r, S M n r ↔ r = .ok (rows.map store))) := fun n hn => by
+    have e : T0.lookup n = some (((st0.lookup n).or (z.1.lookup n)).getD none) := by simp only [T0]; rw [lookup_mapped, ite_eq_left hn]
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
     obtain ⟨K, h13, h14⟩ := h11 x hx
-    have h15 := hm0.tables x.target.name
-    rw [h14]
     rcases h13 with h13 | ⟨h13, h16, h17⟩
-    · rw [h13] at h15; exact h15
-    · rw [h13] at h15
-      rcases h15 with h15 | ⟨_, h15⟩ | ⟨_, _, _, h15, _⟩
-      · exact .inr (.inr ⟨h15.symm, h16, K, rfl, h17⟩)
-      · rw [(hu.held x hx).2.2] at h15; cases h15
-      · cases h15
-  · cases hP : P n with
-    | true => exact .inr (.inl ⟨hm0.clean n hP, rfl⟩)
-    | false =>
-      have h13 : n ∉ ss.map (·.kept) := fun h => by
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-        rw [(hu.held y hy).1] at hP; cases hP
-      rw [h12 n hn, ends_skirts (fun _ _ h => World.Lasting.off hL h) (hu.still n hn hP) h7, h4 n h13]
-      have := hm0.tables n
-      rw [hP] at this; exact this
+    · have e1 : T0.lookup x.target.name = st0.lookup x.target.name := by
+        rw [e]
+        rcases l1 x.target.name with h | ⟨_, _, _, h, _⟩
+        · rw [h, h13]; rfl
+        · rw [h]; rfl
+      rw [e1, h14, ← h13]
+      exact ⟨l1 _, l2.tables _⟩
+    · have e2 : st0.lookup x.target.name = none := by
+        rcases l1 x.target.name with h | ⟨_, _, h, _⟩
+        · exact h.trans h13
+        · rw [h13] at h; cases h
+      have e1 : T0.lookup x.target.name = z.1.lookup x.target.name := by rw [e, e2, h14]; rfl
+      refine ⟨.inl e1, .inr (.inr ⟨(hA.lookup _).2 ?_, h16, K, e1.trans h14, h17⟩)⟩
+      have h15 := hm0.tables x.target.name
+      rw [h13] at h15
+      rcases h15 with h15 | ⟨h15, _⟩ | ⟨h15, _⟩
+      · exact h15.symm
+      all_goals exact h15
+  refine .inl ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩), ⟨T0, fun n => ?_, fun n => ?_, fun n hn => (hA.lookup n).2 (hm0.clean n hn), h8'.scope, nd, fun x hx => ⟨(h8'.vars x hx).1, (out0 _ (out x hx)).trans (h8'.vars x hx).2⟩, h8'.funs,
+    h8'.rest, rfl, h8'.zone, ⟨fun n hn => hm0.wrote.1 n (t.restored_name hn), nofun⟩, hJ⟩, h10 ▸ Nat.le_trans h8.1 h8.2, Nat.le_refl _⟩
+  · by_cases hn : n ∈ ss.map (·.target.name)
+    · exact (key n hn).1
+    · rw [out0 n hn, h12 n hn]; exact h7' n
+  · show T0.lookup n = (t.restored m.tables).lookup n ∨ _
+    by_cases hn : n ∈ ss.map (·.target.name)
+    · exact (key n hn).2
+    · rw [out0 n hn]
+      cases hP : P n with
+      | true => exact .inr (.inl ⟨(hA.lookup n).2 (hm0.clean n hP), rfl⟩)
+      | false =>
+        by_cases hx : X n
+        · have hL := (hX n hx).resolve_left hn
+          have h13 : n ∉ ss.map (·.kept) := fun h => by
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
+            rw [(hu.held y hy).1] at hP; cases hP
+          rw [h7'.same fun _ => hL.off, ends_skirts (fun _ _ h => World.Lasting.off hL h) (hu.still n hn hP) h7, h4 n h13, (hA.worn (W := W)).same fun r ⟨j, _, h⟩ => hL j n r h]
+          have := hm0.tables n
+          rw [hP] at this; exact this
+        · have := h8'.tables n
+          rw [hP] at this
+          rw [hN n hx]; exact this
 
 end Flowtract.GoogleSql.Tree.Reference

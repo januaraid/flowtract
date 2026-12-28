@@ -422,11 +422,6 @@ theorem losing_does (R : Parts α) (E : String → Option Bool) (S : Meaning →
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
 
-/-- The current time inside a transaction is the time at which it began.
-
-意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
-def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
-
 /-- **Where a script stands**, as far as it can be told from what is written before. `holds`: a condition on what the script has written up to here into the tables, by name, such as that it has written a table, and that the rows fit the columns the table has here. It belongs to the place: a script may make a
 table again with other columns, and no condition for the whole script holds of both contents. `callers` and `depth`: the call or the computed text it is in.
 
@@ -550,7 +545,7 @@ def World.Off (W : World) (P : String → Bool) (k : Nat) (n : String) (r : List
 def World.Lasting (W : World) : Prop := ∀ k n r, ¬ W.gone k n r
 
 /-- **The read script may stand at an earlier time, and have rows that are gone in the written one**: a statement for which nothing is read takes time, and what was read does not. The next read statement loses them before
-it starts. Inside a transaction the current time stands still while the clock goes on, and nothing is lost there (`World.Ages`).
+it starts. Inside a transaction the current time stands still while the clock goes on, and only rows that were due when it began are lost (`World.Ages`).
 
 意味: 読んだものの状態から、いまの時刻までに消えてよい行のいくつかが消えたものが、`Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。 -/
 def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop :=
@@ -576,7 +571,7 @@ theorem Worn.later {P : String → Bool} {j k : Nat} {s st u : State} (hk : j �
 
 theorem Memory.past_ages {m m' : Memory} {j : Nat} (h : m.Past j) (h' : W.Ages m m') : m'.Past j ∧ m.clock ≤ m'.clock := by
   have := h'.now
-  obtain ⟨k, T, _, _, _, rfl⟩ := h'
+  obtain ⟨k, T, _, _, rfl⟩ := h'
   unfold Memory.Past Memory.clock at *
   cases hs : m.saved with
   | none => simp only [hs, Option.elim] at h ⊢; exact ⟨⟨Nat.le_trans h.1 this, Nat.le_refl _⟩, this⟩
@@ -594,24 +589,17 @@ theorem Memory.past_ages {m m' : Memory} {j : Nat} (h : m.Past j) (h' : W.Ages m
 * `s` — 読んだ文の状態 -/
 theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m m' : Memory} {s : State} (h : Like W S P wr Γ m s) (h' : W.Ages m m') :
     ∃ st, s.Worn (W.Off P m'.clock) st ∧ Like W S P wr Γ m' st := by
-  cases hc : m.saved with
-  | none =>
-    have hw := h'.worn
-    have hl := h'.lookup
-    have hr := h.wrote.ages h'
-    have ha0 := h'
-    obtain ⟨k, T, _, _, _, rfl⟩ := h'
-    have e : ({ m with tables := T, now := k } : Memory).clock = k := by unfold Memory.clock; simp only [hc]; rfl
-    rw [e]
-    have hw' : m.tables.Worn (W.Off P k) T := fun n => (hw n).imp_right fun ⟨A, B, h1, h2, ⟨r, hr, h3⟩, h4⟩ => by
-      have hn : P n = false := Bool.eq_false_iff.2 fun hn => by rw [h.clean n hn] at h1; cases h1
-      exact ⟨A, B, h1, h2, ⟨r, hr, hn, h3⟩, h4.mono fun _ _ h => ⟨hn, h⟩⟩
-    obtain ⟨st, h1, h2, h3⟩ := h.tables.worn hw'
-    have hv : ∀ n, P n = true → T.lookup n = m.tables.lookup n := fun n hn => ((hl n).2 (h.clean n hn)).trans (h.clean n hn).symm
-    exact ⟨st, h1, h2, fun n hn => (hl n).2 (h.clean n hn), h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (h3 _ (hv _ (h.vars x hx).1)).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hr, h.holds.ages ha0⟩
-  | some v =>
-    obtain ⟨k, _, rfl⟩ := ages_still.1 ((ages_inside (by rw [hc]; rfl)).1 h')
-    exact ⟨s, .refl, h.at k⟩
+  have hw := h'.worn
+  have hl := h'.lookup
+  have hr := h.wrote.ages h'
+  have hh := h.holds.ages h'
+  have hw' : m.tables.Worn (W.Off P m'.clock) m'.tables := fun n => (hw n).imp_right fun ⟨A, B, h1, h2, ⟨r, hr, h3⟩, h4⟩ => by
+    have hn : P n = false := Bool.eq_false_iff.2 fun hn => by rw [h.clean n hn] at h1; cases h1
+    exact ⟨A, B, h1, h2, ⟨r, hr, hn, h3⟩, h4.mono fun _ _ h => ⟨hn, h⟩⟩
+  obtain ⟨st, h1, h2, h3⟩ := h.tables.worn hw'
+  have hv : ∀ n, P n = true → m'.tables.lookup n = m.tables.lookup n := fun n hn => ((hl n).2 (h.clean n hn)).trans (h.clean n hn).symm
+  obtain ⟨k, T, _, _, rfl⟩ := h'
+  exact ⟨st, h1, h2, fun n hn => (hl n).2 (h.clean n hn), h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (h3 _ (hv _ (h.vars x hx).1)).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hr, hh⟩
 
 /-- 題名: 時間がたっても、読んだ文の状態は、書かれたスクリプトの状態に対応したままである
 

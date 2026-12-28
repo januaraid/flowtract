@@ -78,8 +78,11 @@ theorem flat_nil : Flat [] := fun f d h => by unfold definition at h; split at h
 
 /-- 意味: 変数 `V` だけが見え、テーブルについて `J` が成り立つこと。 -/
 def scene (V : List (String × Ty)) (J : AtPlace := .any) : Scene := { vars := (keeping V).vars, holds := J }
-/-- Nothing expires in this world, so a transaction does in it what it does in the world in which nothing expires. -/
-theorem quiet {procs : List (String × Procedure)} {p : Code} : p.Calm (world w) procs := fun _ _ _ _ _ h => h
+/-- What the statements of these transactions write is among the tables that are put back. -/
+theorem quiet {X : String → Bool} {p : Code} (h : p.plainB X = true) : p.Writes (world w) [] (X · = true) := (Code.plainB_ok h).writes nofun nofun
+/-- 意味: 元に戻すテーブルの名前であるかを、計算で確かめるもの。 -/
+def backs (ss : List Tree.Saved) (n : String) : Bool := (ss.map (·.target.name)).contains n
+theorem backs_mem {ss : List Tree.Saved} (n : String) (h : backs ss n = true) : n ∈ ss.map (·.target.name) ∨ (world w).Lasting := .inl (List.contains_iff_mem.1 h)
 theorem some_can (a : List Nat × Reading Nat) (k : Nat) : ∃ M, can w a k M := ⟨_, rfl⟩
 theorem any_still : (world w).Still (fun _ => True) (fun _ => True) before := fun _ _ _ _ _ _ _ => Iff.rfl
 theorem no_held (M : Meaning) (n : String) (r : Except Err (List Tree.Stored)) (h : held n = true) : ¬ before M n r := by
@@ -170,11 +173,11 @@ theorem inside_fits (v : Saved) : Fits w { scene xs fits with saved := some v } 
   .seq (clear_fits rfl rfl rfl) (put_fits rfl rfl (by decide) (.inl rfl) (by decide) (by decide))
 
 theorem rollback_part : ∃ f, Fits w (scene xs fits) (.seq .start (.seq (.tables [clear]) .rollback)) f (scene xs fits) :=
-  ⟨_, undone_matched some_can any_still no_held (V := (keeping xs).vars) (ss := [kept]) (as := [at_ w xs (.other kept.save)]) (bs := [at_ w xs (.other kept.back)]) (f := .stmt (at_ w xs (.other clear)) .done)
+  ⟨_, rolled_matched some_can any_still no_held (V := (keeping xs).vars) (ss := [kept]) (as := [at_ w xs (.other kept.save)]) (bs := [at_ w xs (.other kept.back)]) (f := .stmt (at_ w xs (.other clear)) .done)
     (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
-    (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) quiet fun _ => clear_fits rfl rfl rfl⟩
+    (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) backs_mem (quiet (by decide +kernel)) fun _ => clear_fits rfl rfl rfl⟩
 
-/-- 題名: `ROLLBACK` で終わるトランザクションから始まる例は、`undone_matched` の前提をすべて満たす -/
+/-- 題名: `ROLLBACK` で終わるトランザクションから始まる例は、`rolled_matched` の前提をすべて満たす -/
 theorem rollback_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq .start (.seq (.tables [clear]) .rollback))) f (scene xs fits) := let ⟨_, h⟩ := rollback_part (w := w); ⟨_, from_first xs_plain fits_none h⟩
 
 /-- 題名: `COMMIT` で終わるトランザクションから始まる例は、`committed_matched` の前提をすべて満たす -/
@@ -208,8 +211,8 @@ theorem bounded_step {c : Command} (v : Saved) (h : c.Writes table) (hb : c.barr
 
 /-- 題名: 読んでよいものも書いてよいものも `mart.t` に限っても、始まりから、取り消すトランザクションの例は対応する -/
 theorem bounded_fits : ∃ f, Matched (world w) before held only only (can w) (places Nat) (.first []) (.seq .start (.seq (.seq (.tables [clear]) (.tables [more])) .rollback)) f (.first []) :=
-  ⟨_, undone_matched some_can only_still no_held (V := []) (ss := [kept]) (as := [at_ w [] (.other kept.save)]) (bs := [at_ w [] (.other kept.back)]) (f := (Flow.stmt (at_ w [] (.other clear)) .done).append (.stmt (at_ w [] (.other more)) .done))
-    (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, Flow.append, List.map]; decide +kernel)) rfl rfl nofun (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) quiet fun v =>
+  ⟨_, rolled_matched some_can only_still no_held (V := []) (ss := [kept]) (as := [at_ w [] (.other kept.save)]) (bs := [at_ w [] (.other kept.back)]) (f := (Flow.stmt (at_ w [] (.other clear)) .done).append (.stmt (at_ w [] (.other more)) .done))
+    (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, Flow.append, List.map]; decide +kernel)) rfl rfl nofun (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) backs_mem (quiet (by decide +kernel)) fun v =>
       .weaker (fun n x hx => (show x = none from hx) ▸ fits_none n) (.seq (bounded_step v ⟨rfl, rfl, rfl, trivial⟩ rfl (by decide) ⟨rfl, trivial⟩)
         (bounded_step v more_writes rfl (by decide) (by simp [more, table, lit, Command.Meets, Dml.Meets, Expr.Meets, Target.scan, Scan.Meets, Asks.within, only])))⟩
 
@@ -240,16 +243,16 @@ def kept2 : Tree.Saved := ⟨w2, true, "flowtract_saved_0"⟩
 theorem none_laid {I : AtPlace} {k : String} : ∀ n x, n ≠ k → I n x → Laid [] n x := fun _ _ _ _ _ h => absurd h List.not_mem_nil
 theorem none_leaves {k : String} (c : Command) : c.Leaves ((Laid []).except k).written := leaves_any (fun _ _ _ _ h => absurd h List.not_mem_nil) c
 
-/-- 題名: 列の違う `w` を 2 度作ってから、`w` の行を消すトランザクションを取り消す例は、`Matched.made` と `undone_matched` の前提をすべて満たす。`w` の行が合う列は、`BEGIN` での 2 つの列である -/
+/-- 題名: 列の違う `w` を 2 度作ってから、`w` の行を消すトランザクションを取り消す例は、`Matched.made` と `rolled_matched` の前提をすべて満たす。`w` の行が合う列は、`BEGIN` での 2 つの列である -/
 theorem remade_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq (.tables [make1]) (.seq (.tables [make2]) (.seq .start (.seq (.tables [wipe]) .rollback))))) f (scene xs (Laid [(w2, true)])) :=
   ⟨_, from_first xs_plain (J := .any) (fun _ => trivial) <| .seq (Γ1 := scene xs (Laid [(w1, true)]))
       (Matched.made (Γ' := scene xs ((Laid []).except "w")) (t := w1) (ts := []) ⟨rfl, nofun, rfl, rfl⟩ none_laid (one_fits (Γ := scene xs ((Laid []).except "w")) (V := xs) (c := make1) rfl rfl (by decide) (.inl rfl) (by decide) (by simp [make1, oneA, lit, Command.Meets, Scan.Meets, Computed.Meets, Expr.Meets]) (none_leaves _)))
     (.seq (Γ1 := scene xs (Laid [(w2, true)]))
       (Matched.made (Γ' := scene xs ((Laid []).except "w")) (t := w2) (ts := []) ⟨rfl, nofun, rfl, rfl⟩ none_laid (one_fits (Γ := scene xs ((Laid []).except "w")) (V := xs) (c := make2) rfl rfl (by decide) (.inl rfl) (by decide) (by simp [make2, oneAB, lit, Command.Meets, Scan.Meets, Computed.Meets, Expr.Meets]) (none_leaves _)))
-      (undone_matched some_can any_still no_held (V := (keeping xs).vars) (J := Laid [(w2, true)]) (ss := [kept2]) (as := [at_ w xs (.other kept2.save)]) (bs := [at_ w xs (.other kept2.back)]) (f := .stmt (at_ w xs (.other wipe)) .done)
+      (rolled_matched some_can any_still no_held (V := (keeping xs).vars) (J := Laid [(w2, true)]) (ss := [kept2]) (as := [at_ w xs (.other kept2.save)]) (bs := [at_ w xs (.other kept2.back)]) (f := .stmt (at_ w xs (.other wipe)) .done)
         (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
         (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs h => by cases List.mem_singleton.1 hs; exact absurd rfl ((h _ List.mem_cons_self rfl).1 rfl))
-        quiet fun v => one_fits rfl rfl (by decide) (.inr rfl) (by decide) (by simp [wipe, w2, truth, Command.Meets, Dml.Meets, Expr.Meets, Asks.within, Target.scan, Scan.Meets])
+        backs_mem (quiet (by decide +kernel)) fun v => one_fits rfl rfl (by decide) (.inr rfl) (by decide) (by simp [wipe, w2, truth, Command.Meets, Dml.Meets, Expr.Meets, Asks.within, Target.scan, Scan.Meets])
           (command_laid (t := w2) ⟨rfl, rfl, rfl, trivial⟩ fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨rfl, rfl⟩)))⟩
 
 /-! ### A column added before the transaction
@@ -310,14 +313,14 @@ theorem raise1_part {Γ : Scene} (hV : Γ.vars = (keeping xs).vars) (hd : Γ.fun
   one_fits hV hd (by decide) (.inr rfl) (by decide) (by simp [raise1, table2, truth, lit, Command.Meets, Dml.Meets, Expr.Meets, Asks.within, Target.scan, Scan.Meets])
     (hJ ▸ command_laid (t := table2) ⟨rfl, rfl, rfl, rfl⟩ fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨rfl, rfl⟩)
 
-/-- 題名: 前から在る `mart.t` に列を加えてから、その列を変えるトランザクションを取り消す例は、`Matched.altered` と `undone_matched` の前提をすべて満たす。前からある行が、加えた後の列に合うことは、求めない -/
+/-- 題名: 前から在る `mart.t` に列を加えてから、その列を変えるトランザクションを取り消す例は、`Matched.altered` と `rolled_matched` の前提をすべて満たす。前からある行が、加えた後の列に合うことは、求めない -/
 theorem grown_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq grow (.seq .start (.seq (.tables [raise1]) .rollback)))) f (scene xs (Laid [(table2, true)])) :=
   let ⟨_, h⟩ := grow_part (w := w) (J := .any)
   ⟨_, from_first xs_plain (fun _ => trivial) (.seq h
-    (undone_matched some_can any_still no_held (V := (keeping xs).vars) (J := Laid [(table2, true)]) (ss := [kept3]) (as := [at_ w xs (.other kept3.save)]) (bs := [at_ w xs (.other kept3.back)]) (f := .stmt (at_ w xs (.other raise1)) .done)
+    (rolled_matched some_can any_still no_held (V := (keeping xs).vars) (J := Laid [(table2, true)]) (ss := [kept3]) (as := [at_ w xs (.other kept3.save)]) (bs := [at_ w xs (.other kept3.back)]) (f := .stmt (at_ w xs (.other raise1)) .done)
       (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
       (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs h => by cases List.mem_singleton.1 hs; exact absurd rfl ((h _ List.mem_cons_self rfl).1 rfl))
-      quiet fun v => raise1_part rfl rfl rfl))⟩
+      backs_mem (quiet (by decide +kernel)) fun v => raise1_part rfl rfl rfl))⟩
 
 /-! ### A script that begins with a transaction and changes the columns behind it
 

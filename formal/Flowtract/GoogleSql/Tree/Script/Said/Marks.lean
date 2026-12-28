@@ -147,7 +147,7 @@ theorem step_marks {B : Code → Memory → Outcome → Prop} (hb : ∀ p, p.Wit
     simp only [Code.Step, RolledBack] at ho
     split at ho
     · cases ho; exact hm
-    · rename_i s hs; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ho; exact ⟨hm.2 s hs, nofun⟩
+    · rename_i s hs; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ho; exact ⟨fun n hn => hm.2 s hs n (m.restored_name hn), nofun⟩
   | .zone e, _, m, hm => .time hm fun m hm M => .answered fun r _ => .self fun o ho => by
     cases r with
     | ok v => rcases ho with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact hm

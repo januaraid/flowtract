@@ -68,12 +68,18 @@ theorem each_step {α : Type} {R R' Q : α → α → Prop} (h : ∀ a b c, R a 
   | [], [], [], _, _ => trivial
   | _ :: _, _ :: _, _ :: _, h1, h2 => ⟨h _ _ _ h1.1 h2.1, each_step h h1.2 h2.2⟩
 
+theorem Memory.clock_mono {s s' : Nat} (h : s ≤ s') : (m.at s).clock ≤ (m.at s').clock := by
+  unfold Memory.clock Memory.at
+  cases m.saved with
+  | none => exact h
+  | some => exact Nat.le_refl _
+
 /-- 題名: 時間がたつだけなら、何も消えないことがありうる
 
 変数:
 * `m` — 状態
 * `s` — 後の時刻 -/
-theorem World.Ages.at {s : Nat} (h : m.now ≤ s) : W.Ages m (m.at s) := ⟨s, m.tables, h, each_self (fun _ => .inl rfl) _, fun _ => rfl, rfl⟩
+theorem World.Ages.at {s : Nat} (h : m.now ≤ s) : W.Ages m (m.at s) := ⟨s, m.tables, h, each_self (fun _ => .inl rfl) _, rfl⟩
 
 theorem World.Ages.refl : W.Ages m m := .at (Nat.le_refl _)
 
@@ -84,17 +90,18 @@ theorem World.Ages.refl : W.Ages m m := .at (Nat.le_refl _)
 * `m'` — 途中の状態
 * `m''` — 後の状態 -/
 theorem World.Ages.trans (h : W.Ages m m') (h' : W.Ages m' m'') : W.Ages m m'' := by
-  obtain ⟨s, T, h1, h2, h5, rfl⟩ := h
-  obtain ⟨s', T', h3, h4, h6, rfl⟩ := h'
-  exact ⟨s', T', Nat.le_trans h1 h3, each_step (fun _ _ _ a b => (a.later h3).trans b) h2 h4, fun h => (h6 h).trans (h5 h), rfl⟩
+  obtain ⟨s, T, h1, h2, rfl⟩ := h
+  obtain ⟨s', T', h3, h4, rfl⟩ := h'
+  exact ⟨s', T', Nat.le_trans h1 h3, each_step (fun _ _ _ a b => (a.later (Memory.clock_mono h3)).trans b) h2 h4, rfl⟩
 
-theorem World.Ages.now (h : W.Ages m m') : m.now ≤ m'.now := by obtain ⟨_, _, h, _, _, rfl⟩ := h; exact h
+theorem World.Ages.now (h : W.Ages m m') : m.now ≤ m'.now := by obtain ⟨_, _, h, _, rfl⟩ := h; exact h
 
 /-- What happens to the tables does not depend on the rest of the state. -/
 theorem World.Ages.with (h : W.Ages m m') (f : Memory → Memory) (hf : ∀ m, (f m).tables = m.tables ∧ (f m).now = m.now ∧ (f m).saved = m.saved) (hg : ∀ m T s, f { m with tables := T, now := s } = { f m with tables := T, now := s }) :
     W.Ages (f m) (f m') := by
-  obtain ⟨s, T, h1, h2, h3, rfl⟩ := h
-  exact ⟨s, T, (hf m).2.1 ▸ h1, (hf m).1 ▸ h2, fun h => (h3 ((hf m).2.2 ▸ h)).trans (hf m).1.symm, hg m T s⟩
+  obtain ⟨s, T, h1, h2, rfl⟩ := h
+  have e : ((f m).at s).clock = (m.at s).clock := by simp only [Memory.clock, Memory.at, (hf m).2.2]
+  exact ⟨s, T, (hf m).2.1 ▸ h1, e ▸ (hf m).1 ▸ h2, hg m T s⟩
 
 theorem lookup_aged {k : Nat} {n : String} : ∀ {T T' : State}, Each (W.Aged k) T T' → T'.lookup n = T.lookup n ∨ ∃ l l', T.lookup n = some (some l) ∧ T'.lookup n = some (some l') ∧ Thinned (W.Gone k n) l l'
   | [], [], _ => .inl rfl
@@ -126,11 +133,11 @@ theorem worn_aged {k : Nat} {T T' : State} (h : Each (W.Aged k) T T') : T.Worn (
     · exact .inr ⟨l, l', h1, h2, hr, h3.lost⟩
     · rw [h1, h2, h3.same fun r hr' hg => hr ⟨r, hr', hg⟩]; exact .inl rfl
 
-theorem World.Ages.worn (h : W.Ages m m') : m.tables.Worn (W.Gone m'.now) m'.tables := by obtain ⟨_, _, _, h, _, rfl⟩ := h; exact worn_aged h
+theorem World.Ages.worn (h : W.Ages m m') : m.tables.Worn (W.Gone m'.clock) m'.tables := by obtain ⟨_, _, _, h, rfl⟩ := h; exact worn_aged h
 
 /-- The names that have an entry stay the same. -/
 theorem World.Ages.lookup (h : W.Ages m m') (n : String) : m'.tables.lookup n = none ↔ m.tables.lookup n = none := by
-  obtain ⟨_, _, _, h, _, rfl⟩ := h
+  obtain ⟨_, _, _, h, rfl⟩ := h
   rcases lookup_aged (n := n) h with e | ⟨l, l', h1, h2, _⟩
   · exact iff_of_eq (congrArg (· = none) e)
   · simp [h1, h2]
@@ -152,8 +159,8 @@ def World.still (W : World) : World := { W with gone := fun _ _ _ => False }
 
 theorem ages_still : W.still.Ages m m' ↔ ∃ s, m.now ≤ s ∧ m' = m.at s := by
   constructor
-  · rintro ⟨s, T, h1, h2, _, rfl⟩
-    have : ∀ {l l' : State}, Each (W.still.Aged s) l l' → l' = l := by
+  · rintro ⟨s, T, h1, h2, rfl⟩
+    have : ∀ {l l' : State}, Each (W.still.Aged (m.at s).clock) l l' → l' = l := by
       intro l
       induction l with
       | nil => intro l' h; cases l' with
@@ -174,17 +181,6 @@ theorem during_still {Q : Memory → Meaning → Outcome → Prop} {o : Outcome}
   constructor
   · rintro ⟨_, M, h, h1, h2⟩; obtain ⟨s, h3, rfl⟩ := ages_still.1 h; exact ⟨s, M, h3, h1, h2⟩
   · rintro ⟨s, M, h, h1, h2⟩; exact ⟨_, M, .at h, h1, h2⟩
-
-/-- 題名: 開いているトランザクションの中では、時間がたつだけで、行は消えない
-
-変数:
-* `m` — 状態
-* `m'` — 時間がたった後の状態 -/
-theorem ages_inside (hs : m.saved.isSome = true) : W.Ages m m' ↔ W.still.Ages m m' := by
-  rw [ages_still]
-  constructor
-  · rintro ⟨s, T, h1, _, h2, rfl⟩; cases h2 hs; exact ⟨s, h1, rfl⟩
-  · rintro ⟨s, h, rfl⟩; exact .at h
 
 /-- **A statement that starts at a time of its own runs in a state in which the rows are gone already.**
 

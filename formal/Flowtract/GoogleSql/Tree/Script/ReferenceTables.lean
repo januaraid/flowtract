@@ -106,7 +106,7 @@ def AtPlace.written (J : AtPlace) : String → Option (List (List Value)) → Pr
 
 /-- 補助定理: 時間がたって行が消えても、条件は成り立ったままである。 -/
 theorem AtPlace.Met.ages {J : AtPlace} {m m' : Memory} (h : J.Met m.tables) (h' : W.Ages m m') : J.Met m'.tables := fun n => by
-  obtain ⟨_, _, _, h2, _, rfl⟩ := h'
+  obtain ⟨_, _, _, h2, rfl⟩ := h'
   have h1 := h n
   rcases lookup_aged (n := n) h2 with e | ⟨l, l', e1, e2, e3⟩
   · exact e ▸ h1
@@ -163,8 +163,25 @@ def Code.Uses (rd wr : String → Prop) : Code → Prop
 /-- 意味: 書いたテーブルの名前が、開いているトランザクションの始まりのものも含めて、どれも `wr` に当たること。 -/
 def Memory.Wrote (wr : String → Prop) (m : Memory) : Prop := Reference.Wrote wr m.tables ∧ ∀ s, m.saved = some s → Reference.Wrote wr s.tables
 
+/-- Rolling back leaves the names that were there. -/
+theorem Memory.restored_name (m : Memory) {st : State} {n : String} : (m.restored st).lookup n ≠ none → st.lookup n ≠ none := by
+  unfold Memory.restored
+  dsimp only
+  generalize m.tables.length - st.length = k
+  generalize (m.tables.take k).map (·.1) = N
+  generalize m.tables.drop k = l
+  induction st generalizing l with
+  | nil => exact id
+  | cons x st ih => cases l with
+    | nil => exact fun h => absurd rfl h
+    | cons y l =>
+      rw [List.zip_cons_cons, List.map_cons, List.lookup_cons, List.lookup_cons]
+      cases n == x.1 with
+      | true => exact fun _ h => by cases h
+      | false => exact ih l
+
 theorem Memory.Wrote.ages {W : World} {m m' : Memory} (h : m.Wrote wr) (h' : W.Ages m m') : m'.Wrote wr :=
-  ⟨fun n hn => h.1 n fun e => hn ((h'.lookup n).2 e), by obtain ⟨_, _, _, _, _, rfl⟩ := h'; exact h.2⟩
+  ⟨fun n hn => h.1 n fun e => hn ((h'.lookup n).2 e), by obtain ⟨_, _, _, _, rfl⟩ := h'; exact h.2⟩
 
 /-- 意味: 終わり方の状態で書いたテーブルの名前が、どれも `wr` に当たること。 -/
 def Outcome.Wrote (wr : String → Prop) : Outcome → Prop
@@ -519,7 +536,7 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     simp only [Code.Step, RolledBack] at ho
     split at ho
     · cases ho; exact hm
-    · rename_i s hs; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ho; exact ⟨hm.2 s hs, nofun⟩
+    · rename_i s hs; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ho; exact ⟨fun n hn => hm.2 s hs n (m.restored_name hn), nofun⟩
   | .zone e, h, m, hm => by
     refine .during hm fun m hm M => ?_
     rw [← eval_same hS hm h]

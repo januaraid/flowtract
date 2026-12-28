@@ -84,7 +84,7 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。
 `holds` は、そこまでに書いたテーブルの内容の条件を、置き直すもの。置き直す条件は、書かれた文がそこで普通に終わるときの、どの状態でも成り立つものである。
 契約のある外の処理（`outside`）についてだけは、条件ではなく、読んだ並びが、その処理のすることをすること（`Sim`）を、そのまま求める。形についての補題が示すもので、まだ無い。
-`ROLLBACK` で終わるトランザクション（`undone`）の中の文についても、同じように `Sim` を求める。行が期限によって消えない周りでのもので、`straight_sim` から出る。中の文が、その周りでも同じことをすること（`Code.Calm`）は、`Code.Plain.calm` から出る。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
+`ROLLBACK` で終わるトランザクション（`undone`）の中の文については、中の文の対応と、読んだものの状態の対応（`Undoes`）と、中の文が書いてよいテーブルの範囲（`Code.Writes`）を求める。範囲の外のテーブルは、行が期限によって消えない周りに限って書いてよい。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
 inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
   | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P rd wr Can R Γ p f Γ1 → Matched W S P rd wr Can R Γ1 q g Γ2 → Matched W S P rd wr Can R Γ (.seq p q) (f.append g) Γ2
@@ -166,9 +166,9 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       Matched W S P rd wr Can R Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs, holds := Γ'.holds }
   | committed {Γ Γ' : Scene} {p : Code} {f : Flow α} : Γ.saved = none → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
       Matched W S P rd wr Can R Γ (.seq .start (.seq p .commit)) f { Γ' with saved := none }
-  | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} : Γ.saved = none → Undoes W S P R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
-      Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → p.Calm W Γ.procs →
-      (∀ v, Sim W.still (Level W.still S P wr { Γ with saved := some v }) (Level W.still S P wr { Γ' with saved := some v }) (readsAny Can (W.still.Off P) R W.there S) p f) →
+  | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} {X : String → Prop} : Γ.saved = none → Undoes W S P R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
+      Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ n, X n → n ∈ ss.map (·.target.name) ∨ W.Lasting) → p.Writes W Γ.procs X →
+      (∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can (W.Off P) R W.there S) p f) →
       Matched W S P rd wr Can R Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ' with saved := none, holds := Γ.holds }
   | passed {Γ : Scene} {what name : String} : Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Matched W S P rd wr Can R Γ (.passed what name) .done Γ
   | function {Γ : Scene} {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef} : Creates Γ n mode temp →
@@ -240,7 +240,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | intos he hu ht hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf => exact sim_intos hS hP ht he hu hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf
   | call hl hd ha hz hu hc hb _ hf hg hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hg hz' hk
   | committed hs _ h1 => exact sim_committed hs h1
-  | undone hs hu hc hc' hf hz hq h1 => exact sim_undone hC hs hu hc hc' hf hz hq h1
+  | undone hs hu hc hc' hf hz hX hq h1 => exact sim_undone hC hs hu hc hc' hf hz hX hq h1
   | passed hs h => exact sim_passed hs h
   | function hc h => exact sim_function hc h
   | procedure hs h => exact sim_procedure hs h

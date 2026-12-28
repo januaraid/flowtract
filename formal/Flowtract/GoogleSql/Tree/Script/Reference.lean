@@ -380,9 +380,10 @@ def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) 
 A partition whose expiration has passed is deleted "after a delay" ([DDL] `partition_expiration_days`; the page on managing partitioned tables), so a row of a table can disappear at any moment, also between two
 statements and between a condition and the statements below it. What a table loses stays lost.
 
-**Not between the statements of an open transaction.** [TX] says that a transaction ensures "data integrity through snapshot isolation": its statements find the tables as they were when it began, with what the
-transaction wrote itself. That this holds of a partition that expires meanwhile, too, is what the word says, but no page names the case; `transactionNote` has it for confirmation. The rows can be gone when the
-transaction begins (`World.Started`) and as soon as it has ended. -/
+**In an open transaction the age counts at its beginning** (`Memory.clock`): a row that was due when the transaction began can disappear between any two of its statements, because the deletion comes after a delay; one that
+comes to its age only while the transaction is open does not. [TX] says that a transaction ensures "data integrity through snapshot isolation": its statements find the tables as they were when it began, with what the
+transaction wrote itself. That this holds of a partition that expires meanwhile, too, is what the word says, but no page names the case; `transactionNote` has it for confirmation. As soon as the transaction has ended, the
+age counts at the present time again. ROLLBACK does not bring back a row that has disappeared this way (`Memory.restored`). -/
 
 /-- 意味: 行の並びから、`gone` に当たる行のいくつかが消えて、残りが順のとおりに残ること。 -/
 inductive Thinned (gone : List Value → Prop) : List (List Value) → List (List Value) → Prop
@@ -396,9 +397,14 @@ def World.Gone (k : Nat) (n : String) (r : List Value) : Prop := ∃ j, j ≤ k 
 /-- 意味: テーブルの内容 `a` が、時刻 `k` に `b` になっていてよいこと。在るか無いかは変わらない。 -/
 def World.Aged (k : Nat) (a b : String × Option (List (List Value))) : Prop := a = b ∨ ∃ l l', a.2 = some l ∧ b = (a.1, some l') ∧ Thinned (W.Gone k a.1) l l'
 
+/-- The current time inside a transaction is the time at which it began.
+
+意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
+def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
+
 /-- 意味: 状態 `m` から時間がたって、`m'` になること。時刻は後戻りせず、期限によって消えてよい行のいくつかが消える。
-開いているトランザクションの中では、消えない（[TX] の snapshot isolation から）。ほかは変わらない。 -/
-def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged s) m.tables T ∧ (m.saved.isSome = true → T = m.tables) ∧ m' = { m with tables := T, now := s }
+開いているトランザクションの中では、その始まりの時刻までに期限の過ぎた行だけが消えうる。ほかは変わらない。 -/
+def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged (m.at s).clock) m.tables T ∧ m' = { m with tables := T, now := s }
 
 /-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
 
@@ -627,11 +633,18 @@ def Rows.fields : Rows → List (String × Ty)
 def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧ y.limit = x.limit ∧
   (y.value = x.value ∨ ∃ z ∈ l, z.name = x.name ∧ z.type = x.type ∧ y.value = z.value)
 
+/-- What a statement writes or drops stands in front of what was there, and time changes no name, so the entries of a transaction are those in front of as many as there were at its beginning.
+
+意味: 状態 `m` で開いているトランザクションを取り消した後のテーブル。`st` は、始まりのテーブル。中の文が書いたか消したテーブルは、始まりの中身に戻る。ほかのテーブルは、いまのままで、期限によって消えた行は戻らない。 -/
+def Memory.restored (m : Memory) (st : State) : State :=
+  let k := m.tables.length - st.length
+  (st.zip (m.tables.drop k)).map fun x => (x.1.1, if ((m.tables.take k).map (·.1)).contains x.1.1 then x.1.2 else x.2.2)
+
 /-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。テーブルは、一時テーブルも、始まりの中身に戻る（公式文書の一般の文と、観測による。research/googlesql-full/bigquery-d20/rollback-temporary-tables.md）。 -/
 def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | none => o = .failed m
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
-      o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
+      o = .on { m with tables := m.restored s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
 /-- 意味: 状態 `m` から、その時刻に、トランザクションが始まった状態。 -/
 def Memory.begun (m : Memory) : Memory := { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, m.now⟩ }
@@ -864,7 +877,7 @@ inductive Result where
 
 /-- 意味: スクリプトが終わったときの状態。開いたままのトランザクションは、元に戻る。 -/
 def Memory.settled (m : Memory) : Memory := match m.saved with
-  | some s => { m with tables := s.tables, saved := none }
+  | some s => { m with tables := m.restored s.tables, saved := none }
   | none => m
 
 /-- After the end the tables go on losing rows, so whoever reads them behind the script can find fewer.

@@ -115,8 +115,8 @@ theorem Level.handed {S : Meaning → Tables} {P P' : String → Bool} {wr : Str
   have e : m.settled = m := by unfold Memory.settled; rw [hs]
   rw [e] at hu
   have hl := hl.ages hu
-  have hus : u.saved = none := by obtain ⟨_, _, _, _, _, rfl⟩ := hu; exact hs
-  have huf : u.funs = m.funs ∧ u.procs = m.procs := by obtain ⟨_, _, _, _, _, rfl⟩ := hu; exact ⟨rfl, rfl⟩
+  have hus : u.saved = none := by obtain ⟨_, _, _, _, rfl⟩ := hu; exact hs
+  have huf : u.funs = m.funs ∧ u.procs = m.procs := by obtain ⟨_, _, _, _, rfl⟩ := hu; exact ⟨rfl, rfl⟩
   have hc : u.clock = u.now := by unfold Memory.clock; rw [hus]; rfl
   obtain ⟨⟨st, h1, h2⟩, h3⟩ := hl
   rw [hc] at h1
