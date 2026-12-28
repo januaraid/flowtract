@@ -76,13 +76,6 @@ theorem withTable_forms {s : Scope} {t : ScopeTable} (h : (t.name, t.form) ∈ s
 
 theorem table?_forms {s : Scope} {n : String} {t : ScopeTable} (h : s.table? n = some t) : (t.name, t.form) ∈ s.forms := List.mem_map_of_mem (List.mem_of_find?_eq_some h)
 
-theorem demanding_forms (s : Scope) (name : String) (os : List RawOption) : (s.demanding name os).forms = s.forms := by
-  unfold Scope.demanding Scope.forms
-  simp only [List.map_map]
-  refine List.map_congr_left fun t _ => ?_
-  dsimp only [Function.comp]
-  split <;> rfl
-
 theorem passOver_forms {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} : Forms s.forms P (s.passOver what name notes kind quiet) := by
   unfold Scope.passOver
   forms
@@ -96,7 +89,6 @@ theorem setOptions_forms {s : Scope} {place : Option String} {view : Bool} {name
   · refine fun r h => forms_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h y hy
     refine (passOver_forms r h y hy).imp_left fun h => ?_
-    rw [← demanding_forms s name (actions.flatMap (·.only?.getD []))]
     exact forms_of (by unfold Scope.fades; split <;> rfl) h
 
 theorem alterOf_forms {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Forms s.forms P (s.alterOf place name quiet actions) := by
