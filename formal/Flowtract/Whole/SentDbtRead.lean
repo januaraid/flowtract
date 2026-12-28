@@ -197,12 +197,15 @@ theorem range_read {p : Json} {x : Option (String × String × String)} (h : ran
       · rename_i h1 h2 h3; cases h; simp only [h1, h2, h3]
       · cases h
 
-theorem partition_read {e : Json} {p : Option Partition} {i : Bool} (h : partitionOf e = .ok (p, i)) (hk : Adapter.Dbt.kindOf e = .incremental) :
+/-- 意味: Flowtract の読み取りで、モデルが増分更新か、いつも作り直すテーブルであること。 -/
+def Stores (e : Json) : Prop := Adapter.Dbt.kindOf e = .incremental ∨ Adapter.Dbt.kindOf e = .table
+
+theorem partition_read {e : Json} {p : Option Partition} {i : Bool} (h : partitionOf e = .ok (p, i)) (hk : Stores e) :
     Adapter.Dbt.partitionOf e = p.map Partition.spec ∧ Adapter.Dbt.copiesPartitions e = (p.map (·.copies)).getD false := by
   unfold partitionOf at h
   rw [setting_config] at h
   have hd : Adapter.Dbt.partitionDeclared e = !Adapter.unset (((Adapter.Dbt.configOf e).get? "partition_by").getD .null) := by
-    unfold Adapter.Dbt.partitionDeclared; rw [hk]; rfl
+    unfold Adapter.Dbt.partitionDeclared; rcases hk with hk | hk <;> rw [hk] <;> rfl
   cases hv : (Adapter.Dbt.configOf e).get? "partition_by" with
   | none =>
     rw [hv] at h hd; cases h
@@ -489,7 +492,7 @@ theorem column_read {kv : String × Json} (ho : ∀ x ∈ constraints kv.2, Adap
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約 -/
-theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Adapter.Dbt.kindOf e = .incremental) (ha : Adapter.Dbt.contractProblems e = [])
+theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Stores e) (ha : Adapter.Dbt.contractProblems e = [])
     (hf : Adapter.Dbt.foreignProblems e = []) (hs : KeysApart e) :
     Adapter.Dbt.contractOf e ≠ [] ∧ c.selected = (Adapter.Dbt.contractOf e).map (·.name) ∧
       c.declared = ((Adapter.Dbt.contractOf e).map fun x => x.name ++ " " ++ x.dataType ++ if x.notNull then " not null" else "") ++ Adapter.Dbt.keysOf e := by
@@ -499,7 +502,7 @@ theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)
     split at h
     · cases h
     · rename_i hb; simpa [bne] using hb
-  have hview : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := by rw [hk]; rfl
+  have hview : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := by rcases hk with hk | hk <;> rw [hk] <;> rfl
   unfold contractOf at h
   have hb : (((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true) = false := by unfold bne; rw [flag_contract, hen]; rfl
   simp only [hb, Bool.false_eq_true, ite_false] at h
@@ -557,7 +560,7 @@ def SameContract (c : Option Contract) (cs : List Adapter.ContractColumn) (keys 
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約。強制されなければ「なし」 -/
-theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Adapter.Dbt.kindOf e = .incremental) (hc1 : Adapter.Dbt.contractProblems e = [])
+theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Stores e) (hc1 : Adapter.Dbt.contractProblems e = [])
     (hc2 : Adapter.Dbt.foreignProblems e = []) (hc : Adapter.Dbt.enforced e = true → KeysApart e) :
     SameContract c (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e) := by
   cases c with
@@ -600,9 +603,9 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
     (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) : Agrees d s := by
   have P := Settings.parts h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
-  obtain ⟨p1, p2⟩ := partition_read P.partition hk
+  obtain ⟨p1, p2⟩ := partition_read P.partition (.inl hk)
   have hst := strategy_read (hkind ▸ P.strategy) hm
-  have hcon := contract_both P.contract hk hc1 hc2 hc
+  have hcon := contract_both P.contract (.inl hk) hc1 hc2 hc
   have hmb : Adapter.Dbt.microbatch e = false := by
     unfold Adapter.Dbt.microbatch
     rcases hst with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
