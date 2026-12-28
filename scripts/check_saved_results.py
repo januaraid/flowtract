@@ -38,7 +38,7 @@ from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
 SCHEMA = "flowtract-saved-result/6"
-ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer", "statements"]
 
 
 def docs(r, project, out, args=(), env=None):
@@ -469,8 +469,9 @@ def check_refusals(x, project, data):
     r = x.r
     swap = lambda a, b: data.replace(a, b, 1)
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
-    # one of every kind of refusal; that every accepted document has the right identifications, conditions, first line, notice and
-    # trust statements is a theorem about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected)
+    # one of every kind of refusal; that every accepted document has the right identifications, conditions and first line, and
+    # that one with the statements of another version never corresponds, are theorems about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected,
+    # other_statements_not_corresponds)
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
