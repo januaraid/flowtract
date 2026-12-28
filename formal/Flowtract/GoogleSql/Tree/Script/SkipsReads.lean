@@ -70,7 +70,7 @@ theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st gs}, Script.Skips
     cases h with
     | next a g b => exact .next ((h3 ..).1 a) g (ih b)
     | stop a => exact .stop ((h3 ..).1 a)
-    | pass a b => exact .pass a (ih b)
+    | pass a g b => exact .pass a g (ih b)
 
 /-- 意味: 文ごとの意味を付けた並びに、その意味が見つける内容を付けたもの。 -/
 def found (S : Meaning → Tables) (l : List (Meaning × Command)) : List (Tables × Meaning × Command) := l.map fun x => (S x.1, x.1, x.2)
@@ -79,6 +79,14 @@ theorem moment_found {S : Meaning → Tables} {M : String → Meaning} {ms : Lis
   unfold withMoment found
   rw [← List.map_id cs, List.zip_map, List.map_id, List.map_map]
   exact List.map_congr_left fun x _ => rfl
+
+theorem SameButMoment.tables {M M' : String → Meaning} (h : ∀ n, ∃ i, M n = (M' n).on i) : ∀ {Ts : List Tables} {ms : List String} {cs : List Command}, SameButMoment (withTables Ts M ms cs) (withTables Ts M' ms cs)
+  | [], _, _ | _ :: _, [], _ | _ :: _, _ :: _, [] => .nil
+  | _ :: _, m :: _, _ :: _ => .cons ⟨rfl, rfl, fun E T st c res => (by obtain ⟨i, e⟩ := h m; show Step.Ev (M m) .. ↔ _; rw [e]; exact step_on)⟩ (tables h)
+
+theorem withTables_found {S : Meaning → Tables} {M : String → Meaning} : ∀ {ms : List String} {cs : List Command}, withTables ((ms.map M).map S) M ms cs = found S ((ms.map M).zip cs)
+  | [], _ | _ :: _, [] => rfl
+  | m :: ms, c :: cs => congrArg ((S (M m), M m, c) :: ·) (withTables_found (ms := ms) (cs := cs))
 
 theorem SameButMoment.lives (h : SameButMoment l l') (hl : Script.LivesAt E st l) : Script.LivesAt E st l' := by
   have cut : ∀ {l l'}, SameButMoment l l' → ∀ {pre x post}, l' = pre ++ x :: post → ∃ pre' x' post', l = pre' ++ x' :: post' ∧ SameButMoment pre' pre ∧ x'.1 = x.1 ∧ x'.2.2 = x.2.2 ∧
@@ -194,7 +202,7 @@ theorem Original.Wears.skips {S : Meaning → Tables} {G : Meaning → Perish} {
     · exact absurd rfl h
   | _, _, _, st, res, fin, .beside hc hr, hh, hM, hs, hv, he, hf =>
     let ⟨st0, h1, h2⟩ := Original.Wears.skips hr hh hM hs hv he hf
-    ⟨st0, h1.mono fun _ _ h => .inr ⟨hc.isBeside, h⟩, h2.imp (.pass hc.quiet) fun ⟨st', e, h⟩ => ⟨st', e, .pass hc.quiet h⟩⟩
+    ⟨st0, h1.mono fun _ _ h => .inr ⟨hc.isBeside, h⟩, h2.imp (.pass hc.quiet .refl) fun ⟨st', e, h⟩ => ⟨st', e, .pass hc.quiet .refl h⟩⟩
   | _, _, _, st, res, fin, .cons (M := M) hP hw hs h1 hn hk hr, hh, hM, hσ, hv, he, hf => by
     haveI := hM _ List.mem_cons_self
     have start : ∀ {st0}, st.Worn (G M) st0 → st0.Settled _ := fun h => hh.worn h fun n t hn r => hσ n t hn _ r

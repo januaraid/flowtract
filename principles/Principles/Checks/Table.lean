@@ -23,7 +23,7 @@ def parts : List Part :=
         "crates/flowtract-cli/src/toolchain.rs"], uses := ["transport"] },
     { id := "area", paths := ["crates/flowtract-cli/src/area.rs", "crates/flowtract-cli/src/claim.rs", "crates/flowtract-cli/src/output.rs",
         "crates/flowtract-cli/src/packages.rs", "crates/flowtract-cli/src/places.rs", "crates/flowtract-cli/src/stamp.rs",
-        "crates/flowtract-cli/src/workspace.rs", "formal/Verifier/Project.lean"] },
+        "crates/flowtract-cli/src/workspace.rs", "formal/Verifier/Project.lean", "formal/Verifier/Judge.lean"] },
     -- the files the list `ALLOWED` of packages.rs names; the crates it names are in `shell`
     { id := "lake-texts", paths := ["formal/Verifier/Instructions.lean", "formal/Verifier/Authoring.lean", "formal/Flowtract/Verify/Render.lean",
         "formal/Flowtract/Verify/ReportJa.lean", "formal/Flowtract/Traceability.lean"] },
@@ -37,7 +37,7 @@ def parts : List Part :=
         "formal/Generator/Literal.lean", "formal/Generator/Read.lean", "formal/Generator/Schemas.lean", "formal/Generator/Sha256.lean", "formal/Generator/Types.lean",
         "formal/Verifier/Closure.lean"] },
     { id := "verifier", paths := ["formal/Verifier/", "crates/flowtract-cli/src/verify.rs"], uses := ["transport", "loading"] },
-    { id := "saving", paths := ["formal/Verifier/SavedResults.lean", "crates/flowtract-cli/src/saved.rs", "crates/flowtract-cli/src/stamp.rs",
+    { id := "saving", paths := ["formal/Verifier/SavedResults.lean", "formal/Verifier/Acceptance.lean", "formal/Verifier/Terms.lean", "crates/flowtract-cli/src/saved.rs", "crates/flowtract-cli/src/stamp.rs",
         "crates/flowtract-core/src/catalog.rs"], uses := ["transport", "loading"] },
     { id := "reader", paths := ["formal/Reader/", "crates/flowtract-cli/src/read.rs", "crates/flowtract-core/src/read.rs"],
       uses := ["transport"] },
