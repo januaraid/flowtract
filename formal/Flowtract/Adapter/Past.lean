@@ -136,7 +136,7 @@ def behind (nodes : List RawNode) (x : String) : Std.HashSet String := reached (
 * ほかに `t` へ書く要素があれば、それも、読むノードの後でなければならない。
 * `t` を、無いときにだけ作る文（`Writer.fills`）は、読むノード自身か、その依存閉包のノードのものでもよい。そのとき、何を作るかを、変換が読む。 -/
 def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) : Option String :=
-  if maker.any (·.kind.computed) then some "it is a view, so that earlier runs left an older definition there and no rows"
+  if maker.any (·.kind.computed) then some "it is a view, so that earlier runs left an older definition there and no rows. Make it a table, or keep its rows in a table that is made after the read, and read that one"
   else if d.expires.loses || maker.any (·.expires.loses) then some "it loses rows by age, so that its contents can change while the node reads them"
   else if d.columns.isEmpty || d.columns.any fun c => c.pseudo || c.collation.isSome || c.tooFine then
     some ("the declaration of " ++ d.table ++ " has a pseudo column, a collation or a TIMESTAMP finer than microseconds, or no column at all")
@@ -147,6 +147,7 @@ def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (ma
       (xs.find? fun x => !mine.contains x && !(fills && (x == w || (behind nodes x).contains w))).map fun x =>
         if fills then w ++ " makes it where it is missing (CREATE TABLE IF NOT EXISTS), and no declared dependency says whether " ++ w ++ " or " ++ x ++ ", which reads it, is first. Write the statement in " ++ x ++
           " before the read, or make " ++ x ++ " depend on " ++ w
+        else if w == n.name then "the node may write it itself. Before the read it may only make it where it is missing: CREATE TABLE IF NOT EXISTS with the columns, PARTITION BY and CLUSTER BY alone, without AS, LIKE, COPY or CLONE"
         else if x == w then "the node is a view, and " ++ w ++ ", which writes the table, reads it, so that it may find there what it has just written. Store the rows of the view in a table that " ++ w ++ " reads in its place"
         else if x = n.name then w ++ " may write it as well, and no declared order makes " ++ w ++ " wait for the node"
         else "the node is a view, which is computed when it is read, and no declared order makes " ++ w ++ ", which writes the table, wait for " ++ x ++ ", which reads the view"

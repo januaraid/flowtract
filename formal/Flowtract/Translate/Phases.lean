@@ -364,7 +364,7 @@ def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.E
 
 /-- 意味: 宣言されていない依存先 `x` を読むノードに見える内容（`Adapter.Sight`）を述べ、直し方を添える、断る文の続き。 -/
 def sightText (x : String) : Option Adapter.Sight → String
-  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. To verify under what you know of those contents, declare their columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs, and state the premises about that table. The first run fails, unless a CREATE TABLE IF NOT EXISTS of the table is sent before the read"
+  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. To verify under what you know of those contents, declare their columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs, and state the premises about that table. The first run fails, so that normal execution and with it a verification cannot be established, unless a CREATE TABLE IF NOT EXISTS of the table is sent before the read"
   | some (.either partway) => ", which is not among its declared dependencies, and no declared order says which of the two runs first: the node may find what earlier runs left there, no table, or what this run makes" ++
       (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node"
   | _ => ", which is not among its declared dependencies"
