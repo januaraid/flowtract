@@ -360,6 +360,7 @@ import Flowtract.Verify.Toolbox
 import Flowtract.Verify.ReadNames
 import Flowtract.Verify.Unheld
 import Flowtract.GoogleSql.Tree.Reads
+import Flowtract.GoogleSql.Tree.Say.Read
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample

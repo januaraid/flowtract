@@ -6,12 +6,13 @@ import Flowtract.GoogleSql.Tree.Read
 The reader (`Tree.Read`) turns the answer of the analyzer into a tree by a table of rules. If the table took the left input of a join for the
 right one, `Tree.read_written` would still hold: the rule that reads and the one that writes are one definition. So what a tree **says** is written down
 here a second time, without the rules: for every kind of node the message that says it, with the official names of the nodes, fields and enum values
-of the resolved AST. What is still to be proved: that the reader reads nothing but what is said here. Until then nothing rests on these definitions.
+of the resolved AST. That the reader reads nothing but what is said here is `Tree.read_says`
+(`Say.Read`), for queries of every depth.
 
 The grounds are the comments of the official page "Resolved AST" of GoogleSQL (`docs/resolved_ast.md` of the source the analyzer is built from), quoted at the
 clauses. They matter most where two fields have the same type, because no type would notice an exchange.
 
-What is left out of the comparison is a list by name (`omitted`): fields of the answer that say nothing about the meaning, and the forms the reader writes itself.
+What is left out of the comparison is a list by name (`leftOut`): fields of the answer that say nothing about the meaning, and the forms the reader writes itself.
 A form of the second kind is undone here only if the list names it (`Omitted.rewrites`).
 
 Shared with the reader, so that an error there is not noticed here: the names of the functions the reader writes, `current` (the name of the table of an earlier
@@ -58,6 +59,8 @@ inductive Rewrite where
 inductive Ground where
   /-- It says where something stands in the text. -/
   | place
+  /-- It is no part of the analyzer's answer: Flowtract puts the marks of the syntax tree beside it, for the checks of how constants and names are written. -/
+  | beside
   /-- It says how something was written, and the official page calls it without consequence for the meaning. -/
   | notation
   /-- It holds the value that the descriptor gives the field where it is absent. -/
@@ -69,10 +72,12 @@ inductive Ground where
 /-- 意味: 解析器の答えと木を比べるときに、比べないもの。
 
 * `fields` — 名前だけで、どのメッセージでも比べない項目と、その根拠
+* `holders` — 場所（`Ground.place`）だけを持つとき、親の項目 `parent` ごと比べないメッセージの型
 * `values` — メッセージの型、項目、値の組。項目がちょうどこの値を持つときに限り、書かれていないのと同じに扱う
 * `rewrites` — 読み取りが自分で書く形。もとに戻してから比べる -/
 structure Omitted where
   fields : List (String × Ground)
+  holders : List String
   values : List (String × String × Val × Ground)
   rewrites : List Rewrite
 
