@@ -601,8 +601,10 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
 
 /-- **What the statement read for `SET (a, b) = e` has to do.** The written expression is computed once, and its fields are converted to the types of the variables.
 
-意味: 書かれた式 `e` の STRUCT のフィールドを、型と制限が `us` の変数に入れるときに許される値かエラーを、読んだ代入 `b` がどれも許すか、失敗しうること。 -/
-def Splits (M : Meaning) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) : Prop := ∀ (V : Values) (T : Tables),
+It is asked for given values `V` and tables `T`, not for all: where `x` has no value, `(x, 1 / 0)` still has the error of its second field, and a query that computes `x` first has no outcome at all.
+
+意味: 変数の値が `V`、テーブルの内容が `T` であるとき、書かれた式 `e` の STRUCT のフィールドを、型と制限が `us` の変数に入れるときに許される値かエラーを、読んだ代入 `b` がどれも許すか、失敗しうること。 -/
+def Splits (M : Meaning) (V : Values) (T : Tables) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) : Prop :=
   (∀ v, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.ok v) → ∀ r, (v = none ∧ r = .error .argument) ∨ (∃ vs xs, fieldValues us.length v = some vs ∧ xs.map (fun x : Var => (x.type, x.limit)) = us ∧
       AllConvert M (fieldKinds e) vs xs (some r)) → Gives (M.reading V) T b r) ∧
     ∀ x, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.error x) → Gives (M.reading V) T b (.error x)
@@ -623,7 +625,7 @@ def Splits (M : Meaning) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) :
 * `e` — 書かれた式 -/
 theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Fields N m ns e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = ns) (hbc : b.cols.map (·.type) = us.map (·.1))
-    (hT : ∀ k M, Can a k M → Splits M us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
+    (hT : ∀ {m s} k M, Like W S P wr Γ m s → Can a k M → Splits M (s.values (R.vars a)) (s.tables (S M)) us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.fields ns e) (.stmt a .done) := by
   refine sim_assign (Q := fun k m r => ∃ N, W.At (m.at k) N ∧ W.Fields N (m.at k) ns e (some r)) (f := fun m vs => m.put (ns.zip vs)) hs (fun c hm => ?_) ?_ ?_ ?_
   · obtain ⟨u, h1, h2⟩ := List.mem_map.1 (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ us.map (·.1))
@@ -644,7 +646,7 @@ theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
     obtain ⟨x, h2, h3⟩ := hW r h1
-    obtain ⟨h4, h5⟩ := hT _ M hM (s.values (R.vars a)) (s.tables (S M))
+    obtain ⟨h4, h5⟩ := hT _ M (h.at k) hM
     match x, h2, h3 with
     | none, _, h3 => cases h3
     | some (.error x), h2, h3 => cases h3; exact h5 x ((h.at k).eval hS hv hP h2)

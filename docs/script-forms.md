@@ -84,7 +84,7 @@
 | `DECLARE x, y …` | `Shape.declare` | 済 | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
 | `SET x = e` | `Shape.set` | 済 | |
-| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 読んだ問い合わせが値を分けること（`Splits`）を、渡された変換について示すこと。部品に `Tree.fields_permits` |
+| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 葉は `fields_matched`（`(e, f)`、`STRUCT(…)`）と `picked_matched`（`(SELECT AS STRUCT …)`）、検査は `laysB` と `picksB`（`Said/Fields.lean`）。残る前提は、前者では、変数に入るどの式にも結果があること（`Ready`。`Expr.outcome` から示す）、後者では、STRUCT が NULL にならないこと（FROM の無いものは `struct_never`。集計と変数のテーブルとの結合は、まだ） |
 | `SET @@time_zone = e` | `Shape.zone`、`Scope.inZone` | 済\* | 定数だけ。前提は、その名前を BigQuery が知っていること（`World.isZone`）。計算した時間帯は、一時的に断る（下の「一時的に断る形」） |
 
 ## EXECUTE IMMEDIATE と CALL
@@ -179,7 +179,7 @@
 | 形 | `Matched` の構成子 | 計算できる事実から示すこと | 使える部品 | 独立 |
 |---|---|---|---|---|
 | 読み飛ばした文 | `passed` | `World.refuses` が無いことを、`World.Confirmed` と `statementPremises` から。書かれた文の名前と、読み飛ばした文の一覧の対応 | `sim_passed`、`Passed.lean` | はい |
-| `SET (x, y) = e` | `fields` | `Splits`。読んだ問い合わせが値を分けること | `Tree.fields_permits`、`Fields.lean` | はい |
+| `SET (x, y) = e` | `fields` | `Splits`。対応する状態で、読んだ問い合わせが値を分けること | `splits_lays`、`splits_picks`（`Said/Fields.lean`） | はい |
 | `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `ReferenceHold.lean` | はい |
 | 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Fails`）。ハンドラーの中は読まないこと | `Says.failsYes` と同じ形 | はい |
 | 最後の `RETURN` | （`Code.trail`） | 後に行う文が無いこと。`Says.trail` を、RETURN のあるものに広げる | `ReferenceTrail.lean` | P1-7 の担当（`Says` の外側） |

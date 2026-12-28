@@ -103,7 +103,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = [n] → b.cols.map (·.type) = [u] → Computes b [e'] → (∀ k M, Can a k M → Takes M u l e e') → (n, u, l) ∈ Γ.vars → P n = true →
       u.sql?.isSome = true → Ty.steady u = true → Matched W S P rd wr Can R Γ (.set n e) (.stmt a .done) Γ
   | fields {Γ : Scene} {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Fields N m ns e (some r)) →
-      VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns → b.cols.map (·.type) = us.map (·.1) → (∀ k M, Can a k M → Splits M us e b) → ns.Nodup → Holds Γ.vars ns us →
+      VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns → b.cols.map (·.type) = us.map (·.1) → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Can a k M → Splits M (s.values (R.vars a)) (s.tables (S M)) us e b) → ns.Nodup → Holds Γ.vars ns us →
       (∀ n ∈ ns, P n = true) → (∀ u ∈ us, u.1.sql?.isSome = true ∧ Ty.steady u.1 = true) → Matched W S P rd wr Can R Γ (.fields ns e) (.stmt a .done) Γ
   | declare {Γ : Scene} {as : List α} {ns : List String} {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} :
       (∀ e ∈ value, e.Meets (.within rd)) → Each (GivesOne (W.frozen S) Can R Γ u l (startValue u value)) ns as → type.or (value.map (·.type)) = some u → ns.Nodup →
