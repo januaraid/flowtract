@@ -397,7 +397,7 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 
 ### 3.2 増分更新のテーブルの要件
 
-増分更新のテーブルは、実行の前の内容によって結果が変わる。自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作（Dataform の operations）のテーブルも同じで、この節の「増分更新のテーブル」は、それを含む（操作に全件更新は無い）。Flowtract は、次の**すべての場合**について、要件と正常実行の証明を求める。
+増分更新のテーブルは、実行の前の内容によって結果が変わる。自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作（Dataform の operations）のテーブルも同じで、この節の「増分更新のテーブル」は、それを含む（操作に全件更新は無い）。クエリの前の文が、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作るテーブルも含む。毎回作り直すテーブルでは、下の「更新」が、テーブルが在るときの作り直しである。Flowtract は、次の**すべての場合**について、要件と正常実行の証明を求める。
 
 - テーブルがまだ無い（初回の作成）
 - テーブルが在る（更新）

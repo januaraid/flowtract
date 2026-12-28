@@ -139,7 +139,7 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/declared-not-read-unsupported.json` | mart.daily_revenue reads no table; staging.stg_orders, which reads raw.orders FOR SYSTEM_TIME AS OF the current time and so is outside the supported range, stays among its declared dependencies. | `flowtract-fixture.mart.daily_revenue` | unsupported (4) |
 | `dataform/unknown-table.json` | mart.valid_orders reads a table that is neither a node nor a declared source. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/table-name-case.json` | mart.valid_orders names raw.orders in another letter case. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
-| `dataform/reads-itself.json` | mart.valid_orders reads its own table. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/reads-itself.json` | mart.valid_orders reads its own table, which nothing makes before the query in the first run. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/deep-expression.json` | mart.valid_orders outputs a sum of 30000 terms: the analyzer module exhausts its stack (a trap), under the fixed limits of the run. | `flowtract-fixture.mart.valid_orders` | failure of the tool (5) |
 
 ## Dataform compile results with other settings or operations

@@ -224,7 +224,7 @@ SQL_CASES = [
     ("table-name-case.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.raw.ORDERS`"},
      VALID_ORDERS, "mart.valid_orders names raw.orders in another letter case.", INPUT),
     ("reads-itself.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.mart.valid_orders`"},
-     VALID_ORDERS, "mart.valid_orders reads its own table.", INPUT),
+     VALID_ORDERS, "mart.valid_orders reads its own table, which nothing makes before the query in the first run.", UNSUPPORTED),
     ("deep-expression.json", {"valid_orders": "SELECT " + " + ".join(["order_id"] * DEEP_TERMS) + f" AS s FROM {ORDERS}"},
      VALID_ORDERS, f"mart.valid_orders outputs a sum of {DEEP_TERMS} terms: the analyzer module exhausts its stack (a trap), under the fixed limits of the run.", FAILED),
 ]
