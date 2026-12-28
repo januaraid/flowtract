@@ -327,6 +327,13 @@ theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
 
 /-! ## Dataform -/
 
+-- Every partition dbt writes into a creating statement is one of `GoogleSql.partitionForms`, for a column of the declared type; only a DATE column by the hour is none, and is refused (`Never.dateByHour`).
+#guard ["date", "timestamp", "datetime"].all fun t => ["hour", "day", "month", "year"].all fun u =>
+  let text := ({ field := "c", dataType := t, granularity := u } : PartitionSpec).rendered ""
+  ((Dataform.partitionBy? text).any fun p => p.1 == "c" && p.2 == Schema.PartitionUnit.ofName? u) == !(t == "date" && u == "hour") &&
+    Dataform.partitionTypes text == [t.toUpper]
+#guard Dataform.partitionBy? "range_bucket(c, generate_array(0, 100, 10))" == some ("c", none)
+
 /-- 意味: Dataform の `tables` の要素 `t` に書かれた設定のうち、ツールが文にそのまま書き入れる文字列が、どれも、書き入れる場所を終わらせないこと。更新の宣言の文字列、分割の式、
 クラスタ化の列、`additionalOptions` の値について言う。分割とクラスタ化では、決まった形で読めることである。 -/
 def Dataform.TextsAlone (t : Json) : Prop :=
