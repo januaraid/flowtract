@@ -54,7 +54,7 @@ def CanAt (D : Decls) (world : Nat → Nat → String → GoogleSql.Core.World) 
 /-- **The nodes made of a script permit what the script does as it is written.** Relative to the parse into `code`, and for one job.
 
 題名: 書かれたスクリプトのどの実行にも、文のノードごとに 1 つずつの、文の順に後戻りしない時刻があって、その時刻の世界を 1 つにまとめた世界で、ノードの並びは、書かれたスクリプトの残すのと同じ行を残して成功しうる。
-そうでなければ、読んだ文のどれかの UPDATE、DELETE、MERGE に、書かれた文だけに起きうる失敗がある（`Idles`）。書かれたスクリプトが失敗しうるのも、そのときだけである。
+書かれたスクリプトは、失敗しない。
 
 仮定のうち、`hk` は `step_lines_run` が渡すもので、パイプラインが失敗しえないことを含む。`h` は、書かれたスクリプトと、読んだ文から作ったスクリプトの、場所ごとの対応である。
 
@@ -80,12 +80,11 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
     {code : Code} {F : List (String × GoogleSql.Tree.FunDef)} {Γ' : Scene}
     (h : Matched W (GoogleSql.Tree.before T its start) P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ') (k : Nat) :
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    let Idles := fun (τ σ : String → Nat) => GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (GoogleSql.Tree.entries (is.map fun i => M τ σ (names.getD i "")) (GoogleSql.Tree.stmtsOf [x]))
     (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
-        ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles τ σ)) ∧
-      ∀ m, code.Run W k { funs := F } (.failed m) → ∃ τ σ, Rising is names τ ∧ Idles τ σ := by
+        ∃ τ σ, Rising is names τ ∧ ∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
+      ∀ m, ¬ code.Run W k { funs := F } (.failed m) := by
   classical
-  intro M Idles
+  intro M
   have dist := nodeOf_nodup h1 h2 hn
   -- the number of the statements
   have len : x.2.flatten.length = is.length := by
@@ -97,7 +96,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
       ∃ τ σ, Rising is names τ ∧
         (∀ st new, r'.Ends (GoogleSql.Tree.Reference.reads (GoogleSql.Tree.readings Part) W.there (GoogleSql.Tree.before T its start)) [] (.on st) → Left st outs new →
           ∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs st its') ∧
-        ∀ st, r'.Ends (GoogleSql.Tree.Reference.reads (GoogleSql.Tree.readings Part) W.there (GoogleSql.Tree.before T its start)) [] (.fail st) → Idles τ σ := by
+        ∀ st, ¬ r'.Ends (GoogleSql.Tree.Reference.reads (GoogleSql.Tree.readings Part) W.there (GoogleSql.Tree.before T its start)) [] (.fail st) := by
     intro κ hκ r' hr'
     let τ : String → Nat := fun n => if h : ∃ i, i < is.length ∧ nodeOf names is i = n then (κ h.choose).1 else 0
     let σ : String → Nat := fun n => if h : ∃ i, i < is.length ∧ nodeOf names is i = n then (hκ.can h.choose).choose else 0
@@ -158,7 +157,9 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
   refine ⟨fun m hm new hleft => ?_, fun m hm => ?_⟩
   · obtain ⟨κ, hκ, r', hr', h5⟩ := h3 m hm
     obtain ⟨τ, σ, g1, g2, g3⟩ := join hκ hr'
-    refine ⟨τ, σ, g1, h5.imp (fun ⟨u, h6, j, h7⟩ => ?_) fun ⟨u, h6⟩ => g3 u h6⟩
+    rcases h5 with ⟨u, h6, j, h7⟩ | ⟨u, h6⟩
+    case inr => exact (g3 u h6).elim
+    refine ⟨τ, σ, g1, ?_⟩
     have old : ∀ n rows, m.tables.lookup n = some (some rows) → u.lookup n = some (some rows) := fun n rows ht => by
       rcases h7.1.tables n with e | e | e
       · rw [e]; exact ht
@@ -173,7 +174,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
     exact ⟨rows, e3, e2⟩
   · obtain ⟨κ, hκ, r', hr', u, h6⟩ := h4 m hm
     obtain ⟨τ, σ, g1, _, g3⟩ := join hκ hr'
-    exact ⟨τ, σ, g1, g3 u h6⟩
+    exact g3 u h6
 
 /-! ## In a delivered translation -/
 
@@ -188,10 +189,9 @@ def KeepsWritten (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : L
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ' : Scene),
     Matched W (GoogleSql.Tree.before T its start) P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ' → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    let Idles := fun (τ σ : String → Nat) => GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (GoogleSql.Tree.entries (is.map fun i => M τ σ (names.getD i "")) (GoogleSql.Tree.stmtsOf [x]))
     (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
-        ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles τ σ)) ∧
-      ∀ m, code.Run W k { funs := F } (.failed m) → ∃ τ σ, Rising is names τ ∧ Idles τ σ
+        ∃ τ σ, Rising is names τ ∧ ∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
+      ∀ m, ¬ code.Run W k { funs := F } (.failed m)
 
 theorem regular_with {D : Decls} {E : RunWorld} {ns : List String} {w : String → GoogleSql.Core.World} (h : ∀ m, GoogleSql.Tree.Regular D (E.at m)) (hw : ∀ m, GoogleSql.Tree.Regular D (w m)) (m : String) :
     GoogleSql.Tree.Regular D ((E.with ns w).at m) := by
@@ -215,7 +215,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 /-- **The nodes of a delivered translation permit what a script does as it is written**, once the written script is matched with what was read for it, place by place (`Matched`). For one job, and where Flowtract adds nothing to the
 statements (`all = cmds`).
 
-題名: 渡された変換のどのノードのスクリプトについても、書かれたスクリプトと、読んだ文との場所ごとの対応があるなら、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許されるか、読んだ UPDATE、DELETE、MERGE だけに起きうる失敗を伴う
+題名: 渡された変換のどのノードのスクリプトについても、書かれたスクリプトと、読んだ文との場所ごとの対応があるなら、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
 
 スクリプトの文のノードの名前が、前のノードの名前と違うことは、変換が確かめる（`GoogleSql.Tree.Stages.signed`）。仮定のうち、パイプラインが失敗しえないことは、検証が成立したときに、前提に合う世界について成り立つ。
 `Matched` を、読み取りから求めることは、まだしていない。

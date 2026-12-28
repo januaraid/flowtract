@@ -247,10 +247,9 @@ theorem entries_of : ∀ {es : List ReadStmt} {ws : List (Meaning × VarTypes ×
     rw [entries_of h]; rfl
 
 /-- **The nodes made of a script permit what the script permits with its branches**, where the nodes permit no error (`safe`; the proof of normal execution shows it) and the script comes
-to no statement without any result (`free`). A run along the branches can still fail with an error that only the statement as it is written permits (`Original.Idle`).
+to no statement without any result (`free`). A run along the branches does not fail then.
 
-題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、
-元の文でだけ起きる失敗を除いて、無い
+題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、無い
 
 `cs` は読んだ文である。製品がノードを作る並び（`Script.commands`、`operationCommands`）は、期限で消える行、ほかの者も書くテーブルの写し、最初と最後のキーの確認を書き加えたもので、それらが無ければ `cs` と同じである
 （`commands_same`、`operationCommands_same`）。書き加えた並びとつなぐ定理は無い。
@@ -288,7 +287,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
       ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
         (∀ st rows, GoogleSql.Tree.endsAll W rs [] (.on st) → st.lookup target = some (some rows) →
           ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
-        ∀ st, GoogleSql.Tree.endsAll W rs [] (.fail st) → GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (entries ms (stmtsOf js)) := by
+        ∀ st, ¬ GoogleSql.Tree.endsAll W rs [] (.fail st) := by
   obtain ⟨ws, h1, h2, h3, h4⟩ := h.nodes hs hP hn hr safe free
   obtain ⟨js', ps, a1, a2, a3⟩ := h1.readJobs
   cases hj.symm.trans a1
@@ -309,9 +308,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     · rw [ht] at e; cases e.1
     · rw [ht] at e; cases e.1
   · obtain ⟨st', e, d1⟩ := c2 st hst
-    obtain ⟨M', τ, w, d3, d2⟩ := h4 st' e d1
-    rw [ents]
-    exact ⟨_, d3, st', e, d2⟩
+    exact h4 st' e d1
 
 /-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通っていて、分岐のあるスクリプトに許される結果は、その並びにも許される
 

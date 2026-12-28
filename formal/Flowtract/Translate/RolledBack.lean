@@ -14,7 +14,8 @@ namespace Flowtract.Translate
 open Flowtract.GoogleSql.Tree (Meaning Original State Tables VarTypes Saved Plain)
 
 /-- 意味: ジョブの文 `its` を読んだもの `vs` の、どの `ROLLBACK` にも、その前に、間に別の始まりも終わりも無いトランザクションの始まりが在り、文 `its` が正常に終わるどの実行でも、`ROLLBACK` の後の
-テーブルの内容が、始まりのときと同じであること。除くのは、変数のテーブルと、行を控えるテーブルである。 -/
+テーブルの内容が、始まりのときと同じであること。除くのは、変数のテーブルと、このトランザクションの行を控えるために Flowtract が名前を付けたテーブル
+（`Saved.nameAt`）である。控える文は、始まりの所に在り、元に戻すテーブルは、始まりの文が挙げる `ts` のとおりである。 -/
 def PutsBack (its : List GoogleSql.Tree.Script.Item) (vs : List (VarTypes × Original)) : Prop :=
   ∀ pre e rest u, its = pre ++ e :: rest → e.kind = .transaction false (some u) → ∀ ws : List (Meaning × VarTypes × Original), ws.map (·.2) = vs →
     ∀ (E : String → Option Bool) (S : Meaning → Tables) (st st' : State), Original.Ev E S st ws (st', none) →
@@ -22,8 +23,9 @@ def PutsBack (its : List GoogleSql.Tree.Script.Item) (vs : List (VarTypes × Ori
         (before inside after : List (Meaning × VarTypes × Original)) (st0 st1 : State), pre = p ++ a :: q ∧ a.kind = .transaction true (some ts) ∧ (∀ it ∈ q, Plain it) ∧
         ws = before ++ (inside ++ after) ∧
         Original.Ev E S st before (st0, none) ∧ Original.Ev E S st0 inside (st1, none) ∧ Original.Ev E S st1 after (st', none) ∧
+        (∃ saves rest, inside = saves ++ rest ∧ saves.map (·.2.2) = ss.map fun x => .other x.save) ∧ Saved.Made ts ss ∧
         (∀ x ∈ ss, ∃ w ∈ inside, ∃ K, x.target.Holds (st0.tables (S w.1)) K ∧ st1.lookup x.target.name = some (some K)) ∧
-        ∀ n, n ∉ ss.map (·.target.name) → n ∉ ss.map (·.kept) → GoogleSql.Tree.ofVariable n = false → st1.lookup n = st0.lookup n
+        ∀ n, n ∉ ts → n ∉ (List.range ts.length).map Saved.nameAt → GoogleSql.Tree.ofVariable n = false → st1.lookup n = st0.lookup n
 
 /-- **Every ROLLBACK of a delivered translation puts back what its transaction changed.**
 

@@ -837,6 +837,7 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.definition`, which decides by the name whether a function is one of the script), and the tables a body names (`GoogleSql.Tree.Expr.mentions`, `GoogleSql.Tree.Expr.reads`). (5) Which functions ask for the time and whether they take
   the time of the statement or of the transaction (`GoogleSql.Tree.nowKind?`, `GoogleSql.Tree.Op.asksNow`). Of the last it is proved that no function the model gives a value takes the time without being listed
   (`GoogleSql.Tree.nowKind_complete`, `GoogleSql.Tree.meaning_agrees`). Which of the two times BigQuery uses for a listed function is trusted, and nothing is proved for a function behind an external contract or one whose value may differ by node.
+  (6) When two names of columns are the same whatever the case of their letters (`LetterCase.letterKey`, with its table): the reference meaning of ALTER TABLE compares names with it, and so does the reading.
   Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts
   replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
   which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
@@ -844,8 +845,7 @@ formal model. What it rests on and does not establish:
   provided that the pipeline cannot fail (where the verification is established this follows, for inputs that do not change during the run: `Verify.verified_branches`), that the rows of the inputs, of the tables that are there before the run and of those that statements around a query write fit
   their declared columns, and that no table has the name of a variable that Flowtract adds (`Translate.step_branches_run`). About a run along the branches that comes to a statement without any result nothing is said. This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
   with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
-  declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
-  written permits (`GoogleSql.Tree.Original.Idle`).
+  declare, or foreign keys, are checked before the first or behind the last statement.
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Not proved yet of Flowtract's own statements: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements). Trusted of these two: that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`; for `INTO` every value of another type is refused, `GoogleSql.Tree.item_fits`), and that the tree of the
@@ -853,7 +853,7 @@ formal model. What it rests on and does not establish:
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
   that the script, or an operation before it, defines in SQL is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first
-  and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a
+  and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`), or come to an added query without any result; a statement of a
   branch that changes rows stands under its flag (`GoogleSql.Tree.Command.gated`), and nothing of it is computed where that is not TRUE, which these theorems contain; every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. That the body stated for a call (`GoogleSql.Tree.CallSite`), with its
   new column numbers and the default time zone of the script written in, has exactly the outcomes of the function on the values of the arguments is proved for every call that the rules of this

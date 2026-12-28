@@ -27,9 +27,9 @@ import Flowtract.GoogleSql.Added
 1. **A variable is a table.** The analyzer is told the variables as constants without a value (`Scope.extend`) and answers a
    `ResolvedConstant` where one is read. This is replaced by a scalar subquery over the variable's table, which has one row and one
    column. An array is held there as the only field of a STRUCT (`heldIn`): writing a table makes an empty array of a NULL one, and a
-   variable can hold a NULL array. An expression that reads two variables, or a variable beside a subquery, and the conditions of joins and of a MERGE have no
-   conversion with such subqueries. There the variable's table is joined to the rows that the expression is computed for
-   (`Scope.addReads`, `Scope.ownRow`, `stmtFields`); it has exactly one row, so that those rows stay what they are.
+   variable can hold a NULL array. In an expression that reads two variables, or a variable beside a subquery, and in the conditions of joins and the ON of a MERGE
+   the variable's table is instead joined to the rows that the expression is computed for
+   (`Scope.addReads`, `Scope.ownRow`, `stmtFields`), not in the clauses of a MERGE, whose expressions may meet a row without a source; it has exactly one row, so that those rows stay what they are.
    Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
 2. **The answer is read by rules** (`rawRule`), as that of a query: every field is read or refused, and what was read can be written
    back (`raw_written`). So nothing is dropped silently.
@@ -863,18 +863,17 @@ def Scope.ownRows (s : Scope) (fields : Bool) (n : Nat) (stmt : Msg) : Msg × Na
   if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan (s.ownRow fields) stmt n
   else (onValues (swapV isScan (s.ownRow fields)) stmt n).getD (stmt, n)
 
-/-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数の値をソースの行に足す。MERGE の
-`NOT MATCHED BY SOURCE` の句は、ソースの行を持たないので、含まない。 -/
+/-- An engine may compute a part of the clauses of a MERGE, and of the new values of an UPDATE with FROM, on a row of the table without a row of the source
+(`Dml.Ev.mergeCondEarly`). A joined variable would be NULL there, so those expressions read each variable by a subquery.
+
+意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式のうち、変数の値をソースの行に足して読むもの。MERGE では `ON` だけ、FROM のある UPDATE では WHERE だけで、
+句と新しい値は、変数をサブクエリで読む。 -/
 def stmtFields (stmt : Msg) : String × List Val → Bool :=
-  if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr" || x.1 == "when_clause_list"
-  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" then fun x => x.1 == "where_expr" || x.1 == "update_item_list"
+  if stmt.type = "googlesql.ResolvedMergeStmtProto" then fun x => x.1 == "merge_expr"
+  else if stmt.type = "googlesql.ResolvedUpdateStmtProto" then fun x => x.1 == "where_expr" || (x.1 == "update_item_list" && (stmt.get? "from_scan").isNone)
   else if stmt.type = "googlesql.ResolvedDeleteStmtProto" then fun x => x.1 == "where_expr"
   else if stmt.type = "googlesql.ResolvedInsertStmtProto" then fun x => x.1 == "row_list"
   else fun _ => false
-
-/-- A clause of a MERGE that has no row of the source. -/
-def noSource (m : Msg) : Bool := isScan m || (m.type == "googlesql.ResolvedMergeWhenProto" && m.get? "match_type" != some [.enum "NOT_MATCHED_BY_TARGET"] &&
-  m.get? "match_type" != some [.enum "MATCHED"])
 
 /-- **An answer without variables**, and the variables whose values the rows of the statement's source get.
 
@@ -890,10 +889,10 @@ def Scope.withoutConstants (s : Scope) (apart fields : Bool) (stmt : Msg) : Msg 
     | .mk t fs =>
       let own := stmtFields x.1
       let joins := t == "googlesql.ResolvedMergeStmtProto" || (x.1.get? "from_scan").isSome || 2 ≤ s.load ((fs.filter own).flatMap (·.2))
-      let seen := if joins then s.vars.filter fun v => tallyF noSource (fun m => (s.constant? m).any (·.table == v.table)) (fs.filter own) != 0 else []
+      let seen := if joins then s.vars.filter fun v => tallyF isScan (fun m => (s.constant? m).any (·.table == v.table)) (fs.filter own) != 0 else []
       let vars := seen.zipIdx x.2
       let ref : Nat → Msg → Option Msg := fun _ m => (s.constant? m).bind fun v => (vars.find? (·.1.table == v.table)).map fun y => y.1.ref y.2
-      let fs' := fs.map fun y => if own y then (y.1, (swapV noSource ref y.2 0).1) else y
+      let fs' := fs.map fun y => if own y then (y.1, (swapV isScan ref y.2 0).1) else y
       ((swap (fun _ => false) (fun n m => (s.constant? m).map (·.subquery n)) (.mk t fs') (x.2 + 2 * vars.length)).1, vars.map fun y => (y.1.col y.2, y.1.table))
 
 /-! ## The rules -/
@@ -3142,7 +3141,7 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 /-- **The commands of a statement**, and what the next one sees.
 
 意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースの行に値を足す変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
-持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
+持つ MERGE にする。`ON` はいつも TRUE で、文の条件は句の条件になる。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
 def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query false q], s)
   | .insert t mode cols src out rows _ => do
@@ -3163,11 +3162,14 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, []⟩)
     match source.or single with
     | none => .ok (t.changed (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2))), s)
-    | some q => .ok (t.changed (.merge (sourceWith joined.length q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩]), s)
+    | some q =>
+      let row := newRow t sets fun c => .col c false
+      let q := sourceWith joined.length q joined
+      .ok (t.changed (if source.isSome then .merge q cond [⟨.both, trueExpr, some row⟩] else .merge q trueExpr [⟨.both, cond, some row⟩]), s)
   | .delete t _ cond => do
     let (t, _) ← s.targetOf t
     if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
-    else .ok ([.dml t (.merge (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
+    else .ok ([.dml t (.merge (sourceWith joined.length (.singleRow ⟨[], false, []⟩) joined) trueExpr [⟨.both, cond, none⟩])], s)
   | .merge t _ source on clauses => do
     let (t, x) ← s.targetOf t
     let cs ← mapV (Scope.clauseOf t x.defaults) clauses
@@ -3673,7 +3675,7 @@ def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
     | none => notCovered "ROLLBACK" ("a transaction that writes " ++ x.1) "the table of the pipeline, or a table made before in the script, by the name under which it was made"
     | some t =>
       if t.cols.any (·.2.sql?.isNone) then notCovered "ROLLBACK" ("a transaction that writes " ++ x.1 ++ ", which has a column of a type without values in the formal model") "a table without such a column"
-      else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, "flowtract_saved_" ++ toString x.2⟩) ts.zipIdx
+      else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, Saved.nameAt x.2⟩) ts.zipIdx
   if Saved.fineB ss then .ok ss else refuse (.inconsistent "script" "the tables that ROLLBACK puts back")
 
 /-- 意味: 文の後の、元に戻すテーブル。トランザクションの始まりと終わりだけが変える。 -/
@@ -4243,12 +4245,18 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
   | .delete e => e.pruned n key
   | .merge s e cs => s.pruned n key [] && Expr.allPruned n key (e :: cs.flatMap fun c => c.cond :: c.act.getD [])
 
+/-- 意味: 走査が、変数の値を足しただけの 1 行であること。変数を読む UPDATE と DELETE を MERGE に書き直したときのソースの形。 -/
+def Scan.oneLine : Scan → Bool
+  | .singleRow _ => true
+  | .project _ [(_, .subquery _ "SCALAR" [] none (.table _ n _ _))] i => Core.isVariable n && i.oneLine
+  | _ => false
+
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
 cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
 key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
-MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
+MERGE では、`ON` が絞るか、ソースが変数の値だけの 1 行（`Scan.oneLine`。変数を読む UPDATE と DELETE を書き直した形）で `ON TRUE` で、どの句も `WHEN MATCHED` で、その条件が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
 句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
 `ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
@@ -4263,8 +4271,11 @@ def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key :
       | _ => false
     let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
-    (never || by_ on) && cs.all fun c => match c.side with
-      | .both => !never
+    let whole := match on with
+      | .lit _ (.bool true) .. => s.oneLine && cs.all (·.side = .both)
+      | _ => false
+    (never || by_ on || whole) && cs.all fun c => match c.side with
+      | .both => !never && (!whole || by_ c.cond)
       | .source => never || (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => by_ c.cond
 

@@ -43,6 +43,15 @@ structure Saved.Fine (ss : List Saved) : Prop where
   typed : ∀ s ∈ ss, AllKept s.target.cols
   ids : ∀ s ∈ ss, s.target.ids.Nodup
 
+/-- 意味: トランザクションの始まりで、`k` 番目のテーブルの行を控えるテーブルの名前。スクリプトに書かれた名前がこれを含めば、断る（`maybeOwn`）。 -/
+def Saved.nameAt (k : Nat) : String := "flowtract_saved_" ++ toString k
+
+/-- 意味: `ss` が、テーブル `ts` を、書かれた順に 1 つずつ元に戻すもので、控える名前が、このトランザクションのために Flowtract が作ったもの（`Saved.nameAt`）であること。 -/
+structure Saved.Made (ts : List String) (ss : List Saved) : Prop where
+  fine : Saved.Fine ss
+  targets : ss.map (·.target.name) = ts
+  names : ss.map (·.kept) = (List.range ts.length).map Saved.nameAt
+
 /-- 意味: `Saved.Fine` の検査。 -/
 def Saved.fineB (ss : List Saved) : Bool :=
   decide (ss.map (·.target.name)).Nodup && decide (ss.map (·.kept)).Nodup && (ss.all fun s => ss.all fun u => s.kept != u.target.name) &&

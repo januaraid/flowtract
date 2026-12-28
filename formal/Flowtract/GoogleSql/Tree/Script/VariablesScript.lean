@@ -557,25 +557,6 @@ theorem stmt_reads [M.Whole] {st : State} (h : st.Held τ) (hw : τ Core.workNam
   | rows h1 h2 h3 => exact .rows (h1.reads (h.keeps hw T) (hr _ h.typed)) h2 h3
   | err h1 => exact .err (h1.reads (h.keeps hw T) (hr _ h.typed))
 
-/-- 意味: 元の文が、`Dml.Idle` が述べるエラーで終わること。 -/
-def Original.Idle (M : Meaning) (τ : VarTypes) (T : Tables) (st : State) (w : Original) (e : Err) : Prop :=
-  ∃ t d, (w = .other (.dml t d) ∨ ∃ f, w = .other (.gated f (.dml t d))) ∧ Dml.Idle (M.reading (st.values τ)) (.mk (st.tables T) []) d e
-
-/-- The statement is one of `ws`. Without that the claim would hold of every script: some statement somewhere always fails in this way.
-
-意味: 文の並び `ws` のどれかの文が、その文に付いた意味 `x.1` で、`Original.Idle` の失敗をしうること。`S` は、前からあるものの内容。 -/
-def Idles (S : Meaning → Tables) (ws : List (Meaning × VarTypes × Original)) : Prop := ∃ x ∈ ws, ∃ st e, x.2.2.Idle x.1 x.2.1 (S x.1) st e
-
-/-- 題名: UPDATE、DELETE、MERGE の無い文の並びには、書かれた文だけに起きうる失敗は無い
-
-変数:
-* `S` — 前からあるものの内容
-* `ws` — 文の並び。例: DECLARE と INSERT だけ -/
-theorem no_idles {S : Meaning → Tables} {ws : List (Meaning × VarTypes × Original)}
-    (h : ∀ x ∈ ws, ∀ t d, (x.2.2 = .other (.dml t d) ∨ ∃ f, x.2.2 = .other (.gated f (.dml t d))) → (∃ src, d = .insert src) ∨ d = .truncate) : ¬ Idles S ws := by
-  rintro ⟨x, hx, st, e, t, d, h1, h2⟩
-  rcases h x hx t d h1 with ⟨src, rfl⟩ | rfl <;> cases h2
-
 theorem kept_runs {E : String → Option Bool} {st : State} : ∀ {c : Command}, c.kept.isSome = true → c.runs E st
   | .dml .., _ | .set .., _ | .assert _, _ | .query .., _ => trivial
   | .create .., h | .empty .., h | .drop .., h | .gated .., h => by cases h
@@ -667,7 +648,7 @@ theorem Original.Reads.writes {w : Original} {c' : Command} (h : Original.Reads 
 /-- One statement. -/
 theorem Original.Step.reads [M.Whole] {st : State} {σ : VarTypes} {E T w c res} (hP : Helpers M) (hσ : st.Settled σ) (h : st.Held τ) (hw : τ Core.workName = none)
     (hr : Original.Reads τ w c) (hk : w.Known σ) (he : Original.Step M τ E T st w res) :
-    Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ ∃ e, res = .error e ∧ Original.Idle M τ T st w e := by
+    Step.Ev M E T st c res ∨ ∃ e, Step.Ev M E T st c (.error e) := by
   have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩) res) :
       Put ts (Stmt.Ev M (st.tables T) ⟨out, s', false⟩) res := by
     obtain ⟨r, h1, h2⟩ := hp; exact ⟨r, stmt_reads h hw hs h1, h2⟩
@@ -703,28 +684,24 @@ theorem Original.Step.reads [M.Whole] {st : State} {σ : VarTypes} {E T w c res}
         cases h3 with
         | dml h3 =>
           obtain ⟨r, h3, h4⟩ := h3
-          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, _⟩
+          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | ⟨e, h5⟩
           · exact .inl (.run trivial (.dml ⟨_, h5, h4⟩))
-          · exact .inr (.inl ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩)
-          · cases h4
+          · exact .inr ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩
       | fail _ h3 =>
         cases h3 with
         | dmlErr h3 =>
           obtain ⟨r, h3, h4⟩ := h3
-          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, h5⟩
+          rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | ⟨e, h5⟩
           · exact .inl (.fail trivial (.dmlErr ⟨_, h5, h4⟩))
-          · exact .inr (.inl ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩)
-          · cases h4; exact .inr (.inr ⟨_, rfl, _, _, .inl rfl, h5⟩)
+          · exact .inr ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩
       | there h3 | keep h3 => cases h3
   | @setIf f a c hr ih =>
     have hc : c.kept.isSome = true := by cases hr; rfl
     cases he with
     | setOpen h1 h2 he =>
-      rcases ih trivial he with h3 | ⟨e, h3⟩ | ⟨e, _, t, d, h3 | ⟨_, h3⟩, _⟩
+      rcases ih trivial he with h3 | ⟨e, h3⟩
       · exact .inl (step_open hc h1 h2 h3)
-      · exact .inr (.inl ⟨e, step_open hc h1 h2 h3⟩)
-      · cases h3
-      · cases h3
+      · exact .inr ⟨e, step_open hc h1 h2 h3⟩
     | setFlagErr h1 => exact .inl (.fail trivial (.flagErr h1))
     | @setShut _ _ l vs h1 h2 h3 =>
       left
@@ -745,12 +722,10 @@ theorem Original.Step.reads [M.Whole] {st : State} {σ : VarTypes} {E T w c res}
     cases he with
     | other he =>
       have take {l r} (h1 : st.tables T f (.ok l)) (h2 : Opened l) (he : Step.Ev (M.reading (st.values τ)) E T st c r) :
-          Step.Ev M E T st (.gated f c') r ∨ (∃ e, Step.Ev M E T st (.gated f c') (.error e)) ∨ ∃ e, r = .error e ∧ Original.Idle M τ T st (.other (.gated f c)) e := by
-        rcases ih trivial (.other he) with h3 | ⟨e, h3⟩ | ⟨e, rfl, t, d, h3 | ⟨_, h3⟩, h4⟩
+          Step.Ev M E T st (.gated f c') r ∨ ∃ e, Step.Ev M E T st (.gated f c') (.error e) := by
+        rcases ih trivial (.other he) with h3 | ⟨e, h3⟩
         · exact .inl (step_open hc' h1 h2 h3)
-        · exact .inr (.inl ⟨e, step_open hc' h1 h2 h3⟩)
-        · cases h3; exact .inr (.inr ⟨e, rfl, t, d, .inr ⟨f, rfl⟩, h4⟩)
-        · cases h3; cases hc
+        · exact .inr ⟨e, step_open hc' h1 h2 h3⟩
       cases he with
       | run _ h3 =>
         cases h3 with
@@ -911,7 +886,9 @@ theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.S
 
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error.
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせか分岐の条件を付けた文に許される結果が無いときは除く
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた問い合わせか、分岐の条件を付けた文に、許される結果が無いときは除く
+
+「か」の後の 2 つが成り立つには、変数をテーブルに置き換えたスクリプト自身が失敗しうるか、結果の無い文に着く必要がある。どちらも、検証が成立したパイプラインには無い
 
 変数:
 * `E` — スクリプトの前にテーブルがあるか
@@ -921,46 +898,38 @@ theorem Original.Step.settled {st st' : State} {σ : VarTypes} {E T w} (h : st.S
 * `σ` — 最初の文の前に値を持つ変数
 * `st` — 始まりの状態
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
-* `M` — 関数の意味
-* `τ` — 変数の型
-* `w` — 文
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
     {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res →
-    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
-      ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
+    Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs
   | _, _, _, st, res, .nil, _, _, he => by cases he; exact .inl .done
   | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, hM, he => by
     by_cases hq : ∃ r, Step.Ev M E (S M) st c r
-    case neg => exact .inr (.inr (.inl ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩))
+    case neg => exact .inr (.inr ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩)
     obtain ⟨r, h1⟩ := hq
     cases r with
     | error e => exact .inr (.inl ⟨_, _, .stop h1⟩)
     | ok st' =>
       obtain rfl := hc.stays h1
-      rcases Original.Ev.reads hr hh hM he with h4 | ⟨st', e, h4⟩ | h4 | h4
+      rcases Original.Ev.reads hr hh hM he with h4 | ⟨st', e, h4⟩ | h4
       · exact .inl (.next h1 h4)
       · exact .inr (.inl ⟨_, _, .next h1 h4⟩)
-      · exact .inr (.inr (.inl (h4.next h1)))
-      · exact .inr (.inr (.inr h4))
+      · exact .inr (.inr (h4.next h1))
   | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, he => by
     haveI := hM _ List.mem_cons_self
     have h0 := hh.held.within hs
     cases he with
     | next h2 h3 =>
-      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
-      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
+      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
+      · rcases Original.Ev.reads hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3 with h5 | ⟨st', e, h5⟩ | h5
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
-        · exact .inr (.inr (.inl (h5.next h4)))
-        · exact .inr (.inr (.inr ⟨M, τ, w, st', e, List.mem_cons_of_mem _ h5, h6⟩))
+        · exact .inr (.inr (h5.next h4))
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
-      · cases h4
     | stop h2 =>
-      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩ | ⟨e, h4, h5⟩
+      rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
       · exact .inl (.stop h4)
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
-      · cases h4; exact .inr (.inr (.inr ⟨_, _, _, _, _, List.mem_cons_self, rfl, h5⟩))
 
 end Flowtract.GoogleSql.Tree

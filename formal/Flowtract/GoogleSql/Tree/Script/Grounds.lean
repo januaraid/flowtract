@@ -60,7 +60,7 @@ def filterForms : List (Grounded String) :=
        .conservative "any other source leaves the premise"] },
    { rule := "a key COALESCE(u.k, 0), COALESCE(1, u.k), u.k + 1, u.k * 0 or CAST(CAST(u.k AS STRING) AS INT64) comes from a table (`Expr.varies`)",
      grounds := [.seen "2026-12-26, once each; IF(FALSE, u.k, 1) was refused", .conservative "any other computed key leaves the premise"] },
-   { rule := "a filter in the condition of WHEN MATCHED is enough only where the MERGE inserts nothing (`Command.unfiltered`)", grounds := [.seen "2026-12-27, once each way", .conservative "`Dml.filters` does not count it as a filter"] },
+   { rule := "a filter in the condition of WHEN MATCHED is enough only where the MERGE inserts nothing (`Command.unfiltered`)", grounds := [.seen "2026-12-27, once each way", .conservative "`Dml.filters` counts it only over the one row of the variables, which is how an UPDATE or DELETE that reads variables is written"] },
    { rule := "a condition on another column than the one of the partitions, and DATETIME_TRUNC and RANGE_BUCKET with IN UNNEST, are refused (`Expr.unfiltering`)", grounds := [.seen "2026-12-27, once each"] }]
 
 /-- 意味: 文についての規則のうち、公式文書に書かれておらず、有限回の観測だけに基づくもの。 -/
@@ -75,6 +75,8 @@ def observed : List (Grounded String) :=
    { rule := "a SQL function computes an argument once for a call, a temporary one (`inlined`) and one that stays (stated as a premise where the argument can differ at every evaluation: `onceNote`)",
      grounds := [.seen "RAND and GENERATE_UUID, once; RAND through a function called by another, once", .seen "bigquery-d20, R1 to R3, for temporary functions: a STRUCT of two uses, a use once for each of 1,000 elements in a query, and through a second function; RAND, one run each", .seen "bigquery-d20, F1 to F4, for functions that stay: with types written, with ANY TYPE, with a query in the body; RAND, 1000 calls each, one run"] },
    { rule := "a SQL function that names no time zone uses the default at its call (`Scope.zoned`)", grounds := [.seen "a few calls"] },
+   { rule := "several ALTER TABLE in one script: a name whose column was dropped or renamed can be given to another column, and what that column holds does not depend on who had the name before (`Scope.alterOf`)",
+     grounds := [.seen "2026-12-28, once each, a table (k INT64, x INT64) with the row (1, 2): DROP COLUMN x then ADD COLUMN x as INT64, as STRING or with IF NOT EXISTS, x is NULL in the old row, and an INSERT behind it works; RENAME x TO y then ADD COLUMN x, the columns k, y, x with x NULL; RENAME x TO y, then y TO x, the value is kept; DROP COLUMN x then RENAME k TO x, x holds the value of k; with CREATE OR REPLACE TABLE between DROP and ADD, x is NULL"] },
    { rule := "a second action of ALTER TABLE for one column is refused where it was not tried", grounds := [.seen "SET DEFAULT twice, 2026-12-26", .conservative "the others are refused"] },
    { rule := "IF, WHILE and ASSERT decide on the settled value of the condition: a failure on a row that the query of the condition drops does not stop the script (`checkStmt`)",
      grounds := [.seen "bigquery-d20, S1 to S3, five runs each; the condition of RAISE and of CASE is read alike and was not tried"] },

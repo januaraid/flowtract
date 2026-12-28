@@ -39,11 +39,28 @@ theorem original_steps {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg
     refine ⟨⟨_, x, h1, rfl⟩, fun ss e => ?_⟩
     simpa [e] using h2
 
-theorem toUndo_fine {s : Scope} {ts : List String} {ss : List Saved} (h : s.toUndo ts = .ok ss) : Saved.Fine ss := by
+theorem toUndo_made {s : Scope} {ts : List String} {ss : List Saved} (h : s.toUndo ts = .ok ss) : Saved.Made ts ss := by
   unfold Scope.toUndo at h
-  obtain ⟨x, _, h⟩ := bind_ok.1 h
+  obtain ⟨x, h2, h⟩ := bind_ok.1 h
   split at h
-  · rename_i h1; cases h; exact Saved.fineB_ok h1
+  · rename_i h1
+    cases h
+    refine ⟨Saved.fineB_ok h1, (mapV_same (g := (·.target.name)) (k := (·.1)) (fun a b hb => ?_) h2).trans (by simp),
+      (mapV_same (g := (·.kept)) (k := (Saved.nameAt ·.2)) (fun a b hb => ?_) h2).trans ?_⟩
+    · split at hb
+      · cases hb
+      · rename_i t ht
+        split at hb
+        · cases hb
+        · cases hb
+          exact by simpa using List.find?_some ht
+    · split at hb
+      · cases hb
+      · split at hb
+        · cases hb
+        · cases hb; rfl
+    · have : ts.zipIdx.map (Saved.nameAt ·.2) = (ts.zipIdx.map (·.2)).map Saved.nameAt := by rw [List.map_map]; rfl
+      rw [this, List.zipIdx_map_snd, List.range_eq_range']
   · cases h
 
 theorem withoutBeside_copies {ss : List Saved} {f : Saved → Command} (hf : ∀ s, ∃ n p q, f s = .create n .replace p q) :
@@ -114,7 +131,7 @@ theorem behind_same {s : Scope} {it : Script.Item} {os gs : List Original} (h : 
 
 theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)} {ts : List String}
     (h : it.original env s m = .ok (os, ds)) (hk : it.kind = .transaction true (some ts)) :
-    ∃ ss, it.undoing s = some ss ∧ Saved.Fine ss ∧ os = ss.map fun s => .other s.save := by
+    ∃ ss, it.undoing s = some ss ∧ Saved.Made ts ss ∧ os = ss.map fun s => .other s.save := by
   obtain ⟨⟨read, x, h1, rfl⟩, _⟩ := original_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -125,7 +142,7 @@ theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg
     obtain ⟨y, h2, h3⟩ := bind_ok.1 h1
     cases h3
     obtain ⟨ss, h4, rfl⟩ := map_ok.1 h2
-    exact ⟨ss, by simp [Script.Item.undoing, hk, h4, Except.toOption], toUndo_fine h4, withoutBeside_copies fun s => ⟨_, _, _, rfl⟩⟩
+    exact ⟨ss, by simp [Script.Item.undoing, hk, h4, Except.toOption], toUndo_made h4, withoutBeside_copies fun s => ⟨_, _, _, rfl⟩⟩
   · rename_i e _ _; cases e
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
@@ -161,9 +178,9 @@ theorem undoing_plain {s : Scope} {it : GoogleSql.Tree.Script.Item} (h : Plain i
   · rename_i e; exact absurd e (h _ _)
   · rfl
 
-/-- 意味: 読んだ文の並び `ws` の中で、`begins` が `ss` の行を控え、`mid` が `ss` と変数のテーブルのほかは変えず、`ends` が控えた行を戻すこと。 -/
-structure Undone (ss : List Saved) (begins mid ends : List (VarTypes × Original)) : Prop where
-  fine : Saved.Fine ss
+/-- 意味: 読んだ文の並び `ws` の中で、`begins` が `ss` の行を控え、`mid` が `ss` と変数のテーブルのほかは変えず、`ends` が控えた行を戻すこと。`ts` は、元に戻すテーブルの名前。 -/
+structure Undone (ts : List String) (ss : List Saved) (begins mid ends : List (VarTypes × Original)) : Prop where
+  made : Saved.Made ts ss
   begins : begins.map (·.2) = ss.map fun s => .other s.save
   mid : ∀ w ∈ mid, w.2.undoable ss = true
   ends : ends.map (·.2) = ss.map fun s => .other s.back
@@ -175,7 +192,7 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
       (∃ ss m ends r, s.undoing = some ss ∧ ws = m ++ (ends ++ r) ∧ (∀ it ∈ pre, Plain it) ∧ (∀ w ∈ m, w.2.undoable ss = true) ∧
         ends.map (·.2) = ss.map fun s => .other s.back) ∨
       ∃ p a q ts ss w0 begins m ends r, pre = p ++ a :: q ∧ a.kind = .transaction true (some ts) ∧ (∀ it ∈ q, Plain it) ∧
-        ws = w0 ++ (begins ++ (m ++ (ends ++ r))) ∧ WrittenItems t j k s p w0 ∧ Undone ss begins m ends
+        ws = w0 ++ (begins ++ (m ++ (ends ++ r))) ∧ WrittenItems t j k s p w0 ∧ Undone ts ss begins m ends
   | [], k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ _ os ds gs ws h1 h2 h3 h4 hg h5 =>
@@ -212,6 +229,9 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
 題名: 読めたスクリプトのどの `ROLLBACK` にも、対応するトランザクションの始まりがその前に在り、正常に終わった実行では、変数のテーブルと、行を控えるテーブルを除き、`ROLLBACK` の後のどのテーブルの内容も、トランザクションの始まりの時に
 読めるものである
 
+控えるテーブルの名前は、このトランザクションのために Flowtract が付けた `flowtract_saved_0` からの番号で、その数は、元に戻すテーブルの数と同じである（`Saved.Made`）。スクリプトに書かれた名前がこれを含めば、断ってある。
+成り立たなくなるのは、間の文が `ts` に無い名前のテーブルを変えるか、控えた行が戻らないときである。
+
 始まりと終わりの間の文が変えるテーブルは、書かれた文字列からではなく、読んだ文から確かめてある（`Tree.Original.undoable`）。
 
 変数:
@@ -235,8 +255,9 @@ theorem WrittenItems.rollback {t : Desk} {j k : Nat} {s : Scope} {pre rest : Lis
       (before inside after : List (Meaning × VarTypes × Original)) (st0 st1 : State), pre = p ++ a :: q ∧ a.kind = .transaction true (some ts) ∧ (∀ it ∈ q, Plain it) ∧
       ws = before ++ (inside ++ after) ∧ WrittenItems t j k s p (before.map (·.2)) ∧
       Original.Ev E S st before (st0, none) ∧ Original.Ev E S st0 inside (st1, none) ∧ Original.Ev E S st1 after (st', none) ∧
+      (∃ saves rest, inside = saves ++ rest ∧ saves.map (·.2.2) = ss.map fun x => .other x.save) ∧ Saved.Made ts ss ∧
       (∀ x ∈ ss, ∃ w ∈ inside, ∃ K, x.target.Holds (st0.tables (S w.1)) K ∧ st1.lookup x.target.name = some (some K)) ∧
-      ∀ n, n ∉ ss.map (·.target.name) → n ∉ ss.map (·.kept) → GoogleSql.Tree.ofVariable n = false → st1.lookup n = st0.lookup n := by
+      ∀ n, n ∉ ts → n ∉ (List.range ts.length).map Saved.nameAt → GoogleSql.Tree.ofVariable n = false → st1.lookup n = st0.lookup n := by
   rcases h.back he with ⟨ss, _, _, _, h1, _⟩ | ⟨p, a, q, ts, ss, w0, begins, m, ends, r, h1, h2, h3, h4, h5, h6⟩
   · rw [hs] at h1; cases h1
   · obtain ⟨x0, y, rfl, rfl, g1⟩ := List.map_eq_append_iff.1 h4
@@ -247,9 +268,10 @@ theorem WrittenItems.rollback {t : Desk} {j k : Nat} {s : Scope} {pre rest : Lis
     have e1 : xb ++ (xm ++ (xe ++ xr)) = (xb ++ (xm ++ xe)) ++ xr := by simp only [List.append_assoc]
     rw [e1] at r2
     obtain ⟨st1, r3, r4⟩ := GoogleSql.Tree.ev_append r2
-    have h7 := GoogleSql.Tree.rolled_back h6.fine (by simpa [Function.comp_def] using h6.begins) (by simpa [Function.comp_def] using h6.ends)
+    have h7 := GoogleSql.Tree.rolled_back h6.made.fine (by simpa [Function.comp_def] using h6.begins) (by simpa [Function.comp_def] using h6.ends)
       (fun w hw => h6.mid _ (List.mem_map_of_mem hw)) r3
-    refine ⟨p, a, q, ts, ss, x0, xb ++ (xm ++ xe), xr, st0, st1, h1, h2, h3, by simp only [List.append_assoc], h5, r1, r3, r4, fun x hx => ?_, h7.2⟩
+    refine ⟨p, a, q, ts, ss, x0, xb ++ (xm ++ xe), xr, st0, st1, h1, h2, h3, by simp only [List.append_assoc], h5, r1, r3, r4,
+      ⟨xb, xm ++ xe, rfl, by simpa [Function.comp_def] using h6.begins⟩, h6.made, fun x hx => ?_, fun n hn hk => h7.2 n (h6.made.targets ▸ hn) (h6.made.names ▸ hk)⟩
     obtain ⟨w, hw, h8⟩ := h7.1 x hx
     exact ⟨w, List.mem_append_left _ hw, h8⟩
 

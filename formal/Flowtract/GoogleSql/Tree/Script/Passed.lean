@@ -105,12 +105,13 @@ def historyNote (name : String) : String :=
 /-- 意味: 列の名前も型も値も変えない ALTER が変えるもの。 -/
 def alterEffect : String := "changes no more than which values its columns accept and get by default"
 
-/-- 意味: 列を変える ALTER（`what` は、それが言うこと）が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。`known` は、テーブルの分割と
+/-- 意味: 列を変える ALTER（`what` は、それが言うこと）が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。公式文書は、行を流し込んでいる
+テーブルの列の型は、それが終わって数時間は変えられないと述べる。`known` は、テーブルの分割と
 クラスタ化が分かっていて、それに使われた列を文が変えないと確かめてあること。 -/
 def alterNote (what name : String) (cast known : Bool) : String :=
   "On " ++ name ++ ": " ++ what ++ " changes the columns. Confirm outside that the statement succeeds: the permission is given, and no column that it drops, renames or converts is a " ++ (if known then "key column" else "partitioning, clustering or key column") ++
     " or is protected by a policy." ++
-    (if cast then " A converted column has the values that CAST gives." else "")
+    (if cast then " No rows are being streamed into the table, nor were shortly before: BigQuery then refuses a change of a type. A converted column has the values that CAST gives." else "")
 
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=
