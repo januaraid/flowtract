@@ -39,7 +39,7 @@ structure Request where
 
 /-! ### One request, two calls
 
-An answer about the meaning of a statement never passes without the one about its syntax: the identifiers say which of the two an answer is, and `joined` makes a failure of a meaning alone. -/
+An answer about the meaning of a statement never passes without the one about its syntax: the identifiers say which of the two an answer is, and `joined` makes a failure of a meaning alone and of one with two answers about its syntax. -/
 
 /-- 意味: 文字列 `s` が `tag` で始まれば、その残り。 -/
 def afterTag? (tag s : String) : Option String := if tag.toList.isPrefixOf s.toList then some (String.ofList (s.toList.drop tag.toList.length)) else none
@@ -74,34 +74,54 @@ def Reply.beside : Reply → Reply → Reply
   | .answer 0 _, r => r
   | r, _ => r
 
-/-- The answers about the syntax, by the identifier of the request. -/
+/-- The answers about the syntax, by the identifier of the request. Two answers to one request are a failure: nothing says which of them is right. -/
 private def syntaxReplies (rs : List Response) (m : Std.HashMap String Reply) : Std.HashMap String Reply :=
-  rs.foldl (fun m r => match afterTag? "syntax:" r.id with | some i => m.insert i r.reply | none => m) m
+  rs.foldl (fun m r => match afterTag? "syntax:" r.id with
+    | some i => m.insert i (if (m[i]?).isSome then .trap "there are two answers about the syntax of this statement" else r.reply)
+    | none => m) m
 
-/-- 意味: 呼び出しごとの答えを、要求（`Request`）ごとの答えに戻したもの。解析の答えに、構文木の答えが無ければ、モジュールの失敗として扱う。 -/
+/-- 意味: 呼び出しごとの答えを、要求（`Request`）ごとの答えに戻したもの。解析の答えに、構文木の答えが無いか、2 つ以上あれば、モジュールの失敗として扱う。 -/
 def joined (rs : List Response) : List Response :=
   let beside := syntaxReplies rs ∅
   rs.filterMap fun r => match afterTag? "meaning:" r.id with
     | some i => some ⟨i, (beside[i]?).elim (.trap "there is no answer about the syntax of this statement") r.reply.beside⟩
     | none => if (afterTag? "syntax:" r.id).isSome then none else some r
 
-private theorem syntaxReplies_mem {i : String} {v : Reply} : ∀ (rs : List Response) (m : Std.HashMap String Reply), (syntaxReplies rs m)[i]? = some v →
-    ⟨syntaxId i, v⟩ ∈ rs ∨ m[i]? = some v
-  | [], _, h => .inr h
+private theorem syntaxReplies_one {i : String} {n : Nat} {v : ByteArray} : ∀ (rs : List Response) (m : Std.HashMap String Reply), (syntaxReplies rs m)[i]? = some (.answer n v) →
+    (m[i]? = some (.answer n v) ∧ rs.filter (·.id = syntaxId i) = []) ∨ (m[i]? = none ∧ rs.filter (·.id = syntaxId i) = [⟨syntaxId i, .answer n v⟩])
+  | [], _, h => .inl ⟨h, rfl⟩
   | r :: rs, m, h => by
-    rcases syntaxReplies_mem rs _ h with h | h
-    · exact .inl (List.mem_cons_of_mem _ h)
-    · dsimp only at h
-      split at h
-      · rename_i j hj
-        rw [Std.HashMap.getElem?_insert] at h
-        split at h
-        · rename_i e
-          cases h
-          cases beq_iff_eq.1 e
-          exact .inl (List.mem_cons.2 (.inl (by rw [syntaxId, ← afterTag_some hj])))
-        · exact .inr h
-      · exact .inr h
+    have ih := syntaxReplies_one rs _ h
+    dsimp only at ih
+    split at ih
+    · rename_i j hj
+      have hr := afterTag_some hj
+      rw [Std.HashMap.getElem?_insert] at ih
+      by_cases e : j = i
+      · subst e
+        have hid : r.id = syntaxId j := hr
+        simp only [beq_self_eq_true, ite_true] at ih
+        rcases ih with ⟨h1, h2⟩ | ⟨h1, _⟩
+        · split at h1
+          · cases h1
+          · rename_i hn
+            refine .inr ⟨by simpa using hn, ?_⟩
+            rw [List.filter_cons, ite_eq_left (by simp [hid]), h2]
+            obtain ⟨a, b⟩ := r
+            cases hid; cases h1; rfl
+        · cases h1
+      · have hid : r.id ≠ syntaxId i := fun h => e (by
+          have h1 := afterTag_append "syntax:" i
+          rw [show "syntax:" ++ i = r.id from h.symm, hj] at h1
+          exact Option.some.inj h1)
+        simp only [beq_iff_eq, e, ite_false] at ih
+        rwa [List.filter_cons, ite_eq_right (by simp [hid])]
+    · rename_i hj
+      have hid : r.id ≠ syntaxId i := fun h => by
+        have h1 := afterTag_append "syntax:" i
+        rw [show "syntax:" ++ i = r.id from h.symm, hj] at h1
+        cases h1
+      rwa [List.filter_cons, ite_eq_right (by simp [hid])]
 
 private theorem beside_ok {a s : Reply} {p : ByteArray} (h : a.beside s = .answer 0 p) :
     ∃ x y, a = .answer 0 x ∧ s = .answer 0 y ∧ GoogleSql.Analyzer.unpack p = some (x, y) := by
@@ -116,7 +136,7 @@ private theorem beside_ok {a s : Reply} {p : ByteArray} (h : a.beside s = .answe
 
 /-- 題名: 受理された答えは、呼び出しへの答えそのものか、同じ識別名の、解析の答えと構文木の答えの対である
 
-構文木の答えが無い解析の答えが、受理された答えになることは無い。
+構文木の答えが無い解析の答えと、同じ要求への構文木の答えが 2 つ以上ある解析の答えは、受理された答えにならない。
 
 変数:
 * `rs` — 呼び出しごとの答え
@@ -124,7 +144,7 @@ private theorem beside_ok {a s : Reply} {p : ByteArray} (h : a.beside s = .answe
 * `p` — その内容 -/
 theorem joined_from {rs : List Response} {r : Response} {p : ByteArray} (h : r ∈ joined rs) (hp : r.reply = .answer 0 p) :
     (r ∈ rs ∧ afterTag? "meaning:" r.id = none ∧ afterTag? "syntax:" r.id = none) ∨
-      ∃ a s, ⟨meaningId r.id, .answer 0 a⟩ ∈ rs ∧ ⟨syntaxId r.id, .answer 0 s⟩ ∈ rs ∧ GoogleSql.Analyzer.unpack p = some (a, s) := by
+      ∃ a s, ⟨meaningId r.id, .answer 0 a⟩ ∈ rs ∧ rs.filter (·.id = syntaxId r.id) = [⟨syntaxId r.id, .answer 0 s⟩] ∧ GoogleSql.Analyzer.unpack p = some (a, s) := by
   obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 h
   split at h
   · rename_i i hi
@@ -133,14 +153,13 @@ theorem joined_from {rs : List Response} {r : Response} {p : ByteArray} (h : r �
     cases hb : (syntaxReplies rs ∅)[i]? with
     | none => rw [hb] at hp; cases hp
     | some v =>
-      have hv := (syntaxReplies_mem rs ∅ hb).resolve_right (by simp)
       rw [hb, Option.elim_some] at hp
       obtain ⟨n, w⟩ := x
       cases afterTag_some hi
       obtain ⟨a, b, h1, h2, h3⟩ := beside_ok hp
       dsimp only at h1
       subst h1 h2
-      exact .inr ⟨a, b, hx, hv, h3⟩
+      exact .inr ⟨a, b, hx, ((syntaxReplies_one rs ∅ hb).resolve_left (by simp)).2, h3⟩
   · rename_i hm
     split at h
     · cases h

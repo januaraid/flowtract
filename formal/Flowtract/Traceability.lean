@@ -1534,7 +1534,7 @@ def requirements : List Entry := [
             "項目: そのような項目を実際に持つ節は、その項目が何を持つかが決めてあるか（GoogleSql.Tree.settledFields）、知らない種類として扱われる（content_settled）。",
             "一覧: どの深さの節も、一覧に載るか、名前も値も変換も書かない種類である（nodes_all）。知らない種類の節は、どれも知らないものとして載り（unknown_all）、書かれた値を変換しうるものとしても数える（conversions_unknown）。書かれた値を受け取る変換も、どれも数える（conversions_all）。検査が見るのは、この一覧である（marks_withSyntax）。",
             "検査: 断る理由の無い答えでは、どのテーブルの名前（tables_ok）と、契約の相手のどの呼び出しの名前（names_ok）も、書かれたとおりである。",
-            "要求: 意味の解析と構文木は、同じ文字列について求める（request_text、statement_text、placedBodies_same）。構文木の答えの無い答えは、受理されたことにならない（joined_from）。"]]
+            "要求: 意味の解析と構文木は、同じ文字列について求める（request_text、statement_text、placedBodies_same）。構文木の答えが無いか、1 つの要求に 2 つ以上ある答えは、受理されたことにならない（joined_from）。"]]
           trust := "項目が何を持つかの一覧（GoogleSql.Tree.settledFields）が、公式の構文木の定義のとおりであること。名前、型、文字列の項目を持たない種類のうち、値か変換であるものが、一覧（GoogleSql.Tree.literalKinds、conversionKinds、typedOnly）に尽きていること。構文木の答えが、求めた文字列のものであること。" },
         statements := [``Flowtract.Translate.checkBundle_kinds, ``Flowtract.GoogleSql.Tree.content_settled, ``Flowtract.GoogleSql.Tree.nodes_all, ``Flowtract.GoogleSql.Tree.unknown_all, ``Flowtract.GoogleSql.Tree.marks_withSyntax, ``Flowtract.GoogleSql.Tree.tables_ok, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.Translate.request_text, ``Flowtract.Translate.statement_text, ``Flowtract.Translate.placedBodies_same, ``Flowtract.Translate.joined_from, ``Flowtract.GoogleSql.Tree.conversions_all, ``Flowtract.GoogleSql.Tree.conversions_unknown] },
       { title := "正しく書かれた名前と定数は、書き方のために断られない",
@@ -1545,14 +1545,14 @@ def requirements : List Entry := [
             situation := "SQL が、テーブルに別名を付けたり、FROM だけの文や、パイプの DROP、RENAME、AS を使ったりしている"
             wants := "意味の変わらない書き方の違いのために、SQL を書き直さずに済ませる" }
           technical := [.list [
-            "テーブルの名前（tables_complete）: 構文木に知らない種類の節が無く、解析器が挙げるどのテーブルも、その場所の中の、テーブルの名前の所に、解析器の述べる名前で書かれていて、テーブルの名前の所のほかの名前が、それと大文字と小文字だけの違いではないなら、断らない。",
-            "契約の相手の呼び出し（names_complete）: 構文木に知らない種類の節が無く、契約の相手のどの呼び出しも、宣言したとおりの名前とモデルで書かれているなら（FROM f(…) だけの文のように、解析器が場所を述べないものも）、残る理由は、列の順序と、引数の型についてのものだけである。",
+            "テーブルの名前（tables_complete）: 解析器がテーブルを挙げるどの場所でも、その中に、知らない種類の節が無く、テーブルの名前の所に、解析器の述べる名前が書かれていて、そこのほかのテーブルの名前が、それと大文字と小文字だけの違いではないなら、断らない。文のほかの所に何が書かれているかには依らない。",
+            "契約の相手の呼び出し（names_complete）: 契約の相手のどの呼び出しも、宣言したとおりの名前とモデルで書かれていて、その場所に知らない種類の節が無いなら（FROM f(…) だけの文のように、解析器が場所を述べないものでは、文の全体に無いなら）、残る理由は、列の順序と、引数の型についてのものだけである。",
             "定数（constants_complete）: 日付と時刻が、年月日と時分秒の決まった形で、UTC か、UTC との差か、何も付けずに書かれ、ほかの文字列が英字で始まるか空なら、断らない（GoogleSql.Tree.WellWritten）。文字の並びを語と文字列に区切るのは、検査と同じ定義（GoogleSql.Tree.tokensSeen）である。"]]
           limits := "定数について述べるのは、書き方の検査だけである。解析器の計算した値がモデルの値と違うために断ること（read_folded）、過去の時点の検査、数字や記号で始まる、日付や時刻でない文字列は含まない。UTC のほかの時間帯の名前を付けた時刻、続けて書いた文字列（'2024-' '01-01'）、`\\` を含む引用符つきの名前、FORMAT、AT TIME ZONE も含まない。これらについては、次の条件が述べる。" },
         statements := [``Flowtract.GoogleSql.Tree.tables_complete, ``Flowtract.GoogleSql.Tree.names_complete, ``Flowtract.GoogleSql.Tree.constants_complete] },
       { title := "続けて書いた文字列、`\\` を含む引用符つきの名前、FORMAT、AT TIME ZONE、時間帯の名前、数字や記号で始まる文字列が関わる定数も、書き方のために断られない",
         description := {
-          summary := "これらは BigQuery で正しい書き方だが、いまは、日付や時刻が関わるとき、値を確かめられずに断ることがある。断るほうが安全な側なので、誤って検証が成立することは無い。"
+          summary := "これらは BigQuery で正しい書き方だが、いまは、日付や時刻が関わるとき、値を確かめられずに断ることがある。断るほうが安全な側である。ただし、危ない書き方をもれなく断ることは、検査が文を語と文字列に、公式の構文解析と同じに区切ることに依る。これは証明しておらず、信頼している。"
           scene := some {
             who := "既存の SQL をそのまま検証したいデータ開発者"
             situation := "SQL が、CAST('20240131' AS DATE FORMAT 'YYYYMMDD') のような、書式を書いた定数の変換を使っている"

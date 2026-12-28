@@ -59,11 +59,11 @@ reading_phrase mkNull (l : Proto.Msg) : "定数{l}が NULL であるかどうか
 
 /-! ## Names -/
 
-reading_phrase mkTableSpot (s : Proto.Msg) (v : Proto.Val) : "構文木{s}の、テーブルの名前の所に、{v}が書かれている" := Tree.TableSpot s v
+reading_phrase mkTableSpot (s : Proto.Msg) (v : Proto.Val) : "構文木{s}の、知っている種類の節の、テーブルの名前の所に、{v}が書かれている" := Tree.TableSpot s v
 reading_phrase mkNameIn (v : Proto.Val) : "項目の値{v}に書かれた名前と場所" := Tree.nameIn v
 
 reading_phrase mkNamesWritten (sql : String) (s m : Proto.Msg) : "構文木{s}を持つ文{sql}の答え{m}で、テーブルの名前が正しく書かれている"
-  note "知らない種類の節が無い。答えが挙げるどのテーブルも、答えの述べる場所の中の、テーブルの名前の所に、答えの述べる名前で書かれている。テーブルの名前の所のほかの名前は、どれも、それと大文字と小文字だけの違いではない。" := Tree.NamesWritten sql s m
+  note "答えが挙げるどのテーブルについても、答えの述べる場所の中に（CREATE TABLE … LIKE の元では、文の全体に）、知らない種類の節が無く、テーブルの名前の所に、答えの述べる名前が書かれている。そこのテーブルの名前の所のほかの名前は、どれも、それと大文字と小文字だけの違いではない。" := Tree.NamesWritten sql s m
 reading_noun mkSpellingWord : "契約の相手の名前の書き方" := Tree.Spelling
 reading_phrase mkCalledName (c : Proto.Msg) : "答えが述べる、呼び出し{c}の関数の名前とシグネチャの番号" := Tree.calledName c
 reading_phrase mkSpellingFn (p : Tree.Spellings) (n : String) (k : Int) : "{p}で、答えの中の名前{n}と番号{k}の関数の、宣言した書き方（宣言していなければ値なし）" := p.fn n k
@@ -71,7 +71,7 @@ reading_phrase mkModelsOf (p : Tree.Spellings) (c : Proto.Msg) : "{p}で、呼�
 reading_phrase mkWrittenCalls (m : Proto.Msg) : "答え{m}の文に書かれた呼び出しのすべて" := Tree.writtenCalls m
 reading_phrase mkCallStands (sql : String) (t : Proto.Msg) (c : Proto.Msg) (s : Tree.Spelling) (ms : List String) :
     "構文木{t}を持つ文{sql}に、答えの呼び出し{c}が、名前{s}とモデル{ms}で書かれている"
-  note "解析器が場所を述べるなら、その場所に 1 つあり、同じ名前と読みうるほかの呼び出しは、その場所の外か、その呼び出しの引数の中にある。場所を述べないなら、同じ名前と読みうる呼び出しは、どれもこの書き方である。" := Tree.CallStands sql t c s ms
+  note "解析器が場所を述べるなら、その場所に、知らない種類の節は無く、この呼び出しが 1 つあり、同じ名前と読みうるほかの呼び出しは、その場所の外か、その呼び出しの引数の中にある。場所を述べないなら、文のどこにも、知らない種類の節は無く、同じ名前と読みうる呼び出しは、どれもこの書き方である。" := Tree.CallStands sql t c s ms
 reading_phrase mkTableReasons (sql : String) (m : Proto.Msg) : "文{sql}を、答え{m}の挙げるテーブルの名前の書き方のために断る理由" := Tree.tableReasons sql m
 reading_phrase mkConstantReasons (sql : String) (m : Proto.Msg) : "文{sql}を、答え{m}の中の定数の書き方のために断る理由" := Tree.constantReasons sql m
 reading_phrase mkConverted (p : Tree.Spellings) (m : Proto.Msg) : "{p}のもとで、答え{m}を、型の違う契約がある引数を変換したかもしれないために断る理由" := Tree.convertedReasons p m
