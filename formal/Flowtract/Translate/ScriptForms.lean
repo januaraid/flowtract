@@ -114,7 +114,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .commit => ("BEGIN TRANSACTION と COMMIT", "DROP を含むものは、未証明")
   | .rollback => ("BEGIN TRANSACTION と ROLLBACK", "同上")
   | .zone => ("SET @@time_zone = e", "定数だけ。計算した時間帯は、未証明")
-  | .leave => ("最後の RETURN", "手続きの中のものは、未証明")
+  | .leave => ("最後の RETURN", "呼び出した手続きの中のものは、断る")
   | .region => ("分岐の部分と RAISE の場所の印", "文ではないので、読むものは無い")
   | .other => ("ほかの文", "")
 

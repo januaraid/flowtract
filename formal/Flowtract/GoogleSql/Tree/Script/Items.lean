@@ -50,7 +50,8 @@ written that computes the value.
     from the text (`withRounds`), knowing DECLARE and SET of whole numbers only. **No established verification rests on this number**: the condition is asked in every round, as an ASSERT, and with a
     wrong number one of them fails, so that normal execution cannot be proved. A postcondition that is proved while normal execution is not does rest on it.
   * Every other loop is refused, and so are BREAK at another place, CONTINUE, labels, and RETURN in a loop.
-* RETURN is accepted where nothing stands behind it that it would skip, in the script or, for a RETURN in a procedure, in the body of this procedure; there it does nothing.
+* RETURN is accepted where nothing stands behind it in the script that it would skip; there it does nothing. In a procedure that is called it is refused: BigQuery was seen to go on behind the CALL, but no page says so,
+  and the written script may end there too (`Reference.World.Returns`); that both are covered is not finished.
 * `BEGIN … END` without a handler is the same as its statements. The variables of a block end with it (`Shape.close`), so that a later
   block can declare the name again. A second declaration in the same block or in one inside it is refused, as in BigQuery, so that no
   name ever stands for two variables at one place. Behind the END no statement sees the variable until the name is declared again (`Cutting.ended`, `ended_hidden`), so a
@@ -157,7 +158,7 @@ inductive Cell where
 
 * `change` — 行を変える文と、問い合わせ。INSERT、UPDATE、DELETE、MERGE、TRUNCATE、SELECT
 * `other` — 読まない種類の文。`arm` は、構文木での種類
-* `leave` — スクリプトか手続きの本体の中で、後ろに何も無い RETURN。何もしない
+* `leave` — スクリプトの中で、後ろに何も無い RETURN。何もしない。手続きの本体の中の RETURN は断る
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
 * `turn` — 繰り返しを続けるか、抜けるかの条件。回数は Flowtract が数えたもの（`withRounds`）なので、条件を確かめる ASSERT は、その数え方を確かめる（`guessed`）
@@ -723,7 +724,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
 
 /-- 意味: 構文木の文 1 つを、分岐とハンドラーと繰り返しのあるスクリプトにする。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
 あれば `Cut.allowed` が断る。`fuel` は入れ子の深さ。`w` は、知っている手続きと、いま本体を読んでいる手続き。`last` は、この文の後に、スクリプトの文が（手続きの本体を読んでいるときは、その本体の文が）何も
-実行されないこと。RETURN は、そのときだけ受け付ける。手続きの中の RETURN は、その手続きだけを終わらせる。 -/
+実行されないこと。RETURN は、そのときだけ受け付ける。呼び出した手続きの中の RETURN は断る。手続きだけを終わらせるのか、スクリプトの全体を終わらせるのかを、文書が述べないためである。 -/
 def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → V (Control.Prog Part)
   | 0, _, _, m => refuse (.inconsistent m.type "blocks nested too deeply")
   | n + 1, w, last, m => armOf "AnyASTStatementProto" m >>= fun (a, x) =>
@@ -751,7 +752,9 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
           .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
       else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)
       else if b = "ast_return_statement_node" then
-        if last then do .ok (onePart .leave (← spanOf 16 y) w.away)
+        if w.away then refuse (.value "script" "RETURN" "in a procedure that the script calls; the documentation does not say whether it ends the procedure or the whole script"
+          "the procedure without it: leave it out where it is the last statement that is run there, and otherwise put IF around the statements that it would skip")
+        else if last then do .ok (onePart .leave (← spanOf 16 y) w.away)
         else refuse (.value "script" "RETURN" "a RETURN with statements behind it that it would skip" "RETURN as the last statement that is run")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
