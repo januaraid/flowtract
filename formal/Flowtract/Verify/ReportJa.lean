@@ -547,6 +547,11 @@ def unreadFunctionTemplate : Template where
   en := (GoogleSql.Tree.unreadNote hole hole).splitOn hole
   ja := ["関数 ", " を作る CREATE FUNCTION の文は、Flowtract が本体を読まない関数を定義する（理由：", "）。この文は、行も列も変えない。この文が成功することを、外部で確認する。"]
 
+/-- 意味: 表関数を作る文についての前提（`GoogleSql.Tree.tableFunctionNote`）。入る名前は、関数。 -/
+def tableFunctionTemplate : Template where
+  en := (GoogleSql.Tree.tableFunctionNote hole).splitOn hole
+  ja := ["", " を作る CREATE TABLE FUNCTION の文は、表関数を定義する。Flowtract はその問い合わせを読まず、呼び出しには契約が要る。この文が成功することと、問い合わせが読むテーブルが、関数を呼ぶノードより前に作られることを、外部で確認する。"]
+
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
   en := ["The script creates or replaces the procedure ",
@@ -748,7 +753,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
