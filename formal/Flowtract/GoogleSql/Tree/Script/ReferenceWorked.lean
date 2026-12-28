@@ -119,8 +119,8 @@ theorem worked_all (clock : Nat → Meaning) (μ : Bool → Meaning) :
 * `n` — 追う深さ
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : code.Run (world clock) n {} (.on t)) : ∃ τ μ, Chosen (can clock) 0 [false, true] τ μ ∧
-    ((∃ u u', Level (world clock) empty held (fun _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Ev (world clock).there empty [] (written μ) (u', none)) ∨
-      ∃ u' e, Original.Ev (world clock).there empty [] (written μ) (u', some e)) := by
+    ((∃ u u', Level (world clock) empty held (fun _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Wears (world clock).there empty noLoss [] (written μ) (u', none)) ∨
+      ∃ u' e, Original.Wears (world clock).there empty noLoss [] (written μ) (u', some e)) := by
   have hC : ∀ a k, ∃ M, can clock a k M := fun _ _ => ⟨_, rfl⟩
   have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
     (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)

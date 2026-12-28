@@ -22,4 +22,12 @@ def heldNotice : String :=
 def jobsNotice : String :=
   "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written is proved, for the forms of scripts that the guide names, only where all of them are sent as one job. For this node it is proved of the statements as Flowtract read them, one job after the other. Confirm this node by a review of the goals"
 
+/-- 意味: 書かれた 1 つの文を、読んだものでは 2 つ以上に分けてあるノードについて、変換に載せる文。 -/
+def splitNotice : String :=
+  "Flowtract reads one written statement of this node (an UPDATE or a MERGE) as several queries: the calculations on the rows that the statement drops, and then the statement. For this node it is not proved that the goals permit every result of the script as it is written; it is proved of the queries as Flowtract read them, where somebody else changing a table that the script reads while the node runs is not considered. Confirm outside that nobody writes these tables meanwhile, or let the script first copy them into temporary tables, and confirm this node by a review of the goals"
+
+/-- 意味: ノードの文が書くほかのテーブルを、ほかの誰も同時に書かないことを、定理が仮定するときに、変換に載せる文。 -/
+def aloneNotice : String :=
+  "the statements of this node write this table, which no node makes, and do not read back what they wrote. That the goals permit every result of the script as it is written is proved only for runs in which nobody else writes the table while the node runs. Confirm outside that this is so; where it is not, the result about this node rests on the review of the goals"
+
 end Flowtract.Translate

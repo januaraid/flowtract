@@ -495,14 +495,14 @@ theorem sim_permits {F : List (String × FunDef)} {name : Nat → String} {p : C
     (hN : ∀ i j, name i = name j → i = j) (hP : ∀ M n r, P n = true → ¬ S M n r) (hr : r.flat none 0 = .ok (ops, k))
     (h : ∀ τ μ, Chosen Can 0 r.places τ μ → ∃ q, Control.Op.All (Parts.under R μ) name P b ops (ws μ) q)
     (hb : b.flags = []) (hv : ∀ n, b.vars n = none) (ht : b.tables.Hold W.there S []) (n : Nat) :
-    (∀ t, p.Succeeds W n { funs := F } t → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ((∃ u u', L t u ∧ u.1.More P W.there S u' ∧ Original.Ev W.there S [] (ws μ) (u', none)) ∨
-        ∃ u' e, Original.Ev W.there S [] (ws μ) (u', some e))) ∧
-      ∀ t, p.Run W n { funs := F } (.failed t) → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ∃ u' e, Original.Ev W.there S [] (ws μ) (u', some e) := by
-  have go : ∀ τ μ, Chosen Can 0 r.places τ μ → (∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.on t) → ∃ t', Original.Ev W.there S [] (ws μ) (t', none) ∧ t.More P W.there S t') ∧
-      ∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.fail t) → ∃ t' e, Original.Ev W.there S [] (ws μ) (t', some e) := by
+    (∀ t, p.Succeeds W n { funs := F } t → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ((∃ u u', L t u ∧ u.1.More P W.there S u' ∧ Original.Wears W.there S noLoss [] (ws μ) (u', none)) ∨
+        ∃ u' e, Original.Wears W.there S noLoss [] (ws μ) (u', some e))) ∧
+      ∀ t, p.Run W n { funs := F } (.failed t) → ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ∃ u' e, Original.Wears W.there S noLoss [] (ws μ) (u', some e) := by
+  have go : ∀ τ μ, Chosen Can 0 r.places τ μ → (∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.on t) → ∃ t', Original.Wears W.there S noLoss [] (ws μ) (t', none) ∧ t.More P W.there S t') ∧
+      ∀ t, r.Ends (reads (Parts.under R μ) W.there S) [] (.fail t) → ∃ t' e, Original.Wears W.there S noLoss [] (ws μ) (t', some e) := by
     intro τ μ hμ
     obtain ⟨q, h⟩ := h τ μ hμ
-    exact written_permits hP (reads_does _ _ _) hF hN hr h hb (fun _ _ => rfl) (.empty hv) ht
+    exact written_permits hP (reads_does _ _ _ noLoss) hF hN hr h hb (fun _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h) (fun _ _ => rfl) (.empty hv) ht
   obtain ⟨h3, h4⟩ := straight_choice hs hC hd (n := n) h0
   refine ⟨fun t hk => ?_, fun t hk => ?_⟩
   · obtain ⟨τ, μ, hμ, h5⟩ : ∃ τ μ, Chosen Can 0 r.places τ μ ∧ ((∃ u, r.Ends (reads (Parts.under R μ) W.there S) [] (.on u.1) ∧ L t u) ∨ ∃ u, r.Ends (reads (Parts.under R μ) W.there S) [] (.fail u)) := by
