@@ -4,7 +4,7 @@ import Flowtract.Translate.Noted
 /-!
 # Flowtract.Translate.EvaluationsSound — of every place where several rows read one row: what is read is fixed, or a premise names the place
 
-`step_read_again` is said of each place of the plan that runs. The plan has the views opened and the conditions moved; `Place.Written` says what a written place becomes there,
+`step_read_again` is said of each place of the plan that runs. The plan has the views opened and the conditions moved; `WrittenAt` says what a written place becomes there,
 and the premise names the written place, at the node whose SQL has it.
 -/
 
@@ -32,16 +32,16 @@ private theorem viewsAfter_snoc {n : String} {x : Stage} : ∀ {pre : Stages} {v
 /-- 意味: 処理の並び `pre` の後の文について、ビューと契約についての答え。 -/
 def marksAt (same : Callee → Bool) (pre : Stages) : Marks := ⟨markOf (marksAfter same [] pre), same⟩
 
-/-! ## Written places -/
+/-! ## WrittenAt places -/
 
 /-- 意味: 計画の所 `y` が、文に書かれた所 `y0` であること。読まれ方は同じで、読まれる問い合わせは、`y0` のもののビュー（`vs` のもの）を開き、条件 `cs` を下の場所に置いたものである。
 `y` で読まれる列は、どれも `y0` でも読まれる。 -/
-structure Written (vs : Views) (y y0 : Core.Place) : Prop where
+structure WrittenAt (vs : Views) (y y0 : Core.Place) : Prop where
   how : y.how = y0.how
   reads : y.reads.Sub y0.reads
   query : ∃ m cs, (∀ n r, m n = some r → vs.lookup n = some r) ∧ y.query = (y0.query.inline m).push cs
 
-/-- What `Written` says before the conditions are moved: at a node of `es`, a place of a statement that can give other values. -/
+/-- What `WrittenAt` says before the conditions are moved: at a node of `es`, a place of a statement that can give other values. -/
 private def From (same : Callee → Bool) (es : Stages) (y : Core.Place) : Prop :=
   ∃ pre n x post, es = pre ++ (n, x) :: post ∧ ∃ q ∈ (runsOf x).flatten, ∃ y0 ∈ q.metBy (marksAt same pre), y.Opened (fun n => (viewsAfter [] pre).lookup n) y0
 
@@ -132,7 +132,7 @@ private theorem premises_mem {sha : ByteArray → String} {i : StepInput} {forma
 そのノードについての、1 回だけ計算するという前提が、その所の文を含む。 -/
 def Delivered.Names (d : Delivered) (pre : Stages) (y : Core.Place) : Prop :=
   ∃ before m x after, d.stages = before ++ (m, x) :: after ∧ before.length ≤ pre.length ∧ ∃ q ∈ (runsOf x).flatten, ∃ y0 ∈ q.placesIn .all,
-    Written (viewsAfter [] before) y y0 ∧ ∃ ps, (m, evaluationsPremise ps) ∈ d.statementPremises ∧ placeText (marksAt (promises d.contracts) before) y0 ∈ ps
+    WrittenAt (viewsAfter [] before) y y0 ∧ ∃ ps, (m, evaluationsPremise ps) ∈ d.statementPremises ∧ placeText (marksAt (promises d.contracts) before) y0 ∈ ps
 
 private theorem names_of {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
     {pre before after : Stages} {m : String} {x : Stage} (he : d.stages = before ++ (m, x) :: after) (hb : before.length ≤ pre.length) {q : Rel} (hq : q ∈ (runsOf x).flatten)

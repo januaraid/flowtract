@@ -11,7 +11,7 @@ reading of an answer holds with the pass, too.
 
 `vol` tells the functions that can give another value for the same arguments. Not written so: a join that `againFits` does not accept, a join that keeps the rows of such an item
 without a partner, an UNNEST beside such an item, and of two such items the one that the other is computed again for. These items are computed once, and the premise
-`Translate.evaluationsPremise` says so (`Core.Rel.crossed` finds them).
+`Translate.evaluationsPremise` says so (`Core.Rel.placesIn` finds them).
 -/
 
 namespace Flowtract.GoogleSql.Tree
