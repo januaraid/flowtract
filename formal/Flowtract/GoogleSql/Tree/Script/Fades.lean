@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Lossy
 import Flowtract.GoogleSql.Tree.Script.Equiv
 
@@ -116,9 +117,6 @@ def nested (ess : List (List Fading)) (base : String → String) : Swap where
       | nil => intro s; rfl
       | cons es ess ih => intro s; rw [List.foldl_cons, ih, head_rename]
     exact key _ _
-
-/-- 意味: 文に、`ess` の 1 つずつについて順に、走査で行が欠けていてもよいことを書き加えたもの。 -/
-def Command.lossyAll (ess : List (List Fading)) (c : Command) : Command := ess.foldl (fun c es => c.lossy es) c
 
 theorem Command.lossyAll_placed {p : String → Bool} {base : String → String} {c : Command} (hs : c.only p = true) :
     ∀ ess : List (List Fading), (c.rename base).lossyAll ess = c.placed base (nested ess base) := by

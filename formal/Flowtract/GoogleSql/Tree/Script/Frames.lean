@@ -14,22 +14,10 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err SqlType Each World)
 
-/-- 意味: 読んだ文 1 つと、それに書き加えたもの。時点を除いて、`Block` と同じ。 -/
-structure Frame where
-  read : Command
-  within : List (List Fading)
-  after : List (Target × Fading)
-
-/-- 意味: 書き加えた後の文の並び。 -/
-def Frame.written (f : Frame) : List Command := f.read.lossyAll f.within :: f.after.map fun x => x.1.loseRows x.2
-
 /-- 意味: `Block` から、時点を除いたもの。 -/
 def Block.frame (b : Block) : Frame := ⟨b.read, b.within, b.after.map fun x => (x.table, x.fading)⟩
 
 /-! ## What `withLoss` writes -/
-
-/-- 意味: 在るテーブル `now` が、期限 `e` で失いうる行。 -/
-def goes (e : Schema.Expiry) (now : Option Target) : List (Target × Fading) := (now.bind fun t => (t.fading e).map (t, ·)).toList
 
 theorem goes_written (e : Schema.Expiry) (now : Option Target) : (goes e now).map (fun x => x.1.loseRows x.2) = lossNow e now := by
   cases now with
@@ -316,12 +304,6 @@ theorem again_keeps {e e' : Schema.Expiry} {n m : String} (hm : n ≠ m) : ∀ (
         · rfl
       simp only [List.foldl_append, this, between_other hm f.after (h.leaves _)]
       exact again_keeps hm fs ((h.leaves _).foldl _) h3
-
-/-- 意味: 文が、変数として `n` を設定すること。 -/
-def Command.assigns (n : String) : Command → Bool
-  | .set ns _ => ns.contains n
-  | .gated _ c => c.assigns n
-  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ | .query .. => false
 
 /-- **What `withLoss` knows of a table is what the script did to it.**
 

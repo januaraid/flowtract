@@ -14,19 +14,6 @@ open Core (Value Err SqlType Each World)
 
 /-! ## What is asked of a statement -/
 
-/-- **What the additions need of a statement**, beyond what they compute themselves.
-
-意味: 文 `c` について、(1) 期限のあるテーブル `names` の名前を、変数として設定しない。(2) 在れば作らない文（`CREATE TABLE IF NOT EXISTS`）が、行の消えうるテーブルについてのものなら、それが在るかどうかが分かっている。
-外でその行が消えうるテーブル（`outs`）なら、無いと分かっているか、スクリプトが、すでに書いたか消したものである。(3) `outs` のテーブルで、ほかの者も書くもの（`shared`）には、行を変えることと、
-在ると分かっているので行わない `CREATE TABLE IF NOT EXISTS` のほかは、何もしない。`k` は、文の前に分かっていること、`E` は、スクリプトの前のこと。 -/
-def Command.placeable (shared names : List String) (outs : List Fading) (E : String → Option Bool) (k : Known) (c : Command) : Bool :=
-  names.all (fun n => !c.assigns n) &&
-  (c.creates.all fun x => x.2.1 != .keep || shared.contains x.1 ||
-    ((!(names.contains x.1 || outs.any (·.table == x.1)) || ((k.has x.1).or (if x.2.2 then some false else none)).isSome) &&
-      (!outs.any (·.table == x.1) || k.has x.1 == some false || k.used x.1))) &&
-  outs.all fun f => !shared.contains f.table || !c.touches f.table || c.target?.any (·.name == f.table) ||
-    c.creates.any fun x => x.1 == f.table && x.2.1 == .keep && E f.table == some true
-
 /-- 意味: `Wear` が、名前 `names` のテーブルの期限と、外で消えうる行 `outs` のとおりであること。 -/
 structure Wear.Lists (A : Wear) (names : List String) (outs : List Fading) : Prop where
   age : ∀ n, A.age n ≠ .never → n ∈ names
@@ -110,13 +97,6 @@ theorem EnoughAt.of (hA : A.Lists names outs) (hc : ∀ n, Calls n (k.table n)) 
 end
 
 /-! ## A script -/
-
-/-- 意味: 文の並びのどれもが、書き加えるものが足りるために要る形をしていること。`ws` は、ほかの者も書くテーブル、`es` は、読むだけのテーブルの消えうる行、`e` と `n` は、スクリプトのテーブルの期限と名前。
-書き加えた後の文と、後に行が消えるテーブルが、直せる形をしていること（`sound`）と、`es` のテーブルを、ほかの者も書くもののほかは、書きも消しもしないことを含む。 -/
-def scriptFits (ws : List String) (es : List Fading) (e : Schema.Expiry) (n : String) (E : String → Option Bool) : Known → List Command → Bool
-  | _, [] => true
-  | k, c :: cs => c.placeable ws (if e = .never then [] else [n]) es E k && (c.lossyAll [((k.table n).bind (Target.fading e)).toList ++ es]).sound && (goes e (c.leaves n (k.table n))).all (·.1.sound) &&
-      es.all (fun f => ws.contains f.table || !noCopy ws f.table || !c.touches f.table) && scriptFits ws es e n E (k.after ws c) cs
 
 section
 variable {A : Wear} {E : String → Option Bool} {k : Known} {es : List Fading} {e : Schema.Expiry} {n : String} {b : Block}
@@ -341,6 +321,72 @@ theorem turns_enough (hA : A.One e n es) (hn : n ∉ A.shared) {tail : List Bloc
       obtain ⟨x1, x2, x3⟩ := (hc n).goes this
       refine ⟨by rw [show l.table.name = n from x2]; exact x1, by rw [Wear.goes, show l.table.name = n from x2, hA.own]; exact x3, ?_⟩
       exact Target.sound_iff.1 (List.all_eq_true.1 hg _ this)
+end
+
+/-! ## An operation -/
+
+section
+variable {A : Wear} {E : String → Option Bool} {names : List String} {age : String → Schema.Expiry} {outs : List Fading}
+
+/-- **What is written for an operation leaves nothing out.**
+
+題名: 操作の書いた並びは、行がどこで消えてもよい実行のために足りている
+
+変数:
+* `names`、`outs` — 期限のあるかもしれないテーブルと、読むだけのテーブルの消えうる行
+* `bs` — 読んだ文と、書き加えたもの。`h`: `planOf` のとおりである。`hf`: `planFits` が確かめた
+* `k` — 最初の文の前に分かっていること -/
+theorem plan_enough (hA : A.Lists names outs) (hs : A.shared = []) (ha : ∀ n ∈ names, A.age n = age n) (hw : (∀ n ∈ names, n ≠ Core.workName) ∧ ∀ f ∈ outs, f.table ≠ Core.workName) :
+    ∀ {bs : List Block} {k : Known} {cs : List Command}, bs.map Block.frame = planOf names age outs k cs → (∀ n, Calls n (k.table n)) → planFits names outs E k (planOf names age outs k cs) = true → Enough A E k bs
+  | [], _, _, _, _, _ => trivial
+  | b :: bs, k, [], h, _, _ => by cases h
+  | b :: bs, k, c :: cs, h, hc, hf => by
+    have free : ∀ n, noCopy A.shared n = true := fun n => by rw [hs]; rfl
+    rw [planOf, List.map_cons, List.cons.injEq] at h
+    obtain ⟨h1, h2⟩ := h
+    have e1 : b.read = c := congrArg Frame.read h1
+    subst e1
+    have e2 := congrArg Frame.within h1
+    have e3 := congrArg Frame.after h1
+    simp only [Block.frame] at e2 e3
+    rw [planOf, planFits] at hf
+    simp only [Bool.and_eq_true] at hf
+    obtain ⟨⟨⟨f1, f2⟩, f3⟩, f4⟩ := hf
+    refine ⟨EnoughAt.of hA hc (hs.symm ▸ f1) (fun g _ => ?_) (fun n _ => free n) (fun n _ => free n) (fun g hg => ?_) (e2 ▸ f2) (fun hb => ?_) (fun x hb => ?_) (fun l hl => ?_), ?_⟩
+    · rw [e2, List.flatten_cons, List.flatten_nil, List.append_nil, List.mem_append, List.mem_flatMap, List.mem_filter]
+      refine or_congr ⟨fun ⟨n, hn, h⟩ => ?_, fun ⟨n, hn, t, x, y⟩ => ⟨n, hn, ?_⟩⟩ (and_congr .rfl (by simp))
+      · rw [Option.mem_toList, Option.bind_eq_some_iff] at h
+        obtain ⟨t, x, y⟩ := h
+        exact ⟨n, hn, t, x, ha n hn ▸ y⟩
+      · rw [Option.mem_toList, Option.bind_eq_some_iff]
+        exact ⟨t, x, ha n hn ▸ y⟩
+    · rw [e2, List.flatten_cons, List.flatten_nil, List.append_nil, List.mem_append, List.mem_flatMap, List.mem_filter] at hg
+      rcases hg with ⟨n, hn, h⟩ | ⟨h, -⟩
+      · rw [Option.mem_toList, Option.bind_eq_some_iff] at h
+        obtain ⟨t, x, y⟩ := h
+        rw [Target.fading_table y, hc n t x]; exact hw.1 n hn
+      · exact hw.2 g h
+    · rw [hb] at e3; exact List.map_eq_nil_iff.1 e3
+    · rw [e3, hb]
+      show x ∈ names.flatMap _ ↔ _
+      rw [List.mem_flatMap]
+      exact ⟨fun ⟨n, hn, h⟩ => ⟨n, hn, ha n hn ▸ h⟩, fun ⟨n, hn, h⟩ => ⟨n, hn, ha n hn ▸ h⟩⟩
+    · have : (l.table, l.fading) ∈ b.after.map (fun l => (l.table, l.fading)) := List.mem_map_of_mem hl
+      rw [e3] at this
+      exact List.all_eq_true.1 f3 _ this
+    · rw [hs]
+      exact plan_enough hA hs ha hw h2 (fun n => (hc n).leaves _) f4
+
+theorem planOf_read {names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ (cs : List Command) (k : Known), (planOf names age outs k cs).map (·.read) = cs
+  | [], _ => rfl
+  | c :: cs, k => by rw [planOf, List.map_cons, planOf_read cs]
+
+/-- 題名: 期限で行が消えるテーブルが無ければ、何も書き加えない -/
+theorem planOf_none {age : String → Schema.Expiry} : ∀ (cs : List Command) (k : Known), (planOf [] age [] k cs).flatMap Frame.written = cs
+  | [], _ => rfl
+  | c :: cs, k => by
+    rw [planOf, List.flatMap_cons, planOf_none cs]
+    simp [Frame.written, Command.lossyAll, Command.lossy_nil]
 end
 
 end Flowtract.GoogleSql.Tree

@@ -16,30 +16,6 @@ open Core (Value Err SqlType Each World)
 /-- 意味: 期限 `e` のテーブル `now` から消えうる行。 -/
 abbrev Wear.goes (A : Wear) (t : Target) : Option Fading := t.fading (A.age t.name)
 
-/-- 意味: 文が、テーブル `n` を書くか消すこと。 -/
-def Command.touches (c : Command) (n : String) : Bool := c.writes.contains n || c.dropped.contains n
-
-/-- What is known of the tables before a statement.
-
-意味: 文の前に分かっていること。
-* `table` — スクリプトが作るか変えたか、初めから在ると分かっているテーブル
-* `used` — スクリプトが書いたか消したこと
-* `has` — テーブルが在るかどうか。分からなければ「なし」 -/
-structure Known where
-  table : String → Option Target
-  used : String → Bool
-  has : String → Option Bool
-
-/-- 意味: 文の後に、テーブル `n` が在るかどうか。`h` は、文の前のもの。 -/
-def Command.stands (n : String) (h : Option Bool) (c : Command) : Option Bool :=
-  if c.dropped.contains n then some false else if c.writes.contains n then some true else h
-
-/-- 意味: 文の後に分かっていること。ほかの者も書くテーブルは、スクリプトの中に残らない。 -/
-def Known.after (ws : List String) (k : Known) (c : Command) : Known where
-  table n := c.leaves n (k.table n)
-  used n := k.used n || c.touches n && !ws.contains n
-  has n := if ws.contains n then k.has n else c.stands n (k.has n)
-
 /-- 意味: スクリプトの中で行が消えうるか、外でその行が消えうるテーブル。 -/
 def Wear.minds (A : Wear) (n : String) : Prop := A.age n ≠ .never ∨ A.out n ≠ none
 
