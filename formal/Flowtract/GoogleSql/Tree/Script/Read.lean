@@ -1354,7 +1354,9 @@ where
 
 /-- 意味: スクリプトの文の答え（`AnalyzeResponse`）の規則。 -/
 @[irreducible] def rawRule (env : Env) : Rule Msg RawStmt :=
-  let (e, s) := rules env Proto.maxDepth
+  let (e₀, s₀) := rules env Proto.maxDepth
+  let e := e₀.comp (againExprRule env.varies)
+  let s := s₀.comp (againScanRule env.varies)
   message "local_service.AnalyzeResponse" (fMsg _ "resolved_statement"
     (choice "AnyResolvedStatementProto"
       [arm "resolved_query_stmt_node"
@@ -1406,7 +1408,7 @@ where
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
           (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterTableSetOptionsStmtProto" "is_if_exists"))))
         (fun (p, o, q) => .options p o q) (fun | .options p o q => some (p, o, q) | _ => none) (fun _ => rfl)]
-      rawTag (inside (reasonsOf env e s))))
+      rawTag (inside (reasonsOf env e₀ s₀))))
 
 /-! ## The commands -/
 
@@ -3612,11 +3614,12 @@ def Scope.withCalls (env : Env) (s : Scope) (m : Msg) : Msg × List CallSite :=
 def Env.withVariables (env : Env) : Env :=
   { env with call := fun k n g => if (Fn.variable? ⟨n, g, false⟩).isSome || calledPrefix.toList.isPrefixOf n.toList then [] else env.call k n g }
 
-/-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
-def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
+/-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。`how` は、結合の項目を計算し直す形で読むかどうかを決める
+（`Script.Item.readAs`）。 -/
+def Script.Item.rawBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
   withReasons ((constantReasons it.sql p ++ foldedReasons it.sql p) ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
-    (((rawRule env).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
+    (((rawRule how).parse (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).1).map (·, (s.readable it.kind.assigns it.kind.takesFields (unplaced p)).2))
 
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made. A field of a STRUCT gets the name of the variable that is
 written alone in it, and BigQuery gives a parameter there no name (observed), so what shows names (TO_JSON_STRING) would show another one.
@@ -4144,9 +4147,10 @@ def withoutBeside (os : List Original) : List Original :=
 /-- **The statement as it is written, with its variables.**
 
 意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
-は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。 -/
-def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
-  let x ← it.steps env s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
+は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。`how` は、結合の項目を計算し直す形で読むかどうかを決める
+（`Script.Item.readAs`）。 -/
+def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
+  let x ← it.steps env s m fun m => ((rawRule how.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
   let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
   let os := withoutBeside x.1
   if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
@@ -4181,6 +4185,30 @@ def checkDepth : Nat := 1000000
 def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × FunDef)) (os bs : List Original) : Bool :=
   ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
     Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
+
+/-- 意味: 解析器の答え `m` に、計算し直すと結果が変わりうるもの（`vol` の関数の呼び出しか、TABLESAMPLE）があること。 -/
+def drawsIn (vol : Fn → Bool) (m : Msg) : Bool :=
+  (callsOf m).any (fun c => (calledName c).any fun n => vol ⟨n.1, ⟨[], ⟨"", none, 0, none⟩, n.2, none⟩, false⟩) ||
+    tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedSampleScanProto") m != 0
+
+/-- The join with an item that is computed again is written from the columns and the condition of the join. A variable in the condition, or a call of a function of the script, makes these
+differ between the two readings, so that they cannot be compared. Then both readings take the join as it stands, and the premise `Translate.evaluationsPremise` says what that rests on.
+
+意味: 文を読むとき、結合の項目を計算し直す形で読むか（`Env.varies`）。その形で読んだ文について、書き直しの検査（`Scope.rewritten`）が通らないなら、書かれたとおりの結合として
+読む。 -/
+def Script.Item.readAs (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : Env :=
+  let compared : Bool := match it.steps env s m (it.rawBy env env s), it.originalBy env env s m with
+    | .ok x, .ok os => match it.behind s x.1, it.behind s os.1 with
+      | .ok bs, .ok ws => s.rewritten x.2 it.hides os.2 ws bs
+      | _, _ => true
+    | _, _ => true
+  if env.varies.all fun vol => drawsIn vol m && compared then env else { env with varies := none }
+
+/-- 意味: 文の答えを、`Script.Item.readAs` の決めた読み方で、書かれたことを失わずに読む。 -/
+def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) := it.rawBy env (it.readAs env s m) s m
+
+/-- 意味: 変数を読む式と、スクリプトの関数の呼び出しを残したままの文（`Script.Item.originalBy`）を、`Script.Item.readAs` の決めた読み方で読んだもの。 -/
+def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := it.originalBy env (it.readAs env s m) s m
 
 /-- 意味: 文 `it` が、Flowtract が条件のために書いたものなら、変数を残したまま読んだ文の並び `os` が、その役目のとおりの形の 1 文であること。 -/
 def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
@@ -4955,7 +4983,7 @@ theorem item_called {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   · have h1 := p.called
     rw [Scope.calledB, Bool.and_eq_true] at h1
     have h2 := p.original
-    unfold Script.Item.original at h2
+    unfold Script.Item.original Script.Item.originalBy at h2
     obtain ⟨_, _, h2⟩ := bind_ok.1 h2
     obtain ⟨_, h3, h2⟩ := bind_ok.1 h2
     obtain ⟨_, h2⟩ := refuse_passed h2
@@ -5074,10 +5102,10 @@ theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `r` — 読んだ文
 * `joined` — ソースの行に値を足す変数のテーブル -/
 theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : RawStmt} {joined : List (Col × String)}
-    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns it.kind.takesFields (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
+    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns it.kind.takesFields (unplaced (s.placed it.sql m))).1 = (rawRule (it.readAs env s m)).write r := by
   obtain ⟨r', h1, h2⟩ := map_ok.1 (withReasons_ok.1 h).2
   cases h2
-  have := (rawRule env).sound _ _ h1
+  have := (rawRule (it.readAs env s m)).sound _ _ h1
   rwa [Plain.eq r] at this
 
 /-- 題名: DEFAULT の無い DECLARE のほかの文が、`SET @@time_zone` の後の文として読めたなら、そのタイムゾーンを書き入れた答えには、既定のタイムゾーンによりうる定数も、組み込みの関数の呼び出しも、型の変換も残っておらず、加わる前提は、文字列で書いた DATETIME についてのものだけである
