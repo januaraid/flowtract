@@ -62,7 +62,7 @@ inductive Scan.Written : Scan → Prop
   | grouping {h : Head} {i : Scan} {ks : List (Col × Expr)} {as : List (Col × Agg)} {gs : List GroupingSet} {cs : List (Col × Col)} : h.Written → ¬(gs = [] ∧ cs = []) →
       groupingReasons i.head ks as gs cs = [] → Scan.Written i → (∀ k ∈ ks, Expr.Written k.2) → (∀ a ∈ as, Agg.Written a.2) →
       Scan.Written (.grouping h i ks as gs cs (groupingBody h i ks as gs cs))
-  | analytic {h : Head} {i : Scan} {gs : List WinGroup} : h.Written → Scan.Written i → (∀ g ∈ gs, WinGroup.Written g) → Scan.Written (readAnalytic h i gs)
+  | analytic {h : Head} {i : Scan} {gs : List WinGroup} : h.Written → windowsApart h i.head gs = true → Scan.Written i → (∀ g ∈ gs, WinGroup.Written g) → Scan.Written (readAnalytic h i gs)
   /-- `m` and `p`: how the columns were matched, a note of the scan where it is not by position. -/
   | setOp {h : Head} {k : String} {is : List (Scan × List Col)} {m p : String} : h.notes = [] → setApart h k is = true → (∀ i ∈ is, Scan.Written i.1) →
       Scan.Written (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
@@ -76,7 +76,7 @@ inductive Scan.Written : Scan → Prop
   | recursiveRef {h : Head} : h.Written → Scan.Written (.recursiveRef h)
   | tvf {h : Head} {n a : String} {rs : List Kept} {o : List (String × Ty)} {as : List TvfArg} {is : List Nat} {g : Sig} : h.Written → (∀ a ∈ as, TvfArg.Written a) →
       Scan.Written (.tvf h n a rs o as is g)
-  | pivot {h : Head} {i : Scan} {ks : List (Col × Expr)} {as : List Agg} {t : Expr} {vs : List Expr} {cs : List (Col × Int × Int)} : h.Written → Scan.Written i →
+  | pivot {h : Head} {i : Scan} {ks : List (Col × Expr)} {as : List Agg} {t : Expr} {vs : List Expr} {cs : List (Col × Int × Int)} : h.Written → pivotApart i.head ks as t vs cs = true → Scan.Written i →
       (∀ k ∈ ks, Expr.Written k.2) → (∀ a ∈ as, Agg.Written a) → Expr.Written t → (∀ v ∈ vs, Expr.Written v) → Scan.Written (readPivot h i ks as t vs cs)
   | unpivot {h : Head} {i : Scan} {vs : List Col} {c : Col} {ls : List Expr} {as : List (List Col)} {ps : List (Col × Expr)} {n : Bool} : h.Written → Scan.Written i →
       (∀ l ∈ ls, Expr.Written l) → (∀ l ∈ ls, exprTag l = "resolved_literal_node") → (∀ p ∈ ps, Expr.Written p.2) → Scan.Written (.unpivot h i vs c ls as ps n)

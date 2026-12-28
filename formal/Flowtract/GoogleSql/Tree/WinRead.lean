@@ -37,9 +37,6 @@ def WinVal (M : Meaning) (o : Asn) (is : List OrderItem) : Win → List Asn → 
       ∃ fr' g, fr = some fr' ∧ windowFrame is fr' = some g ∧ ByPlace part.length (fun i r => ∃ (idx : List Nat) (used : List (List Value)),
         Lists idx (InFrame o is part g i) ∧ ReadBy d n (idx.filterMap (vals[·]?)) used ∧ M.agg f t used r) res
 
-def Win.args : Win → List Expr
-  | .mk _ _ as _ _ _ => as
-
 theorem win_split {is : List OrderItem} {f : Win} {part : List Asn} {res : Except Err (List Value)} (h : Win.Ev M x o is f part res) :
     (∃ e, res = .error e ∧ ArgRows.Ev M x o f.args part (.error e)) ∨ ∃ vals, ArgRows.Ev M x o f.args part (.ok vals) ∧ WinVal M o is f part vals res := by
   cases h with

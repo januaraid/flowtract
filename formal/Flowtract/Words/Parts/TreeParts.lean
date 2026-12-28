@@ -86,6 +86,14 @@ reading_phrase groupingOnceApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Ex
   note "読む列が、どれも入力の列で、計算した列ではないこと。" := Tree.onceApart h ks as
 reading_phrase groupingKeysApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}の行のキー{ks}と集約{as}の列を、番号で見分けられるかどうか" := Tree.keysApart h ks as
+reading_phrase pivotApartWords (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List Tree.Agg) (t : Tree.Expr) (vs : List Tree.Expr) (cs : List (Tree.Col × Int × Int)) :
+    "{h}の行の PIVOT（キー：{ks}、集約：{as}、FOR の式：{t}、IN の値：{vs}、作る列：{cs}）の列を、番号で見分けられるかどうか" := Tree.pivotApart h ks as t vs cs
+reading_phrase winArgs (f : Tree.Win) : "{f}の引数の式" := Tree.Win.args f
+reading_phrase winGroupReads (g : Tree.WinGroup) : "{g}が、入力の行から読む列の番号" := Tree.WinGroup.reads g
+reading_phrase winGroupMade (g : Tree.WinGroup) : "{g}の値を入れる列" := Tree.WinGroup.made g
+reading_phrase windowsApartWords (h i : Tree.Head) (gs : List Tree.WinGroup) : "{i}の行の上の窓関数{gs}の走査（渡す列：{h}）の列を、番号で見分けられるかどうか"
+  note "組を表す文字列で区画に分ける場合だけ確かめる。" := Tree.windowsApart h i gs
+reading_phrase apartReasonsWords (m f : String) (ok : Bool) : "列を番号で見分けられるかどうか（{ok}）による、{m}の{f}を断る理由" := Tree.apartReasons m f ok
 reading_phrase groupingReasonsWords (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) :
     "{h}の行のキー{ks}、集約{as}、項目{gs}、GROUPING の列{cs}からなるグループ化の記述を断る理由の一覧"
   note "番号を見分けられない列、キーでない列を指すもの、グループ化の集合の無い GROUPING、集合を表さない項目、多すぎる集合を断る。" := Tree.groupingReasons h ks as gs cs
@@ -107,9 +115,9 @@ reading_phrase keysAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Co
     "{h}を渡す、組を表す文字列をキーに使った、{s}の行のキー{ks}ごとの集計{as}"
   note "同じ組に入る値が 1 つとは限らない型のキーだけを、文字列に置き換える。そのキーの列には、組のどれかの値（ANY_VALUE）が入る。" := Tree.keyedAggregate h s ks as
 reading_phrase keysUnion (h : Tree.Head) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の UNION DISTINCT を、UNION ALL の行のすべての列での GROUP BY として書いた走査" := Tree.keyedUnion h is
-reading_phrase keysWinInexact (g : Tree.WinGroup) : "{g}の PARTITION BY の列のうち、組を表す文字列に置き換える列" note "INTERVAL の列。外側の問い合わせの列は除く。" := Tree.WinGroup.inexact g
+reading_phrase keysWinInexact (g : Tree.WinGroup) : "{g}の PARTITION BY の列のうち、組を表す文字列に置き換える列" note "同じ組に入る値が 1 つとは限らない型の列。外側の問い合わせの列は除く。" := Tree.WinGroup.inexact g
 reading_phrase keysAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.WinGroup) : "{h}を渡す、組を表す文字列で区画に分けた、{s}の行の上の窓関数{gs}の走査"
-  note "PARTITION BY の INTERVAL の列（外側の問い合わせの列は除く）だけを、文字列に置き換える。" := Tree.keyedAnalytic h s gs
+  note "同じ組に入る値が 1 つとは限らない型の PARTITION BY の列（外側の問い合わせの列は除く）だけを、文字列に置き換える。" := Tree.keyedAnalytic h s gs
 reading_phrase keysReadAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、{s}の行のキー{ks}ごとの集計{as}を、解析木にした走査"
   note "書かれたとおりの走査。必要なら、組を表す文字列をキーにした走査を添える。" := Tree.readAggregate h s ks as

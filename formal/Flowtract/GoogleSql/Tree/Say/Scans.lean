@@ -133,7 +133,7 @@ theorem scanArms_says {inner} {nd} : (choice "AnyResolvedScanProto" (scanArms en
       simp [arm, say_computeds, say_aggs, many]
     · rw [Say.scan, undo_all hR]
       simp [arm, say_computeds, say_aggs, say_groupings]
-  · obtain ⟨⟨h, i, g⟩, rfl, e⟩ := arm_says (message_says (and_says (fMsg_says hp0) (and_says (fMsg_says hs) (fMsgs_says (groupRule_says hR he))))) hp
+  · obtain ⟨⟨h, i, g⟩, rfl, e⟩ := arm_says (check_says (message_says (and_says (fMsg_says hp0) (and_says (fMsg_says hs) (fMsgs_says (groupRule_says hR he)))))) hp
     have : Say.scan R (readAnalytic h i g) = Say.scan R (.analytic h i g) := by
       unfold readAnalytic
       split

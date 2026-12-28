@@ -10,16 +10,8 @@
 
 ## 1. 独立の意味も定理も無いもの
 
-`Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって次の表のものでは、本体の誤りをどの定理も見つけない。
-
-| 書くもの | いつ | 定義 | 在るもの | 要るもの |
-|---|---|---|---|---|
-| `UNION DISTINCT`: `UNION ALL` の `GROUP BY` | 同じ型の列がある | `readSetOp`・`keyedUnion` | 無い | 本体を使わない意味と、それを失わない定理 |
-| `INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の印を付けた `GROUP BY` | 同じ型の列がある | `keyedSources`・`bySource` | 印の書き方の定理 `plainSet_ev`（両方向）は、キーで組にできる列の場合だけ | 同上 |
-| `PIVOT`: 印を `HAVING MAX` にした `GROUP BY` | 使わない列に同じ型の列がある | `readPivot`・`Agg.marked` | `plainPivot_ev`（両方向）は、キーで組にできる列の場合だけ | 同上。`Agg.marked` の定理も要る |
-| ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列 | INTERVAL の列で分ける | `readAnalytic`・`keyedAnalytic` | 同上の部品だけ | 同上 |
-
-どれも、2 章の `KeyGroups.Ev`（値の等しさで組にする集約）を元にした意味で足りる見込み。
+`Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって、独立の意味と定理が無ければ、本体の誤りをどの定理も見つけない。
+この 2 つの規則を使うものには、いまはどれにも 2 章の定理がある。
 
 ## 2. 独立の意味があるもの
 
@@ -27,6 +19,9 @@
 |---|---|---|---|---|
 | `WITH(x AS …, …)` の式 | `withBody`（WithExpr.lean） | `With.Ev` | `withExpr_sound`・`withExpr_read`・`withExpr_direct` | 失わない |
 | `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE`（キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT） | `readAggregate`・`keyedAggregate`（Keys.lean） | `KeyGroups.Ev`（KeyedMean.lean） | `keyedAggregate_all` | 失わない。列そのものでないキーも含む（`keyedOnce`）。列の番号を見分けられることは、読み取りが確かめる（`keysApart`。違えば断る）。足した 2 つの関数に契約が無いことは `Translate.case_keys`。組のどの値が表示されるかは観察に基づく仮定。読んだ木の中のどの走査も検査を通っていることは `read_as_written` |
+| `UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の行を合わせた `GROUP BY`（同じ型の列があるとき） | `readSetOp`・`keyedUnion`・`keyedSources`（Keys.lean） | `SetGroups.Ev`（KeyedSet.lean） | `keyedSet_all` | 失わない。前提は、読み取りの検査 `setApart`（違えば断る）と、足した関数に契約が無いこと（`Translate.case_keys`・`case_flags`）。どの行の値が表示されるかは、同じ仮定 |
+| `PIVOT`: 印を `HAVING MAX` にした `GROUP BY`（キーに同じ型の列があるとき） | `readPivot`・`Agg.marked`（Keys.lean） | `PivotGroups.Ev`（KeyedPivot.lean） | `keyedPivot_all` | 失わない。前提は、読み取りの検査 `pivotApart`（違えば断る）と、`Translate.case_keys`・`case_marks`。どの行の値が表示されるかは、同じ仮定 |
+| ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列（同じ型の列で分けるとき） | `readAnalytic`・`keyedAnalytic`（Keys.lean） | `Windows.Ev`（KeyedWindows.lean） | `keyedWindows_all` | 失わない。前提は、読み取りの検査 `windowsApart`（違えば断る）と、`Translate.case_keys`。独立の意味は、区画の列に、どの行も値を持つことを求める（値の無い列は、どの式からも読めない） |
 | `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | `groupingBody`（Grouping.lean） | `GroupingSets.Ev`（GroupingMean.lean） | `grouping_all`、項目の表す集合の `rollup_sets`・`cube_sets` | 失わない。前提は、読み取りの検査 `groupingReasons` が理由を挙げないことだけで、読んだ木では `read_as_written` が満たす |
 | 条件の付いた `UNNEST` の結合 | `arrayOn`（ArrayOn.lean） | `Unnest.Ev` | `UnnestOn.arrayOn_all`、逆向きの `arrayOn_ok`・`arrayOn_error` | 両方向（エラーは、要素の数が INT64 を超える場合だけ増える） |
 | 計算し直すと変わる項目の結合 | `againScan`・`againScanRule`（Again.lean、AgainPass.lean） | `Again.Ev` | `againScan_all`・`againJoin_all` | 失わない。書けない形は前提 `evaluationsPremise` |
@@ -58,10 +53,10 @@
 | CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps`、取り出したものの関係 `AsksFor` と `stated_says` | |
 | 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠、名前の一覧 `leftOut` | |
 
-読み取りが木に足し、答えの言わないもの（集約の引数の後ろに並べた ORDER BY のキーの式、長さや桁の付いた `CAST` の内側の `CAST` の型と数の定数の型、1 章と 2 章の本体）は、木の条件
+読み取りが木に足し、答えの言わないもの（集約の引数の後ろに並べた ORDER BY のキーの式、長さや桁の付いた `CAST` の内側の `CAST` の型と数の定数の型、2 章の本体）は、木の条件
 `Stmt.Written` が、それぞれの定義がほかの部分から作るものであることを求める。`AnswerSays` は、この条件を含む。
 
-- 読んだ木は、どれもこの条件を満たす（`read_as_written`）。グループ化の走査は、どの深さのものも、検査 `groupingReasons` を通っている。
+- 読んだ木は、どれもこの条件を満たす（`read_as_written`）。グループ化、集合演算、`PIVOT`、ウィンドウ関数の走査は、どの深さのものも、検査 `groupingReasons`・`setApart`・`pivotApart`・`windowsApart` を通っている。
 - この条件のもとで、1 つの答えの言う問い合わせは 1 つしか無い（`says_unique`）。それは読んだ木である（`read_only`）。
 
 読む前の書き直し（上の表の `stated`）は、書き直す所のすべてと、そこに立つものを述べる関係 `AnewFrom` で述べる（`Anew`・`Hidden`、Say/Anew.lean）。書き直した定数は、メッセージを作る
@@ -97,9 +92,8 @@
 
 ## 5. 順序の提案
 
-1. 組を表す文字列の残りの 4 つ（1 章）。
+1. 4 章の太字。
 2. 読む前の書き直しで、読み取りと共有するもの（3 章の最後）。
-3. 4 章の太字。
 
 ## 6. 番号で書かれる値
 

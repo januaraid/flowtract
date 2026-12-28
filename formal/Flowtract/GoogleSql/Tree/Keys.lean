@@ -13,7 +13,7 @@ a group share (`Core.Value.groupText`, `Core.groupText_sameGroup`).
 permitted, for every column by itself. That it is one of the values of the group, and not another value equal to them (`0` for a group of `-0`), is an
 assumption that rests on observations of BigQuery, not on the documentation, and is stated in the trust statements (`Translate.trustStatements`).
 
-PARTITION BY takes no FLOAT64, ARRAY or STRUCT ("Groupable data types", data-types): there only INTERVAL is written so.
+PARTITION BY is written in the same way. It takes no FLOAT64, ARRAY or STRUCT ("Groupable data types", data-types), so on BigQuery only INTERVAL is concerned.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -67,13 +67,13 @@ def keyedUnion (h : Head) (is : List (Scan × List Col)) : Scan :=
 
 /-- 意味: `PARTITION BY` の列のうち、組を表す文字列に置き換えるもの。 -/
 def WinGroup.inexact : WinGroup → List Col
-  | .mk p _ _ => (p.getD []).filterMap fun c => if c.1.type.sql? = some .interval ∧ c.2 = false then some c.1 else none
+  | .mk p _ _ => (p.getD []).filterMap fun c => if c.1.inexact = true ∧ c.2 = false then some c.1 else none
 
 /-- 意味: `PARTITION BY` の列を `new` で置き換えたもの。 -/
 def WinGroup.keyed (new : List (Col × Col)) : WinGroup → WinGroup
   | .mk p o fs => .mk (p.map (·.map fun c => if c.2 then c else ((new.lookup c.1).getD c.1, false))) o fs
 
-/-- 意味: ウィンドウ関数の走査。`PARTITION BY` に INTERVAL の列があれば、その値の組を表す文字列の列を足し、それで区画に分ける。 -/
+/-- 意味: ウィンドウ関数の走査。`PARTITION BY` に、値の等しさで組にできない型の列があれば、その値の組を表す文字列の列を足し、それで区画に分ける。 -/
 def keyedAnalytic (h : Head) (i : Scan) (gs : List WinGroup) : Scan :=
   let cs := (gs.flatMap WinGroup.inexact).eraseDups
   if cs.isEmpty then .analytic h i gs else

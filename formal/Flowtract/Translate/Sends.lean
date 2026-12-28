@@ -170,6 +170,17 @@ theorem case_flags (d : Delivered) (cs : List ContractDecl) (p : String → Goog
   · exact key "logical_or" (by decide +kernel) h
   · exact key "logical_and" (by decide +kernel) h
 
+/-- 題名: PIVOT の集約の書き方に使う比較の関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_marks (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) :
+    GoogleSql.Tree.Extern.leaves (d.caseDecls cs p).externs (GoogleSql.Tree.builtin "$is_not_distinct_from") = true := by
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun h => ?_
+  exact absurd (h ▸ (externs_not_builtin cs e he "$is_not_distinct_from" h).2) (by decide +kernel)
+
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 
 /-- The rows of a table that is there before the run are as they were stored. -/

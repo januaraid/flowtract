@@ -145,6 +145,36 @@ def groupingReasons (i : Head) (keys : List (Col × Expr)) (aggs : List (Col × 
   (if GroupingSet.countAll sets ≤ maxGroupingSets then []
     else [.value "ResolvedAggregateScan" "grouping_set_list" "more than 4096 grouping sets" "at most 4096"])
 
+/-- 意味: `PIVOT` の列の番号を見分けられること。組を表す文字列でまとめる場合だけ確かめる。 -/
+def pivotApart (i : Head) (keys : List (Col × Expr)) (calls : List Agg) (target : Expr) (values : List Expr) (cols : List (Col × Int × Int)) : Bool :=
+  match pivotAggs calls target values cols with
+  | some as => !keys.any (·.1.inexact) || keysApart i keys (as.map fun a => (a.1, a.2.marked))
+  | none => true
+
+/-- 意味: 窓関数の組が、入力の行から読む列の番号。区画の列、並べ替えの列、引数の式の列。外側の問い合わせの列は除く。 -/
+def WinGroup.reads : WinGroup → List ColId
+  | .mk p is fs => ((p.getD []).filter (!·.2)).map (·.1.id) ++ ((is.getD []).filter (!·.correlated)).map (·.col.id) ++
+      ((Exprs.around (fs.flatMap (·.2.args))).filter (!·.2)).map (·.1.id)
+
+/-- 意味: 窓関数の値を入れる列。 -/
+def WinGroup.made : WinGroup → List Col
+  | .mk _ _ fs => fs.map (·.1)
+
+/-- 意味: 窓関数の走査の列の番号を見分けられること。組を表す文字列で区画に分ける場合だけ確かめる。読む列はどれも入力の列で、窓関数の列は入力の列でなく、渡す列は、そのどちらかである。 -/
+def windowsApart (h i : Head) (gs : List WinGroup) : Bool :=
+  gs.all (·.inexact.isEmpty) ||
+    ((gs.flatMap WinGroup.reads).all i.ids.contains && (gs.flatMap WinGroup.made).all (fun c => !i.ids.contains c.id) &&
+      h.ids.all fun c => i.ids.contains c || ((gs.flatMap WinGroup.made).map (·.id)).contains c)
+
+/-- 意味: 組を表す文字列でまとめる走査で、列の番号を見分けられない（`ok` が偽）ときの、断る理由。 -/
+def apartReasons (message field : String) (ok : Bool) : List ReadRefusal :=
+  if ok then [] else [.value message field "columns that cannot be told apart by their numbers" "columns with numbers of their own"]
+
+theorem apartReasons_none {message field : String} {ok : Bool} (h : apartReasons message field ok = []) : ok = true := by
+  unfold apartReasons at h; split at h
+  · assumption
+  · cases h
+
 section
 private def a : Col := ⟨1, "", "a", .simple "INT64"⟩
 private def b : Col := ⟨2, "", "b", .simple "INT64"⟩

@@ -1127,9 +1127,10 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           cases k.any (·.1.inexact) <;> rfl
         · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
-      (message "ResolvedAnalyticScanProto"
+      ((message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
-          fMsgs _ "function_group_list" (groupRule env e)))
+          fMsgs _ "function_group_list" (groupRule env e))).comp
+        (Rule.check fun (h, i, g) => apartReasons "ResolvedAnalyticScan" "function_group_list" (windowsApart h i.head g)))
       (fun (h, i, g) => readAnalytic h i g)
       (fun | .analytic h i g | .keyed _ (.analytic h i g) _ => some (h, i, g) | _ => none)
       (fun (h, i, g) => by dsimp only [readAnalytic]; cases g.any (!·.inexact.isEmpty) <;> rfl),
@@ -1220,7 +1221,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fMsgs _ "pivot_column_list" (message "ResolvedPivotColumnProto"
             (fMsg _ "column" colRule ** fNum _ "pivot_expr_index" ** fNum _ "pivot_value_index")) **
           fOnly _ "pivot_value_collation" (emptyMsg "ResolvedCollationProto"))).comp
-        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1))
+        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1 ++
+          apartReasons "ResolvedPivotScan" "group_by_list" (pivotApart d.2.1.head d.2.2.1 d.2.2.2.1 d.2.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1)))
       (fun (h, i, k, a, t, vs, cs, _) => readPivot h i k a t vs cs)
       (fun | .pivot h i k a t vs cs | .keyed _ (.pivot h i k a t vs cs) _ => some (h, i, k, a, t, vs, cs, ()) | _ => none)
       (by

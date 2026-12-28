@@ -368,7 +368,7 @@ theorem keyedUnion_all (hD : D.KeysOwn) {h : Head} {is : List (Scan × List Col)
     have fst : ps.map (·.1) = vss.flatten := by rw [List.map_map]; exact List.map_id _
     have a1 : Apart' h.all [] := ⟨.nil, fun _ _ => List.not_mem_nil, nofun⟩
     have hids : ∀ b n, (⟨h.all, b, n⟩ : Head).ids = h.all.map (·.id) := fun b n => by simp only [Head.ids, Head.cols, kept_all ht]
-    have hU : Scan.Ev (meaning D w node) x o (.setOp ⟨h.all, false, []⟩ "UNION_ALL" is) (.ok (ps.map fun p => Asn.of ((h.all ++ []).map (·.id)) p.vals)) := by
+    have hU : Scan.Ev (meaning D w node) x o (.setOp ⟨h.all, false, []⟩ "UNION_ALL" is) (.ok (ps.map fun p => Asn.of ((h.all ++ ([] : List Col)).map (·.id)) p.vals)) := by
       refine .unionAll (rowsets_all h1) ?_
       rw [hids, List.map_map]
       refine List.Perm.of_eq (List.map_congr_left fun v _ => ?_)

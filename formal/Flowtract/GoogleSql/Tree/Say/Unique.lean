@@ -470,11 +470,11 @@ theorem say_kind {b : Scan} (hb : b.Written) : ∃ m, Say.scan R b = any "AnyRes
   | version _ hn _ => exact ⟨_, say_version hR hn _⟩
   | aggregate _ _ _ _ _ => rw [tag_readAggregate]; exact ⟨_, say_readAggregate hR _ _ _ _⟩
   | grouping _ _ _ _ _ _ => exact ⟨_, say_grouping hR _ _ _ _ _ _ _⟩
-  | analytic _ _ _ => rw [tag_readAnalytic]; exact ⟨_, say_readAnalytic hR _ _ _⟩
+  | analytic _ _ _ _ => rw [tag_readAnalytic]; exact ⟨_, say_readAnalytic hR _ _ _⟩
   | setOp hn _ _ => rw [tag_readSetOp]; exact ⟨_, say_readSetOp hR hn _ _ _ _⟩
   | array _ _ _ _ => rw [tag_readArray]; exact ⟨_, say_readArray hR _ _ _ _ _ _ _⟩
   | withs hn _ _ => exact ⟨_, say_withs hR hn _ _ _⟩
-  | pivot _ _ _ _ _ _ => rw [tag_readPivot]; exact ⟨_, say_readPivot hR _ _ _ _ _ _ _⟩
+  | pivot _ _ _ _ _ _ _ => rw [tag_readPivot]; exact ⟨_, say_readPivot hR _ _ _ _ _ _ _⟩
   | _ => rw [Say.scan]; exact ⟨_, rfl⟩
 
 /-- Two written scans that say the same are of one kind. -/
@@ -619,7 +619,7 @@ theorem analytic_only {h : Head} {i : Scan} {gs : List WinGroup} (ha : Scan.Writ
     OnlyS R (readAnalytic h i gs) := fun b hb e => by
   have hk := same_kind hR ha hb e
   kinds hb hk
-  case analytic h' i' gs' hh' hi' hg' =>
+  case analytic h' i' gs' hh' _ hi' hg' =>
     rw [say_readAnalytic hR, say_readAnalytic hR] at e
     have e := (any_inj.1 e).2
     have e1 := field e "function_group_list"
@@ -696,7 +696,7 @@ theorem pivot_only {h : Head} {i : Scan} {ks : List (Col × Expr)} {as : List Ag
     OnlyS R (readPivot h i ks as t vs cs) := fun b hb e => by
   have hk := same_kind hR ha hb e
   kinds hb hk
-  case pivot h' i' ks' as' t' vs' cs' hh' hi' hk' ha' ht' hv' =>
+  case pivot h' i' ks' as' t' vs' cs' hh' _ hi' hk' ha' ht' hv' =>
     rw [say_readPivot hR, say_readPivot hR] at e
     have e := (any_inj.1 e).2
     have e1 := field e "pivot_expr_list"
@@ -839,7 +839,7 @@ theorem scan_unique {a : Scan} : a.Written → OnlyS R a
   | .join h hl hr ho => join_only hR (.join h hl hr ho) h (scan_unique hl) (scan_unique hr) fun x e => expr_unique (ho x e)
   | .aggregate h hg hi hk ha => aggregate_only hR (.aggregate h hg hi hk ha) h (scan_unique hi) (fun k m => expr_unique (hk k m)) fun a m => agg_unique (ha a m)
   | .grouping h hn hg hi hk ha => grouping_only hR (.grouping h hn hg hi hk ha) hn h (scan_unique hi) (fun k m => expr_unique (hk k m)) fun a m => agg_unique (ha a m)
-  | .analytic h hi hg => analytic_only hR (.analytic h hi hg) h (scan_unique hi) fun g m => group_unique (hg g m)
+  | .analytic h ha hi hg => analytic_only hR (.analytic h ha hi hg) h (scan_unique hi) fun g m => group_unique (hg g m)
   | .setOp hn ha hi => setOp_only hR (.setOp hn ha hi) hn fun i m => scan_unique (hi i m)
   | .array h hi ha ho => array_only hR (.array h hi ha ho) h (fun s e => scan_unique (hi s e)) (fun a m => expr_unique (ha a m)) fun x e => expr_unique (ho x e)
   | .withs hn he hq => withs_only hR (.withs hn he hq) hn (fun e m => scan_unique (he e m)) (scan_unique hq)
@@ -847,7 +847,7 @@ theorem scan_unique {a : Scan} : a.Written → OnlyS R a
   | .recursive h hb hs => recursive_only hR (.recursive h hb hs) h (scan_unique hb) (scan_unique hs)
   | .recursiveRef h => recursiveRef_only hR (.recursiveRef h) h
   | .tvf h ha => tvf_only hR (.tvf h ha) h fun a m => argument_unique (ha a m)
-  | .pivot h hi hk ha ht hv => pivot_only hR (.pivot h hi hk ha ht hv) h (scan_unique hi) (fun k m => expr_unique (hk k m)) (fun a m => agg_unique (ha a m)) (expr_unique ht)
+  | .pivot h hp hi hk ha ht hv => pivot_only hR (.pivot h hp hi hk ha ht hv) h (scan_unique hi) (fun k m => expr_unique (hk k m)) (fun a m => agg_unique (ha a m)) (expr_unique ht)
       fun v m => expr_unique (hv v m)
   | .unpivot h hi hl ht hp => unpivot_only hR (.unpivot h hi hl ht hp) h (scan_unique hi) hl ht fun p m => expr_unique (hp p m)
   | .sample h hi hz => sample_only hR (.sample h hi hz) h (scan_unique hi) (expr_unique hz)

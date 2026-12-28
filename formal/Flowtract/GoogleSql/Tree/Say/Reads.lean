@@ -324,7 +324,8 @@ theorem scanArms_gives : ∀ a ∈ scanArms env e s, ∀ x b, a.rule.parse x = .
       exact .aggregate hh hg hi hk ha
     · rename_i e0
       exact .grouping hh (by simpa [List.isEmpty_iff] using e0) hg hi hk ha
-  · obtain ⟨⟨h, i, g⟩, rfl, hh, hi, hg⟩ := arm_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg_gives hs) (fMsgs_gives (groupRule_gives he))))) hp; exact .analytic hh hi hg
+  · obtain ⟨⟨h, i, g⟩, rfl, ⟨hh, hi, hg⟩, ha⟩ := arm_gives (check_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg_gives hs) (fMsgs_gives (groupRule_gives he)))))) hp
+    exact .analytic hh (apartReasons_none ha) hi hg
   · obtain ⟨⟨h, k, is, m, p⟩, hb, _, _, hi, _⟩ := armIf_gives (message_gives (and_gives (h0 _) (and_gives (h0 _) (and_gives (fMsgs_gives (message_gives (and_gives (fMsg_gives hs) (h0 _))))
       (h0 _))))) hp
     unfold matched at hb
@@ -354,9 +355,9 @@ theorem scanArms_gives : ∀ a ∈ scanArms env e s, ∀ x b, a.rule.parse x = .
   · obtain ⟨⟨h, n, ⟨r, o, _⟩, as, is, a, g⟩, rfl, ⟨hh, _, _, ha, _⟩, _⟩ := arm_gives (check_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (h0 _) (and_gives (h0 _)
       (and_gives (fMsgs_gives (tvfArg_gives he hs)) (h0 _))))))) hp
     exact .tvf hh ha
-  · obtain ⟨⟨h, i, k, a, t, vs, cs, _⟩, rfl, ⟨hh, hi, hk, ha, ht, hv, _⟩, _⟩ := arm_gives (check_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg_gives hs)
+  · obtain ⟨⟨h, i, k, a, t, vs, cs, _⟩, rfl, ⟨hh, hi, hk, ha, ht, hv, _⟩, hp⟩ := arm_gives (check_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg_gives hs)
       (and_gives (fMsgs_gives (computed_gives he)) (and_gives (fMsgs_gives (aggRule_gives he)) (and_gives (fMsg_gives he) (and_gives (fMsgs_gives pivotValue_gives) (h0 _))))))))) hp
-    exact .pivot hh hi hk ha ht hv
+    exact .pivot hh (apartReasons_none (List.append_eq_nil_iff.1 hp).2) hi hk ha ht hv
   · obtain ⟨⟨h, i, vs, c, ls, as, ps, n⟩, rfl, ⟨hh, hi, _, _, hl, _, hp, _⟩, _⟩ := arm_gives (check_gives (message_gives (and_gives (fMsg_gives hd) (and_gives (fMsg_gives hs)
       (and_gives (h0 _) (and_gives (h0 _) (and_gives (fMsgs_gives unpivotLabel_gives) (and_gives (h0 _) (and_gives (fMsgs_gives (computed_gives he)) (h0 _)))))))))) hp
     exact .unpivot hh hi (fun l m => (hl l m).1) (fun l m => (hl l m).2) hp
