@@ -262,7 +262,7 @@ def Shows (b : Nat) (cols : List (String × Option Ty)) (s : Stored) (a : Asn) :
   ∀ y ∈ columnsFrom b cols, a y.2.id = s y.1 ∧ (s y.1).isSome = true
 
 /-- What a scan of the check reads. -/
-theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {rows : List Stored} (hT : ∀ res, x.tables n res → res = .ok rows) {l : List Asn}
+theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {rows : List Stored} (hT : ∀ rows', x.tables n (.ok rows') → rows' = rows) {l : List Asn}
     (h : Scan.Ev M x o (.table ⟨(columnsFrom b cols).map (·.2), false, []⟩ n "" ((columnsFrom b cols).map (·.1))) (.ok l)) :
     ∃ l', Each (Shows b cols) rows l' ∧ l.Perm l' := by
   have hk : kept ((columnsFrom b cols).map (·.2)) = (columnsFrom b cols).map (·.2) := List.filter_eq_self.2 fun c hc => by
@@ -380,7 +380,7 @@ theorem filter_each {α β : Type} {R : α → β → Prop} {P : α → Prop} {Q
     · simp [c, mt e.2 c, ih]
 
 /-- What a passed check says of every row of the table: some row that the scan gives for it, on which the condition did not hold. -/
-theorem no_row {T : Tables} {n : String} {cols : List (String × Option Ty)} {rows : List Stored} (hT : ∀ res, T n res → res = .ok rows) {e : Expr} {o : Asn}
+theorem no_row {T : Tables} {n : String} {cols : List (String × Option Ty)} {rows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows) {e : Expr} {o : Asn}
     (h : Scan.Ev M (.mk T []) o (.filter ⟨(columnsFrom 1 cols).map (·.2), false, []⟩ (.table ⟨(columnsFrom 1 cols).map (·.2), false, []⟩ n "" ((columnsFrom 1 cols).map (·.1))) e)
       (.ok [])) : ∀ s ∈ rows, ∃ a v, Shows 1 cols s a ∧ Expr.Ev M (.mk T []) o a e (.ok v) ∧ v ≠ some (.bool true) := by
   obtain ⟨l, vs, h1, h2, h3⟩ := filter_read rfl h
@@ -440,7 +440,7 @@ open Asked
 * `rows` — テーブルの行
 * `rs` — 文が書くもの -/
 theorem key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String} {cols : List (String × Option Ty)} {ks : List Nat} {q : Scan} (hq : keyBreaks n cols ks = some q)
-    {rows : List Stored} (hT : ∀ res, T n res → res = .ok rows) {rs} (h : Command.Ev M T (noneBreaks q) (.ok rs)) : KeyStands ks rows := by
+    {rows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows) {rs} (h : Command.Ev M T (noneBreaks q) (.ok rs)) : KeyStands ks rows := by
   classical
   obtain ⟨p, h⟩ := none_breaks hM h
   obtain ⟨kc, hc, h1⟩ := Option.bind_eq_some_iff.1 hq
@@ -517,7 +517,7 @@ theorem key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String} {c
 * `prows` — 指すテーブルの行
 * `rs` — 文が書くもの -/
 theorem reference_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n p : String} {cols pcols : List (String × Option Ty)} {ks ps : List Nat} {q : Scan}
-    (hq : refBreaks n cols ks p pcols ps = some q) {rows prows : List Stored} (hT : ∀ res, T n res → res = .ok rows) (hP : ∀ res, T p res → res = .ok prows) {rs}
+    (hq : refBreaks n cols ks p pcols ps = some q) {rows prows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows) (hP : ∀ rows', T p (.ok rows') → rows' = prows) {rs}
     (h : Command.Ev M T (noneBreaks q) (.ok rs)) : RefStands ks ps rows prows := by
   obtain ⟨o, h⟩ := none_breaks hM h
   obtain ⟨_, _, hq⟩ := Option.bind_eq_some_iff.1 hq
@@ -578,7 +578,7 @@ theorem reference_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n p : St
 * `cols` — その列
 * `rows` — テーブルの行
 * `rs` — 文が書くもの -/
-theorem no_rows_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String} {cols : List (String × Option Ty)} {rows : List Stored} (hT : ∀ res, T n res → res = .ok rows)
+theorem no_rows_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String} {cols : List (String × Option Ty)} {rows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows)
     {rs} (h : Command.Ev M T (noneBreaks (anyRow n cols)) (.ok rs)) : rows = [] := by
   obtain ⟨o, h⟩ := none_breaks hM h
   obtain ⟨l, h1, h2⟩ := rows_seen (x := .mk T []) hT h
@@ -588,9 +588,6 @@ theorem no_rows_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String
   | cons => exact h1.elim
 
 /-! ## The check of a declared key -/
-
-/-- 意味: 名前が `ks` の列の、列が `cols` のテーブルでの番号。どれかが見つからなければ「なし」。 -/
-def keyPlaces (cols : List (String × Option Ty)) (ks : List String) : Option (List Nat) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
 
 /-- **What it means that the rows keep a declared key.**
 
@@ -614,7 +611,7 @@ def KeyKept (k : TableKey) (cols : List (String × Option Ty)) (rows : List Stor
 * `at_` — テーブルの名前と、その行
 * `rs` — 文が書くもの -/
 theorem declared_key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (hc : s.keyCheck t k = some c)
-    {content : String → List Stored} (hT : ∀ n ∈ t.name :: k.refers.toList.map (·.1), ∀ res, T n res → res = .ok (content n)) {rs} (h : Command.Ev M T c (.ok rs)) :
+    {content : String → List Stored} (hT : ∀ n ∈ t.name :: k.refers.toList.map (·.1), ∀ rows, T n (.ok rows) → rows = content n) {rs} (h : Command.Ev M T c (.ok rs)) :
     KeyKept k (t.cols.map fun c => (c.1, some c.2)) (content t.name) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p := by
   unfold KeyKept
   unfold Scope.keyCheck at hc
