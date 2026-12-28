@@ -1,6 +1,6 @@
 # The theorem about the whole path: design
 
-Written on 2026-12-29 by the implementer (P1-8 of phase 20), not reviewed and not approved. Nothing of it is built except what the text names as proved. It goes on from docs/written-run-plan.md. Sizes are estimates.
+Written on 2026-12-29 by the implementer (P1-8 of phase 20), not reviewed and not approved. Chapter 1 says what is built; chapters 2 to 5 are the survey made before, of b9646535, and are not kept up to date. It goes on from docs/written-run-plan.md. Sizes are estimates.
 
 **Decisions of the implementer on the open points.**
 
@@ -16,40 +16,68 @@ Nothing here is proved except what is marked. "Tool" = Dataform or dbt.
 
 ## 1. The statement
 
-The Lean text at the end of this file compiles against 8f57d3cb; 6 definitions and the theorem are open there (`sorry`), the lemma `jobs_some` is proved:
-the jobs of a node always have a run or a stop, so the relation of a run hides no stuck job.
+State of 2026-12-29, branch d20-sound. The definitions and the theorem are in `formal/Flowtract/Whole/`; no `sorry`. The first draft of the statement (Git history of this file) was changed after an independent look: one visible structure for the trust, a record of the run
+instead of an end state, names and premises defined for a stopped run too, no outcome that disappears.
 
-```
-theorem verified_written (i : Verify.Input) (L : Verify.Project) (x : Setup U)
-  (hstep  : step sha x.si = .done format toFile i.translation)
-  (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L)      -- answers of the Lean kernel (trust)
-  (h      : Cli.exitCode (Verify.outcome i) = 0)
-  (hsent  : Sent x.si.read x.si.target x.nodes)                                           -- what the tool sends, from the JSON
-  (hnames : Names x)                                                                      -- which content the author's names mean
-  (hp     : forall r, outcome i = .verified r -> forall q in printedPremises i r, Means x q)
-  (ha     : the author's stated assumptions hold of x.tables, x.moment) :
-  (some order has a run to the end) /\
-  forall order, order.Perm x.nodes -> forall res, Runs .. order res ->
-    exists w t, res = some (w, t) /\                       -- no error, no place without a meaning, no endless run
-    forall out, x.site.finds w t target out -> exists rows, out = .ok rows /\ every .post proposition holds of rows, Columns ..
-```
+**Proved to the end: one Dataform table that one query makes anew from external inputs** (`one_table_verified`, Whole/Slice.lean; axioms `propext`, `Classical.choice`, `Quot.sound`). In words: if `verify` ends with 0, then in every run that satisfies the printed premises, the node
+ends (no error, no place without a meaning, no endless run), and whoever reads the target afterwards finds exactly one content, which satisfies every formalized postcondition and has the columns of the specification. Not covered: more than one node, incremental tables, statements
+around the query, dbt, views as the target.
 
-Own definitions of the reference side:
-- `Node {name, after, sends, keeps, refreshable}`, `Sends = jobs (Kind -> List String) | view`, `Kind = create | refresh | update`; the kind follows from "is the table there" and "was a refresh asked".
-- `Sent : ReadInput -> target -> List Node -> Prop`: per tool, over `Adapter.Json` only. A relation, because the tool chooses staging names. TO WRITE.
-- `Spoken si node text code`, `SpokenQuery`: the analyzer's answers read as `Code`/`Stmt`. TO WRITE. The place of the trust in the analyzer.
-- `Site {world : node -> World, reader, outer : moment -> Tables}`, `Warehouse = name -> rows | view`; views are evaluated when read, over what is written then.
-- `Jobs`: each job begins with an empty memory (variables, temporary tables, transaction); tables with a dataset stay.
-- `Runs`: a node starts after its declared dependencies ended. Order and parallel running are covered by one rule: a table of a node that is NOT before the reader may hold anything (`Blurred`), and its moments need only be behind its dependencies.
-- `Means : PrintedPremise -> Prop`, `Names`, `Columns`. TO WRITE.
+Hypotheses and their classes:
 
-Allowed names from the product in it: `StepInput`, `ReadInput`, `Adapter.Json`, `Verify.outcome`, `printedPremises`, `Input`, `L`, `FactsHold`, and the reference semantics (`Code.Run`, `Stmt.Ev`, `Meaning`).
-NOT allowed: `RawNode.jobs`, `Runs`/`Piece`/`mainJobs`/`UpdateStatement`, `Desk`, `Scope`, `start`, `before`, `Says`, `Shape`, `Core.*`, `nameIn`, `Delivered` (except in `hstep`), `Program`, `Setting`.
+| class | hypotheses |
+|---|---|
+| translation, read from the output | `hstep` the translation, `hcs` the contracts, `h0` exit code 0; restriction to the smallest pipeline: `hone` one node, `hv` no earlier state read, `hx` no expiration declared, `hq` the node sends only its query |
+| facts of the Lean kernel | `hshape`, `hf` |
+| trust in outside products | `hsent` (`Sent`: what Dataform sends for the entry of the artifact), `hspoken` (`Spoken`: the analyzer reads a text as BigQuery does), `hl` (`Lawful`: the surroundings) |
+| premises the report prints | `hm` (every printed premise holds in the sense of `Setup.Means`), `hh` (`Happens`) |
+| the author's names and stated assumptions | `hn` (`Setup.Names`), `ha` |
 
-Points the owner of the design decides (my recommendation first):
-1. `hp` quantifies over the PRINTED list. So a hypothesis without a printed sentence cannot exist, and a sentence without need is visible as `Means q = True`. Needs typed premises (3.D).
-2. `Blurred` covers more than BigQuery does (any content, not a half-written one). It is true for the product only because an undeclared read of a node of the project is refused or judged as earlier content. If the order session keeps some undeclared reads (content of the earlier run), `Blurred` needs its three cases (before / after / either) instead of "anything".
-3. A failed node ends the run with `none`. A re-run after a failure is a new run whose start is what the failed one left: covered by the premises on the state before, not by this theorem.
+Definitions, each with a sentence for a person in the file:
+
+- `Site`, `Store`, `Act`, `Node`, `Job`, `Jobs`, `Course`, `Record`, `IsRun` (Run.lean): the record of a run, a stopped run included. A job begins with an empty memory; what has a dataset stays. A node begins after its dependencies ended. What a reader meets of a node that is not
+  before it is the content before, after, or either while that node is under way (`Record.Shown`).
+- `Nature`, `Lawful` (Lawful.lean): everything trusted about the surroundings, table below.
+- `Departure`, `Happens`: what an ordinary run does not do. If one happened, the record may be anything. Only a printed premise excludes it.
+- `Setup.Means` (Means.lean): what a printed premise says of a run, by the kind of the premise, without a default case. None says that a statement succeeds.
+- `Setup.Names`: which content the author's table names mean. The same name with two contents during a run: every choice is meant.
+- `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. `Spoken` uses `Translate.Answers`, `Translate.treeDecls` and `Tree.read`, which are product definitions; that the reading loses nothing is `Tree.read_determines`.
+
+Other results:
+
+- `run_of_order` (RunExists.lean): every order that respects the dependencies has a run, without premises. `jobs_some`: jobs always end or stop.
+- `run_occurs`, `premises_met` (Occurs.lean): the hypotheses about a run hold together. For one node without dependencies, for every content of the inputs, clock, undetermined value and external answer that suits the premises in the sense of the goals, and for a target that is absent, a
+  table with rows, or a view, there is a run that satisfies `Lawful`, `Happens`, `Names` and all printed premises. `Sent` and `Spoken` are not part of it: that such a `speech` exists was not shown for a fixture.
+- `Dml.outcome` (GoogleSql/Tree/Script/ReferenceChanges.lean): INSERT, UPDATE, DELETE, TRUNCATE and MERGE have an outcome if every part fits (`Dml.Fits`), as `Stmt.outcome` says for a query.
+
+### Trust: the fields of `Lawful`
+
+| field | says | ground |
+|---|---|---|
+| `forward` | the clock does not go back | numbers are given in the order of time |
+| `means` | functions in a statement mean what the reference semantics says | official documents; existing trust statement |
+| `reads` | the same for the reader afterwards | the same |
+| `content` | a statement sees exactly the rows of a table whose content is settled at that moment, in no order | documents on reading tables |
+| `work` | no table is called `$recursive` | names of tables contain the dataset |
+| `placed` | `start` speaks of the names of the nodes only | a convention, no trust |
+| `looked` | what the tool saw before the run was there | behaviour of the tool |
+
+### What an ordinary run leaves out, and the sentence that says so
+
+`Departure.sentences` is the table; in short: others write (no interference), another artifact (unmodified output), other statements (standard statements), a job sent again (retry), the scratch table for comparing columns, part of the closure only or another order (completeness and
+order of the run), a failure from outside the model (rights, quota, infrastructure), SQL refused as invalid (SQL validity), expiration, hidden rows, and any other printed sentence (`told`). The old sentence "every node succeeds" is split accordingly; the absence of errors of the SQL is a conclusion.
+
+### Open in the statement
+
+1. **`Fits` of what is delivered.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). No theorem says that what the translation accepts meets this. So inside one
+   statement of `one_table_verified`, too, an outcome could be missing beside others. Way out: a computed check of the tree with a refusal, and the totality of the accepted functions.
+2. A setting on which a statement depends and whose sentence is not printed (for example the default time zone) is not noticed: `told` counts printed sentences only. Needed: a theorem about the listing of premises.
+3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).
+4. The premise on sizes is the one place where a premise names the model of Flowtract. The work on sizes is on a branch of its own.
+5. For nodes that do not rebuild their table, that the sentences on retry, the scratch table and hidden rows are printed when needed is not connected (`ordinary` covers rebuilding nodes only).
+6. `Setup.world` and `Setup.Names` are complete for one node only. No act for materialized views; no FOR SYSTEM_TIME AS OF; state read by a transaction.
+7. `Sent` covers plain Dataform tables that read declared inputs. The creation of a missing dataset is not written; texts agree up to white space.
+8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
 
 ## 2. The chain that exists
 
@@ -176,185 +204,3 @@ Already refused, no candidate (sample ended with 4): function that reads a table
 Not candidates (theorem exists under conditions that can be shown): loops, FOR, block end, handler that must fail (accepted, 0), SET (x,y), CASE x, computed EXECUTE IMMEDIATE, own procedures, transactions, constant time zone, last RETURN, statements in parts by key checks, ALTER of columns.
 
 Limits: samples show acceptance of one spelling only. That the list is complete is not shown; `formsTable` is complete over the constructors of `Shape` and `Prog`, but its states other than "済 for delivered" are written by hand. A mechanical list comes with X1: refuse every constructor `partRole` does not have.
-
-## 6. The signatures
-
-```lean
-import Flowtract.Verify.BranchesEstablished
-import Flowtract.Verify.Render
-import Flowtract.Translate.ReferenceLive
-
-/-! Scratch of P1-8: signatures only. Never committed. Every `sorry` that is the body of a `def` is a definition still to be written on the reference side;
-the only `sorry` that stands for a proof is that of `verified_written`. -/
-
-namespace Flowtract.Whole
-
-open Flowtract.Adapter (ReadInput)
-open Flowtract.Translate (StepInput FullTables step)
-open Flowtract.GoogleSql.Core (Value Err Table)
-open Flowtract.GoogleSql.Tree (Stmt Meaning Tables State store)
-open Flowtract.GoogleSql.Core (Each)
-open Flowtract.GoogleSql.Tree.Reference (Code World Outcome)
-
-/-! ## 1. What the official tool sends -/
-
-inductive Kind where
-  | create | refresh | update
-
-/-- A node as the tool sees it. `sends`: the jobs, each one text, in order. A view has the text of its query. -/
-inductive Sends where
-  | jobs (texts : Kind → List String)
-  | view (query : String)
-
-structure Node where
-  name : String
-  /-- The declared dependencies that are nodes: the tool starts the node after they succeeded. -/
-  after : List String
-  sends : Sends
-  /-- The table is kept between runs; a full refresh is allowed. -/
-  keeps : Bool
-  refreshable : Bool
-
-/-- Which run the tool makes, from what is there and what was asked. -/
-def Node.kind (n : Node) (there asked : Bool) : Kind :=
-  if !n.keeps || !there then .create else if asked && n.refreshable then .refresh else .update
-
-/-- The nodes an official tool runs for the target, by the JSON of its artifacts. A relation, because the tool chooses names (staging tables).
-To be written per framework from the sources of the tool, over `Adapter.Json` only: no `RawNode`, `Runs`, `RawNode.jobs`, `UpdateStatement`. -/
-def Sent (a : ReadInput) (target : String) (ns : List Node) : Prop := sorry
-
-/-! ## 2. What a text says: the answers of the analyzer (trust) -/
-
-/-- `code` is the script the parse of `text` and the resolved statements at its places say, according to the answers. To be written over the decoded answers (`Proto.Msg`),
-with `Tree.Stmt` read from a resolved statement; no `Script.read`, `Shape`, `Cut`, `Flow`, `Reading`. -/
-def Spoken (si : StepInput) (node text : String) (code : Code) : Prop := sorry
-def SpokenQuery (si : StepInput) (node text : String) (q : Stmt) : Prop := sorry
-
-/-! ## 3. A run -/
-
-inductive Held where
-  | rows (l : Table)
-  | view (q : Stmt)
-
-abbrev Warehouse := String → Option Held
-
-/-- What surrounds one run of the pipeline. `outer M.moment`: the tables no node makes, as they stand at that moment. -/
-structure Site where
-  /-- Per node (two nodes that run at the same time draw their own random values); `reader` is who reads the target behind the run. The numbers of the moments are common. -/
-  world : String → World
-  reader : World
-  outer : Nat → Tables
-
-/-- What a name gives when it is read: a view is evaluated now, over what is written now. `d` bounds how deep views read views. -/
-def Site.seen (s : Site) (w : Warehouse) (st : State) (M : Meaning) : Nat → Tables
-  | 0, _, _ => False
-  | d + 1, n, r => match w n with
-    | none => s.outer M.moment n r
-    | some (.rows l) => r = .ok (l.map store)
-    | some (.view q) => ∃ res, Stmt.Ev M (st.tables (s.seen w st M d)) q res ∧ r = res.map (·.map store)
-
-def Site.around (s : Site) (k : String) (w : Warehouse) : World :=
-  { s.world k with
-    there := fun n => match w n with | some _ => some true | none => (s.world k).there n
-    before := fun st M n r => ∃ d, s.seen w st M d n r }
-
-/-- A name with a dataset stays behind the job; a temporary one does not. -/
-def permanent (n : String) : Bool := n.contains '.'
-
-def Warehouse.after (w : Warehouse) (st : State) : Warehouse := fun n =>
-  if permanent n then match st.lookup n with
-    | some (some l) => some (.rows l)
-    | some none => none
-    | none => w n
-  else w n
-
-/-- The jobs of a node one after another; `none`: one of them does not end normally (an error, a place without a meaning, or no end). -/
-inductive Jobs (s : Site) (k : String) : Warehouse → Nat → List Code → Option (Warehouse × Nat) → Prop
-  | nil {w t} : Jobs s k w t [] (some (w, t))
-  | next {w t c cs j m u r} : c.Run (s.around k w) j { now := t } (.on m) ∨ c.Run (s.around k w) j { now := t } (.returned m) → m.now ≤ u → Jobs s k (w.after m.tables) u cs r → Jobs s k w t (c :: cs) r
-  | stops {w t c cs j o} : c.Run (s.around k w) j { now := t } o → (∀ m, o ≠ .on m ∧ o ≠ .returned m) → o ≠ .going → Jobs s k w t (c :: cs) none
-  | endless {w t c cs} : c.Forever (s.around k w) { now := t } → Jobs s k w t (c :: cs) none
-
-/-- Nothing gets stuck without a rule: the jobs of a node always have a run or a stop. -/
-theorem jobs_some (s : Site) (k : String) : ∀ cs w t, ∃ r, Jobs s k w t cs r
-  | [], _, _ => ⟨_, .nil⟩
-  | c :: cs, w, t => by
-    by_cases h : c.Forever (s.around k w) { now := t }
-    · exact ⟨_, .endless h⟩
-    · obtain ⟨n, h⟩ := Classical.not_forall.1 h
-      obtain ⟨o, ho⟩ := GoogleSql.Tree.Reference.run_some (s.around k w) n c { now := t }
-      by_cases hm : ∃ m, o = .on m ∨ o = .returned m
-      · obtain ⟨m, hm⟩ := hm
-        obtain ⟨r, hr⟩ := jobs_some s k cs (w.after m.tables) m.now
-        exact ⟨r, .next (hm.elim (fun e => .inl (e ▸ ho)) (fun e => .inr (e ▸ ho))) (Nat.le_refl _) hr⟩
-      · exact ⟨_, .stops ho (fun m => ⟨fun e => hm ⟨m, .inl e⟩, fun e => hm ⟨m, .inr e⟩⟩) (fun e => h (e ▸ ho))⟩
-
-/-- `m` is behind `n` through declared dependencies. -/
-def Before (ns : List Node) : String → String → Prop := Relation.TransGen fun m n => ∃ x ∈ ns, x.name = n ∧ m ∈ x.after
-
-/-- What a node may find while the tool runs others at the same time: a table of a node that is not before it may hold anything. -/
-def Blurred (ns : List Node) (n : Node) (w w' : Warehouse) : Prop :=
-  ∀ x, w' x = w x ∨ ∃ m ∈ ns, m.name = x ∧ x ≠ n.name ∧ ¬ Before ns x n.name
-
-open Classical in
-/-- What the node changed, put onto what stood there. -/
-noncomputable def Warehouse.with (w : Warehouse) (found left : Warehouse) : Warehouse := fun x => if left x = found x then w x else left x
-
-/-- Every declared dependency ended at the moment `t` or before. -/
-def Ready (n : Node) (ds : List (String × Nat)) (t : Nat) : Prop := ∀ m ∈ n.after, ∃ e ≤ t, (m, e) ∈ ds
-
-/-- The nodes in one order the tool may take. `none`: a node does not end normally. -/
-inductive Runs (si : StepInput) (s : Site) (asked : String → Bool) (ns : List Node) : List (String × Nat) → Warehouse → Nat → List Node → Option (Warehouse × Nat) → Prop
-  | done {ds w t} : Runs si s asked ns ds w t [] (some (w, t))
-  | view {ds w t n rest r text q} : Ready n ds t → n.sends = .view text → SpokenQuery si n.name text q →
-      Runs si s asked ns ((n.name, t) :: ds) (fun x => if x = n.name then some (.view q) else w x) t rest r → Runs si s asked ns ds w t (n :: rest) r
-  | node {ds w t n rest r texts cs f f' t0 t1 u} : Ready n ds t0 → n.sends = .jobs texts → Blurred ns n w f →
-      Each (Spoken si n.name) (texts (n.kind (f n.name).isSome (asked n.name))) cs → t0 ≤ t → Jobs s n.name f t0 cs (some (f', t1)) → max t t1 ≤ u →
-      Runs si s asked ns ((n.name, t1) :: ds) (w.with f f') u rest r → Runs si s asked ns ds w t (n :: rest) r
-  | stops {ds w t n rest texts cs f t0} : Ready n ds t0 → n.sends = .jobs texts → Blurred ns n w f →
-      Each (Spoken si n.name) (texts (n.kind (f n.name).isSome (asked n.name))) cs → t0 ≤ t → Jobs s n.name f t0 cs none → Runs si s asked ns ds w t (n :: rest) none
-
-/-- What a reader of the target finds behind the run. -/
-def Site.finds (s : Site) (w : Warehouse) (t : Nat) (target : String) (res : Except Err (List GoogleSql.Tree.Stored)) : Prop :=
-  ∃ u M d, t ≤ u ∧ M = s.reader.meaning u u none ∧ s.seen w [] M d target res
-
-/-! ## 4. The premises, one meaning for each sentence that is printed -/
-
-/-- Everything a sentence of the report can be about. -/
-structure Setup (U : Type) where
-  si : StepInput
-  nodes : List Node
-  site : Site
-  start : Warehouse
-  asked : String → Bool
-  /-- The tables under the names that statements of the author use, and the moments these can name. -/
-  tables : FullTables U
-  moment : RunMoment
-
-/-- The meaning of one printed premise. A sentence with no meaning here is one the theorem does not need; the theorem has no premise that is not printed. -/
-def Means {U : Type} (x : Setup U) : Verify.PrintedPremise → Prop := sorry
-
-/-- `tables` and `moment` name what the run `w`, `t` found: the content of each reading under its name, one of them under the plain name. -/
-def Names {U : Type} (x : Setup U) : Prop := sorry
-
-/-- The output columns of the statement that makes the target, by the answers. -/
-def Columns (si : StepInput) (ns : List Node) (target : String) (cs : List OutputColumn) : Prop := sorry
-
-/-! ## 5. The theorem -/
-
-theorem verified_written {sha : ByteArray → String} {format : Cli.Format} {toFile : Bool} {U : Type} (i : Verify.Input) (L : Verify.Project) (x : Setup U)
-    (hstep : step sha x.si = .done format toFile i.translation)
-    (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : Verify.FactsHold i L)
-    (h : Cli.exitCode (Verify.outcome i) = 0)
-    (hsent : Sent x.si.read x.si.target x.nodes)
-    (hnames : Names x)
-    (hp : ∀ r, Verify.outcome i = .verified r → ∀ q ∈ Verify.printedPremises i r, Means x q)
-    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds x.moment x.tables.kept) :
-    (∃ order w t, order.Perm x.nodes ∧ Runs x.si x.site x.asked x.nodes [] x.start 0 order (some (w, t))) ∧
-    ∀ order, order.Perm x.nodes → ∀ res, Runs x.si x.site x.asked x.nodes [] x.start 0 order res →
-      ∃ w t, res = some (w, t) ∧ ∀ out, x.site.finds w t x.si.target out → ∃ rows : Table, out = .ok (rows.map store) ∧
-        ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ Columns x.si x.nodes x.si.target rd.columns ∧
-          @rd.post x.moment x.tables.kept rows := sorry
-
-end Flowtract.Whole
-```
