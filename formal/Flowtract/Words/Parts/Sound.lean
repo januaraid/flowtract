@@ -57,6 +57,19 @@ reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adap
 reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
 reading_phrase soSent (x : Adapter.Writer) : "{x}の送る文の語の並び" note "SQL の文字列のそれぞれと、その中の、定数だけから作る EXECUTE IMMEDIATE の文。" := x.sent
 reading_phrase soReads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (b : String) : "{n}が、{ns}の宣言された依存だけをたどって、名前{b}のものを待つこと" note "順序だけの依存（アサーションを通るもの）と、順序の決まっていない読み取りは、たどらない。待つものは、どれも一緒に検証する。" := Adapter.Reads ns n b
+reading_noun soWriter : "成果物の要素" note "送る SQL と、どのモデルよりも先か後に動くかどうかを持つ。" := Adapter.Writer
+reading_noun soWriterName : "名前" := Adapter.Writer.name
+reading_noun soWrittenInRun : "同じ実行の書き込み" note "読む前に、だれが書くか、書いたかもしれないか。" := Translate.WrittenInRun
+reading_noun soReadPlace : "読み取りの場所" note "ノード、実行の場合の番号、文。" := Translate.ReadPlace
+reading_phrase soAfter (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Writer) : "ノード{ns}の宣言された依存から、{x}が、{n}よりも必ず後に動くと決まること"
+  note "どのモデルよりも後に動く要素（dbt の on-run-end）は、後に動くとする。" := Adapter.After ns n x
+reading_phrase soWrittenWarning (n : Adapter.RawNode) (t x : String) (i : Bool) (u : Adapter.Turn) : "{n}の読むか作るテーブル{t}に、要素{x}が書きうるという警告（入力かどうかは{i}、動く順は{u}）" := Adapter.writtenWarning n t x i u
+reading_phrase soNames (d : Translate.Delivered) (n t : String) (y : String × Translate.ReadPlace) : "{d}で、名前{n}が、入力{t}の読み取り{y}を指しうること"
+  note "入力の名前そのものは、そのどの読み取りも指す。版の決まった過去の内容は、入力に数えない。" := d.PointsTo n t y
+reading_phrase soOutside (d : Translate.Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : "{r}の要素{x}が、{d}のどのノードのものでもないこと" := d.Outside r x
+reading_phrase soWrittenLater (d : Translate.Delivered) (r : Adapter.Reading) (t : String) (p : Translate.ReadPlace) : "{d}で、入力{t}に見える形で書きうる、ノードの文か{r}の要素が、どれも、{p}の読み取りより後に書くこと"
+  note "同じノードの前の文、ほかのノード、どのノードのものでもない要素について言う。" := d.WrittenLater r t p
+reading_phrase soKeptLater (d : Translate.Delivered) (r : Adapter.Reading) (n : String) : "名前{n}が{d}のノード自身のテーブルなら、それに見える形で書きうる{r}の要素が、どれも、そのノードより後に動くこと" := d.KeptLater r n
 reading_phrase soMadeWarning (n : Adapter.RawNode) (o : Adapter.Made) (x : String) (t : Adapter.Turn) : "{n}の使う{o}を、要素{x}（動く順は{t}）が作るか、変えるか、消しうるという警告" := Adapter.madeWarning n o x t
 reading_phrase soChanges (s : Tree.RawStmt) : "{s}が作るか、変えるか、消す関数、手続き、モデルと、その名前の前に書く語" note "テーブルとビューだけに関わる文では、無い。" := s.changes
 reading_phrase soNamedIn (o : Adapter.Made) (ws : List Adapter.Word) : "{ws}のどこかに、{o}を指しうる名前か、名前かどうか読めないものが、その種類の語に続いて書かれ、使われるだけだとは分からないこと" := Adapter.NamedIn o ws

@@ -78,6 +78,7 @@ import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.Written
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.Before
 import Flowtract.GoogleSql.Core.PathsRun
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Halted
@@ -2554,8 +2555,20 @@ def requirements : List Entry := [
             wants := "前提がどちらの読み取りについてのものかを、決めてから検証する" }
           technical := "検証（verify）と証拠の検査（check）は、終了コード 3 で終わり、誤りの 1 つ 1 つが理由に書かれる（names_reported）。先に終わる事情（検査そのものの失敗、カーネルが確かめられない事実、変換の渡すものでない変換、要件体系だけの誤り）があれば、そちらで終わる。"
           limits := [.list ["証明目標の作成（instruct）が、同じ終わり方をすることは、この要件の、命題の無い条件が扱う。",
-            "先に書いたかもしれないとするのは、書くことが文に見える要素だけである。実行するもののすべては成果物から分からない要素は、前提に名前を添えて、外部で確認するものとする。"]] },
-        statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.fault_none_given, ``Flowtract.Verify.declaredFault_none, ``Flowtract.Verify.names_reported] },
+            "名前の書き誤りと、どの読み取りか決まらない名前について述べる。同じ実行が先に書くテーブルについての前提は、次の条件が扱う。"]] },
+        statements := [``Flowtract.Verify.fault_none_names, ``Flowtract.Verify.declaredFault_none, ``Flowtract.Verify.names_reported] },
+      { title := "作成者の前提が挙げる入力に、同じ実行の文が、読むより先に書くか、書いたかもしれないなら、検証は判定に進まない",
+        description := {
+          summary := "前提は、実行の前からある行について述べるものである。同じ実行が書いた行がどのようなものかは、書く文から決まり、前提では決められない。書くことが先と決まっていても、順序が宣言されていなくても、断る。書くのが、閉包のノードでも、操作でも、フックでも、同じである。テーブルやビューを丸ごと作る文も、書く文に数える。書くものは、入力が使えない理由（終了コード 3）に名前で挙げる。必ず後に書くと決まるなら、前提を書ける。"
+          scene := some {
+            who := "ログのテーブルから集計を作り、ログの行には番号があると前提に書いたデータ開発者"
+            situation := "同じプロジェクトの操作が、番号の無い行をログに加えるようになり、集計との順序は宣言されていない"
+            wants := "加えた行にも前提が成り立つものとして、要件が証明済みと報告されることを防ぐ" }
+          technical := "だれがいつ書くかは、1 つの考え（Adapter.turnOf）が、警告にも、断ることにも、使われる。閉包の読むすべての入力と、ノードが実行をまたいで持つ自身のテーブルについて、閉包の外の書く要素を、ノードから見た順とともに調べる（Adapter.writersBeside_all）。検証と、証明目標の作成と、証拠の検査は、同じ判断（fault）を通る。前提が無くても、書く要素は警告に挙げる（step_written_told）。"
+          limits := [.list ["書くとするのは、書くことが文に見える要素である。実行するもののすべては成果物から分からない要素は、名前を挙げて、外部で確認するものとする（step_told）。",
+            "断るのは、途中の手当てである。テーブルを作る文をプロジェクトのノード（モデル）にすれば、行は SQL から導かれる。ログへの追記のようにノードにできない書き込みを、宣言された依存として読むことは、まだ一部の形にしか対応していない。",
+            "フックやモデルの後の操作だけが作るテーブルやビューは、最初の実行には無い。Flowtract は、在ることを、警告が挙げる外部の確認とする。"]] },
+        statements := [``Flowtract.Verify.accepted_before, ``Flowtract.Translate.step_unwritten, ``Flowtract.Verify.fault_none_given, ``Flowtract.Translate.step_written_told] },
       { title := "要件の文が、入力でも、宣言されたテーブルでも、実行の前の状態でもない名前のテーブルについて述べていれば、検証は判定に進まず、そのテーブルが無いことを理由に要件が証明されることも無い",
         description := {
           summary := "入力が使えない（終了コード 3）として終わり、文の名前と、使える名前を述べる。書き誤った名前も、パイプラインが途中で作るテーブルの名前も、これに当たる。"

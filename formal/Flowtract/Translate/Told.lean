@@ -164,16 +164,37 @@ theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   obtain ⟨turn, h⟩ := Adapter.written_told hn hx ht hs hw hm ho hb
   exact ⟨_, turn, keep _ h rfl (.inr (.inr rfl))⟩
 
+/-- 意味: 名前 `n` が、入力 `t` の、名前と場所が `y` の読み取りを指しうること。`t` の名前そのものか、`y` の名前である。版の決まった過去の内容（`t@past:<n>`）は、入力に数えない。
+
+例: `p.raw.log` を読む文が 2 つあれば、`p.raw.log` はそのどちらも、`p.raw.log@p.mart.a` はその 1 つだけを指す。 -/
+structure Delivered.PointsTo (d : Delivered) (n t : String) (y : String × ReadPlace) : Prop where
+  input : t ∈ d.inputs.map (·.table)
+  moving : varies d.steady (d.inputs.map (·.table)) t = true ∨ d.steady.contains t = true
+  reading : y ∈ namedReadings t (inputReaders d.around d.trees d.target t)
+  name : n = t ∨ varies d.steady (d.inputs.map (·.table)) t = true ∧ y.1 = n
+
+/-- 意味: 要素 `x` が、`d` のどのノードのものでもないこと。`r` は、成果物の読み取り。 -/
+def Delivered.Outside (d : Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : Prop :=
+  x ∈ r.writers ∧ ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name
+
+/-- 意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に書くこと。読むノードについて、3 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
+`t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動く。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/
+def Delivered.WrittenLater (d : Delivered) (r : Adapter.Reading) (t : String) (p : ReadPlace) : Prop :=
+  ∃ e ∈ d.trees.withReader d.target, p.node = wordOf (d.trees.withReader d.target) d.target e.1 ∧
+    (varies d.steady (d.inputs.map (·.table)) t = true → p.statement.written.own = false) ∧
+    (∀ c ∈ d.trees.withReader d.target, c.1 ≠ e.1 → changesTable c.1 c.2 t = true → e.1 ≠ GoogleSql.Tree.readerName ∧ e.1 ∈ d.waits c.1) ∧
+    ∀ x, d.Outside r x → x.writes (GoogleSql.Tree.current t) = true → ∃ m ∈ r.extraction.content.nodes, m.name = e.1 ∧ Adapter.After r.extraction.content.nodes m x
+
+/-- 意味: `n` がノード自身のテーブルなら、どのノードのものでもない要素で、`n` に書きうるものは、どれも、そのノードより後に動くこと。 -/
+def Delivered.KeptLater (d : Delivered) (r : Adapter.Reading) (n : String) : Prop :=
+  ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.writes n = true → Adapter.After r.extraction.content.nodes m x
+
 /-- **An assumption that is accepted is about rows from before the run.** The hypothesis on the name is what `verify`, `instruct` and `check` ask of every name an assumption declares
-(`Verify.fault_none_given`).
+(`Verify.fault_none_given`; joined in `Verify.accepted_before`).
 
-題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、その読み取りの後でなければ、プロジェクトのどの要素の見える文も、そのテーブルに書かない
+題名: 渡された変換で、名前 `n` の指しうるどの読み取りにも、この実行の文が先に書くとも書いたかもしれないとも挙げられていないなら、そのテーブルに見える形で書きうるものは、どれも、その読み取りより後に書く
 
-言うことは 3 つである。入力 `t` を読むノードについて、`t` を変える閉包のほかのノードは、読むノードを待つ。同じノードの前の文は、書かない（`steady` の入力では、書くが、名前は、その前の内容を指す）。閉包の外の要素で、文に
-`t` への書き込みがありうるものは、宣言された依存から、読むノードより後に動く。実行をまたいで内容を持つノード自身のテーブルについても、閉包の外の要素は、同じである。
-対象のビューを実行の後に読む者（`Tree.readerName`）の読み取りには、書く要素が 1 つも無い。
-
-述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。版の決まった過去の内容（`varies` でも `steady` でもない入力）。`t (before)` の形の名前は、`Adapter.past_sound` が述べる。
+述べていないこと: 文からは書くと分からない要素（`step_told` が挙げる）。版の決まった過去の内容。`t (before)` の形の名前は、`Adapter.past_sound` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -183,22 +204,10 @@ theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} 
 * `rep` — 成果物の読み取りの報告
 * `n` — 前提の宣言する名前。例: `p.raw.log`
 * `t` — 入力のテーブル。例: `p.raw.log`
-* `y` — 読み取りの名前と場所
-* `e` — それを読むノード
-* `c` — 閉包のノード
-* `x` — 閉包のどのノードのものでもない要素。例: `INSERT INTO p.raw.log` を送る操作 -/
+* `y` — 読み取りの名前と場所 -/
 theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ n, (∀ w ∈ rowsBefore d.readings d.keptWritten n, w.untouched = true) →
-      (∀ t ∈ d.inputs.map (·.table), varies d.steady (d.inputs.map (·.table)) t = true ∨ d.steady.contains t = true →
-        ∀ y ∈ namedReadings t (inputReaders d.around d.trees d.target t), n = t ∨ (varies d.steady (d.inputs.map (·.table)) t = true ∧ y.1 = n) →
-          ∃ e ∈ d.trees.withReader d.target, y.2.node = wordOf (d.trees.withReader d.target) d.target e.1 ∧
-            (varies d.steady (d.inputs.map (·.table)) t = true → y.2.statement.written.own = false) ∧
-            (∀ c ∈ d.trees.withReader d.target, c.1 ≠ e.1 → changesTable c.1 c.2 t = true → e.1 ≠ GoogleSql.Tree.readerName ∧ e.1 ∈ d.waits c.1) ∧
-            ∀ x ∈ rep.reading.writers, (∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name) → x.writes (GoogleSql.Tree.current t) = true →
-              ∃ m ∈ rep.reading.extraction.content.nodes, m.name = e.1 ∧ Adapter.After rep.reading.extraction.content.nodes m x) ∧
-      ∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n →
-        ∀ x ∈ rep.reading.writers, (∀ m ∈ rep.reading.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name) → x.writes n = true →
-          Adapter.After rep.reading.extraction.content.nodes m x := by
+      (∀ t y, d.PointsTo n t y → d.WrittenLater rep.reading t y.2) ∧ d.KeptLater rep.reading n := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨ns, ap, ws, hd⟩, -, -, -, -, -, -, hns⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
@@ -220,7 +229,7 @@ theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
   have none : ∀ {w : WrittenInRun}, w.untouched = true → w.writers = [] := fun {w} h => by
     simp only [WrittenInRun.untouched, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
     exact h.2
-  refine ⟨_, hf.report, fun n hu => ⟨fun t ht hv y hy hn => ?_, fun m hm hmc hmn x hx hc hw => ?_⟩⟩
+  refine ⟨_, hf.report, fun n hu => ⟨fun t y ⟨ht, hv, hy, hn⟩ => ?_, fun m hm hmc hmn x ⟨hx, hc⟩ hw => ?_⟩⟩
   · rw [hns] at hu
     obtain ⟨h1, h2⟩ := namesOf_written ht hv hy hn hu
     obtain ⟨e, he, e1, e2, e3⟩ := nodeReads_written hy
@@ -234,7 +243,7 @@ theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
       split at h1
       · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (h)⟩
       · exact ⟨fun h => gone h1.1 (List.mem_eraseDups.2 (List.mem_append_right _ h)), fun h => gone h1.2 (List.mem_eraseDups.2 (List.mem_append_right _ h))⟩
-    refine ⟨e, he, e1, h2, fun c hc hne hch => ?_, fun x hx hc hw => ?_⟩
+    refine ⟨e, he, e1, h2, fun c hc hne hch => ?_, fun x ⟨hx, hc⟩ hw => ?_⟩
     · have hm : c.1 ∈ ((d.trees.withReader d.target).filter fun k => k.1 != e.1 && changesTable k.1 k.2 t).map (·.1) := List.mem_map_of_mem (List.mem_filter.2 ⟨hc, by simp [hne, hch]⟩)
       unfold writtenByOthers at h1
       dsimp only at h1
