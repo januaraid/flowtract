@@ -799,7 +799,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z →
-            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.report.reading.besides f.static.content.nodes done) (otherThan? f.static.content.nodes done) z := by
+            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.report.reading.besides f.static.content.nodes done) (otherThan? f.static.report.reading.besides f.static.content.nodes done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq

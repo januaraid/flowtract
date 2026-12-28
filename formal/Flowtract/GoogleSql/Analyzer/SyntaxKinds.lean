@@ -7,7 +7,7 @@ A node of the syntax tree that nobody reads must not hide a name or a value. Whi
 of the messages, and `pinnedKinds` is the result for the pinned build. Every run compares the two (`Translate.checkBundle`), and a run in which they differ ends as a failure. So what is proved of
 `pinnedKinds` (`Tree.Marks`) is proved of the descriptors that decode the answer.
 
-To move to another build: write down what `syntaxKinds` gives for it. A field without an entry in `Tree.settledFields` then makes its node unknown.
+To move to another build: write down what `syntaxKinds` gives for it. A field without an entry in `Tree.settledFields` then makes its node unknown, and stops the build until it is settled or listed as left open (`Tree.Script.Kinds`).
 -/
 
 namespace Flowtract.GoogleSql.Analyzer

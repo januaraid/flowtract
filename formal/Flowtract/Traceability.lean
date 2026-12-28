@@ -1176,7 +1176,7 @@ def requirements : List Entry := [
             who := "ノードの種類をテーブルからビューに変えたデータ開発者"
             situation := "前後の文に、同じ名前のテーブルを作る CREATE OR REPLACE TABLE が残っている"
             wants := "2 回目の実行から失敗し続ける文を、検証が成立したと報告される前に知る" }
-          notFormal := "変換は、ビューのノードの文から、ビューの問い合わせのほかにテーブルを作る文が残れば断る（viewStep、shownStep）。ビューの問い合わせも、解析器には、同じ名前のテーブルを作る文として渡すので、開発者の書いた文と分けて述べる命題を、まだ書いていない。"
+          notFormal := "変換は、ビューのノードの文から、ビューの問い合わせのほかにテーブルを作る文が残れば断る（viewStep、shownStep）。ビューの問い合わせも、解析器には、同じ名前のテーブルを作る文として渡すので、開発者の書いた文と分けて述べる命題を、まだ書いていない。解消するには、テーブルを作る文も、ビューを作る文も、読めば必ず文を 1 つ残すことと、残る文が 1 つだけであること（loneQuery?）とを、読んだ文の並び全体についてつなぐ。ビューのノードの前後の文（viewStep）には、別の証明が要る。"
           confirm := [{ what := "ビューのノードの前後の文に、ビューと同じ名前のテーブルを作る文が無いこと", how := "成果物の、ノードの前後の文を読む。" }] },
         statements := [] },
       { title := "契約が答える呼び出しは、依存閉包の文が定義する、本体を読める関数や、手続きのものではない",
@@ -1579,7 +1579,7 @@ def requirements : List Entry := [
             "一覧: どの深さの節も、一覧に載るか、名前も値も変換も書かない種類である（nodes_all）。知らない種類の節は、どれも知らないものとして載り（unknown_all）、書かれた値を変換しうるものとしても数える（conversions_unknown）。書かれた値を受け取る変換も、どれも数える（conversions_all）。検査が見るのは、この一覧である（marks_withSyntax）。",
             "検査: 断る理由の無い答えでは、どのテーブルの名前（tables_ok）と、契約の相手のどの呼び出しの名前（names_ok）も、書かれたとおりである。",
             "要求: 意味の解析と構文木は、同じ文字列について求める（request_text、statement_text、placedBodies_same）。構文木の答えが無いか、1 つの要求に 2 つ以上ある答えは、受理されたことにならない（joined_from）。"]]
-          trust := "項目が何を持つかの一覧（GoogleSql.Tree.settledFields）が、公式の構文木の定義のとおりであること。名前、型、文字列の項目を持たない種類のうち、値か変換であるものが、一覧（GoogleSql.Tree.literalKinds、conversionKinds、typedOnly）に尽きていること。構文木の答えが、求めた文字列のものであること。" },
+          trust := "項目が何を持つかの一覧（GoogleSql.Tree.settledFields）が、公式の構文木の定義のとおりであること。一覧に書き落としが無いこと（どの項目も、決めてあるか、決めていないものとして挙げてあり、要求が許すどの種類の文の節にも、決めていない項目が無いこと）は、ビルドのときに計算して確かめる。名前、型、文字列の項目を持たない種類のうち、値か変換であるものが、一覧（GoogleSql.Tree.literalKinds、conversionKinds、typedOnly）に尽きていること。構文木の答えが、求めた文字列のものであること。" },
         statements := [``Flowtract.Translate.checkBundle_kinds, ``Flowtract.GoogleSql.Tree.content_settled, ``Flowtract.GoogleSql.Tree.nodes_all, ``Flowtract.GoogleSql.Tree.unknown_all, ``Flowtract.GoogleSql.Tree.marks_withSyntax, ``Flowtract.GoogleSql.Tree.tables_ok, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.Translate.request_text, ``Flowtract.Translate.statement_text, ``Flowtract.Translate.placedBodies_same, ``Flowtract.Translate.joined_from, ``Flowtract.GoogleSql.Tree.conversions_all, ``Flowtract.GoogleSql.Tree.conversions_unknown] },
       { title := "正しく書かれた名前と定数は、書き方のために断られない",
         description := {

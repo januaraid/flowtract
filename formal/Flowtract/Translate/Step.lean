@@ -3335,9 +3335,9 @@ def kindOf? (besides : List (String × String)) (nodes : List RawNode) (done : L
     else if done.any fun d => d.leaves.any (·.name == name) then some "TABLE"
     else if done.any fun d => d.models.contains name && !d.gone.contains name then some "MODEL" else none
 
-/-- 意味: モデルの名前 `m` と同じものを指しうる名前の、モデルでないもの。ノード自身のテーブルかビュー（読んでいない操作のものも）と、読み終えた文が残すテーブル。 -/
-def otherThan? (nodes : List RawNode) (done : List Done) (m : String) : Option String :=
-  (nodes.filterMap ownName? ++ (done.flatMap (·.leaves.map (·.name))).filter (·.toList.contains '.')).find? (GoogleSql.mayName · m)
+/-- 意味: モデルの名前 `m` と同じものを指しうる名前の、モデルでないもの。ノード自身のテーブルかビュー（読んでいない操作のものも）、ツールがノードのほかに作るもの（`besides`）、読み終えた文が残すテーブル。 -/
+def otherThan? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) (m : String) : Option String :=
+  (nodes.filterMap ownName? ++ besides.map (·.1) ++ (done.flatMap (·.leaves.map (·.name))).filter (·.toList.contains '.')).find? (GoogleSql.mayName · m)
 
 /-- 意味: 文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def kindFault? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
@@ -3347,7 +3347,7 @@ def kindFault? (besides : List (String × String)) (nodes : List RawNode) (done 
       "Write the statement for a " ++ k ++ ", or take it out; to change the kind of what is there, drop it once, outside the pipeline" ++
       (if k = "VIEW" then " (the options of a view can be set; to change its columns, defaults or keys is for tables only)" else "") ++
       (if k = "MATERIALIZED VIEW" then " (of the statements for a materialized view only ALTER MATERIALIZED VIEW SET OPTIONS is read here; set the rest in the settings of the node or outside the pipeline)" else ""))).or
-    (if x.2 = "MODEL" then (otherThan? nodes done x.1).map fun t => (d.raw.name, "a statement for another kind of object", "MODEL " ++ x.1 ++ ": the project makes " ++ t ++
+    (if x.2 = "MODEL" then (otherThan? besides nodes done x.1).map fun t => (d.raw.name, "a statement for another kind of object", "MODEL " ++ x.1 ++ ": the project makes " ++ t ++
       ", which can be the same name, as a table or a view. A name stands for one object: give the model another name") else none)
 
 /-- **A statement names the kind of its object rightly, as far as the project tells it.**
@@ -3365,7 +3365,7 @@ DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデ
 * `d` — その 1 つ
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
 theorem kinds_sound {besides : List (String × String)} {nodes : List RawNode} {done : List Done} (h : kindFault? besides nodes done = none) {d : Done} (hd : d ∈ done) {x : String × String}
-    (hx : x ∈ d.kinds) : (∀ k, kindOf? besides nodes done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? nodes done x.1 = none) := by
+    (hx : x ∈ d.kinds) : (∀ k, kindOf? besides nodes done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? besides nodes done x.1 = none) := by
   obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) x hx)
   refine ⟨fun k hk => ?_, fun e => ?_⟩
   · rw [hk] at h1

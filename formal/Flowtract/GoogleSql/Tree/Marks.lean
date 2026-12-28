@@ -119,6 +119,7 @@ end
 * `model` — 渡すモデルの名前。確かめる
 * `value` — 書かれた値。節そのものが一覧に載る
 * `type` — 値を変換する先の型。節は変換である
+* `object` — 文が作るか、消すか、変えるか、権限を付けるか、書き出すものの名前。その種類（テーブル、ビュー、モデル、スキーマ、索引、関数など）は文が決める。答えのテーブルの走査に当たる所ではないので、ここでは確かめない
 * `part` — ほかの節の名前、型、値の一部分。それを持つ節の項目が、何の名前かを決める。式の中のパスは、列か変数を指す
 * `label` — 列、別名、変数、引数、窓、制約、オプションなど、テーブルでも関数でもモデルでも型でも値でもないものの名前 -/
 inductive FieldUse where
@@ -127,12 +128,13 @@ inductive FieldUse where
   | model
   | value
   | type
+  | object
   | part
   | label
   deriving DecidableEq, Repr
 
 /-- **What each field holds, for the statements that are read.** A field that is not here makes its node unknown where it occurs: those of statements and clauses that are not read, such as the
-name in DROP or the graph of GRAPH_TABLE.
+graph of GRAPH_TABLE. `Script.Kinds` lists those too, so that the build stops where a field of the descriptors is in neither list.
 
 意味: 項目が何を持つかの一覧。節の種類（`AST…Proto` の `…`）と、その項目。 -/
 def settledFields : List (FieldUse × List (String × List String)) :=
@@ -152,6 +154,10 @@ def settledFields : List (FieldUse × List (String × List String)) :=
       ("StructBracedConstructor", ["type_name"]), ("TypedBracedConstructor", ["type_name"]), ("StructConstructorWithKeyword", ["struct_type"]),
       ("ArrayConstructor", ["type"]), ("VariableDeclaration", ["type"]), ("FunctionParameter", ["type"]), ("CreateFunctionStatement", ["return_type"]),
       ("SimpleColumnSchema", ["type_name"])]),
+    (.object,
+    [("DropStatement", ["name"]), ("DropIndexStatement", ["name", "table_name"]), ("AlterStatementBase", ["path"]), ("CreateModelStatement", ["name"]),
+      ("ExportModelStatement", ["model_name_path"]), ("CreateSchemaStmtBase", ["name"]), ("GrantStatement", ["target_path"]), ("RevokeStatement", ["target_path"]),
+      ("ForeignKeyReference", ["table_name"]), ("FunctionDeclaration", ["name"])]),
     (.part,
     [("PathExpression", ["names"]), ("PathExpressionList", ["path_expression_list"]), ("Identifier", ["id_string"]), ("IdentifierList", ["identifier_list"]),
       ("StringLiteral", ["components"]), ("BytesLiteral", ["components"]), ("StringLiteralComponent", ["string_value"]), ("PrintableLeaf", ["image"]),
@@ -169,7 +175,8 @@ def settledFields : List (FieldUse × List (String × List String)) :=
       ("DotGeneralizedField", ["path"]), ("ReplaceFieldsArg", ["path_expression"]), ("UpdateSetValue", ["path"]), ("StarReplaceItem", ["alias"]),
       ("UsingClause", ["keys"]), ("PipeRenameItem", ["old_name", "new_name"]), ("PipeSetItem", ["column"]), ("UnpivotClause", ["unpivot_output_name_column"]),
       ("RowPatternVariable", ["name"]), ("WindowDefinition", ["name"]), ("WindowSpecification", ["base_window_name"]), ("WithModifier", ["identifier"]),
-      ("Label", ["name"]), ("CheckConstraint", ["constraint_name"]), ("ForeignKey", ["constraint_name"]), ("ForeignKeyColumnAttribute", ["constraint_name"]),
+      ("Label", ["name"]), ("GrantStatement", ["target_type_parts"]), ("RevokeStatement", ["target_type_parts"]),
+      ("Privilege", ["privilege_action", "paths"]), ("DropConstraintAction", ["constraint_name"]), ("CheckConstraint", ["constraint_name"]), ("ForeignKey", ["constraint_name"]), ("ForeignKeyColumnAttribute", ["constraint_name"]),
       ("PrimaryKey", ["constraint_name"]), ("HintEntry", ["qualifier", "name"]), ("OptionsEntry", ["name"]),
       ("IntervalExpr", ["date_part_name", "date_part_name_to"]), ("SampleClause", ["sample_method"]), ("SetOperationMetadata", ["op_type"]),
       ("CreateFunctionStmtBase", ["language"]), ("AddStoredColumnAction", ["column_name"]), ("AlterColumnDropDefaultAction", ["column_name"]),

@@ -191,7 +191,7 @@ reading_phrase knKindSaid (k : Dependency.NodeKind) : "種別{k}のノードが�
 reading_phrase knBesides (r : Adapter.Reading) : "{r}の、ノードのほかにツールが作るもの（最新の版のビューと、ファイルから読み込むテーブル）の名前と種類" := r.besides
 reading_phrase knKindOf (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデル）" note "分からなければ値なし。" := Translate.kindOf? bs ns ds s
 reading_phrase knKindFault (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}から分かる種類と違う種類で呼ぶ文（DROP、GRANT、ALTER など）を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? bs ns ds
-reading_phrase knOtherThan (ns : List Adapter.RawNode) (ds : List Translate.Done) (m : String) : "プロジェクトのノード{ns}と、変換したノード{ds}の、テーブルとビューの名前のうち、モデルの名前{m}と同じものを指しうるもの" note "無ければ値なし。" := Translate.otherThan? ns ds m
+reading_phrase knOtherThan (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) (m : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}の、テーブルとビューの名前のうち、モデルの名前{m}と同じものを指しうるもの" note "無ければ値なし。" := Translate.otherThan? bs ns ds m
 reading_phrase knRounds (n : Adapter.RawNode) : "{n}のテーブルに、設定が既定の丸め方を付けるかどうか" := n.rounds
 reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
 reading_phrase knMakes (d : Translate.Done) (s : String) : "{d}が、テーブル{s}を作るかどうか" := d.makes s
