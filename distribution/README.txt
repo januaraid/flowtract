@@ -15,8 +15,6 @@ What is in this directory
 
   bin/                     flowtract and the four programs it starts and expects beside it:
                            flowtract-model, flowtract-read, flowtract-translate, flowtract-verify
-  lib/lean/                the compiled formal specification of Flowtract (read by flowtract-model
-                           when `flowtract translate` runs); keep it beside bin/
   examples/shop/           a fictional sample: the Lean projects with the requirements and proofs of
                            one table, for Dataform and for dbt, and the compiled artifacts of both
   skills/flowtract/        the Agent Skill: steps for an AI agent that works with Flowtract (copy the
@@ -29,8 +27,9 @@ What is in this directory
   THIRD-PARTY-NOTICES.md   the third-party software in the executables
   licenses/                the licence texts of that software
 
-Keep the directory together: `flowtract` finds the other programs in its own directory and
-`flowtract-model` finds lib/lean beside bin/. No administrator rights are needed. This is all of
+Keep the directory together: `flowtract` finds the other programs in its own directory. The formal
+specification of Flowtract is not here in compiled form: a Lean project requires it as a package and
+compiles it once (see "First run"). No administrator rights are needed. This is all of
 Flowtract, except the Lean toolchain that `flowtract setup` fetches (next section).
 
 If the script install.sh or install.ps1 of the release put it here, run the script again to change to
