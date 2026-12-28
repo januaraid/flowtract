@@ -375,16 +375,19 @@ def Scan.isCopy : Scan → Bool
   | .table _ _ a _ => a == copyAlias
   | _ => false
 
-/-- BigQuery never gets this query, so no setting of a table can make it fail. No column of an analyzed statement gets this name as its only output (`RawStmt.commands`).
-
-意味: 問い合わせが、Flowtract が宣言されたキーを確かめるために加えたもの（`keyColumn`）であること。 -/
+/-- 意味: 問い合わせの出力が、名前が `keyColumn` の列 1 つであること。宣言されたキーを確かめるために Flowtract が加えたものは、どれもそうである。作者の問い合わせにも、そのようなものがありうる。 -/
 def Stmt.checksKey (s : Stmt) : Bool := s.output.map (·.1) == [keyColumn]
 
-/-- 意味: ノードの処理の、どの場合に実行するどの文の走査についても、`p` が成り立つこと。Flowtract が宣言されたキーを確かめるために加えた問い合わせは、BigQuery に送られないので、除く。 -/
+/-- BigQuery never gets this query, so no setting of a table can make it fail. The node is told by the check that stands beside it (`Node.asksIn`), so a query of an author with the same column is not taken for one (`steps_keyed`).
+
+意味: 文の並び `xs` の中で、`x` が、宣言されたキーを破る行が無いことを求める、Flowtract が加えた問い合わせであること。 -/
+def Node.keyedIn (xs : List Node) (x : Node) : Bool := x.stmt.checksKey && xs.any (·.name == x.name ++ keyMark)
+
+/-- 意味: ノードの処理の、どの場合に実行するどの文の走査についても、`p` が成り立つこと。Flowtract が宣言されたキーを確かめるために加えた問い合わせ（`Node.keyedIn`）は、BigQuery に送られないので、除く。 -/
 def Stage.allScans (p : Scan → Bool) : Stage → Bool
   | .single _ s | .cached s => p s.scan
-  | .script s _ => s.all fun x => x.stmt.checksKey || p x.stmt.scan
-  | .update c u r => (everyCase c u r).all fun x => x.stmt.checksKey || p x.stmt.scan
+  | .script s _ => s.all fun x => x.keyedIn s || p x.stmt.scan
+  | .update c u r => [c, u, r.getD []].all fun s => s.all fun x => x.keyedIn s || p x.stmt.scan
 
 /-- 意味: ノードの処理の、どの文でも、テーブル `t` を読むところが、列 `key` を絞っていること。 -/
 def Stage.pruned (s : Stage) : Bool := s.allScans (·.pruned t key [])

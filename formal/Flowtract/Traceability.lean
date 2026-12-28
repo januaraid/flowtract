@@ -58,6 +58,7 @@ import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
 import Flowtract.Translate.Called
@@ -1168,9 +1169,17 @@ def requirements : List Entry := [
           confirm := [
             { what := "前提に残った文が、分割の列で絞っていて、BigQuery が受け付けること"
               how := "`translate` の警告が名指す文を、開発用の環境で 1 度実行する" }]
-          limits := "マテリアライズドビューは、断らずに確認を求める。断る形は、有限回の観察と、確かめていない形を断る判断による。"
+          limits := "マテリアライズドビューを通して読む文は断るが、マテリアライズドビュー自身の問い合わせは、断らずに確認を求める。更新に絞り込みが要るかどうかを、確かめていないからである。断る形は、有限回の観察と、確かめていない形を断る判断による。"
           notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered、Translate.breaksDemand）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
         statements := [] },
+      { title := "宣言されたキーを確かめるために Flowtract が加えた文だけを、絞り込みの検査から除き、著者の文は、列にどんな名前を付けても除かない",
+        description := {
+          summary := "加えた文は、BigQuery に送られないので、絞り込みが要らない。加えた文かどうかは、列の名前ではなく、それを確かめるノードがその文のために作られたかで見分ける。"
+          scene := some {
+            who := "絞り込みを要求するテーブルを使う処理を検証するデータ開発者"
+            situation := "`SELECT x AS `$key` FROM …` のように、Flowtract が内部で使うのと同じ名前を、たまたま列に付けた"
+            wants := "名前のために、必要な前提が報告から抜け落ちない" } },
+        statements := [``Flowtract.GoogleSql.Tree.steps_keyed, ``Flowtract.GoogleSql.Tree.commands_unkeyed] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
         description := {
           summary := "引き継ぐものは、NOT NULL、長さ、桁数、既定の値、既定の丸め方、パーティションの条件を求める設定、期限である。パイプラインのどれかのノードが作るテーブルがそのどれかを持てば、理由を述べて断る。ただし、パーティションの条件を求める設定は、引き継いだテーブルがスクリプトの後に残るなら、そのテーブルがそれを求めることを前提に挙げる。どれも持たなければ、前提も挙げない。分割とクラスタ化は引き継いでよいが、使われている列を後の ALTER が変えるとき、分割を求める設定を付けるのに元が分割されていないときは、引き継ぎを何度重ねていても、もともと書いたところまでたどって断る。"

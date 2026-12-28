@@ -738,7 +738,7 @@ theorem left_open_named {ds xs : List Done} {d x : Done} (hx : x ∈ xs) {v : St
     obtain ⟨k, hk, e⟩ := List.mem_iff_getElem.1 (List.mem_filter (p := fun a : String × GoogleSql.Tree.Command => GoogleSql.Tree.current a.1 == d.raw.name || (openViews ds d).contains a.1).2 ⟨hv, on⟩)
     exact ⟨_, List.mem_map.2 ⟨(v, k), List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_some_iff.2 ⟨hk, e⟩), rfl⟩⟩
   have hm : n ++ " that read or change it, " ++ v.2.kindText ++
-      (if (openViews ds d).contains v.1 then ", through the view " ++ v.1 else if v.1 == d.raw.name then "" else ", an earlier state of it") ∈ x.unsettled ds d := by
+      (if (openViews ds d).contains v.1 then throughText ds v.1 else if v.1 == d.raw.name then "" else ", an earlier state of it") ∈ x.unsettled ds d := by
     unfold Done.unsettled
     exact List.mem_map.2 ⟨(n, v), List.mem_filter.2 ⟨hn, hl⟩, rfl⟩
   obtain ⟨p, q, h⟩ := said_in ", " hm

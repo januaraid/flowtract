@@ -1316,12 +1316,12 @@ def conflictText (unseen : List String) (w : String) : String :=
 /-- 意味: ノード `n` の処理 `s` に、テーブル `w` の写しの行を、加えるのとは違うしかたで変える文があること。 -/
 def changesCopy (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
   let own := GoogleSql.Tree.copyName w :: versionsLeft n s (GoogleSql.Tree.copyName w)
-  (s.every n).any fun x => writtenTable n x == GoogleSql.Tree.copyName w && !appends own x && (namedIn x).any own.contains
+  (s.sequences n).any fun xs => xs.any fun x => writtenTable n xs x == GoogleSql.Tree.copyName w && !appends own x && (namedIn x).any own.contains
 
 /-- 意味: ノード `n` の処理 `s` に、テーブル `w` の、文の前からある行を、加えるのとは違うしかたで変える文があること。ほかの要素も書くテーブルでは、写しを変える文を見る。 -/
 def changesRows (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
   let own := w :: versionsLeft n s w
-  changesCopy n s w || (s.branches n).any fun b => b.2.any fun x => writtenTable n x == w && !x.stmt.isLoss && !appends own x && (namedIn x).any (w :: openings n b.2 w).contains
+  changesCopy n s w || (s.branches n).any fun b => b.2.any fun x => writtenTable n b.2 x == w && !x.stmt.isLoss && !appends own x && (namedIn x).any (w :: openings n b.2 w).contains
 
 /-- 意味: ノード `n` の前後の文が書くほかのテーブルについて、外部で確認する前提の文。`source` は、読み終えた処理、`scopes` は、スクリプトの後に見えるもの。
 作り直すテーブルが、どのスクリプトの後にも残っても、最初の実行の前に手で作られたものや、閉包の外の要素が作ったものがありうるので、前提にする。 -/
@@ -1909,19 +1909,19 @@ def Done.filters (x d : Done) (t : String) : Bool :=
 /-- 意味: ノード `n` のテーブルの、モデルの中での名前のすべて。 -/
 def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql.Core.refreshOf n]
 
-/-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each).
+/-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each); so it did for a materialized view, which it let be created without a filter.
 
-意味: `ds` の論理ビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
 def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
   ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
         vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
     | _, _ => vs) []
 
-/-- 意味: `ds` の論理ビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
+/-- 意味: `ds` の論理ビューとマテリアライズドビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
 def viewPasses (d : Done) (ds : List Done) : List (String × List String) :=
   ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
         vs.all fun v => s.scan.pruned v.1 none [] || v.2.any fun c => s.scan.pruned v.1 (some c) [o.2.id]).map (·.1.toLower)) :: vs
     | _, _ => vs) []
 
@@ -1959,8 +1959,11 @@ def Done.isView (x : Done) : Bool := match x.source with
   | .single v _ => v
   | _ => false
 
-/-- 意味: `d` のテーブルを絞らずに読む論理ビューの名前。`ds` は、変換したすべてのノード。 -/
-def openViews (ds : List Done) (d : Done) : List String := (ds.filter fun v => v.isView && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
+/-- 意味: ノード `x` が、読み手に絞り込みを任せられるもの、つまり論理ビューかマテリアライズドビューであること。 -/
+def Done.passesOn (x : Done) : Bool := x.isView || x.source.isCached
+
+/-- 意味: `d` のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前。`ds` は、変換したすべてのノード。 -/
+def openViews (ds : List Done) (d : Done) : List String := (ds.filter fun v => v.passesOn && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
 
 /-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルかその過去の版を、またはそれを絞らずに読むビューを、絞っていると分からない（`GoogleSql.Tree.Command.sure`）形で読むか変えること。 -/
 def leftOpen (ds : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
@@ -1973,18 +1976,22 @@ def countedOn (on : String → Bool) (visits : List (String × GoogleSql.Tree.Co
   let first (a : String × GoogleSql.Tree.Command) : Bool := a.2.mentions.eraseDups.find? on == some a.1
   mine.zipIdx.map fun a => ("statement " ++ toString ((mine.take (a.2 + 1)).countP first) ++ " of " ++ toString (mine.countP first), a.1)
 
+/-- 意味: ビュー `v` を、その種類とともに名指す句。 -/
+def throughText (ds : List Done) (v : String) : String :=
+  ", through the " ++ (if ds.any fun x => x.raw.name == v && x.source.isCached then "materialized view " else "view ") ++ v
+
 /-- 意味: `d` のテーブルを、直接に、または絞らずに読むビューを通して読むか変える、ノード `x` の文のうち、絞っていると分からないもの（`leftOpen`）を名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
 def Done.unsettled (ds : List Done) (x d : Done) : List String :=
   ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.visits).filter fun a => leftOpen ds d a.2).map fun a =>
     a.1 ++ " that read or change it, " ++ a.2.2.kindText ++
-      (if (openViews ds d).contains a.2.1 then ", through the view " ++ a.2.1 else if a.2.1 == d.raw.name then "" else ", an earlier state of it")
+      (if (openViews ds d).contains a.2.1 then throughText ds a.2.1 else if a.2.1 == d.raw.name then "" else ", an earlier state of it")
 
 /-- The general sentence of the setting does not say where to look, so the subject of the premise does.
 
 意味: 絞っていると分からない文を、ノード `xs` ごとに名指す句。`ds` は、変換したすべてのノード。無ければ空。 -/
 def unsettledText (ds : List Done) (d : Done) (xs : List Done) : String :=
   if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled ds d with
-    | [] => "every statement has a filter by itself, but what they do together, as Flowtract converts it, was not recognised"
+    | [] => "no single statement was found without a filter, but it is not known that what the statements do together has one"
     | ts => ", ".intercalate ts) ++ ")"
 
 /-- **A demanded partition filter is a premise only where the statements do not show it.** A statement without any filter that Flowtract recognises is refused before (`openFault?`).
@@ -2459,9 +2466,9 @@ def Done.names (x : Done) (n : String) : Bool := x.visits.any (·.1 == n)
 
 /-- A view leaves the demand to its readers. A condition around the view is not looked at (as in `addUnfiltered`).
 
-意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビュー）を読むときに加える。 -/
+意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビューかマテリアライズドビュー）を読むときに加える。 -/
 def addOpen (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) (out : List String) (x : Done) : List String :=
-  if x.sureOf vs done t && !(out.any fun v => x.names v && done.any fun e => e.isView && e.raw.name == v) then out else out ++ [x.raw.name]
+  if x.sureOf vs done t && !(out.any fun v => x.names v && done.any fun e => e.passesOn && e.raw.name == v) then out else out ++ [x.raw.name]
 
 /-- 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で、自分で、またはビューを通して読むか変えるノードの名前。`done` は、依存先が先に並ぶ、変換したすべてのノード。 -/
 def openReaders (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) : List String := done.foldl (addOpen vs done t) []
@@ -2528,7 +2535,7 @@ theorem taken_columns_named {files : List String} {done : List Done} {x : Done} 
   exact absurd (List.isEmpty_iff.1 he) (List.ne_nil_of_mem hin)
 
 theorem open_added {vs : List (String × Option (List String))} {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
-    (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
+    (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.passesOn && e.raw.name == v)) = false) :
     y.raw.name ∈ openReaders vs done t := by
   have kept : ∀ (l : List Done) (out : List String), y.raw.name ∈ out → y.raw.name ∈ l.foldl (addOpen vs done t) out := by
     intro l
@@ -2553,7 +2560,7 @@ theorem open_added {vs : List (String × Option (List String))} {done a b : List
 * `b` — `y` より後のもの
 * `t` — 入力テーブルの宣言
 * `v` — ビュー -/
-theorem open_through_view {vs : List (String × Option (List String))} {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.isView = true)
+theorem open_through_view {vs : List (String × Option (List String))} {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.passesOn = true)
     (h2 : v.raw.name ∈ a.foldl (addOpen vs done t) []) (h3 : y.names v.raw.name = true) : y.raw.name ∈ openReaders vs done t := by
   refine open_added e ?_
   rw [Bool.and_eq_false_iff, Bool.not_eq_false']
@@ -3453,14 +3460,14 @@ def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Com
     ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
 
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
-or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
+or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view, also a materialized one, may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
 
 意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
     (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
       let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
-        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else ", through the view " ++ a.2.1 ++ ",")
+        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")

@@ -4424,9 +4424,15 @@ conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again u
 A condition that is FALSE needs no filter, also `WHEN MATCHED AND FALSE` and `WHEN NOT MATCHED BY SOURCE AND FALSE` beside an ON without one (2026-12-28, once each).
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。どの条件も、FALSE（`Expr.isNever`）なら、絞らなくてよい。UPDATE と DELETE では、条件が絞る。
-MERGE では、次のどちらかのとき。INSERT の句が無く、どの句も自分の条件が絞る（変数を読む UPDATE と DELETE を書き直した形は、これに当たる）。または、`ON` が絞っているか、ソースがテーブルを読み、`ON FALSE` であり、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞る。`ON FALSE` でなければ、
-その句の条件に数えるのは、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持たないもの（`Expr.nullTests`）だけで、`WHEN NOT MATCHED [BY TARGET]` の句があるのは、`WHEN NOT MATCHED BY SOURCE` の句が無く、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
-`ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
+MERGE では、次の 1 か 2 のどちらかのとき。
+
+1. INSERT の句が無く、かつ、どの句も自分の条件が絞る（変数を読む UPDATE と DELETE を書き直した形は、これに当たる）。
+2. 次の (a) と (b) が、両方とも成り立つ。
+   (a) `ON` が FALSE なら、ソースがテーブルを読む。FALSE でなければ、`ON` が絞っている。
+   (b) `WHEN NOT MATCHED BY SOURCE` のどの句も、自分の条件が絞り、かつ、`WHEN NOT MATCHED [BY TARGET]` の句があるなら、`ON` が FALSE であるか、次の 3 つがすべて成り立つ。
+       `WHEN NOT MATCHED BY SOURCE` の句が無い。`ON` が読むソースの列（変数の値を足した列を除く）が、どれもテーブルの列から計算したものである（`Scan.tableColumns`）。`ON` の `AND` でつないだ条件に、その列の 1 つと `t` の列が等しいというものがある（`Expr.joined`）。
+
+`WHEN NOT MATCHED BY SOURCE` の句の条件は、`ON` が FALSE でなければ、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持つと（`Expr.nullTests`）、絞っているとは数えない。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
 def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key : Option String) (d : Dml) : Bool :=
   let on_ (free : Bool) (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && (free || !e.nullTests.contains c.id) && some c.name.toLower == key.map (·.toLower)

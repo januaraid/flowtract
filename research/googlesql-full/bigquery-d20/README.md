@@ -46,7 +46,7 @@
 | テーブルを読む問い合わせ | dbt が加える `(c IS NULL OR c IS NOT NULL)` を DATE、TIMESTAMP、DATETIME の列で。TIMESTAMP の列では、`ts >=`、`DATE(ts) >=`、`TIMESTAMP_TRUNC(ts, DAY) >=`、`IS NULL`、`IS NOT NULL`、`=` か `IS NULL` も | どれも受け付けた |
 | 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
 
-dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、このときには試していない（2026-12-28 の V の部の終わりにある）。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。`INSERT` の無い MERGE で前提を残すのは、拒まれたからではなく、確かめていないからである。
+dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、このときには試していない（2026-12-28 の V の部の終わりにある）。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`INSERT` のある MERGE では、`ON` の絞り込みを、ソースの行がどれもテーブルから来ると分かるときだけ数える。`INSERT` の無い MERGE では、2026-12-28 の V の部の後、ソースが何でも、`ON` の絞り込みを数える。どちらでも、`ON FALSE` は、ソースがテーブルを読むときだけ数える。数えないときは、前提を残す。
 
 **MERGE の `WHEN NOT MATCHED BY SOURCE`。** DATE の列 `d` で分割したテーブルと、ふつうのテーブルのソースで、1 回ずつ試した（形は partition-forms.sql の S の部）。
 
@@ -148,6 +148,17 @@ dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP
 | `IF(FALSE, open, TRUE)` | 受け付けた |
 
 そのため、上の段の条件が絞り込みになるのは、分割の列をそのままか、認める関数で変えただけの列（`columnForms`）についてのときだけで、外部結合の行が無いことがある側の列では、ならない（`OpenRead.through`、`OpenRead.joined`）。ビューを読む文は、ビューの問い合わせをそこに書いたのと同じに調べる（`Translate.viewReads`、`Translate.breaksDemand`）。`INSERT` の無い `MERGE` では、`ON` の絞り込みが、ソースによらず足りる（`Dml.filters`）。`GROUPING SETS`、テーブル関数の外側の条件、行が無いことがある側についてのほかの条件は、試していない。断る。
+
+**マテリアライズドビューと、列の名前（2026-12-28、1 回ずつ）。** 実行したのは別の作業者で、ここには、その報告を書き写した。`t` は、`d` での絞り込みを要求する表である。
+
+| 文 | 答え |
+|---|---|
+| ``SELECT x AS `$key` FROM (SELECT 1 AS x)`` | 受け付けた |
+| `CREATE MATERIALIZED VIEW mv AS SELECT d, k, v FROM t` | 受け付けた |
+| `SELECT k FROM mv` | 断られた（"Cannot query over table … without a filter over column(s) 'd' that can be used for partition elimination"） |
+| `SELECT k FROM mv WHERE d = DATE '2026-12-05'` | 受け付けた |
+
+そのため、列の名前だけでは、Flowtract が加えた文かどうかは分からない（`Node.keyedIn`）。マテリアライズドビューを読む文は、ビューを読む文と同じに調べる（`Translate.viewReads`）。マテリアライズドビューの更新に絞り込みが要るかどうかは試していないので、マテリアライズドビューそのものについての前提は残す。
 
 **述べていないこと。** 有限回の観測で、証明ではない。
 

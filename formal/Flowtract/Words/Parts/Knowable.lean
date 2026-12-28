@@ -129,7 +129,8 @@ reading_phrase knScanOpen (t : String) (k : Option (List String)) (ws : List (St
     "走査{s}がテーブル{t}を読むところのうち、名前が{k}の列についての絞り込みの無いもの（WITH の名前：{ws}）" := Tree.Scan.openReads t k ws s
 reading_phrase knOpenColumns (t : String) (k : Option (List String)) (s : Tree.Stmt) :
     "問い合わせ{s}がテーブル{t}を読むところのうち、名前が{k}の列についての絞り込みの無いもののそれぞれの、分割の列を持つ出力の列の名前" := s.openColumns t k
-reading_phrase knStmtChecksKey (s : Tree.Stmt) : "問い合わせ{s}が、宣言されたキーを確かめるために Flowtract が加えたものかどうか" := s.checksKey
+reading_phrase knStmtChecksKey (s : Tree.Stmt) : "問い合わせ{s}の出力が、宣言されたキーを確かめる列の名前の列 1 つかどうか" := s.checksKey
+reading_phrase knNodeKeyedIn (xs : List Tree.Node) (x : Tree.Node) : "文の並び{xs}の中の{x}が、宣言されたキーを確かめるために Flowtract が加えたものかどうか" := x.keyedIn xs
 reading_phrase knCommandChecksKey (c : Tree.Command) : "文{c}が、宣言されたキーを確かめるために Flowtract が加えたものかどうか" := c.checksKey
 reading_phrase knItemSent (v : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) (cs : List Tree.Command) :
     "文{it}を答え{m}から読んだ並び{cs}のうち、BigQuery に送られるもの（環境：{v}、文の前に見えるもの：{s}）" := it.sent v s m cs
@@ -142,11 +143,11 @@ reading_phrase knUnsettled (ds : List Translate.Done) (x d : Translate.Done) :
     "ノード{x}の文のうち、{d}のテーブルを（絞らないビューを通すものも）、絞っていると分からない形で読むか変えるものを名指す文字列の一覧（すべてのノード：{ds}）" := x.unsettled ds d
 reading_phrase knLeftOpen (ds : List Translate.Done) (d : Translate.Done) (a : String × Tree.Command) :
     "文とそのテーブルの名前の組{a}が、{d}のテーブルか、それを絞らずに読むビューを、絞っていると分からない形で読むか変えるかどうか（すべてのノード：{ds}）" := Translate.leftOpen ds d a
-reading_phrase knOpenViews (ds : List Translate.Done) (d : Translate.Done) : "ノード{ds}のうち、{d}のテーブルを絞らずに読む論理ビューの名前" := Translate.openViews ds d
+reading_phrase knOpenViews (ds : List Translate.Done) (d : Translate.Done) : "ノード{ds}のうち、{d}のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前" := Translate.openViews ds d
 reading_phrase knStatesOf (n : String) : "ノード{n}のテーブルの、モデルの中での名前のすべて" := Translate.statesOf n
 reading_phrase knCountedOn (p : String → Bool) (vs : List (String × Tree.Command)) : "文の一覧{vs}のうち、テーブルの名前が条件{p}に合うものと、それが何番目かを述べる文字列" := Translate.countedOn p vs
-reading_phrase knViewReads (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューの名前と、それが{d}のテーブルを絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads d ds
-reading_phrase knViewPasses (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューの名前と、読み手がその列だけを絞れば{d}のテーブルを絞っていると分かる、ビューの列の名前" := Translate.viewPasses d ds
+reading_phrase knViewReads (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、それが{d}のテーブルを絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads d ds
+reading_phrase knViewPasses (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、読み手がその列だけを絞れば{d}のテーブルを絞っていると分かる、ビューの列の名前" := Translate.viewPasses d ds
 reading_phrase knNarrows (ps : List (String × List String)) (x : Translate.Done) (v : String) : "ノード{x}のどの文も、ビュー{v}を、{ps}が挙げるその列のどれかで絞って読むかどうか" := x.narrows ps v
 reading_phrase knBreaksDemand (ds : List Translate.Done) (d : Translate.Done) (a : String × Tree.Command) :
     "文とそのテーブルの名前の組{a}が、{d}のテーブルの要求する絞り込みを、していないかどうか（すべてのノード：{ds}）" := Translate.breaksDemand ds d a
@@ -184,6 +185,8 @@ reading_noun knColumnInputStart : "絞っている列が分割の列であるこ
 reading_noun knColumnInputEnding : "絞っている列が分割の列であることについての前提の文のうち、テーブルの一覧より後の部分" := Tree.columnInputEnding
 reading_phrase knColumnInput (t : String) (cs : List String) : "テーブル{t}と、それを絞っている列{cs}を並べた、前提の文の 1 項目" := Tree.columnInput t cs
 reading_phrase knColumnInputNote (ts : List String) : "テーブルとそれを絞っている列の一覧{ts}について、その列が分割の列であることについての前提の文" := Tree.columnInputNote ts
+reading_phrase knPassesOn (x : Translate.Done) : "ノード{x}が、論理ビューかマテリアライズドビューかどうか" := x.passesOn
+reading_phrase knThroughText (ds : List Translate.Done) (v : String) : "読むのに通すビュー{v}を、種類とともに名指す文字列（すべてのノード：{ds}）" := Translate.throughText ds v
 reading_phrase knIsView (x : Translate.Done) : "ノード{x}が論理ビューかどうか" := x.isView
 reading_phrase knAddOpen (vs : List (String × Option (List String))) (ds : List Translate.Done) (t : Schema.Table) (out : List String) (x : Translate.Done) : "絞っていると分からない形で、宣言{t}のテーブルを読むか変えるノードの一覧{out}に、ノード{x}を調べて加えた結果（すべてのノード：{ds}、ビューの列のうちテーブルから来るもの：{vs}）" := Translate.addOpen vs ds t out x
 reading_phrase knOpenReaders (vs : List (String × Option (List String))) (ds : List Translate.Done) (t : Schema.Table) : "ノード{ds}のうち、宣言{t}のテーブルを、（ビューを通すものも含めて）絞っていると分からない形で読むものの名前（ビューの列のうちテーブルから来るもの：{vs}）" := Translate.openReaders vs ds t
