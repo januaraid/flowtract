@@ -1,5 +1,6 @@
 import Flowtract.Translate.Render
 import Flowtract.Translate.Delivered
+import Flowtract.Translate.Evaluations
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Passed
 
@@ -21,7 +22,7 @@ def knownAsks : List (List Ask) :=
     Adapter.fullRefreshAsks, Adapter.ownMacrosAsks, GoogleSql.Tree.zoneAsks, GoogleSql.Tree.datetimeAsks, GoogleSql.Tree.keyAsks,
     Translate.inputsUnchangedAsks, Translate.rowsVisibleAsks, Translate.viewReadingAsks, Translate.materializedReadingAsks,
     Translate.staleReadingAsks, Translate.zoneReadingAsks, Translate.operationAsks, Translate.versionAsks, Translate.defaultCollationAsks,
-    Translate.sqlValidityAsks, Translate.clockAsks, [Translate.sizeAsk .count], [Translate.sizeAsk .rowNumber], [Translate.sizeAsk .length] ]
+    Translate.sqlValidityAsks, Translate.clockAsks, Translate.evaluationsAsks, [Translate.sizeAsk .count], [Translate.sizeAsk .rowNumber], [Translate.sizeAsk .length] ]
 
 /-- 意味: 前提の文 `t` が、確認するよう求めること。知らない文は、それ全体を 1 つとする（日本語は無い）。 -/
 def asksOf (t : String) : List Ask := (knownAsks.find? (Ask.full · == t)).getD [{ en := t, ja := "" }]

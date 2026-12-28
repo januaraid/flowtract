@@ -6,6 +6,7 @@ import Flowtract.Reading.Parts
 import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
+import Flowtract.Translate.EvaluationsSound
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
@@ -1706,6 +1707,17 @@ def requirements : List Entry := [
           limits := "文自身に 2 つの時点が書かれている場合は断らず、BigQuery が受け付けないことを信頼する。断るときの終了コードが 4 であることは、命題では述べない。"
           trust := "1 つの文に、同じテーブルの 2 つの時点を書いた SQL を、BigQuery が受け付けないこと。" },
         statements := [``Flowtract.Translate.step_moments] },
+      { title := "結合の片側が、計算し直すと別の行になりうるときは、1 回だけ計算するという前提を、ノードの名前とともに示す。示さないときは、計算し直しても同じ行になる",
+        description := {
+          summary := "モデルは、結合の両側を 1 回ずつ計算する。BigQuery の文書は、外側の行に依らない副問い合わせが行ごとに計算し直されうると述べるので、計算し直すと別の行になりうる側（ANY_VALUE、同順位のありうる ROW_NUMBER、LIMIT、FLOAT64 の合計など）を結合するノードには、外部で確認する前提を示す。"
+          scene := some {
+            who := "証明の頼るものを確かめるデータ開発者"
+            situation := "1 行の設定を ANY_VALUE で選ぶ副問い合わせを、注文の表に CROSS JOIN していて、どの行も同じ値を持つという要件が証明された"
+            wants := "その証明が、副問い合わせが 1 回だけ計算されることに頼っていると知り、値をテーブルに保存するかどうかを決める" }
+          technical := "ビューを開き（viewsAfter、Views.plan）、条件を下の場所に置いた計画（Rel.push）の、結合の両側（Rel.sides）について述べる。前提は計画の形だけから示す（Rel.loose）。"
+          limits := "前提が示されたときに、行が実際に違いうることは述べない。同じ値になることを証明していても、前提は示される。片側の評価が失敗しうるときと、式の中のサブクエリ（モデルが、もともと、行ごとに別の値を許す）は、述べない。"
+          trust := "上の値の決まらないものが、サブクエリのページの volatile に入るというのは、読み方であり、そのページは述べていない。" },
+        statements := [``Flowtract.Translate.step_evaluated_once] },
       { title := "INFORMATION_SCHEMA のビューや __TABLES__ の行は、読む文ごとに違いうるものとして扱う",
         description := {
           summary := "これらの行は、パイプラインがテーブルを書くと変わる。2 つの文が読めば、違う行を見ることがあるので、どの文も同じ行を見るとは仮定しない。"
