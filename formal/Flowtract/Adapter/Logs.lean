@@ -634,7 +634,7 @@ After an identifier there is an alias. What is an identifier and no keyword is t
 
 例: `a > audit`、`x || audit`、`f(x) audit`、`FROM p.d.t audit`、`SELECT x audit` の `audit` では真。`SELECT 1 - audit` では、分からないので偽。 -/
 def readingBefore : List Word → Bool
-  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)) ||
+  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: v :: _ => w.is "delete" || w == .sign '}' || v == .sign '@' | w :: _ => w.is "delete" | [] => false)) ||
       match r with | w :: _ => w == .sign '.' || w == .sign ',' || w.is "select" | [] => false
   | .sign '-' :: r => match r with | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c | _ => false
   | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c
@@ -665,13 +665,16 @@ def mayChangeAll (d : List Char) (before : List Word) (w : Word) (after : List W
     | some (n, _) => (Word.name n).mayEnd d
     | none => true
 
-/-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
-数える。そのデータセットを、中のテーブルごと変えうる文も数える。文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
-def Writer.writes (x : Writer) (w : String) : Bool :=
+/-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうること（`Writer.writes`）。 -/
+abbrev writesIn (w : String) (ws : List Word) : Bool :=
   let ps := (Word.name w).parts.reverse
   let t := ps.headD []
   let d := (ps.drop 1).headD []
-  x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+  anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] ws
+
+/-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
+数える。そのデータセットを、中のテーブルごと変えうる文も数える。文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
+def Writer.writes (x : Writer) (w : String) : Bool := x.texts.any fun text => writesIn w (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
@@ -722,7 +725,7 @@ theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.texts)
     (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
-  simp only [hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
+  simp only [writesIn, hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
   have key : ∀ pre : List Word, path = pre ++ [v] → (v.parts.getLast? = some t) → (datasetAt (pre.reverse ++ a.reverse) v).all (· == d) = true → beforePath (pre.reverse ++ a.reverse) = beforePath a.reverse →
       anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text) = true := by
     intro pre e h1 h2 h3

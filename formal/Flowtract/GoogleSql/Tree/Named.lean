@@ -172,7 +172,7 @@ theorem names_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
     | none => simp [hp, ht] at h
     | some t => exact ⟨p, t, rfl, ht, by simpa [hp, ht] using h⟩
 
-/-- 題名: 断る理由が無ければ、列の順序の決まっていないどの呼び出しの結果も、文は列の名前だけで読み、1 行の全体を値にすることも無い
+/-- 題名: 断る理由が無ければ、列の順序の決まっていないどの呼び出しの結果も、文は列の名前だけで読み、その 2 つ以上の列を要素に持つ構造体を作ることも無い
 
 変数:
 * `spelling` — 答えの中の名前と番号から、宣言した名前を得る対応

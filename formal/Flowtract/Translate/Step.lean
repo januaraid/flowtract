@@ -3108,7 +3108,7 @@ project runs the statements. Nothing is asked of the form of a name: `answered` 
 題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`makers_ordered`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
 呼ぶこと（`textPremises`）。
 
 変数:
@@ -3146,6 +3146,44 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
   ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+
+/-! ### What a node uses is made before it, or after it, but not at a time that nobody declares -/
+
+/-- 意味: 読み終えたノードの使う関数、手続き、モデル。契約が答えたものと、SQL の字面が挙げるもの。スクリプトの作る一時的な関数（`Tree.tempCallee`）は除く。 -/
+def Done.objects (d : Done) : List Adapter.Made :=
+  ((d.calls.filter fun c => !c.fn.startsWith "temp:").flatMap fun c => Adapter.Made.answered c.fn :: c.model.toList.map Adapter.Made.model) ++ d.answered.map Adapter.Made.answered ++ d.raw.usesByName
+
+/-- 意味: 閉包のノードの使う関数、手続き、モデルを、プロジェクトの別の要素が作りえて、どちらが先かが宣言された依存から決まらないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def makerFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  if done.all (·.objects.isEmpty) then none else
+  let xs := Adapter.scanned writers
+  done.findSome? fun d => (Adapter.unorderedMaker? xs nodes d.raw d.objects).map fun x =>
+    (d.raw.name, "dependency", x.1.shown ++ ", which the SQL of the node uses, can be made, changed or dropped by " ++ x.2 ++
+      " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ x.2 ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)")
+
+/-- **What a node uses is not made at an undeclared time by the project itself.** An external contract states what an object is; it does not state that the object is there before the node runs. Where
+the artifact shows that the project makes the object, this has to follow from the declared dependencies.
+
+題名: 断る理由が無ければ、読み終えたどのノードの使う関数、手続き、モデルについても、それを作りうるプロジェクトのどの要素も、そのノードとの順が決まっている
+
+述べていないこと: 作りうることが文字列から分からない要素（`Adapter.Writer.unclear`）と、プロジェクトの外の誰かが、それを変えないこと。先に作られるものが、契約の述べるとおりのものであること。
+
+変数:
+* `writers` — 成果物のすべての要素が送る SQL
+* `nodes` — プロジェクトのノード
+* `done` — 読み終えたノード
+* `d` — 使うノード
+* `o` — 使うもの。例: モデル `p.ml.churn`
+* `x` — 成果物の要素。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
+theorem makers_ordered {writers : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : makerFault? writers nodes done = none) {d : Done} (hd : d ∈ done)
+    {o : Adapter.Made} (ho : o ∈ d.objects) {x : Adapter.Writer} (hx : x ∈ writers) (hm : x.makes o = true) : Adapter.settledOrder nodes d.raw x = true := by
+  unfold makerFault? at h
+  split at h
+  · rename_i he
+    have := List.all_eq_true.1 he d hd
+    rw [List.isEmpty_iff.1 this] at ho
+    cases ho
+  · exact Adapter.makers_settled (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd)) ho hx hm
 
 /-! ### Readings of an input at different moments
 
@@ -3241,7 +3279,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

@@ -9,7 +9,7 @@ and the statement must give the same result in every other one.
 
 The order of the columns of a result reaches a statement in two ways only: by a query that lists them without
 naming them (`SELECT *`, `SELECT x.*`, a query without SELECT, a pipe operator, INSERT ROW), and by a row that is
-used as one value (`TO_JSON_STRING(x)`), which the analyzer writes as a struct of all columns. `byName` looks at the
+used as one value (`TO_JSON_STRING(x)`), which the analyzer writes as a struct of all columns, also behind an operator that hands columns on (PIVOT). `byName` looks at the
 words of the statement for the first, `wholeRow` at the answer of the analyzer for the second.
 
 **What is looked at.** The words are sorted by the parentheses they stand in. Only the level that holds the call in its
@@ -148,16 +148,26 @@ def scanColumns (c : Msg) : Option (List String) := do
   let p ← oneMsg c "parent"
   ((p.get? "column_list").getD []).mapM fun | .msg m => columnName m | _ => none
 
-/-- 意味: 構造体の要素が、どれも列そのものであるときの、その列の名前。 -/
-def structColumns (s : Msg) : Option (List String) :=
-  ((s.get? "field_list").getD []).mapM fun
-    | .msg e => (oneMsg e "resolved_column_ref_node").bind (oneMsg · "column") |>.bind columnName
-    | _ => none
+/-- 意味: 構造体を作る式 `s` の要素ごとの名前。型が述べる要素の名前と、要素が列そのものなら、その列の名前。どちらも小文字にそろえる。 -/
+def fieldNames (s : Msg) : List (List String) :=
+  let typed := ((((oneMsg s "parent").bind (oneMsg · "type")).bind (oneMsg · "struct_type")).bind (·.get? "field")).getD []
+  let named := typed.map fun
+    | .msg f => (match f.get? "field_name" with
+      | some [.str n] => [n.toLower]
+      | _ => [])
+    | _ => []
+  let columns := ((s.get? "field_list").getD []).map fun
+    | .msg e => ((oneMsg e "resolved_column_ref_node").bind (oneMsg · "column") |>.bind columnName).toList
+    | _ => []
+  (List.range (max named.length columns.length)).map fun i => named.getD i [] ++ columns.getD i []
 
-/-- 意味: 答え `m` の中に、呼び出し `c` の結果の 1 行の全体を値にする式がありうること。手で同じ列を同じ順に並べた構造体も含む。 -/
+/-- **No operator is named here.** Whatever hands on the columns of a call without listing them (a range variable, PIVOT, UNPIVOT) keeps their names, and the order of the call can
+be seen in a struct only if two of them are in it. So a struct with two such names is refused, also one the author wrote field by field.
+
+意味: 答え `m` の中に、呼び出し `c` の結果の 2 つ以上の列の名前を要素に持つ構造体を作る式があること。その要素の順序は、結果の列の順序でありうる。 -/
 def wholeRow (m c : Msg) : Bool := match scanColumns c with
   | none => true
-  | some cols => (structsOf m).any fun s => structColumns s = some cols
+  | some cols => (structsOf m).any fun s => 2 ≤ ((fieldNames s).filter fun l => l.any cols.contains).length
 
 /-! ## Cases -/
 

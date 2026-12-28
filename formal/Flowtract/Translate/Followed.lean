@@ -1117,4 +1117,29 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   unfold crossFault? at hc
   exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hg p q
 
+/-- **No object the closure uses is made by the project at an undeclared time.**
+
+題名: 渡された変換では、閉包のノードの使う関数、手続き、モデルを、成果物のある要素の SQL が作るか、変えるか、消しうるなら、宣言された依存から、その要素がいつもノードより先か、いつも後かが決まっている
+
+使うものは、契約が答えた関数、手続き、モデルと、SQL の字面が挙げるものである（`Done.objects`）。作りうるかは、知っている文の一覧と比べずに、使われるだけだと分からない所の名前を、どれも数える（`Adapter.Writer.makes_named`）。
+
+述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。プロジェクトの外の変更。先に作られるものが、契約のとおりであること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 使うノード
+* `o` — 使うもの。例: モデル `p.ml.churn`
+* `x` — 成果物の要素。閉包の中のものも、外のものも含む。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
+theorem step_makers {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ o ∈ e.objects, ∀ x ∈ f.static.report.reading.writers, x.makes o = true → Adapter.settledOrder f.static.content.nodes e.raw x = true := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  exact ⟨f, ds, done, hf.report, hds, hd, fun e he o ho x hx hm => makers_ordered hd.ordered he ho hx hm⟩
+
 end Flowtract.Translate

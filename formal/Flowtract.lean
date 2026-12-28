@@ -54,6 +54,7 @@ import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
+import Flowtract.Words.Parts.Sound
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
 import Flowtract.Words.Parts.Names

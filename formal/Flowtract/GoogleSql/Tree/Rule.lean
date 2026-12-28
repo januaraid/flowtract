@@ -112,7 +112,7 @@ def ReadRefusal.describe : ReadRefusal → String
       | none => "the place where the statement writes the name of the table " ++ t ++ " is not known") ++
       ": the name has to be written exactly so (BigQuery tells capital and small letters of dataset and table names apart; a comment or a backslash inside the name is not accepted)"
   | .ordered n => "the contract of " ++ n ++ " does not say where the new columns stand among those of its input (placement), and the result of the statement can depend on it:" ++
-      " name the columns that are read from the result of the call (no SELECT *, no x.*, no query without SELECT, no pipe operator there, and no use of a whole row as one value)," ++
+      " name the columns that are read from the result of the call (no SELECT *, no x.*, no query without SELECT, no pipe operator there, no use of a whole row as one value, also not of one that PIVOT or UNPIVOT made, and no STRUCT with two of these columns)," ++
       " or state the place in the contract, if it was confirmed"
   | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
   | .types op => "no meaning is defined for " ++ op

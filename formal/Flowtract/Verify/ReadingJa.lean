@@ -1,3 +1,4 @@
+import Flowtract.Adapter.Makers
 import Flowtract.Adapter.Library
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
@@ -94,8 +95,20 @@ def warningTexts : List (String × String) :=
      "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),
     (Dbt.pointerNamePremise,
      "このモデルのほかに dbt が書くビューの名前を、プロジェクトのマクロ（generate_latest_version_pointer_alias）が決める。Flowtract は、そのマクロを読まない。Flowtract の外で確認すること：そのビューの名前が、検証する依存閉包が作るか読むテーブルの名前でも、呼ぶ関数の名前でもないこと。"),
-    (strayPremise,
-     "このノードの SQL がこの関数か手続きを呼ぶか定義し、プロジェクトの、名前を挙げたノードが同じ名前（大文字と小文字は区別せずに比べる）の関数か手続きを作るが、呼ぶノードは、そのノードを待たない。Flowtract の外で確認すること：呼ぶノードが実行されるときには、いつも、関数が検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であり、名前を挙げたノードが、実行の間に、それを違うものに置き換えないこと。"),
+    (Adapter.makerPremise true,
+     "このノードの SQL がこの関数、手続き、モデルを使い、プロジェクトの、名前を挙げた要素が、同じ名前（大文字と小文字は区別せずに比べる）のものを作るか、変えるか、消すが、ノードは、その要素を待たない。その要素は、どのノードよりも先か、このノードより後に必ず動く。Flowtract の外で確認すること：初回も含めて、ノードが実行されるときには、いつも、使うものが在り、検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であること。"),
+    (Adapter.makerPremise false,
+     "このノードの SQL がこの関数、手続き、モデルを使い、プロジェクトの、名前を挙げた要素が、同じ名前（大文字と小文字は区別せずに比べる）のものを作るか、変えるか、消すが、ノードは、その要素を待たない。どちらが先に動くかを、宣言された依存は決めていない。そこで、このように使うノードを依存閉包に持つ対象は断る。その要素を、ノードの依存先として宣言すること。Flowtract の外で確認すること：初回も含めて、ノードが実行されるときには、いつも、使うものが在り、検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であること。"),
+    (Adapter.casePremise,
+     "ノードはこのテーブルを読むか作り、プロジェクトの別のノードが、大文字と小文字だけが違う名前のテーブルを作る。BigQuery は、データセットを is_case_insensitive を付けて作っていなければ、2 つを別のテーブルとして扱う。付けて作っていれば、2 つのノードが書く 1 つのテーブルになる。Flowtract の外で確認すること：データセットが大文字と小文字を区別すること。または、一方の名前を変えること。"),
+    (Adapter.writtenPremise true true,
+     "ノードは、このテーブルを読むか作り、ノードが待たない、名前を挙げたプロジェクトの要素の SQL に、そのテーブルに書き込むか、置き換えるか、消しうる所がある。その要素は、どのノードよりも先か、このノードより後に必ず動く。行について仮定しているのは、仕様が入力テーブルについて述べることだけである。Flowtract の外で確認すること：初回も含めて、ノードがこのテーブルを読むときには、どの状態でも、いつも、それらの前提が成り立つこと。または、その要素を依存先として宣言し、合わせて検証すること。"),
+    (Adapter.writtenPremise true false,
+     "ノードは、このテーブルを読むか作り、ノードが待たない、名前を挙げたプロジェクトの要素の SQL に、そのテーブルに書き込むか、置き換えるか、消しうる所がある。どちらが先に動くかを、宣言された依存は決めていない。ノードは、前の実行が残した行も、この実行が書く行も、その要素の文と文の間の状態も、読みうる。行について仮定しているのは、仕様が入力テーブルについて述べることだけである。Flowtract の外で確認すること：初回も含めて、ノードがこのテーブルを読むときには、どの状態でも、いつも、それらの前提が成り立つこと。または、その要素を依存先として宣言し、合わせて検証すること。"),
+    (Adapter.writtenPremise false true,
+     "ノードは、このテーブルを読むか作り、ノードが待たない、名前を挙げたプロジェクトの要素の SQL に、そのテーブルに書き込むか、置き換えるか、消しうる所がある。その要素は、どのノードよりも先か、このノードより後に必ず動く。Flowtract の外で確認すること：ノードが読むときも、実行の終わりにも、テーブルの行が、依存閉包のノードの作ったものであること。または、その要素を依存先として宣言し、合わせて検証すること。"),
+    (Adapter.writtenPremise false false,
+     "ノードは、このテーブルを読むか作り、ノードが待たない、名前を挙げたプロジェクトの要素の SQL に、そのテーブルに書き込むか、置き換えるか、消しうる所がある。どちらが先に動くかを、宣言された依存は決めていない。ノードは、前の実行が残した行も、この実行が書く行も、その要素の文と文の間の状態も、読みうる。Flowtract の外で確認すること：ノードが読むときも、実行の終わりにも、テーブルの行が、依存閉包のノードの作ったものであること。または、その要素を依存先として宣言し、合わせて検証すること。"),
     ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
      "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。このテーブルを読むビューやマテリアライズドビューへの問い合わせにも、BigQuery は同じ条件を求める。"),
     ("The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view. Not every such condition is a partition filter. BigQuery was seen to refuse DATETIME_TRUNC(c, …) and CAST(c AS DATE) of a DATETIME column (DATE(c) was accepted), SAFE_CAST(c AS DATE) and SAFE.DATE(c) of a TIMESTAMP column (CAST and DATE were accepted) and RANGE_BUCKET(c, …).",
