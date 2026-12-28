@@ -72,7 +72,7 @@ reading_phrase vdQuietText (n : Nat) : "印の無い要件のうち{n}件で、�
 reading_phrase vdGoneText (n : Nat) : "削除された要件{n}件が一覧に無いという文" := goneText n
 reading_phrase vdMark (P : Project) (x : Adapter.Json) : "{P}で、要件{x}に付く差分の印" := P.mark? x
 
-reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "宣言の内容", pl => "宣言の場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
+reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
 reading_names Flowtract.Viewer.differences_marked : o => "前の側の部分", n => "後の側の部分", t => "共通の文字"
 reading_names Flowtract.Viewer.row_whole : e => "行の部分"
 reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け"

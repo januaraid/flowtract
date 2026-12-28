@@ -122,7 +122,7 @@ reading_phrase asShortForm (p : String) : "前提の文{p}の短い形" note "�
 reading_phrase asToldElsewhere {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、共通の一覧か印が述べる前提の文の全体（始まりは{b}）" := toldElsewhere b r
 reading_phrase asOthers (told : List String) (t : TargetReport) : "{t}について変換が述べる前提の文のうち、{told}に無いもの" := t.others told
 reading_noun asTablePremise : "一部のテーブルについてだけ外で確かめる前提" note "前提の文と、それが当たるテーブルの名前の一覧を持つ。" := TablePremise
-reading_phrase asTablePremiseText (x : TablePremise) : "{x}の本文" := x.text
+reading_phrase asTablePremiseText (x : TablePremise) : "{x}の文面" := x.text
 reading_phrase asTablePremiseTables (x : TablePremise) : "{x}が当たるテーブルの名前の一覧" := x.tables
 reading_phrase asTablePremises {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、一部のテーブルについてだけ外で確かめる前提の一覧（始まりは{b}）" := tablePremises b r
 reading_phrase asPremiseTopic (p : String) : "前提の文{p}が述べる事実" := premiseTopic p

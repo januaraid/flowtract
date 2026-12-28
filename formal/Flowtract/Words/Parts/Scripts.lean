@@ -15,7 +15,7 @@ namespace Flowtract.Words
 
 reading_noun scServed : "契約が宣言した効果"
   note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数、結果の列の名前。" := Tree.Served
-reading_phrase scServedEffect (s : Tree.Served) : "{s}の内容" := s.effect
+reading_phrase scServedEffect (s : Tree.Served) : "{s}が契約に書く効果" := s.effect
 reading_noun scCutting : "切り出しの途中の状態" note "宣言された変数、値の分かっている文字列の変数、手続きの呼び出しの前の状態。" := Tree.Cutting
 reading_noun scProcedure : "スクリプトが作る手続き" := Tree.Procedure
 reading_noun scAround : "文の周り" note "スクリプトが作る手続きの全部と、いま本体を読んでいる手続き。" := Tree.Around
@@ -95,7 +95,7 @@ reading_names Flowtract.Translate.step_names_written : "sha" => "SHA-256の計�
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析するSQL", "tables" => "宣言した表", "columns" => "作成後の列",
   "r" => "要求", "m" => "解析器の答え", "path" => "実行の種類", "texts" => "送る文字列", "key" => "実行の種類の名前"
 reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの並び", "p" => "場合", "a" => "先のノード", "b" => "残りのノード",
-  "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "エンジンの選択", "db" => "入力のデータベース"
+  "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "ノード別の選択", "db" => "実行前のデータ"
 
 /-! ## Statements that are passed over (`GoogleSql.Tree.Script.Passed`) -/
 

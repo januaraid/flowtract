@@ -34,6 +34,7 @@ reading_phrase lbFunctionWord (n : String) : "関数{n}の、SQL での呼び方
 reading_phrase lbPlainWords : "ノードの種類と、その呼び方の組の一覧" := GoogleSql.plainWords
 reading_phrase lbCallees (q : Core.Rel) : "計画{q}が呼ぶ外部の処理の一覧" := q.callees
 
+reading_phrase lbAgedFn (ages : List Schema.Table) : "宣言に、期限つきの宣言{ages}の期限も及ぼす関数" := Translate.aged ages
 reading_phrase lbElsewhereFn : "関数の値が、引数のほかにも依りうるかどうかの判定" := Verify.restsElsewhere
 reading_phrase lbOpenFn : "関数の値を定めきっていないかどうかの判定" := Core.Fn.isOpen
 reading_phrase lbStagesClosure (es : Core.Stages) (p : String → Core.Branch) : "ノードの並び{es}の、ノードごとの場合が{p}のときの閉包" := es.closure p
@@ -77,7 +78,7 @@ reading_phrase lbReadAt (d : Translate.Delivered) (t : String) (q : Core.Rel) (p
 reading_names Flowtract.Verify.confirmed_printed_anyway : "en" => "対象の証拠", "p" => "対象の命題", "row" => "報告の行"
 reading_names Flowtract.Verify.reasons_printed : "row" => "報告の行", "x" => "報告の項目", "l" => "理由のJSONの一覧", "w" => "理由"
 reading_phrase lbUnformalizedLabel (x : Verify.UnformalizedCondition) : "{x}の識別名" := x.label
-reading_phrase lbUnformalizedText (x : Verify.UnformalizedCondition) : "{x}の本文" := x.text
+reading_phrase lbUnformalizedText (x : Verify.UnformalizedCondition) : "{x}の文面" := x.text
 reading_phrase lbUnformalizedReason (x : Verify.UnformalizedCondition) : "{x}に命題が無い理由" := x.reason
 reading_phrase lbEntryLines (i : Verify.Input) (en : Verify.Entry) : "文の報告での、証拠{en}の行の一覧（{i}で読む）" := Verify.entryLines i en
 reading_phrase lbCxScope : "反例が何を確認したものかを述べる、報告の決まった文" := Verify.counterexampleScope
@@ -154,6 +155,7 @@ reading_names Flowtract.Verify.package_texts : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Verify.package_printed : "p" => "作業パッケージ", "ns" => "名前空間", "file" => "ファイルの名前", "source" => "モジュールの内容", "outside" => "範囲外の定義の一覧",
   "l" => "証明目標のJSONの一覧", "g" => "パッケージの証明目標"
 reading_names Flowtract.Viewer.columns_there : "c" => "ページの内容", "name" => "検証対象の名前", "title" => "検証対象の題名", "x" => "カタログの列"
+reading_names Flowtract.Verify.verified_history : "chosen" => "入力別の文の選び方", "res" => "実行の結果", "sha" => "ハッシュ関数", "st" => "ノード別の選択", "toFile" => "ファイル出力の指定", "k" => "読む文の名前"
 reading_names Flowtract.GoogleSql.Core.Closure.good_view : "E" => "実行の環境", "vs" => "ビューの一覧", "n" => "ビューの名前", "q" => "ビューの計画", "rest" => "後のノード", "db" => "入力データベース",
   "cols" => "列の型", "inv" => "実行の後の性質"
 

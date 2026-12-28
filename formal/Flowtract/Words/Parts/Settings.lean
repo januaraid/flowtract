@@ -120,7 +120,7 @@ reading_phrase dataformUpdateCompared (d : Adapter.DataformUpdate) : "{d}のonSc
 
 reading_noun partitionSpecWord : "dbtのパーティション宣言"
   note "partition_by の内容。文字列の値は、dbt と同じく小文字にしてある。" := Adapter.PartitionSpec
-reading_phrase partitionSpecField (p : Adapter.PartitionSpec) : "{p}の分割列" := p.field
+reading_phrase partitionSpecField (p : Adapter.PartitionSpec) : "{p}が分割に使う列" := p.field
 reading_phrase partitionSpecType (p : Adapter.PartitionSpec) : "{p}の分割列の型" := p.dataType
 reading_phrase partitionSpecGranularity (p : Adapter.PartitionSpec) : "{p}の分割の細かさ" := p.granularity
 reading_phrase partitionSpecRange (p : Adapter.PartitionSpec) : "{p}の整数の範囲" note "範囲の始まり、終わり、幅の組。" := p.range
