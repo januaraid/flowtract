@@ -189,11 +189,16 @@ def Job.chosen (j : Job α) : List Nat := match j.temp with
   | none => j.pos
   | some _ => j.pos1
 
-/-- 意味: 読んだ文が、`Job` の述べるとおりのものであること。 -/
+/-- 意味: `c` のどの行も、型 `ts` の列の値であって、書き込んでも変わらないこと。 -/
+def Even (ts : List SqlType) (c : List (List Value)) : Prop := ∀ r ∈ c, r.length = ts.length ∧ Core.Row.write r ts = some r
+
+/-- 意味: 読んだ文が、`Job` の述べるとおりのものであること。`fits` は、書かれる行が、テーブルの内容について分かっていることに反しないこと。 -/
 structure Job.Read (P : String → Bool) (wr : String → Prop) (Γ : Scene) (hs : List (String × Ty)) (j : Job α) : Prop where
   writes : Writes hs j.source j.chosen j.types j.table (j.writes.map (·.2))
   table : P j.table = false ∧ wr j.table
   inside : ∀ p ∈ j.pos, p < j.asked.width
+  length : j.chosen.length = j.types.length
+  fits : ∀ c, Even j.types c → Γ.holds j.table (some (some c))
   first : match j.temp with
     | none => j.first = []
     | some (n, w) => Writes hs (.asked j.asked) j.pos0 j.types0 n (j.first.map (·.2)) ∧ P n = true ∧ n ∉ Γ.vars.map (·.1) ∧ n ∉ hs.map (·.1) ∧ j.pos0.length = j.types0.length ∧ w ≤ j.types0.length ∧
@@ -225,6 +230,12 @@ theorem becomes_even {pos : List Nat} {ts : List SqlType} {t c : List (List Valu
   obtain ⟨u, hu, h4⟩ := Each.of_mem (mapM_some.1 h3) v hv
   obtain ⟨w, _, h5⟩ := Each.of_mem (mapM_some.1 h1) u (h2.mem_iff.1 hu)
   rw [write_len h4, ← Each.length (mapM_some.1 h5), hl]
+
+theorem becomes_fit {pos : List Nat} {ts : List SqlType} {t c : List (List Value)} (hl : pos.length = ts.length) (h : Becomes pos ts t c) : Even ts c := fun r hr => by
+  refine ⟨becomes_even hl h r hr, ?_⟩
+  obtain ⟨_, _, _, _, h3⟩ := h
+  obtain ⟨u, _, h4⟩ := Each.of_mem (mapM_some.1 h3) r hr
+  exact writeFields_again u r ts h4
 
 /-- Whatever is answered, something happens; and an error does not end well. -/
 theorem fate_some {j : Job α} (hj : j.Read P wr Γ hs) {r : Except Err (List (List Value))} (h : A r) : ∃ f : Fate, f.Of A j ∧ f.Even j ∧ ((∃ e, r = .error e) → ¬ f.Fine j) := by
@@ -276,7 +287,7 @@ def Apart : List (Job α) → Prop
 /-- 意味: 書かれたテーブルを加えた状態。 -/
 def Memory.wrote (m : Memory) (l : List (Job α × Fate)) : Memory := l.foldl (fun m x => { m with tables := (x.1.table, some x.2.content) :: m.tables }) m
 
-theorem Like.write {m : Memory} {s : State} (h : Like W S P wr Γ m s) {n : String} (hn : P n = false) (hw : wr n) (d : Option (List (List Value))) : Like W S P wr Γ { m with tables := (n, d) :: m.tables } ((n, d) :: s) where
+theorem Like.write {m : Memory} {s : State} (h : Like W S P wr Γ m s) {n : String} (hn : P n = false) (hw : wr n) (d : Option (List (List Value))) (hd : Γ.holds n (some d)) : Like W S P wr Γ { m with tables := (n, d) :: m.tables } ((n, d) :: s) where
   tables := fun k => by
     by_cases e : k = n
     · subst e; exact .inl (by simp)
@@ -298,6 +309,10 @@ theorem Like.write {m : Memory} {s : State} (h : Like W S P wr Γ m s) {n : Stri
     by_cases e : k = n
     · exact e ▸ hw
     · exact h.wrote.1 k (by rwa [show List.lookup k ((n, d) :: m.tables) = _ from lookup_past e] at hk), h.wrote.2⟩
+  holds := fun k => by
+    by_cases e : k = n
+    · subst e; rw [show List.lookup k ((k, d) :: m.tables) = some d by simp]; exact hd
+    · rw [show List.lookup k ((n, d) :: m.tables) = _ from lookup_past e]; exact h.holds k
 
 /-- 題名: 外の処理が書くテーブルのために読んだ文は、順に、どのテーブルにも許される内容を書いて終わるか、失敗しうる
 
@@ -339,28 +354,30 @@ theorem goes_tables {M : Meaning} {s : State} {vs : List Value} (hvs : Each (fun
         | none => rw [hx'] at h1; exact fun i hi => (he i).trans (h1 i hi)
         | some n => rw [hx'] at h1; exact ⟨h1.1, (he _).trans h1.2⟩⟩
     have hw := hr.writes
+    have hl := hr.length
     have hfst := hr.first
     have hins := hr.inside
     unfold Fate.Of at hof
     unfold Job.source Job.chosen at hw
+    unfold Job.chosen at hl
     cases ht : j.temp with
     | none =>
-      rw [ht] at hof hw
-      refine goes_writes (vs := vs) hw hM (A := (Source.asked j.asked).Answers M (s.tables (S M)) vs) (fun t hK r hr' => ?_) keeps (fun t h => h.write hr.table.1 hr.table.2 _) same hof fun t h r hr' p hp => ?_
+      rw [ht] at hof hw hl
+      refine goes_writes (vs := vs) hw hM (A := (Source.asked j.asked).Answers M (s.tables (S M)) vs) (fun t hK r hr' => ?_) keeps (fun t hd h => h.write hr.table.1 hr.table.2 _ (hr.fits _ (hd.elim fun _ hd => becomes_fit hl hd))) same hof fun t h r hr' p hp => ?_
       · have h1 := hK.2 (j, f) List.mem_cons_self
         dsimp only at h1
         rw [ht] at h1
-        exact Ready.same (s := s) ⟨hvs, hr'⟩ hK.1 h1
+        exact AtHand.same (s := s) ⟨hvs, hr'⟩ hK.1 h1
       · rw [h.2 t rfl r hr']; exact hins p hp
     | some n =>
-      rw [ht] at hof hw hfst
+      rw [ht] at hof hw hl hfst
       obtain ⟨n, w⟩ := n
       obtain ⟨-, -, -, -, -, hwl, -, -, -, hp1⟩ := hfst
       intro t i hi hm hK
       have h1 := hK.2 (j, f) List.mem_cons_self
       dsimp only at h1
       rw [ht] at h1
-      refine goes_writes (vs := vs) hw hM (A := (· = .ok f.kept)) (K := fun t => Standing s hs ((j, f) :: l) t) (fun t hK r hr' => ?_) keeps (fun t h => h.write hr.table.1 hr.table.2 _) same (hof.2 h1.1) (fun t h r hr' p hp => ?_) t i hi hm hK
+      refine goes_writes (vs := vs) hw hM (A := (· = .ok f.kept)) (K := fun t => Standing s hs ((j, f) :: l) t) (fun t hK r hr' => ?_) keeps (fun t hd h => h.write hr.table.1 hr.table.2 _ (hr.fits _ (hd.elim fun _ hd => becomes_fit hl hd))) same (hof.2 h1.1) (fun t h r hr' p hp => ?_) t i hi hm hK
       · subst hr'
         have h1 := hK.2 (j, f) List.mem_cons_self
         dsimp only at h1

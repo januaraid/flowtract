@@ -68,14 +68,14 @@ theorem step_fail {e : Err} (hM : Can a c M) (hj : j ≤ c) (h : Original.Step M
 def Holding (hs : List (String × Ty)) (x : Reading α) : Prop := ∀ h ∈ hs, x.vars h.1 = some h.2
 
 /-- 意味: 状態 `s` で、テーブル `hs` に値 `vs` があり、読むもの `src` の答えに `r` が許されること。 -/
-def Ready (S : Meaning → Tables) (M : Meaning) (hs : List (String × Ty)) (vs : List Value) (src : Source) (r : Except Err (List (List Value))) (s : State) : Prop :=
+def AtHand (S : Meaning → Tables) (M : Meaning) (hs : List (String × Ty)) (vs : List Value) (src : Source) (r : Except Err (List (List Value))) (s : State) : Prop :=
   Each (fun (h : String × Ty) v => s.lookup h.1 = some (some [[heldAs h.2 v]])) hs vs ∧ src.Answers M (s.tables (S M)) vs r
 
-theorem Ready.knows {hs : List (String × Ty)} {vs : List Value} {src : Source} {r : Except Err (List (List Value))} (h : Ready S M hs vs src r s) {x : Reading α} (hx : Holding hs x) : Knows (s.values x.vars) hs vs :=
+theorem AtHand.knows {hs : List (String × Ty)} {vs : List Value} {src : Source} {r : Except Err (List (List Value))} (h : AtHand S M hs vs src r s) {x : Reading α} (hx : Holding hs x) : Knows (s.values x.vars) hs vs :=
   Each.mono_mem (fun a ha _ h1 => held_values (hx a ha) h1) h.1
 
-theorem Ready.same {hs : List (String × Ty)} {vs : List Value} {src : Source} {r : Except Err (List (List Value))} (h : Ready S M hs vs src r s) (h1 : ∀ x ∈ hs, t.lookup x.1 = s.lookup x.1) (h2 : ∀ n ∈ src.names, t.lookup n = s.lookup n) :
-    Ready S M hs vs src r t :=
+theorem AtHand.same {hs : List (String × Ty)} {vs : List Value} {src : Source} {r : Except Err (List (List Value))} (h : AtHand S M hs vs src r s) (h1 : ∀ x ∈ hs, t.lookup x.1 = s.lookup x.1) (h2 : ∀ n ∈ src.names, t.lookup n = s.lookup n) :
+    AtHand S M hs vs src r t :=
   ⟨Each.mono_mem (fun a ha _ h3 => (h1 a ha).trans h3) h.1, h.2.moves fun n hn r h3 => by unfold State.tables at h3 ⊢; rw [h2 n hn]; exact h3⟩
 
 /-! ### Nothing is given -/
@@ -105,7 +105,7 @@ theorem one_ev {f : Fn} {u : Ty} {e : Expr} {V : Values} {x : Ctx} (hn : f.name 
 * `src` — 契約の関数の呼び出し
 * `r` — その答え -/
 theorem goes_quiet (hJ : M.Judging) (hM : Can a c M) {hs : List (String × Ty)} {vs : List Value} {src : Source} {r : Except Err (List (List Value))} {cmd : Command} {k : Col} {b : Expr} {q : Scan} {ps : List (ColId × Nat)}
-    (hx : Holding hs a.2) (h1 : a.2.stmt = .other cmd) (h2 : (Original.other cmd).value? = some (k, b)) (h3 : Exists b q) (h4 : Shown hs src q ps) (hK : ∀ t, K t → Ready S M hs vs src r t) :
+    (hx : Holding hs a.2) (h1 : a.2.stmt = .other cmd) (h2 : (Original.other cmd).value? = some (k, b)) (h3 : Exists b q) (h4 : Shown hs src q ps) (hK : ∀ t, K t → AtHand S M hs vs src r t) :
     Goes W S P wr Γ Can c K K m m (∃ t, r = .ok t) (.stmt a .done) := fun s j hj hm hk => by
   have hR := hK s hk
   obtain ⟨h5, h6⟩ := assert_step (M := M) (τ := a.2.vars) (E := W.there) (T := S M) (st := s) h2
@@ -143,7 +143,7 @@ theorem Shown.many {a : Source} {s : Scan} {ps : List (ColId × Nat)} {args : Li
 * `v` — 入れる値 -/
 theorem goes_gets (hM : Can a c M) {hs : List (String × Ty)} {vs : List Value} {src : Source} {n : String} {u : Ty} {l : Core.Conv} {q : Scan} {ps : List (ColId × Nat)} {d : Col} {p : Nat} {v : Value}
     (hx : Holding hs a.2) (hP : P n = true) (hn : (n, u, l) ∈ Γ.vars) (hu : u.sql?.isSome = true) (hy : Steady u) (h1 : Puts n u (.subquery u "SCALAR" [] none q) a.2.stmt) (h2 : q.head.cols = [d]) (h3 : ps.lookup d.id = some p)
-    (h4 : Shown hs src q ps) (hK : ∀ t, K t → ∀ r, A r → Ready S M hs vs src r t) (hK' : ∀ t w, K t → K ((n, w) :: t)) (hc : Comes A (Only p) v g)
+    (h4 : Shown hs src q ps) (hK : ∀ t, K t → ∀ r, A r → AtHand S M hs vs src r t) (hK' : ∀ t w, K t → K ((n, w) :: t)) (hc : Comes A (Only p) v g)
     (hw : ∀ t, A (.ok t) → ∀ r ∈ t, p < r.length) :
     Goes W S P wr Γ Can c K K m (m.put [(n, v)]) g (.stmt a .done) := fun s j hj hm hk => by
   obtain ⟨b, hb⟩ := h1.assign
@@ -192,7 +192,7 @@ inductive Writes (hs : List (String × Ty)) (src : Source) (pos : List Nat) (ts 
 
 /-- What stands in a state is what its names lead to. -/
 theorem Like.look (h : Like W S P wr Γ m s) (he : ∀ n, t.lookup n = s.lookup n) : Like W S P wr Γ m t :=
-  ⟨fun n => by rw [he n]; exact h.tables n, h.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (he _).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+  ⟨fun n => by rw [he n]; exact h.tables n, h.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (he _).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 theorem lookup_past {n k : String} {x : Option (List (List Value))} (h : k ≠ n) : List.lookup k ((n, x) :: s) = s.lookup k := by rw [List.lookup_cons, beq_false_of_ne h]
 
@@ -207,9 +207,9 @@ theorem target_empty (t : Target) {T : Tables} (h : T t.name (.ok [])) : Scan.Ev
 * `pos`、`ts` — 列ごとの、答えの中の位置と型
 * `n` — テーブルの名前
 * `d` — 新しい内容
-* `F` — 書かれた状態に起きること -/
+* `hF` — 新しい内容がテーブルに入ると、読んだ側と書かれた側が、また対応すること -/
 theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} {pos : List Nat} {ts : List Core.SqlType} {n : String} {as : List (List Nat × Reading α)} (h : Writes hs src pos ts n (as.map (·.2)))
-    (hM : ∀ a ∈ as, Can a c M) (hK : ∀ t, K t → ∀ r, A r → Ready S M hs vs src r t) {d : List (List Value)} (hK' : ∀ t, K t → K' ((n, some d) :: t)) (hF : ∀ s, Like W S P wr Γ m s → Like W S P wr Γ m' ((n, some d) :: s))
+    (hM : ∀ a ∈ as, Can a c M) (hK : ∀ t, K t → ∀ r, A r → AtHand S M hs vs src r t) {d : List (List Value)} (hK' : ∀ t, K t → K' ((n, some d) :: t)) (hF : ∀ s, (∃ t, Becomes pos ts t d) → Like W S P wr Γ m s → Like W S P wr Γ m' ((n, some d) :: s))
     (hq : ∀ s s' : State, (∀ k, s'.lookup k = s.lookup k) → K' s → K' s') (hc : Comes A (Becomes pos ts) d g) (hw : ∀ t, A (.ok t) → ∀ r ∈ t, ∀ p ∈ pos, p < r.length) :
     Goes W S P wr Γ Can c K K' m m' g (as.foldr .stmt .done) := fun s j hj hm hk => by
   have cases' : (∃ t us rows, g ∧ A (.ok t) ∧ t.mapM (fun u => pos.mapM (u[·]?)) = some rows ∧ us.Perm rows ∧ writeAll ts us = some d) ∨ (∃ e, A (.error e)) ∨
@@ -235,7 +235,7 @@ theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} 
       rcases cases' with ⟨t, us, rows, hg, h6, h7, h8, h9⟩ | ⟨e, h6⟩ | ⟨t, rows, h6, h7, h8⟩
       · have hR := hK s hk _ h6
         have h10 := (h5 M _ (s.tables (S M)) vs (hR.knows h2)).1 t rows us hR.2 h7 h8
-        exact .inl ⟨hg, _, c, Nat.le_refl c, step_on hM hj (by rw [h3]; exact .other (.run (by simp [Command.runs]) (.create ⟨_, h10, by simp [stored, h4, h9, bind, Except.bind]⟩))), hF s hm, hK' s hk⟩
+        exact .inl ⟨hg, _, c, Nat.le_refl c, step_on hM hj (by rw [h3]; exact .other (.run (by simp [Command.runs]) (.create ⟨_, h10, by simp [stored, h4, h9, bind, Except.bind]⟩))), hF s ⟨_, _, _, h7, h8, h9⟩ hm, hK' s hk⟩
       · have hR := hK s hk _ h6
         exact .inr (fails ⟨_, (h5 M _ (s.tables (S M)) vs (hR.knows h2)).2 e hR.2, rfl⟩)
       · have hR := hK s hk _ h6
@@ -249,7 +249,7 @@ theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} 
       have hM2 := hM b (List.mem_cons_of_mem _ List.mem_cons_self)
       have e1 : (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.on ((t.name, some []) :: s, c)) :=
         step_on hM1 hj (by rw [h3]; exact .other (.run (by simp [Command.runs]) (.dml ⟨.ok [], .truncate, rfl⟩)))
-      have past : ∀ {r}, A r → Ready S M hs vs src r ((t.name, some []) :: s) := fun {r} hr => (hK s hk r hr).same (fun x hx => lookup_past fun e => h9' (e ▸ List.mem_map_of_mem hx)) fun n hn => lookup_past fun e => h9 (e ▸ hn)
+      have past : ∀ {r}, A r → AtHand S M hs vs src r ((t.name, some []) :: s) := fun {r} hr => (hK s hk r hr).same (fun x hx => lookup_past fun e => h9' (e ▸ List.mem_map_of_mem hx)) fun n hn => lookup_past fun e => h9 (e ▸ hn)
       have fails : ∀ {e}, Dml.Put (M.reading (State.values b.2.vars ((t.name, some []) :: s))) (.mk (State.tables (S M) ((t.name, some []) :: s)) []) t (.insert [(q, cs.map fun c => .col c false)]) (.error e) →
           ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends ([a, b].foldr .stmt .done) (s, j) (.fail u) := fun {e} h => by
         obtain ⟨u, h⟩ := step_fail (W := W) (S := S) (Can := Can) (a := b) (M := M) (s := (t.name, some []) :: s) (e := e) hM2 (Nat.le_refl c) (by rw [h4]; exact .other (.fail (by simp [Command.runs]) (.dmlErr h)))
@@ -258,7 +258,7 @@ theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} 
       · have hR := past k1
         have k5 := (h7.added h8 (hR.knows h2)).1 r rows hR.2 k2
         by_cases hf : ∀ u ∈ rows, fitsAll t.limits u = true
-        · refine .inl ⟨hg, (t.name, some d) :: (t.name, some []) :: s, c, Nat.le_refl c, (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, e1, step_on hM2 (Nat.le_refl c) ?_⟩), (hF s hm).look ?_, hq _ _ ?_ (hK' s hk)⟩
+        · refine .inl ⟨hg, (t.name, some d) :: (t.name, some []) :: s, c, Nat.le_refl c, (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, e1, step_on hM2 (Nat.le_refl c) ?_⟩), (hF s ⟨_, _, _, k2, k3, k4⟩ hm).look ?_, hq _ _ ?_ (hK' s hk)⟩
           · rw [h4]
             refine .other (.run (by simp [Command.runs]) (.dml ⟨.ok us, .insert (old := []) (target_empty t ?_) trivial k5 hf (by simpa using k3), by simp [stored, h6, k4, bind, Except.bind]⟩))
             simp [State.tables]

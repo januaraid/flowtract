@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Functions
 
 Nothing is read for them. What has to be shown is that they cannot fail for a reason of the script itself, and that what is visible afterwards is what the reader has in its scope.
 
-* `functionOf_made` — what the reader has after CREATE FUNCTION: the new function in front of the others, under a name that was not used.
+* `functionOf_news` — what the reader has after CREATE FUNCTION: the new function in front of the others, under a name that was not used.
 * `makes_matched` — the statement as it is written corresponds to nothing, and the functions seen behind it are those of the reader (`ownedDefs`), so that `functions_matched` holds for the statements that follow.
 * `functionOf_makes` — the reader gives the condition.
 
@@ -26,7 +26,7 @@ def MadeOne (s : Scope) (name lasts mode : String) (m : V (List Command × Scope
   made.name = name ∧ y.2.funs = made :: s.funs.filter (fun g => !sameName g.name name) ∧
     ((lasts ≠ "CREATE_TEMP" ∧ mode = "CREATE_OR_REPLACE" ∧ (s.functions ++ s.callable).any (sameName · name) = false) ∨ (lasts = "CREATE_TEMP" ∧ mode = "CREATE_DEFAULT" ∧ s.callable.find? (sameName · name) = none))
 
-theorem functionOf_made {s : Scope} {f : RawFunction} : MadeOne s (pathName f.1.2.1) f.1.2.2.1 f.1.2.2.2 (s.functionOf f) := by
+theorem functionOf_news {s : Scope} {f : RawFunction} : MadeOne s (pathName f.1.2.1) f.1.2.2.1 f.1.2.2.2 (s.functionOf f) := by
   have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, MadeOne s (pathName f.1.2.1) f.1.2.2.1 f.1.2.2.2 ((refuse r : V α) >>= k) := fun _ h => by cases h
   have hb : ∀ {α : Type} {m : V α} {k : α → V (List Command × Scope)}, (∀ a, MadeOne s (pathName f.1.2.1) f.1.2.2.1 f.1.2.2.2 (k a)) → MadeOne s (pathName f.1.2.1) f.1.2.2.1 f.1.2.2.2 (m >>= k) := fun hk y hy => by
     obtain ⟨a, -, h2⟩ := bind_ok.1 hy
@@ -92,6 +92,7 @@ theorem item_makes {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   · refine old (draws_ok ?_)
     split <;> exact fun _ h => h
   · exact old (draws_ok fun _ h => h)
+  · exact fun x e hx => by cases e; exact absurd hx hn
   · refine old (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ e => draws_ok ?_)
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok e
     exact fun _ h => h
@@ -221,7 +222,7 @@ theorem makes_matched {env : Env} {fs : List ScopeFun} {f : ScopeFun} {mode : Cr
 theorem functionOf_makes {env : Env} {s : Tree.Scope} {f : RawFunction} {y : List Command × Tree.Scope} {made : ScopeFun} {d : FunDef} (h : s.functionOf f = .ok y) (hy : made ∈ y.2.funs)
     (hn : made ∉ s.funs) (hd : made.written env = .ok d) :
     y.2.funs = made :: s.funs ∧ Makes env s.funs made (if f.1.2.2.1 = "CREATE_TEMP" then .new else .replace) (decide (f.1.2.2.1 = "CREATE_TEMP")) d := by
-  obtain ⟨h1, h2, h3⟩ := functionOf_made y h made hy hn
+  obtain ⟨h1, h2, h3⟩ := functionOf_news y h made hy hn
   have fresh : ∀ g ∈ s.funs, sameName g.name made.name = false := fun g hg => by
     rw [h1]
     rcases h3 with ⟨-, -, h3⟩ | ⟨-, -, h3⟩

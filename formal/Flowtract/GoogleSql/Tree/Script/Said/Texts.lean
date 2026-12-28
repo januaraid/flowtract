@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Calls
 The reader guesses the text, and what it reads begins with `ASSERT (e) = 'the text'` (`textPieces`): no result rests on how the text was guessed. Then come the values of USING, each in a table of its own, the checks
 of the values behind LIMIT, and what was read for the text. Here the condition is stated on these statements as they were read:
 
-* `Told` — the ASSERT on the text. `Meaning.Comparing` is what it needs of a meaning: `=` compares.
+* `TextOf` — the ASSERT on the text. `Meaning.Comparing` is what it needs of a meaning: `=` compares.
 * `Used` — a value of USING.
 * `Tried` — a check that the reader adds.
 * `Before` — all of them together; `prologue_matched` — they are the `Prologue` of the statement.
@@ -51,7 +51,7 @@ theorem Equates.ev {c e : Expr} {v : Value} (h : Equates c e v) {M : Meaning} (h
     exact hM f u w v hf hs
 
 /-- 意味: 読んだ文 `x` が、式 `e` の値が文字列 `t` であることを確かめる ASSERT であること。`total` は、`e` に、値かエラーがあること。 -/
-structure Told (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (x : Reading α) (e : Expr) (t : String) : Prop where
+structure TextOf (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (x : Reading α) (e : Expr) (t : String) : Prop where
   on : x.on = true
   sees : VarTypes.Sees x.vars Γ
   type : ∃ q, e.type.sql? = some q ∧ q.storedAsIs = true
@@ -63,7 +63,7 @@ theorem equal_text {v : Value} {t : String} : Core.equal [v, some (.str t)] = .o
   · exact ⟨nofun, nofun⟩
   · cases v <;> simp [Core.equal, Core.cmp, Core.strict2, Core.eqD]
 
-theorem Told.tells {Can : List Nat × Reading α → Nat → Meaning → Prop} {a : List Nat × Reading α} (hL : ∀ k M, a.2.on = true → Can a k M → M.Comparing ∧ Q M) {e : Expr} {t : String} (h : Told W S P wr Q Γ a.2 e t) :
+theorem TextOf.tells {Can : List Nat × Reading α → Nat → Meaning → Prop} {a : List Nat × Reading α} (hL : ∀ k M, a.2.on = true → Can a k M → M.Comparing ∧ Q M) {e : Expr} {t : String} (h : TextOf W S P wr Q Γ a.2 e t) :
     Tells W S P wr Can (places α) Γ a e t := by
   obtain ⟨c, k, b, h1, h2, h3⟩ := h.stmt
   refine ⟨h.sees, h.type, fun m s k M hm hM => h.total m s M hm (hL k M h.on hM).2, c, h1, fun k M E st T r hM hr => ?_⟩
@@ -116,7 +116,7 @@ theorem Tried.tests (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
 
 /-- 意味: `EXECUTE IMMEDIATE` の文字列の前に読んだ文が、文字列の値を確かめる `x`、USING の値を入れる `xs`、加えた検査 `ys` であること。値の名前は、互いに違い、見える変数とも違う。 -/
 structure Before (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (x : Reading α) (xs ys : List (Reading α)) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
-  told : Told W S P wr Q Γ x e t
+  told : TextOf W S P wr Q Γ x e t
   used : Each (Used W S P wr Q Γ) xs us
   tried : ∀ y ∈ ys, ∀ C, Tried W S P wr Q (Γ.inside (us.map fun u => (u.1, u.2.type)) C) y
   names : (us.map (·.1)).Nodup
@@ -208,7 +208,7 @@ include hS hP hC hL hz hd he hu h
 theorem text_matched {p : Code} {f : Flow (List Nat × Reading α)} (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
     (hp : ∀ C, Matched W S P rd wr Can (places α) (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved)
     (hk : ∀ x ∈ Γ.vars, Spares (places α) x.1 f) :
-    Matched W S P rd wr Can (places α) Γ (.execute e [] us) (.stmt a (Flow.append ((as ++ bs).foldr .stmt .done) f)) { Γ with procs := Γ'.procs, zone := Γ'.zone } :=
+    Matched W S P rd wr Can (places α) Γ (.execute e [] us) (.stmt a (Flow.append ((as ++ bs).foldr .stmt .done) f)) { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds } :=
   .execute he hu (prologue_matched hS hP hC hL hz h) hd hr hp hf hg hk
 
 /-- 題名: 計算した文字列の問い合わせを、INTO 無しで行う `EXECUTE IMMEDIATE` は、文字列が、読んだとおりの問い合わせなら、文字列の前の文と、その問い合わせとして読んだものに対応する
@@ -294,7 +294,7 @@ end
 
 /-! ## The check -/
 
-/-- 意味: 読んだ文 `x` が、`Told` の形なら、確かめる文字列の式と文字列。式は、`settledB` を通るものだけ。 -/
+/-- 意味: 読んだ文 `x` が、`TextOf` の形なら、確かめる文字列の式と文字列。式は、`settledB` を通るものだけ。 -/
 def toldB (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (x : Reading α) : Option (Expr × String) :=
   if x.on then
     match x.stmt with
@@ -306,7 +306,7 @@ def toldB (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty →
   else none
 
 theorem toldB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {x : Reading α} {y : Expr × String} (h : toldB n ok okc Γ x = some y)
-    (hv : VarTypes.Sees x.vars Γ) : Told W S P wr Q Γ x y.1 y.2 := by
+    (hv : VarTypes.Sees x.vars Γ) : TextOf W S P wr Q Γ x y.1 y.2 := by
   unfold toldB at h
   split at h
   · rename_i h0

@@ -66,7 +66,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
     exact ⟨by rw [hq]; rfl, steady_ok (by simp [Ty.steady, hq, hy])⟩
   rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := st) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, _, rfl, hbl.symm, hb _ _, restAll_same _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
   · cases h1
-    refine .inl ⟨_, ends_worn hM hk.1 hw0 h2, Like.level (m := m.turned x (.struct fs) (some (.struct r.row))) (s := (_, m.clock)) ⟨?_, ?_, ?_, ?_, ?_, hm'.funs, hm'.rest, hm'.saved, hm'.zone, hm'.wrote⟩ ⟨Nat.le_refl _, hk.2⟩⟩
+    refine .inl ⟨_, ends_worn hM hk.1 hw0 h2, Like.level (m := m.turned x (.struct fs) (some (.struct r.row))) (s := (_, m.clock)) ⟨?_, ?_, ?_, ?_, ?_, hm'.funs, hm'.rest, hm'.saved, hm'.zone, hm'.wrote, hm'.holds⟩ ⟨Nat.le_refl _, hk.2⟩⟩
     · exact More.overAll hm'.clean hm'.tables fun y hy => by
         have := (List.of_mem_zip hy).1
         rw [hbt] at this; rw [List.mem_singleton.1 this]; exact hP
@@ -101,7 +101,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
 * `p` — 書かれた本体
 * `rs` — 読んだ回の並び -/
 theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {rows : Rows} {q : Core.SqlType} {p : Code} {rs : List (Round α)}
-    (hrow : ∀ N m r, m.Wrote wr → W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
+    (hrow : ∀ N m r, m.Wrote wr → W.At m N → W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
     (hx : x ∉ Γ.vars.map (·.1)) (hP : P x = true) (hl : Linked Γ' Γ rs) (hf : ∀ r ∈ rs, Fills R x (.struct rows.fields) r)
     (hp : ∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can (W.Off P) R W.there S) p r.f) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can (W.Off P) R W.there S) (.each x rows p) (turnsOf rs) := .of fun n m s hm o ho => by
@@ -124,7 +124,7 @@ theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {ro
   · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 h1
     obtain ⟨h2, h3⟩ := var_name hy
     exact absurd (by rw [← hm.1.choose_spec.2.scope, List.map_map]; exact h3 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) h2) hx
-  · have := hrow _ _ _ (hm.ages ha).1.choose_spec.2.wrote h1
+  · have := hrow _ _ _ (hm.ages ha).1.choose_spec.2.wrote hM h1
     subst this
     exact go rs Γ m' s o hx hl hf hp (hm.ages ha) h2
   · subst h2; exact .quiet nofun id

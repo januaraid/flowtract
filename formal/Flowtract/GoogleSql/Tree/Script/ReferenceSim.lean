@@ -131,8 +131,8 @@ BREAK、CONTINUE、RETURN で終わるなら、`f` は失敗しうること。 -
 def Sim (W : World) (L L' : Memory → σ → Prop) (X : Walk α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
   (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts → ∃ u, X.Ends f s (.fail u)
 
-/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。 -/
-def Code.Fails (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
+/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。失敗するとは限らず、RETURN や BREAK で終わるものも当たる。 -/
+def Code.Stops (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
 
 /-- 意味: 読んだ条件 `c` が、対応する状態で、書かれた条件 `e` の、どの時刻の値も許して、その時刻の状態に対応する状態になるか、失敗しうること。 -/
 def SimTest (W : World) (L : Memory → σ → Prop) (X : Walk α σ) (e : Expr) (c : α) : Prop :=
@@ -268,7 +268,7 @@ theorem Sim.block {p : Code} {f : Flow α} (hl : ∀ m s t u, L m s → L' t u �
 * `f` — 読んだブロックの中
 * `g` — 読んだハンドラー -/
 theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m s → L' t u → L'' (t.within m.vars.length) u)
-    (hp : Sim W L L' X p f) (hh : h.Fails W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
+    (hp : Sim W L L' X p f) (hh : h.Stops W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
     Sim W L L'' X (.guarded p h) (.guarded f a g .done) := by
   intro n m s hm
   have key : ∀ o, (Code.guarded p h).Run W n m o →
@@ -298,21 +298,21 @@ theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m
 
 /-! ### Scripts that never end normally -/
 
-theorem Code.Fails.raise {x : Option Expr} : (Code.raise x).Fails W := by intro n m t h; cases n <;> cases h
+theorem Code.Stops.raise {x : Option Expr} : (Code.raise x).Stops W := by intro n m t h; cases n <;> cases h
 
-theorem Code.Fails.left {p q : Code} (h : p.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.left {p q : Code} (h : p.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, h1, _⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.right {p q : Code} (h : q.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.right {p q : Code} (h : q.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, _, h1⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W) : (Code.ifs e p q).Fails W := by
+theorem Code.Stops.ifs {e : Expr} {p q : Code} (hp : p.Stops W) (hq : q.Stops W) : (Code.ifs e p q).Stops W := by
   intro n m t ht
   have key : W.Choice m e (p.Run W n) (q.Run W n) (.on t) := by cases n <;> exact ht
   rcases key with ⟨_, _, _, _, ⟨b, _, h2⟩ | ⟨_, h2⟩⟩
@@ -322,7 +322,7 @@ theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W)
     | none, h2 => cases h2
   · cases h2
 
-theorem Code.Fails.block {p : Code} (h : p.Fails W) : (Code.block p).Fails W := by
+theorem Code.Stops.block {p : Code} (h : p.Stops W) : (Code.block p).Stops W := by
   intro n m t ht
   have key : after (Memory.within m.vars.length) (p.Run W n m) (.on t) := by cases n <;> exact ht
   obtain ⟨u, h1, _⟩ := run_after_on key
@@ -427,7 +427,8 @@ abbrev Scope := List (String × Ty × Core.Conv)
 意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
 def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
 
-/-- **Where a script stands**, as far as it can be told from what is written before. `callers` and `depth`: the call or the computed text it is in.
+/-- **Where a script stands**, as far as it can be told from what is written before. `holds`: a condition on what the script has written up to here into the tables, by name, such as that it has written a table, and that the rows fit the columns the table has here. It belongs to the place: a script may make a
+table again with other columns, and no condition for the whole script holds of both contents. `callers` and `depth`: the call or the computed text it is in.
 
 意味: スクリプトのある所で、書かれたものから決まること。見える変数、作った関数と手続き、設定した既定の時間帯（無ければ NULL）、呼び出しの深さ、呼び出した側の変数、開いているトランザクション（始まりの内容は、実行ごとに違う）。 -/
 structure Scene where
@@ -438,6 +439,12 @@ structure Scene where
   depth : Nat := 0
   callers : List (List Var) := []
   saved : Option Saved := none
+  holds : AtPlace := .any
+
+/-- **Where a script starts**: nothing is written yet. A script that begins with a transaction needs this: that every content the script may have written before BEGIN fits the columns is true because there is none.
+
+意味: スクリプトの始まり。見えるものは、関数の定義 `F` だけで、どのテーブルにも、まだ何も書いていない。`O` は、スクリプトが自分で書くテーブルの、前からあった内容で、普通は空である（`Translate.Opened`）。 -/
+abbrev Scene.first (F : List (String × FunDef)) (O : State := []) : Scene := { funs := F, holds := .since O }
 
 /-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
 what is written (`World.Still`).
@@ -528,9 +535,10 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : 
   saved : m.saved = Γ.saved
   zone : m.zone = Γ.zone
   wrote : m.Wrote wr
+  holds : Γ.holds.Met m.tables
 
 theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
-  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 意味: 時刻 `j` が、状態 `m` での現在の時刻（トランザクションの中では、その始まりの時刻）より遅くなく、それが、いまの文の始まる時刻より遅くないこと。 -/
 def Memory.Past (m : Memory) (j : Nat) : Prop := j ≤ m.clock ∧ m.clock ≤ m.now
@@ -591,6 +599,7 @@ theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String �
     have hw := h'.worn
     have hl := h'.lookup
     have hr := h.wrote.ages h'
+    have ha0 := h'
     obtain ⟨k, T, _, _, _, rfl⟩ := h'
     have e : ({ m with tables := T, now := k } : Memory).clock = k := by unfold Memory.clock; simp only [hc]; rfl
     rw [e]
@@ -599,7 +608,7 @@ theorem Like.ages {S : Meaning → Tables} {P : String → Bool} {wr : String �
       exact ⟨A, B, h1, h2, ⟨r, hr, hn, h3⟩, h4.mono fun _ _ h => ⟨hn, h⟩⟩
     obtain ⟨st, h1, h2, h3⟩ := h.tables.worn hw'
     have hv : ∀ n, P n = true → T.lookup n = m.tables.lookup n := fun n hn => ((hl n).2 (h.clean n hn)).trans (h.clean n hn).symm
-    exact ⟨st, h1, h2, fun n hn => (hl n).2 (h.clean n hn), h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (h3 _ (hv _ (h.vars x hx).1)).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hr⟩
+    exact ⟨st, h1, h2, fun n hn => (hl n).2 (h.clean n hn), h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (h3 _ (hv _ (h.vars x hx).1)).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hr, h.holds.ages ha0⟩
   | some v =>
     obtain ⟨k, _, rfl⟩ := ages_still.1 ((ages_inside (by rw [hc]; rfl)).1 h')
     exact ⟨s, .refl, h.at k⟩
@@ -665,11 +674,11 @@ theorem Like.leave {Γ' : Scene} {N : Scope} {t : Memory} {u : State} (h : Like 
     simp only [List.length_map, List.length_append] at this
     omega
   exact ⟨h'.tables, h'.clean, by simp only [Memory.within, hk, List.map_drop, h'.scope, hN, List.drop_left], h.names,
-    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone, h'.wrote⟩
+    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone, h'.wrote, h'.holds⟩
 
 /-- A correspondence does not depend on what was there before. -/
 theorem Like.frozen {T : Meaning → Tables} : Like W S P wr Γ m s ↔ Like (W.frozen T) S P wr Γ m s :=
-  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩⟩
+  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩⟩
 
 theorem Level.frozen {T : Meaning → Tables} {s : State × Nat} : Level W S P wr Γ m s ↔ Level (W.frozen T) S P wr Γ m s :=
   ⟨fun ⟨⟨st, h1, h2⟩, h3⟩ => ⟨⟨st, h1, Like.frozen.1 h2⟩, h3⟩, fun ⟨⟨st, h1, h2⟩, h3⟩ => ⟨⟨st, h1, Like.frozen.2 h2⟩, h3⟩⟩

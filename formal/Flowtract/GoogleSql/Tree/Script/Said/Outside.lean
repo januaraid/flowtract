@@ -76,7 +76,7 @@ def Steadfast (P : String → Bool) (hs : List (String × Ty)) (s t : State) : P
 variable {hs : List (String × Ty)} {vs : List Value} {s : State}
 
 theorem Steadfast.ready (hvs : Each (fun (h : String × Ty) v => s.lookup h.1 = some (some [[heldAs h.2 v]])) hs vs) {a : Asked} (ha : ∀ n ∈ (Source.asked a).names, P n = false) {r} (hr : a.Answers M (s.tables (S M)) vs r)
-    {t : State} (ht : Steadfast P hs s t) : Ready S M hs vs (.asked a) r t := Ready.same (s := s) ⟨hvs, hr⟩ ht.1 fun n hn => ht.2 n (ha n hn)
+    {t : State} (ht : Steadfast P hs s t) : AtHand S M hs vs (.asked a) r t := AtHand.same (s := s) ⟨hvs, hr⟩ ht.1 fun n hn => ht.2 n (ha n hn)
 
 theorem Steadfast.over (hd : ∀ h ∈ hs, h.1 ∉ Γ.vars.map (·.1)) {n : String} {u : Ty} {l : Core.Conv} (hn : (n, u, l) ∈ Γ.vars) (hP : P n = true) {t : State} {w} (ht : Steadfast P hs s t) : Steadfast P hs s ((n, w) :: t) :=
   ⟨fun h hh => (lookup_past fun e => hd h hh (by rw [e]; exact List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hn)).trans (ht.1 h hh), fun k hk => (lookup_past fun e => by rw [e, hP] at hk; cases hk).trans (ht.2 k hk)⟩
@@ -104,7 +104,7 @@ theorem goes_all_gets (hd : ∀ h ∈ hs, h.1 ∉ Γ.vars.map (·.1)) (hvs : Eac
       fun t ht r hr => by rw [ht.2 t rfl r hr]; exact h1.inside) (goes_all_gets hd hvs fun y hy => h y (List.mem_cons_of_mem _ hy))) (fun _ h => h) fun h y hy => (List.mem_cons.1 hy).elim (fun e => e ▸ h.1) (h.2 y)
 
 /-- 意味: 状態 `t` で、`l` のどの取っておく結果も、一時テーブルにあること。 -/
-def Laid (l : List (Job α × Fate)) (t : State) : Prop := ∀ x ∈ l, ∀ n, x.1.temp = some n → t.lookup n.1 = some (some x.2.kept)
+def KeptIn (l : List (Job α × Fate)) (t : State) : Prop := ∀ x ∈ l, ∀ n, x.1.temp = some n → t.lookup n.1 = some (some x.2.kept)
 
 /-- 意味: 結果を取っておく一時テーブルの名前。 -/
 def temps (l : List (Job α)) : List String := l.filterMap fun j => j.temp.map (·.1)
@@ -112,7 +112,7 @@ def temps (l : List (Job α)) : List String := l.filterMap fun j => j.temp.map (
 theorem goes_firsts (hvs : Each (fun (h : String × Ty) v => s.lookup h.1 = some (some [[heldAs h.2 v]])) hs vs) :
     ∀ {l : List (Job α × Fate)} {K : State → Prop}, (∀ x ∈ l, x.1.Read P wr Γ hs ∧ (∀ a ∈ x.1.first, Can a c M) ∧ (∀ n ∈ (Source.asked x.1.asked).names, P n = false) ∧ x.2.Of (Given? S M s vs x.1.asked) x.1) → (temps (l.map (·.1))).Nodup →
       (∀ t, K t → Steadfast P hs s t) → (∀ t t' : State, (∀ k, t'.lookup k = t.lookup k) → K t → K t') → (∀ t, ∀ n ∈ temps (l.map (·.1)), ∀ w, K t → K ((n, w) :: t)) →
-      Goes W S P wr Γ Can c K (fun t => K t ∧ Laid l t) m m (∀ x ∈ l, x.1.temp.isSome = true → x.2.held) ((l.flatMap (·.1.first)).foldr .stmt .done)
+      Goes W S P wr Γ Can c K (fun t => K t ∧ KeptIn l t) m m (∀ x ∈ l, x.1.temp.isSome = true → x.2.held) ((l.flatMap (·.1.first)).foldr .stmt .done)
   | [], K, _, _, _, _, _ => (Goes.nil fun _ h => ⟨h, nofun⟩).weaken (fun _ h => h) fun _ => nofun
   | (j, f) :: l, K, h, hn, hK, hq, hw => by
     obtain ⟨h1, hM, h2, h3⟩ := h (j, f) List.mem_cons_self
@@ -142,7 +142,7 @@ theorem goes_firsts (hvs : Each (fun (h : String × Ty) v => s.lookup h.1 = some
       have rest := goes_firsts (K := fun t => K t ∧ t.lookup n = some (some f.kept)) hvs (fun x hx => h x (List.mem_cons_of_mem _ hx)) hn2 (fun t ht => hK t ht.1)
         (fun t t' he h => ⟨hq t t' he h.1, (he n).trans h.2⟩) fun t k hk w h => ⟨hw t k (List.mem_cons_of_mem _ hk) w h.1, (lookup_past fun e => hn1 (by rw [e]; exact hk)).trans h.2⟩
       have first : Goes W S P wr Γ Can c K (fun t => K t ∧ t.lookup n = some (some f.kept)) m m f.held (j.first.foldr .stmt .done) :=
-        goes_writes h5 hM (fun t hk r hr => (hK t hk).ready hvs h2 hr) (fun t hk => ⟨hw t n List.mem_cons_self _ hk, by simp⟩) (fun t hm => hm.beside h6 h7) (fun t t' he h => ⟨hq t t' he h.1, (he n).trans h.2⟩) h3.1
+        goes_writes h5 hM (fun t hk r hr => (hK t hk).ready hvs h2 hr) (fun t hk => ⟨hw t n List.mem_cons_self _ hk, by simp⟩) (fun t _ hm => hm.beside h6 h7) (fun t t' he h => ⟨hq t t' he h.1, (he n).trans h.2⟩) h3.1
           fun t h r hr p hp => by rw [h.2 t rfl r hr]; exact h10 p hp
       intro t i hi hm hk
       rcases (first.append rest) t i hi hm hk with ⟨h11, u, i', h12, h13, h14, h15, h16⟩ | h11

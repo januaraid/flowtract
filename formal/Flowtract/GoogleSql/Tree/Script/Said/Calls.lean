@@ -243,7 +243,7 @@ theorem call_matched (hS : (W.frozen S).Fixed S) (hP : ∀ M n r, P n = true →
     (hb : Leaves P Γ Γ' p.params args (as''.map (·.2)) cs' save outs)
     (hp : ∀ C, Matched W S P rd wr Can (places α) { Γ with vars := hs.map fun h => (h.2, h.1.2, .keep), depth := Γ.depth + 1, callers := C } p.body f { Γ' with callers := C })
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz' : Γ'.zone = none) (hk : ∀ x ∈ Γ.vars, Spares (places α) (save x.1) f) :
-    Matched W S P rd wr Can (places α) Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs } := by
+    Matched W S P rd wr Can (places α) Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs, holds := Γ'.holds } := by
   have len : as.length = hs.length := by simpa using he.length
   obtain ⟨ks, rfl, h1, h2⟩ := hands_all hS hP hL len he.hand
   have now : ∀ {β : Type} {Q : Meaning → Memory → β → Prop} (bs : List (List Nat × Reading α)), (∀ b ∈ bs, b.2.on = true) → (W.frozen S).Timely Γ (fun k M => ∀ b ∈ bs, Can b k M) Q := fun bs h =>
@@ -362,22 +362,22 @@ theorem copiedB_ok {x : Reading α} {c : Copy} (h : copiedB P x = some c) : Copi
   · cases h
 
 /-- 意味: `f` を、2 つの並びの組ごとに計算した結果。長さが違うか、どれかが「なし」なら「なし」。 -/
-def eachB {β γ δ : Type} (f : β → γ → Option δ) : List β → List γ → Option (List δ)
+def pairedB {β γ δ : Type} (f : β → γ → Option δ) : List β → List γ → Option (List δ)
   | [], [] => some []
-  | b :: bs, c :: cs => match f b c, eachB f bs cs with
+  | b :: bs, c :: cs => match f b c, pairedB f bs cs with
     | some d, some ds => some (d :: ds)
     | _, _ => none
   | _, _ => none
 
-theorem eachB_ok {β γ δ : Type} {f : β → γ → Option δ} : ∀ {bs : List β} {cs : List γ} {ds : List δ}, eachB f bs cs = some ds →
+theorem pairedB_ok {β γ δ : Type} {f : β → γ → Option δ} : ∀ {bs : List β} {cs : List γ} {ds : List δ}, pairedB f bs cs = some ds →
     cs.length = ds.length ∧ Each (fun b (y : γ × δ) => (y.1 ∈ cs) ∧ f b y.1 = some y.2) bs (cs.zip ds)
   | [], [], _, h => by cases h; exact ⟨rfl, trivial⟩
   | b :: bs, c :: cs, _, h => by
-    unfold eachB at h
+    unfold pairedB at h
     split at h
     · rename_i h1 h2
       cases h
-      obtain ⟨h3, h4⟩ := eachB_ok h2
+      obtain ⟨h3, h4⟩ := pairedB_ok h2
       exact ⟨by simp [h3], ⟨List.mem_cons_self, h1⟩, each_imp (fun _ _ _ _ h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩) h4⟩
     · cases h
   | [], _ :: _, _, h | _ :: _, [], _, h => by cases h
@@ -398,7 +398,7 @@ theorem soundB_ok : ∀ {cs : List Copy} {D : List (String × Ty)}, soundB D cs 
 
 /-- 意味: `Enters` の検査。通れば、引数の値のテーブルと名前、写す文。 -/
 def entersB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (save : String → String) : Option (List ((String × Ty) × String) × List Copy) :=
-  match eachB (handB P n ok okc Γ) ps xs, xs'.mapM (copiedB P) with
+  match pairedB (handB P n ok okc Γ) ps xs, xs'.mapM (copiedB P) with
   | some hs, some cs =>
     if (hs.map (·.1.1)).Nodup ∧ (∀ n ∈ hs.map (·.1.1), n ∉ Γ.vars.map (·.1)) ∧ soundB (Γ.vars.map (fun x => (x.1, x.2.1)) ++ hs.map fun h => (h.1.1, h.1.2)) cs = true ∧ (∀ h ∈ hs, trace cs h.2 = h.1.1) ∧
         (∀ h ∈ hs, P h.2 = true) ∧ (hs.map (·.2)).Nodup ∧ ∀ x ∈ Γ.vars.map (·.1), trace cs (save x) = x then some (hs, cs) else none
@@ -413,7 +413,7 @@ theorem entersB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc
     · rename_i h3
       cases h
       obtain ⟨h3, h4, h5, h6, h7, h8, h9⟩ := h3
-      obtain ⟨h10, h11⟩ := eachB_ok h1
+      obtain ⟨h10, h11⟩ := pairedB_ok h1
       exact ⟨each_imp (fun _ _ _ _ h => handB_ok hQ h.2 (hv _ h.1)) h11, h10, h3, h4, copiedB_all h2, soundB_ok h5, h6, ⟨h7, h8⟩, fun x hx => h9 _ (List.mem_map_of_mem hx)⟩
     · cases h
   · cases h

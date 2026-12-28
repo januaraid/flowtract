@@ -454,7 +454,7 @@ theorem showsB_ok : ∀ {n : Nat} {s : Scan} {y : Source × List (ColId × Nat)}
         exact h3 p hp
 
 /-- 意味: 問い合わせが、契約の関数の呼び出しの答えの行から、決まった位置の値を並べたものを返すなら、その呼び出しと、位置。 -/
-def asksB (args : List (String × Ty)) (n : Nat) (q : Stmt) : Option (Source × List Nat) :=
+def relaysB (args : List (String × Ty)) (n : Nat) (q : Stmt) : Option (Source × List Nat) :=
   (showsB args n q.scan).bind fun x => (q.output.mapM fun c => x.2.lookup c.2.id).map (x.1, ·)
 
 /-- 意味: 問い合わせ `q` が、呼び出し `a` の答えの行から、位置 `pos` の値を並べた行を返すこと。行の順は、どれでもよい。答えがエラーなら、エラー。 -/
@@ -498,7 +498,7 @@ theorem outputs_ok {ps : List (ColId × Nat)} {out : List (String × Col)} {pos 
 * `n` — 深さの上限
 * `q` — 問い合わせ
 * `y` — 呼び出しと、位置 -/
-theorem asksB_ok {n : Nat} {q : Stmt} {y : Source × List Nat} (h : asksB args n q = some y) : Relays args q y.1 y.2 := by
+theorem relaysB_ok {n : Nat} {q : Stmt} {y : Source × List Nat} (h : relaysB args n q = some y) : Relays args q y.1 y.2 := by
   obtain ⟨x, h1, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨pos, h2, rfl⟩ := Option.map_eq_some_iff.1 h
   intro M V T vs hv

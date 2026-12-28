@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
 # Flowtract.GoogleSql.Tree.Script.Said.Settled — expressions that have a value or an error
 
 What is read for a CALL or an EXECUTE IMMEDIATE computes one value after the other, where the written statement computes them all at once. So the forms ask of each of these expressions that it has a value or an
-error in every state (`Hand`, `Told`, `Used`). `settledB` computes this for expressions without a query, from the functions they call: `ok` and `okc` say which calls and casts have an outcome for all arguments
+error in every state (`Hand`, `TextOf`, `Used`). `settledB` computes this for expressions without a query, from the functions they call: `ok` and `okc` say which calls and casts have an outcome for all arguments
 (`Meaning.Settles`).
 -/
 
