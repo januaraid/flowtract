@@ -91,14 +91,14 @@ pub fn setup(args: &[String]) -> Outcome {
     for (name, v) in &options {
         let known = table.get("options").map(Value::arr).unwrap_or(&[]).iter().find(|o| o.get("name").and_then(Value::str) == Some(name));
         let Some(known) = known else {
-            return Outcome::Usage(format!("setup has no option --{}; it has: --plan yes, --archive <file>, --time-limit <seconds>, --format <human|json>", name));
+            return Outcome::Usage(format!("setup has no option --{}; it has: --plan yes, --archive <file>, --time-limit <seconds>, --memory-limit <megabytes>, --format <human|json>", name));
         };
         if seen.contains(&name.as_str()) {
             return Outcome::Usage(format!("option --{} is given twice", name));
         }
         seen.push(name);
         let values = known.get("values").map(Value::arr).unwrap_or(&[]);
-        let fits = if name == "time-limit" { bounded::limit_value(v).is_some() } else { !v.is_empty() && (values.is_empty() || values.iter().any(|w| w.str() == Some(v))) };
+        let fits = if name == "time-limit" || name == "memory-limit" { bounded::limit_value(v).is_some() } else { !v.is_empty() && (values.is_empty() || values.iter().any(|w| w.str() == Some(v))) };
         if !fits {
             return Outcome::Usage(format!("option --{} does not take the value {}", name, v));
         }
@@ -157,7 +157,10 @@ impl Setup {
     fn find(&self) -> Result<(Option<PathBuf>, bool), Failure> {
         let found = toolchain::found_now();
         let starts = match &found {
-            Some(f) => toolchain::starts(f, &self.bounds).map_err(|_| ("stopped", String::new()))?,
+            Some(f) => toolchain::starts(f, &self.bounds).map_err(|by| match by {
+                Stopped::Time => ("stopped", String::new()),
+                Stopped::Memory => ("memoryLimit", "a program of the Lean toolchain, so it is not known whether the toolchain starts".to_string()),
+            })?,
             None => false,
         };
         Ok((found, starts))
@@ -321,14 +324,14 @@ impl Setup {
                     }
                 }
             });
-            let ended = bounded::run(cmd, Vec::new(), Some(&self.bounds));
+            let ended = bounded::run(cmd, Vec::new(), Some(&self.bounds)).map(|ended| ended.limit_named(&[]));
             over.store(true, std::sync::atomic::Ordering::Relaxed);
             ended
         });
         match ended {
             Err(e) => Err((failure, format!("{} could not be started: {}", what, e))),
             Ok(Ended::Stopped(Stopped::Time)) => Err(("stopped", String::new())),
-            Ok(Ended::Stopped(Stopped::Memory)) => Err((failure, format!("{} was stopped at the memory limit", what))),
+            Ok(Ended::Stopped(Stopped::Memory)) => Err(("memoryLimit", what.to_string())),
             Ok(Ended::Exited { status, stderr, .. }) => {
                 let said = toolchain::last_lines(&stderr);
                 let end = status.code().map_or_else(|| bounded::without_code(&status), |c| format!("ended with {}", c));

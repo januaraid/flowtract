@@ -185,13 +185,13 @@ theorem names_apart {l m : List String} (h : Nat.land (nameMask l) (nameMask m) 
   simp at h1
 
 /-- 意味: 書き入れる処理の一覧のどれかにある名前。 -/
-def listedNames : List String := zonedNow ++ (zoneForms.map (·.1) ++ zoneGrounds.flatMap (·.2))
+def listedNames : List String := zonedNow ++ (zoneForms.map (·.1) ++ zoneGrounds.flatMap (·.rule.2))
 
 theorem plain_apart : Nat.land (nameMask ((zoneTable.filter (·.use = .plain)).flatMap (·.names))) (nameMask listedNames) = 0 := by decide +kernel
 
 theorem used_listed : ((zoneTable.filter (·.use ≠ .plain)).all fun e => e.names.all fun n => e.use.listedB n) = true := by decide +kernel
 
-theorem zoneFree_unlisted {n : String} (h : n ∉ zoneGrounds.flatMap (·.2)) (k : Nat) : zoneFree n k = false := by
+theorem zoneFree_unlisted {n : String} (h : n ∉ zoneGrounds.flatMap (·.rule.2)) (k : Nat) : zoneFree n k = false := by
   unfold zoneFree
   rw [List.any_eq_false]
   intro g hg hn
@@ -217,7 +217,7 @@ theorem zoneUse_listed {n : String} {u : ZoneUse} (h : zoneUse? n = some u) : u.
 
 /-- The reasons of the rewriting look at the number of arguments only to ask whether there are three. -/
 theorem zoneFree_three (n : String) (k : Nat) : zoneFree n k = if 3 ≤ k then zoneFree n 3 else zoneFree n 0 := by
-  have h : ∀ g ∈ zoneGrounds, g.1.holds k = if 3 ≤ k then g.1.holds 3 else g.1.holds 0 := by
+  have h : ∀ g ∈ zoneGrounds, g.rule.1.holds k = if 3 ≤ k then g.rule.1.holds 3 else g.rule.1.holds 0 := by
     unfold zoneGrounds
     simp only [List.map_cons, List.map_nil, List.forall_mem_cons, ZoneGround.holds]
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, nofun⟩ <;> split <;> simp_all
