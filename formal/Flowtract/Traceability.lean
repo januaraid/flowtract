@@ -8,6 +8,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Results
 import Flowtract.Translate.MadeApart
+import Flowtract.Translate.MadeFound
 import Flowtract.Translate.Warned
 import Flowtract.Translate.Connected
 import Flowtract.Translate.EvaluationsSound
@@ -27,6 +28,8 @@ import Flowtract.Describe.Check
 import Flowtract.Notation
 import Flowtract.Verify.Shown
 import Flowtract.TrustBoundary
+import Flowtract.Whole.Slice
+import Flowtract.Whole.Occurs
 import Flowtract.Pipeline
 import Flowtract.Core.Examples
 import Flowtract.Examples.Fixtures
@@ -1203,7 +1206,7 @@ def requirements : List Entry := [
             situation := "元のテーブルは、同じプロジェクトの別のノードが作る"
             wants := "プロジェクトから分かることを、実際の環境で確かめさせられずに済む" }
           technical := "スクリプトの読み取りは、元が見えないとき、引き継ぐものが無いとして読み、元の名前を残す（Scope.inherited、Done.assumed）。すべてのノードを読んだ後に、作るノードの設定と、そのスクリプトが残したテーブル（Done.leaves）とを調べ、引き継ぐものがあれば断る（takenFault?）。ALTER が変える列と、分割を求める設定も残す（altered_taken、created_needs、optioned_needs）。作るノードがそれを別のテーブルから引き継いでいれば、そのテーブルにも同じことを求め、文か設定に書かれたところまでたどって比べる（needsOf、needs_sound）。渡された変換は、この検査を通っており、パイプラインの外の元についての前提は、すべて載っている（step_taken、step_needs）。外の元の、行を読まないものの列も、前提に挙がる（taken_columns）。外の入力テーブルの宣言に NOT NULL、長さ、桁数、分割の期限があれば、先に断る（checkScopes）。文に書かれた元は、文を読んだ後に、調べるテーブルに入り（item_source）、スクリプトの最後まで残るので、渡された変換のどの文の元も、そのような宣言を持たない（step_copied）。"
-          limits := "文に書かれた元が調べられることは、宣言については step_copied が述べる。スクリプトから見えない元の名前は、ノードどうしの検査のために残す（item_borrows）。item_borrows が述べるのは、LIKE、COPY、CLONE の文 1 つについてである。その名前が、後の文を読んでもスクリプトの最後まで残ることは、変換の証明の中の補助の定理（Translate.Kept、run_noted）によるもので、渡された変換についての命題としては述べない。最後に残った名前がすべて調べられることは、step_taken と step_needs が述べる。たどった先が外のテーブルで、ALTER が列を変えるとき、その列が使われていないことは、その ALTER の前提が言う。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
+          limits := "文に書かれた元が調べられることは、宣言については step_copied が述べる。スクリプトから見えない元の名前は、ノードどうしの検査のために残す（item_borrows）。item_borrows が述べるのは、LIKE、COPY、CLONE の文 1 つについてである。IF NOT EXISTS があり、テーブルが必ず在るために何も作らない文（Scope.idle）は、何も引き継がないので、除く。その名前が、後の文を読んでもスクリプトの最後まで残ることは、変換の証明の中の補助の定理（Translate.Kept、run_noted）によるもので、渡された変換についての命題としては述べない。最後に残った名前がすべて調べられることは、step_taken と step_needs が述べる。たどった先が外のテーブルで、ALTER が列を変えるとき、その列が使われていないことは、その ALTER の前提が言う。テーブルの期限は、依存閉包のテーブルが実行の終わりまで残るという、別の前提に入る。"
           trust := "引き継がれるものの一覧が、公式文書のとおりであること。" },
         statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_needs, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.GoogleSql.Tree.item_borrows, ``Flowtract.Translate.taken_sound, ``Flowtract.Translate.taken_columns, ``Flowtract.Translate.taken_filter, ``Flowtract.Translate.needs_sound,
           ``Flowtract.GoogleSql.Tree.altered_taken, ``Flowtract.GoogleSql.Tree.created_needs, ``Flowtract.GoogleSql.Tree.optioned_needs] },
@@ -1544,12 +1547,13 @@ def requirements : List Entry := [
             wants := "契約を書かずに変換と診断を通し、近似の検索の結果を、最も近い行だと取り違えた証明を防ぐ" }
           technical := [.list [
             "プロジェクトの契約はそのまま残り、加わるのは、契約の述べられていない VECTOR_SEARCH についてのものだけである（withSearches_only）。",
+            "呼び出しの形は、答えのバイト列に関数の名前があるものだけから集めるが、読める答えの中の、どの深さの呼び出しの形も落とさない（searchesIn_all）。",
             "作った契約は、どの引数にも失敗を許すので、いつも満たせ、証明目標を空虚にしない（builtin_realizable）。",
             "渡した 2 つの表について、結果のどの行も、検索の表の行と探される表の行の組であり、検索の表の同じ行 1 つにつき top_k 行を超えない（searched_rows）。",
             "列の名前や型の違う表に対する呼び出しが 1 つの依存閉包にいくつあっても、1 つの呼び出しに 2 つの形が合うことは無い（made_one）。"]]
           limits := "呼び出しが失敗しうるので、これだけでは、正常実行は証明できず、検証は成立しない。成立させるには、呼び出しが失敗しないと言える根拠を確かめて、プロジェクトの契約に書く。索引を使う検索は近似であり、最も近い行であることを要件にするなら、それも契約に書く。使う上限が、SQL の呼び出しに書かれた top_k の値から決まることを、文から結果まで通して述べた定理は無い。"
           trust := "BigQuery が、VECTOR_SEARCH の参照文書の述べるとおりの行を返すこと。検証のたびに、外部で確認する前提として示す。" },
-        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_rows, ``Flowtract.Translate.made_one] },
+        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.searchesIn_all, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_rows, ``Flowtract.Translate.made_one] },
       { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、引数の名前と順序、読み込むファイルの場所、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
         description := {
           summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面、引数の名前と順序、読み込むファイルの場所に結び付くので、本体を 1 文字でも変えるか、引数の名前を変えるか入れ替えるか、読み込むファイルを変えれば、前の契約は使われず、文は断られる。ファイルの内容が変わらないことは、外部で確認する。",
@@ -2896,7 +2900,7 @@ def requirements : List Entry := [
               how := "名前を書き誤った要件の写しで instruct を実行し、終了コードと理由を、verify のものと見比べる。" }]
           notFormal := "instruct は、検証と同じ判定（Verify.fault）の結果をそのまま返すが、そうしているのは検証器のプログラムのコードで、形式仕様の定義ではない。解消するには、instruct の終わり方を、検証の結果（Verify.outcome）と同じように形式仕様の定義にして、プログラムがそれを実行するようにする。" },
         statements := [] }],
-    theorems := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
+    theorems := [``Flowtract.Whole.one_table_verified, ``Flowtract.Whole.premises_met, ``Flowtract.Whole.concerned_printed, ``Flowtract.Whole.run_of_order, ``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
   { id := "REQ-11",
     title := "要件が成り立たないとき、検査器が確認した反例だけを、形式モデル上の反例として示す",
     category := "証明と判定",
