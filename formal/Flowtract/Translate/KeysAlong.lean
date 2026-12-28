@@ -156,7 +156,7 @@ theorem Tracks.item {env : GoogleSql.Tree.Env} {first : String → TableKey → 
     · obtain ⟨r, hr⟩ := hw
       rcases h1 _ hr with ⟨joined, y, e1, e2⟩ | ⟨-, e2⟩
       · rw [e2] at hm
-        exact (GoogleSql.Tree.commands_named e1 u n cs hm).elim old fun hn => ⟨z, List.mem_cons_self, r, hr, hn⟩
+        exact (GoogleSql.Tree.commands_name_keys e1 u n cs hm).elim old fun hn => ⟨z, List.mem_cons_self, r, hr, hn⟩
       · rw [e2] at hm; exact old hm
     · rw [h2 fun r hr => hw ⟨r, hr⟩] at hm
       exact old hm

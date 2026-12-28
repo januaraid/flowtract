@@ -819,7 +819,7 @@ theorem commands_taken {r : RawStmt} {place : Option String} {joined : List (Col
 
 /-! ## Which keys a statement can name -/
 
-theorem commands_named {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} (h : r.commands s place joined = .ok x) : NewNamed r.Names s.keys x.2.keys := by
+theorem commands_name_keys {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} (h : r.commands s place joined = .ok x) : NewNamed r.Names s.keys x.2.keys := by
   have same (e : x.2.keys = s.keys) : NewNamed r.Names s.keys x.2.keys := e ▸ .refl
   have relies {u cs} : (s.relies u cs).keys = s.keys := by unfold Scope.relies; split <;> rfl
   cases r with
