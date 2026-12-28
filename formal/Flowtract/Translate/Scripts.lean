@@ -275,6 +275,10 @@ where
       let here := if t == .word "SAFE" && ts.head? == some (.sign '.') then (used.find? fun f => GoogleSql.mayName (path ts.tail) f.name).map (·.name) else none
       here.or (go ts)
 
+/-- 意味: SQL で書かれた関数 `f` を `SAFE.` 付きで呼ぶ文を断るときの説明。 -/
+def safeText (f : String) : String :=
+  "SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE"
+
 /-- BigQuery does not allow the two CREATE statements in this order in one script (observed, 2026-12-26); the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
 
 意味: 残る関数を作る文 `sql` が書く呼び出しのうち、一時的な関数のもの。 -/
@@ -381,7 +385,7 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
   let used := usedTemplates s it.sql
   let text := (widened s it).sql
   match safeCall? used text, shortLived? s it.sql with
-  | some f, _ => stopUnsupported t.node "SQL" ("SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE")
+  | some f, _ => stopUnsupported t.node "SQL" (safeText f)
   | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow in this order; let the body call functions that stay")
   | none, none =>
   match declaredTwice? t.contracts s text, miswritten? s text with

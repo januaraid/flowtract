@@ -27,6 +27,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
   basis `statedType`, a new value `sqlAndStatedTypes` of `columnsFrom`, and the feature `examined with columns that rest on a function without an external contract` on every node that reads such a table.
+  A call with `SAFE.` before a function that needs a contract, or that is written in SQL, is listed as an obstacle of its own also where the node sends the statement that makes the function: no contract solves it.
+  A function in SQL whose body Flowtract reads is no longer listed as needing a contract when something else in the node is refused.
 - **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.
   Both change nothing about the order of the run. Until now such a target ended with 3.
 - **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a

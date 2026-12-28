@@ -244,7 +244,7 @@ def name : Matter → String
   | .nesting => "statement nested deeper than the reader follows"
   | .size => "statement too large with its common table expressions in place"
   | .statement => "statement of a kind, or on a table, that is not followed"
-  | .safeCall => "SAFE. before a function whose meaning only an external contract gives"
+  | .safeCall => "SAFE. before a function whose meaning an external contract, or a definition in SQL, gives"
   | .microbatch => "part of a dbt microbatch model that is not known or not supported"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
