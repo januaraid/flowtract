@@ -4321,7 +4321,7 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 意味: 解析した文 `m` がテーブルを作り、その分割の式が BigQuery の文書にある形（`partitionForm`）でなければ、断る理由。 -/
 def partitionReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
-    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
+    [.value "script" "PARTITION BY" "none of the partition expressions that the documentation of BigQuery lists, or a column of another type"
       (partitionTexts ++ "; without a time zone, and not by the time of ingestion")]
 
 /-- 意味: 文が使う、列の既定の値（`RawStmt.takes`）。読めない文では、無い。 -/

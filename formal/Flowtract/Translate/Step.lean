@@ -825,7 +825,7 @@ def Script.unlaid? (w : Script) (cs : List GoogleSql.Tree.Command) : Option Adap
 /-- The message for a column of a clause that a statement creating the table does not make. -/
 def layoutText (c : Adapter.LayoutColumn) : String :=
   "the table is declared to be partitioned or clustered by " ++ c.name ++ ", and a statement that makes it gives it no column of this name with a type this takes (" ++
-    ", ".intercalate c.types ++ "): BigQuery refuses to create it"
+    ", ".intercalate c.types ++ "): BigQuery refuses to create it, or takes an expression that its documentation does not list. For a TIMESTAMP column write TIMESTAMP_TRUNC, not DATE_TRUNC"
 
 /-- The message for columns that differ. -/
 def Script.columnsText (w : Script) (cs : List GoogleSql.Tree.Command) : String :=

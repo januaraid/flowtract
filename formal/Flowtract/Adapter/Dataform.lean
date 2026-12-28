@@ -688,7 +688,7 @@ def partitionColumn (text : String) : Option String := (partitionBy? text).map (
 def partitionProblem (text : String) : String :=
   if ((clauseWords false [] text.toList).getD []).any fun w => GoogleSql.isIngestionColumn (w.replace "`" "") then
     "bigquery.partitionBy " ++ GoogleSql.ingestedForms.rule
-  else "bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query: " ++ GoogleSql.partitionTexts
+  else "bigquery.partitionBy is none of the partition expressions that the documentation of BigQuery lists for a table made from a query: " ++ GoogleSql.partitionTexts
 
 /-- 意味: テーブルを作る文に書かれる句のうち、決まった形で読めないもの。 -/
 def clauseProblems (t : Json) : List (String × String) :=
