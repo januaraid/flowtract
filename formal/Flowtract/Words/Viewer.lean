@@ -551,6 +551,7 @@ reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x
 reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前", p => "命題の結果", x => "契約の注意書き"
 reading_names Flowtract.Viewer.own_title : chosen => "指した条件", ks => "見出しの中身", y => "題名の一部"
 reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
+reading_names Flowtract.Viewer.also_said : sr => "検証結果", v => "条件の文"
 reading_names Flowtract.Viewer.cause_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.broken_key_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"

@@ -883,7 +883,7 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
   iterate 5 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (.head _)
 
-/-- 題名: SQL に書かれた位置より早い評価に頼る反例は、MERGE の対応の失敗でなければ、そのことと、実際の BigQuery がそう評価するとは限らないことを述べている
+/-- 題名: 書かれた順の評価を主張しない反例は、MERGE の対応の失敗でも、書かれた順でも起こると計算できたものでもなければ、早い評価に頼りうることと、実際の BigQuery がそう評価するとは限らないことを述べている
 
 変数:
 * `c` — ページを作る内容
@@ -893,13 +893,33 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置 -/
 theorem early_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation")
-    (hm : isMerge (J.get (J.get (J.get x "content") "outcome") "cause") = false) :
+    (hm : isMerge (J.get (J.get (J.get x "content") "outcome") "cause") = false)
+    (hw : J.s (J.get (J.get (J.get x "content") "evaluation") "writtenOrder") "code" ≠ "alsoAsWritten") :
     Says (c.cxView k v x sr i) "この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。" := by
   have hp : ∀ t, Says (el .p [.text t] "" [.mark .role "early"]) t := fun t => has_el (.head _) (has_text _)
   unfold Ctx.cxView; dsimp only
   refine has_el ?_ (hp _)
   iterate 2 refine List.mem_append_left _ ?_
-  exact List.mem_append_right _ (by simp only [h, hm, when, beq_self_eq_true, Bool.not_false, Bool.and_self, ite_true]; exact .head _)
+  exact List.mem_append_right _ (by simp only [h, hm, when, beq_self_eq_true, Bool.not_false, Bool.and_self, ite_true, beq_eq_false_iff_ne.mpr hw, Bool.false_eq_true, ite_false]; exact .head _)
+
+/-- 題名: 書かれた順でも起こると Flowtract が計算した反例は、MERGE の対応の失敗でなければ、早い評価に頼らなくても起こることと、それが計算であることを述べている
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置 -/
+theorem also_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation")
+    (hm : isMerge (J.get (J.get (J.get x "content") "outcome") "cause") = false)
+    (hw : J.s (J.get (J.get (J.get x "content") "evaluation") "writtenOrder") "code" = "alsoAsWritten") :
+    Says (c.cxView k v x sr i) "行の条件や式を SQL に書かれた位置より早く評価することに頼らなくても、この反例と同じことが起こります。これは Flowtract がデータから計算したことで、Lean のカーネルは確認していません（反例のデータが、書かれた順の評価を主張していません）。" := by
+  have hp : ∀ t, Says (el .p [.text t] "" [.mark .role "early"]) t := fun t => has_el (.head _) (has_text _)
+  unfold Ctx.cxView; dsimp only
+  refine has_el ?_ (hp _)
+  iterate 2 refine List.mem_append_left _ ?_
+  exact List.mem_append_right _ (by simp only [h, hm, hw, when, beq_self_eq_true, Bool.not_false, Bool.and_self, ite_true]; exact .head _)
 
 /-- 題名: 前提が両立することの証明が、行を持つ入力テーブルの上でないとき、結果はそのことを、どの命題についてかとともに、概要の「別途確認すること」に述べる
 

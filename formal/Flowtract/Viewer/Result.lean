@@ -310,8 +310,10 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
           else if kind == "failure" then "許される実行の 1 つが失敗し、その実行に成功した結果はありません。失敗した文より前の文が書いたものは、残ることがあります（取り消されるトランザクションの中を除く）。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]]
           ++ when (J.some? (J.get out "keyCheck")) (jaText sr (J.s (J.get out "keyCheck") "text")))
     ++ causeView ct (mayFail ct)
-    ++ when early (el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
-      :: jaText sr (J.s (J.get (J.get ct "evaluation") "writtenOrder") "text")
+    ++ when early ((if J.s (J.get (J.get ct "evaluation") "writtenOrder") "code" == "alsoAsWritten" then
+        [el .p ["行の条件や式を SQL に書かれた位置より早く評価することに頼らなくても、この反例と同じことが起こります。これは Flowtract がデータから計算したことで、Lean のカーネルは確認していません（反例のデータが、書かれた順の評価を主張していません）。"] "" [.mark .role "early"]]
+        else el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]
+          :: jaText sr (J.s (J.get (J.get ct "evaluation") "writtenOrder") "text"))
       ++ when (J.some? (J.get out "ownCheck")) (jaText sr (J.s (J.get out "ownCheck") "text")))
     ++ c.sqlView k sr (if known then J.s cause "node" else "")
     ++ [c.fold (k ++ "/why") ["この入力が許される理由（スキーマと前提）"] (fun _ =>

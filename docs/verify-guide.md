@@ -779,8 +779,8 @@ def Shop.evidence : List Flowtract.Spec.Evidence :=
 作成者の命題が 1 つも無い要件体系では、この要件だけで検証が成立することは無い（「検証するものが無い」のままである）。書くのは、証明と証拠の項目である:
 
 **失敗の 2 つの種類。** 正常実行が除く失敗は、書かれた順の評価の失敗（`asWritten`）と、早い評価などだけが許す失敗（`earlyOnly`。`WHERE` が除く行の上の式など）の 2 つに分かれ、ほかには無い（`Flowtract.Verify.errors_apart`）。
-報告は、`normalExecution.failureKinds` に、種類ごとの状態を書く: `excluded`（証明が除いた）、`possible`（その種類の反例が確認された）、`notExcluded`（どちらでもない）。検証が成立するのは、両方が除かれたときだけである。
-`possible` が `earlyOnly` の側だけでも、もう一方が除かれたことにはならない（`notExcluded` のまま）。
+報告は、`normalExecution.failureKinds` に、種類ごとの状態を書く: `excluded`（証明が除いた）、`possible`（反例が確認され、その失敗がこの種類である。種類をカーネルが確認したのは、データが書かれた順の評価を主張するときだけで、ほかは Flowtract が計算した。`stateText` が、どちらかを述べる）、`notExcluded`（どちらでもない）。検証が成立するのは、両方が除かれたときだけである。
+`possible` が `earlyOnly` の側だけでも、もう一方が除かれたことにはならない（`notExcluded` のまま）。失敗するかどうかが BigQuery の文書から決まらない MERGE の反例は、どちらの種類にも数えない。
 
 ```lean
 theorem run_proof : Shop.Goals.normalExecution := by
@@ -1062,7 +1062,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   `#keyed` で終わるノードが原因なら、`error` は `declaredKeyBroken` で、`text` は、宣言されたキーを行が破ることを述べる。文は失敗しない。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
 - **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗と、どこからも読まれない列や、効かない `ORDER BY` の式の失敗も含み、それらと、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
-  `earlyEvaluation` のときは、`writtenOrder` が、書かれた順の評価でも起こるかを、Flowtract がデータから計算した結果で述べる。`code` は、`alsoAsWritten`（書かれた順でも起こる）、`earlyOnly`（書かれた順の評価は失敗せず、早い評価などだけが許す）、`undetermined`（決まらない）のどれかである。カーネルが確認したことではない。MERGE の失敗には、代わりの文が付く。
+  `earlyEvaluation` のときは、`writtenOrder` が、書かれた順の評価でも起こるかを、Flowtract がデータから計算した結果で述べる。`code` は、`alsoAsWritten`（書かれた順でも起こる）、`earlyOnly`（書かれた順の評価は失敗せず、早い評価などだけが許す）、`undetermined`（決まらない）のどれかである。カーネルが確認したことではないので、その `confirmedByKernel` は、いつも `false` である。MERGE の失敗には `writtenOrder` が無く、`evaluation.text` が代わりの文になる。それも計算したことを述べるので、`evaluation.confirmedByKernel` は `false` である。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
   実行の前の行は、`content.inputs` に入る。文章の報告では、見出しが `input table` でなく `table before the run` になる。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。

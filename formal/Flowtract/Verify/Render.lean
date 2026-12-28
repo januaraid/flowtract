@@ -892,10 +892,10 @@ def referenceCode : Reference → String
   | .written => "asWritten"
   | .early => "earlyEvaluation"
 
-/-- 意味: 反例が、書かれた順の評価でも起こるか（`Counterexample.writtenOrder`）。MERGE の失敗は、対応する行を示せれば、早い評価に頼らない。 -/
+/-- 意味: 反例が、書かれた順の評価でも起こるか（`Counterexample.writtenOrder`）。MERGE の失敗は、示した行について失敗が確かなら、早い評価に頼らない。公式の文書から決まらないときと、行を示せないときは、分からない。 -/
 def orderOf (i : Input) (cx : Counterexample) : Option Bool :=
   match failingMerge i cx with
-  | some f => if f.clash.isSome then some true else none
+  | some f => if f.clash.any (·.certain) then some true else none
   | none => cx.writtenOrder (cx.model i.model)
 
 /-- 意味: `orderOf` の答えの、機械可読の名前。 -/
@@ -904,10 +904,10 @@ def orderCode : Option Bool → String
   | some false => "earlyOnly"
   | none => "undetermined"
 
-/-- 意味: 反例の評価の順序について、計算したことを述べる項目。データが書かれた順の評価を主張しているか、MERGE の失敗であれば、無い（別の文が述べる）。 -/
+/-- 意味: 反例の評価の順序について、計算したことを述べる項目。カーネルが確認したことではないと示す。データが書かれた順の評価を主張しているか、MERGE の失敗であれば、無い（別の文が述べる）。 -/
 def orderFields (i : Input) (cx : Counterexample) : List (String × Json) :=
   if cx.reference == .written || (failingMerge i cx).isSome then [] else
-    [("writtenOrder", .obj [("code", .str (orderCode (orderOf i cx))), ("text", .str (orderText (cx.shown.fails) (orderOf i cx)))])]
+    [("writtenOrder", .obj [("code", .str (orderCode (orderOf i cx))), ("confirmedByKernel", .bool false), ("text", .str (orderText (cx.shown.fails) (orderOf i cx)))])]
 
 /-- 意味: 反例の場合について述べる文。 -/
 def caseScope : String :=
@@ -988,7 +988,7 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("keyCheck", match cx.keyCheck (cx.model i.model) with
             | some b => .obj [("certain", .bool b), ("text", .str (keyCheckText b))]
             | none => .null)]),
-    ("evaluation", .obj ([("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
+    ("evaluation", .obj ([("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool (confirmed && (failingMerge i cx).isNone)),
       ("text", .str (match failingMerge i cx with
         | some f => mergeEvaluationText (f.clash.map (·.certain))
         | none => referenceText cx.reference))] ++ orderFields i cx)),
@@ -1354,8 +1354,9 @@ refutes it.
 意味: 正常実行の行 `row` の結果から、失敗の種類ごとに分かること。 -/
 def failureState (i : Input) (row : ObligationRow) (k : FailureKind) : FailureState :=
   if row.result == .proved then .excluded else
-  if (entries i).any fun en => (en.evidence.proposition, en.evidence.kind) == row.key && en.refutes &&
-      (en.fact.bind (·.counterexample)).any fun cx => orderOf i cx == some (k == .written) then .shown
+  let shown (p : Counterexample → Bool) : Bool := (entries i).any fun en => (en.evidence.proposition, en.evidence.kind) == row.key && en.refutes && (en.fact.bind (·.counterexample)).any p
+  if k == .written && shown (·.reference == .written) then .shown true
+  else if shown (orderOf i · == some (k == .written)) then .shown false
   else .open_
 
 /-- **The result of normal execution in the report**, apart from the propositions of the
@@ -2268,7 +2269,11 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
   branchLines i cx ++
   (match failingMerge i cx with
     | some f => ["        the failure of the MERGE is " ++ mergeWord (f.clash.map (·.certain))]
-    | none => [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord cx.reference] ++ (if cx.reference == .written then [] else ["          " ++ orderText (cx.shown.fails) (orderOf i cx)])) ++
+    | none => match cx.reference with
+      | .written => [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceWord .written]
+      | .early =>
+        ["        evaluation: the data do not claim the evaluation in the written order" ++ if orderOf i cx == some true then "" else "; the run " ++ referenceWord .early,
+          "        order of evaluation (computed by Flowtract, NOT confirmed by the kernel): " ++ orderText (cx.shown.fails) (orderOf i cx)]) ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 

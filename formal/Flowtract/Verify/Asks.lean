@@ -64,8 +64,8 @@ def mergeRowsText : Bool → String
 /-- 意味: 早い評価に頼りうると述べる反例について、書かれた順の評価でも起こるかを、Flowtract が計算して述べる文。 -/
 def orderText (fails : Bool) : Option Bool → String
   | some true => "Computed by Flowtract from the data: the evaluation in the written order shows the same, so what is shown does not need an early evaluation. The Lean kernel did not confirm this, because the data do not claim it."
-  | some false => if fails then "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, does not fail on them. The failure is one that only an evaluation earlier than the written one permits, or another choice the model leaves to the engine. Whether BigQuery makes it is not known, and normal execution has to exclude it all the same."
-    else "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, has another result. What is shown is one that only another choice the model leaves to the engine permits. Whether BigQuery makes it is not known."
+  | some false => if fails then "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, does not fail on them. The failure is one that only an evaluation earlier than the written one permits, or another choice the model leaves to the engine. Whether BigQuery makes it is not known, and normal execution has to exclude it all the same. The Lean kernel did not confirm this computation."
+    else "Computed by Flowtract from the data: the evaluation in the written order, in which the engine chooses nothing, has another result. What is shown is one that only another choice the model leaves to the engine permits. Whether BigQuery makes it is not known. The Lean kernel did not confirm this computation."
   | none => "Whether the evaluation in the written order shows the same was not determined."
 
 /-- 意味: 正常実行が除く失敗の 2 つの種類。書かれた順の評価の失敗と、早い評価などだけが許す失敗。 -/
@@ -82,21 +82,22 @@ def FailureKind.text : FailureKind → String
   | .written => "failures of the evaluation in the written order: every condition stays where the analyzed query has it"
   | .early => "failures that only an earlier evaluation permits, while the evaluation in the written order has a result: for example an expression on a row that a condition drops, or parts of a sum added in another order"
 
-/-- 意味: 失敗の種類 1 つについて、この実行で分かったこと。`excluded` は、証明が除いたこと。`shown` は、確認された反例があること。`open_` は、どちらでもないこと。 -/
+/-- 意味: 失敗の種類 1 つについて、この実行で分かったこと。`excluded` は、証明が除いたこと。`shown` は、確認された反例があること。引数は、反例のデータが書かれた順の評価を主張し、種類もカーネルが確認したこと。いいえなら、種類は Flowtract が計算した。`open_` は、どちらでもないこと。 -/
 inductive FailureState where
   | excluded
-  | shown
+  | shown (claimed : Bool)
   | open_
   deriving DecidableEq, Repr
 
 def FailureState.code : FailureState → String
   | .excluded => "excluded"
-  | .shown => "possible"
+  | .shown _ => "possible"
   | .open_ => "notExcluded"
 
 def FailureState.text : FailureState → String
   | .excluded => "excluded by the proof"
-  | .shown => "possible: a confirmed counterexample shows one"
+  | .shown true => "possible: a confirmed counterexample shows one, and its data claim this kind, so that the Lean kernel confirmed the kind too"
+  | .shown false => "possible: a confirmed counterexample shows a failure that Flowtract computed to be of this kind; the Lean kernel confirmed the failure, not its kind"
   | .open_ => "not excluded: no proof, and no confirmed counterexample known to be of this kind"
 
 def failureKindsText : String :=

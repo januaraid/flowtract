@@ -212,9 +212,9 @@ def fixed : List (String × String) :=
     (orderText true (some true),
      "Flowtract がデータから計算したこと：書かれた順の評価でも、同じことが示される。示されたことは、早い評価を要しない。データがそう主張していないので、Lean のカーネルは、これを確認していない。"),
     (orderText true (some false),
-     "Flowtract がデータから計算したこと：エンジンが何も選ばない、書かれた順の評価は、このデータの上で失敗しない。この失敗は、書かれた順より早い評価か、モデルがエンジンに任せるほかの選び方だけが許すものである。BigQuery がそう評価するかどうかは分からないが、正常実行は、これも除かなければならない。"),
+     "Flowtract がデータから計算したこと：エンジンが何も選ばない、書かれた順の評価は、このデータの上で失敗しない。この失敗は、書かれた順より早い評価か、モデルがエンジンに任せるほかの選び方だけが許すものである。BigQuery がそう評価するかどうかは分からないが、正常実行は、これも除かなければならない。Lean のカーネルは、この計算を確認していない。"),
     (orderText false (some false),
-     "Flowtract がデータから計算したこと：エンジンが何も選ばない、書かれた順の評価は、別の結果になる。示されたことは、モデルがエンジンに任せるほかの選び方だけが許すものである。BigQuery がそう評価するかどうかは分からない。"),
+     "Flowtract がデータから計算したこと：エンジンが何も選ばない、書かれた順の評価は、別の結果になる。示されたことは、モデルがエンジンに任せるほかの選び方だけが許すものである。BigQuery がそう評価するかどうかは分からない。Lean のカーネルは、この計算を確認していない。"),
     (orderText true none,
      "書かれた順の評価でも同じことが示されるかどうかは、決まらなかった。"),
     -- normalExecution.failureKinds
@@ -225,7 +225,8 @@ def fixed : List (String × String) :=
     (FailureKind.early.text,
      "書かれた順の評価は結果を持ち、それより早い評価だけが許す失敗。たとえば、条件が除く行の上の式や、別の順に足した合計の途中"),
     (FailureState.excluded.text, "証明が除いた"),
-    (FailureState.shown.text, "起こりうる。確認された反例が示している"),
+    ((FailureState.shown true).text, "起こりうる。確認された反例が示している。反例のデータがこの種類を主張しているので、種類も Lean のカーネルが確認した"),
+    ((FailureState.shown false).text, "起こりうる。確認された反例の示す失敗を、Flowtract が、この種類だと計算した。Lean のカーネルが確認したのは失敗で、その種類ではない"),
     (FailureState.open_.text, "除かれていない。証明が無く、この種類と分かる、確認された反例も無い"),
     -- inSqlText
     ("Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved.",
