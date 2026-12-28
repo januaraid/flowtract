@@ -2739,7 +2739,7 @@ def contractLean (c : ContractDecl) : String :=
     (match c.effect with
       | none => ""
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
-          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ (if c.made then ", made := true" else "") ++ " }"
+          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ ", [" ++ ", ".intercalate (e.ignores.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]⟩") ++ (if c.made then ", made := true" else "") ++ " }"
 
 /-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
 def amongLean (ms : List (String × List String)) : String :=

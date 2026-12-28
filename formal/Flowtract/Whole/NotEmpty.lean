@@ -91,11 +91,12 @@ theorem printed_cases {i : Input} {r : Report} {x : Verify.PrintedPremise} (h : 
 変数:
 * `i`、`L`、`r`、`c` — 検証の入力、Lean の環境にある命題と前提の値、報告、実行の場合
 * `sha`、`si`、`format`、`toFile`、`cs` — 変換の段の引数と、プロジェクトの契約
+* `Says` — 解析器の答えが述べる問い合わせ。1 つの答えに 1 つだけ述べる
 * `j`、`t`、`T`、`sql` — 成果物、その中のテーブルの要素、テーブルの名前、その問い合わせ
 * `u` — 入力テーブルの宣言。`Report` を作る定義は、これを自分では挙げない。印刷する一覧が、変換の入力から加える
 * `d`、`a` — 作成者の前提の定義と、その参照
 * `m`、`m'` — 前提が名指しできる 2 組の時点。対象を作る文を始める時点は同じ -/
-theorem established_occurs {i : Input} {L : Verify.Project} {r : Report} {c : Case} {sha : ByteArray → String} {si : Translate.StepInput} {format : Cli.Format} {toFile : Bool} {cs : List ContractDecl} {j t : Adapter.Json} {T sql : String}
+theorem established_occurs {i : Input} {L : Verify.Project} {r : Report} {c : Case} {sha : ByteArray → String} {si : Translate.StepInput} {format : Cli.Format} {toFile : Bool} {cs : List ContractDecl} {Says : Saying} (hsays : Says.Settled) {j t : Adapter.Json} {T sql : String}
     (hstep : Translate.step sha si = .done format toFile i.translation) (hcs : Translate.contractsOf sha si = .ok cs)
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (hone : i.translation.nodes.map (·.name) = [T]) (hv : ∀ n ∈ i.translation.nodes, n.versions = []) (hx : Adapter.expirationPremise ∉ i.translation.readingPremises)
@@ -103,7 +104,7 @@ theorem established_occurs {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hs : Dataform.Plain t T sql) (hal : Dataform.Alone j t)
     (hnames : ((i.translation.inputs ++ i.unread).map (·.table)).Nodup) (hwork : GoogleSql.Core.workName ∉ (i.translation.inputs ++ i.unread).map (·.table)) (hsizes : i.translation.premises = []) (hr : ∀ u, OutsidePremise.inputSchema u ∉ r.outsidePremises)
     (hmoment : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → ∀ (m m' : RunMoment) (db : Database), m.clock = m'.clock → @d.holds m db → @d.holds m' db) :
-    ∃ (speech : Speech) (S : Setup Unit), Spoken sha si cs (readAs cs) speech T ∧ Sent si speech T S.nodes ∧ S.target = T ∧ S.Behind ∧ S.Timed Setup.wholly ∧ S.site.start (.table T) = some none ∧
+    ∃ (speech : Speech) (S : Setup Unit), Spoken sha si cs Says speech T ∧ Sent si speech T S.nodes ∧ S.target = T ∧ S.Behind ∧ S.Timed Setup.wholly ∧ S.site.start (.table T) = some none ∧
       Lawful cs S.look S.nodes S.site S.nature ∧ Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record ∧ (∀ p ∈ printedPremises i r, S.Means i L.contracts c p) ∧ (∀ ts, S.Names ts [] []) ∧
       ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept := by
   have h' : Cli.exitCode (Verify.outcomeWith i L) = 0 := by rw [Verify.outcome_lib_irrelevant i L (Verify.libOf i.consts) hshape]; exact h0
@@ -169,7 +170,7 @@ theorem established_occurs {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     have h2 : @b.holds ((i.model.at p).moment E) db := hrun.input.2 _ hb
     have h3 := hmoment a ha _ hd ((i.model.at p).moment E) ⟨E.day T, fun _ => E.day T⟩ db (by show E.day (i.model.at p).target = E.day T; rw [htarget]) h2
     exact @lifted_assumption ⟨E.day T, fun _ => E.day T⟩ _ db _ (fun t ht => (k1 t ht).2) k2 _ h3
-  obtain ⟨speech, S, g1, g2, -, g3, -, g4, g5, g6, g7, g8, g9, g10, g11⟩ := premises_met (i := i) (L := L) (r := r) (c := c) (sha := sha) (si := si) cs hc ht hs hal (E.day T) E.fns (E.own T) E.ext H (k2 _ hwork)
+  obtain ⟨speech, S, g1, g2, -, g3, -, g4, g5, g6, g7, g8, g9, g10, g11⟩ := premises_met (i := i) (L := L) (r := r) (c := c) (sha := sha) (si := si) cs hsays hc ht hs hal (E.day T) E.fns (E.own T) E.ext H (k2 _ hwork)
     (st := none) trivial (look := ⟨⟨fun _ => .absent, fun _ => [], fun _ => ""⟩, false⟩) ⟨rfl, rfl⟩ suits assumed
   exact ⟨speech, S, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11⟩
 

@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Script.Asserted
 import Flowtract.GoogleSql.Tree.Script.Extended
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Written
 
 /-!
 # Statements that Flowtract adds to a script, and the nodes for which the answer says so
@@ -150,15 +151,18 @@ theorem lateOn_keyed {n : RawNode} {ws : List String} : ∀ x ∈ n.lateOn ws, x
 
 変数:
 * `ages` — 期限つきで宣言されたテーブル
+* `moved` — 更新した後の内容を読むノード
 * `n` — 操作
 * `tables` — 依存先のテーブル
 * `fading` — 文が分割の期限を設定したテーブル
 * `s` — 最後の文の後に見えるもの
 * `ws` — 操作の書くほかのテーブル
 * `cs` — 読んだ文の並び -/
-theorem operationCommands_extended (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (s : Scope) (ws : List String) (cs : List Command) :
-    Extended (dueOf ages n tables fading) cs (operationCommands ages n tables fading (cs ++ s.lastChecks (n.lateOn ws))) := by
-  refine .planOf (.after (lastChecks_kinds (D := dueOf ages n tables fading) fun x hx => Or.inr (.inl (lateOn_keyed x hx))) (.refl cs)) (fun m _ t ht f hf => ⟨_, ?_, hf⟩)
+theorem operationCommands_extended (ages : List Schema.Table) (moved : List String) (n : RawNode) (tables : List Schema.Table) (fading : List String) (s : Scope) (ws : List String) (cs : List Command) :
+    Extended (dueOf ages n tables fading) cs (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) := by
+  refine .planOf (.before (fun c hc => firstChecks_kinds (D := dueOf ages n tables fading) (s := .start n.name none (startOf n moved tables).there) (changed := n.rewritten) (read := untouched cs n.readKeys) rfl
+      (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) (fun x hx => Or.inr (.inr (.inl (List.mem_filter.1 hx).1))) c hc)
+      (.after (lastChecks_kinds (D := dueOf ages n tables fading) fun x hx => Or.inr (.inl (lateOn_keyed x hx))) (.refl cs))) (fun m _ t ht f hf => ⟨_, ?_, hf⟩)
     (fun f hf => ?_) _ nofun
   · unfold operationAge at hf ⊢
     split
@@ -178,33 +182,6 @@ theorem operationCommands_extended (ages : List Schema.Table) (n : RawNode) (tab
     exact List.mem_append_left _ hf
 
 /-! ## Where only checks are added -/
-
-theorem checkOf_assert {s : Scope} {t : String} {cols : List (String × Option GoogleSql.Tree.Ty)} {k : GoogleSql.TableKey} {c : Command} (h : s.checkOf t cols k = some c) : ∃ q, c = .assert q := by
-  unfold GoogleSql.Tree.Scope.checkOf at h
-  split at h
-  · cases h; exact ⟨_, rfl⟩
-  · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩
-
-theorem firstChecks_assert {s : Scope} {changed : List String} {read : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.firstChecks changed read, ∃ q, c = .assert q := by
-  intro c hc
-  rcases List.mem_append.1 hc with hc | hc
-  case inr =>
-    obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
-    exact checkOf_assert h
-  obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
-  obtain ⟨k, -, h⟩ := List.mem_filterMap.1 h
-  split at h
-  · exact checkOf_assert h
-  · cases h
-
-theorem lastChecks_assert {s : Scope} {late : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.lastChecks late, ∃ q, c = .assert q := by
-  intro c hc
-  obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
-  obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
-  split at h
-  · cases h
-  · exact checkOf_assert h
 
 /-- **A script of the node `n`**: of the kinds stated, everything that is added; and only checks of keys before the first and after the last statement, where the answer does not name the node (`mayAdd`). The equations hold of every script that is chosen, by its definition. -/
 theorem script_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) {w : Script} {t : Desk} (ht : t.tables = tables)
@@ -228,14 +205,14 @@ theorem script_added {ages tables : List Schema.Table} {moved fades : List Strin
       · exact firstChecks_assert c (h4 ▸ hc)
       · exact lastChecks_assert c hc
 
-theorem operation_added {ages tables : List Schema.Table} {fades : List String} {n : RawNode} (hq : queryOnly n = false) (hk : n.kind = .operation) (s : Scope) (cs : List Command)
+theorem operation_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) (hk : n.kind = .operation) (s : Scope) (cs : List Command)
     (ws : List String) :
-    Extended (dueOf ages n tables fades) cs (operationCommands ages n tables fades (cs ++ s.lastChecks (n.lateOn ws))) ∧
-      (mayAdd ages n tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs (operationCommands ages n tables fades (cs ++ s.lastChecks (n.lateOn ws)))) := by
+    Extended (dueOf ages n tables fades) cs (operationCommands ages n tables fades (operationAll n (startOf n moved tables) ws s cs)) ∧
+      (mayAdd ages n tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs (operationCommands ages n tables fades (operationAll n (startOf n moved tables) ws s cs))) := by
   refine ⟨operationCommands_extended .., fun hm => ?_⟩
   · obtain ⟨a1, a2, -, rfl, a6⟩ := mayAdd_none hm hq
     cases a6 hk
-    refine ⟨0, [], s.lastChecks (n.lateOn ws), ?_, rfl, lastChecks_assert⟩
+    refine ⟨_, (startOf n moved tables).first (operationReads n cs) none, s.lastChecks (n.lateOn ws), ?_, rfl, fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)⟩
     rw [operationCommands_same a1 a2]; rfl
 
 /-- The tree of a node with the tables that its statements give an expiration, chosen so that the check of the answer speaks about them. -/

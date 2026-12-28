@@ -187,7 +187,7 @@ def descriptorFields : List Field :=
 
 意味: 実行時にプログラムがクエリを作るテーブルの、`actionDescriptor` のキーの表。`compilationMode` は、断る設定ではなく、テーブルをプログラムが作ることを表すものとして挙げる。 -/
 def programDescriptorFields : List Field :=
-  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, why := "the program in jitCode makes the query of the table when it runs" } else f
+  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, shape := isStr, why := "the program in jitCode makes the query of the table when it runs" } else f
 
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
@@ -229,9 +229,9 @@ def materializedOptionFields : List Field :=
       why := "decides whether BigQuery refreshes by itself; a read without max_staleness shows the present rows either way" },
     { key := "refresh_interval_minutes", cls := .noEffect
       why := "decides how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
-    { key := "max_staleness", cls := .read
+    { key := "max_staleness", cls := .read, shape := isStr
       why := "a reader may see rows older than the base tables" },
-    { key := "allow_non_incremental_definition", cls := .read
+    { key := "allow_non_incremental_definition", cls := .read, shape := isStr
       why := "BigQuery accepts more queries, and a reader may see rows older than the base tables" },
     { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
       why := "what the view shows is unchanged until it is deleted as a whole" },
@@ -401,7 +401,7 @@ def plainFields : List Field :=
 def materializedFields : List Field :=
   plainFields.map fun f =>
     if f.key == "materialized" then
-      { f with cls := .read, why := "the view is a materialized view: BigQuery keeps the rows of its query and refreshes them" }
+      { f with cls := .read, shape := isBool, why := "the view is a materialized view: BigQuery keeps the rows of its query and refreshes them" }
     else f
 
 /-- Keys of a table whose query is made by a program when it runs. The compiler permits neither SQL around the query nor a query
@@ -502,6 +502,16 @@ def allFields : List (List Field) :=
 * `f` — その中の、キー一つの定義。例: `tags` の定義 -/
 theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
+  decide +kernel
+
+/-- **No read member without a type.** The value of `uniqueKey` is judged by `DeclaredKey.ofJson`, which refuses every form but a text and a list of texts.
+
+題名: Dataform のどのキーの表でも、規則が値を読むキーは、違う型の値を断る。例外は `uniqueKey` だけで、その形は別の関数が確かめる
+
+変数:
+* `table` — キーの表。例: 列の記述のキーの表
+* `f` — その中の、キー一つの定義。例: `path` の定義 -/
+theorem read_typed : ∀ table ∈ allFields, ∀ f ∈ table, f.typed = true ∨ f.key = "uniqueKey" := by
   decide +kernel
 
 /-! ## Tables -/
@@ -619,6 +629,24 @@ def runsOf (t : Json) : Runs :=
 分けて扱えない。 -/
 def openTexts (r : Runs) : List (String × String) :=
   (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
+
+/-- JavaScript's `trim`, by which the tool decides what it leaves out, removes more characters than `blankText`, such as U+00A0. No SQL consists of characters outside visible ASCII alone, so such a text is
+refused and it need not be said which characters `trim` knows.
+
+意味: 空白だけの文字列ではないが、目に見える ASCII の文字を 1 つも含まない文字列。例: U+00A0 だけのもの。 -/
+def oddBlank (s : String) : Bool := !blankText s && s.toList.all fun c => c.toNat ≤ 0x20 || 0x7f ≤ c.toNat
+
+/-- 意味: `keys` に書かれた SQL のうち、`oddBlank` のもの。 -/
+def oddTexts (o : Json) (keys : List String) : List (String × String) :=
+  keys.flatMap fun k => ((textsOf o k).filter oddBlank).map fun s => ("SQL without any visible ASCII character, which the tool may leave out: " ++ k, Json.quote s)
+
+theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false := by
+  unfold oddTexts at h
+  have h1 := List.map_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 h k hk)
+  simpa using List.filter_eq_nil_iff.1 h1 s hs
+
+/-- 意味: テーブルの前後に送る SQL の書かれるキー。 -/
+def aroundKeys : List String := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"]
 
 /-! ### What is written into the statements of the tool
 
@@ -850,9 +878,30 @@ def plainProblems (t : Json) : List (String × String) :=
     | "requirePartitionFilter", v => some ("bigquery.requirePartitionFilter is neither true nor false", v.render)
     | _, _ => none
 
+/-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
+def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
+
+/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、列の説明とポリシータグをスキーマと一緒に送り、BigQuery はそれを断る。 -/
+def describedProblems (t : Json) : List (String × String) :=
+  if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
+
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
-  (materializedProblems t ++ (doubledOptions t ++ plainProblems t) ++ placedProblems (writtenTexts t))
+  (materializedProblems t ++ (doubledOptions t ++ plainProblems t ++ describedProblems t ++ (oddTexts t aroundKeys ++ oddTexts (bigqueryOf t) ["incrementalPredicates"])) ++ placedProblems (writtenTexts t))
+
+/-- 題名: 断られないマテリアライズドビューには、列の記述が無い
+
+変数:
+* `t` — `tables` の要素。例: `materialized` が真の要素 -/
+theorem columns_fit {t : Json} (h : valueProblems t = []) (hk : kindOf t = .materializedView) : describedColumns t = [] := by
+  have h1 : describedProblems t = [] := by
+    simp only [valueProblems, List.append_eq_nil_iff] at h
+    exact h.2.1.2.1.2
+  unfold describedProblems at h1
+  split at h1
+  · cases h1
+  · rename_i e
+    exact Classical.byContradiction fun hn => e ⟨hk, hn⟩
 
 /-- 題名: 断られない論理ビューには、`partitionBy` も `clusterBy` も無く、断られないマテリアライズドビューには、分割の期限も、絞り込みの必須化も無い
 
@@ -992,7 +1041,7 @@ def operationNode (a : Json) : RawNode :=
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
-      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
+      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a ++ oddTexts a ["queries"] }
 
 /-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
 
@@ -1429,12 +1478,21 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
 def materializedPremises (t : Json) : List (String × String) :=
   if kindOf t = .materializedView then
     [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
-    if ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).isEmpty then [] else
-      [("actionDescriptor.columns", "The descriptions of the columns are sent after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
+    -- The call carries the schema as it was read, also where no column is described.
+    if (((t.get? "actionDescriptor").bind (·.getStr? "description")).getD "" == "") && (((t.get? "actionDescriptor").bind (·.get? "bigqueryLabels")).getD (.obj [])).fields.isEmpty then [] else
+      [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
+  else []
+
+/-- The documentation of column-level security names tables only and leaves open what happens to a tag on a column of a view.
+
+意味: ポリシータグの付いた列の記述を持つ論理ビューについて、外で確認する事実。 -/
+def viewPremises (t : Json) : List (String × String) :=
+  if kindOf t = .view ∧ (describedColumns t).any (fun c => !(textsOf c "bigqueryPolicyTags").isEmpty) = true then
+    [("actionDescriptor.columns.bigqueryPolicyTags", "BigQuery accepts policy tags on the columns of this view, which Dataform sets through the API after it has made the view; if it refuses them, the action fails and what waits for it does not run.")]
   else []
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++ viewPremises t ++
   (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.flatMap fun kv => (kv.2.str?).toList.flatMap (computedPremises ("bigquery.additionalOptions." ++ kv.1) kv.1)
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
@@ -2054,11 +2112,11 @@ def nestedObjects (t : Json) : List (List Field × Json) :=
   (t.get? "bigquery").toList.map (bigqueryFields (partitioned t), ·) ++
   ((bigqueryOf t).get? "additionalOptions").toList.map (optionsOf t, ·)
 
-/-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+/-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキー、使われている機能のキー、型の違う値があっても、そのノードは対応範囲外の理由を持つ
 
 **テーブルの `target`、`canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その
-`columns` の要素のどれかに、規則が知らないキーか、既定値以外の値を持つ機能のキーがあれば、その
-テーブルは、対応しているノードとして読み取られない。** オブジェクトでない値も同じである。
+`columns` の要素のどれかに、規則が知らないキーか、既定値以外の値を持つ機能のキーか、キーの表の期待と違う型の値があれば、その
+テーブルは、対応しているノードとして読み取られない。** オブジェクトでない値も、必須のキーが無いときも同じである。
 
 変数:
 * `t` — `tables` の要素。例: `dependencyTargets` の要素にキー `region` を持つテーブル

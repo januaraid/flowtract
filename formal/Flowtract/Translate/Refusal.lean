@@ -776,6 +776,8 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
       split
       · exact refuses_unsupported _ _ _ (hN _)
       · exact refuses_unsupported _ _ _ (hN _)
+      split
+      · exact refuses_unsupported _ _ _ (hN _)
       · split
         · exact refuses_ask _ _ hN
         · split
@@ -1116,7 +1118,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h
       · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
         exact hd d (List.mem_of_find?_eq_some h1)
-    · exact of_find hd
+    · exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
@@ -1196,10 +1198,13 @@ theorem refuses_spanned {done : List Done} {m : M Delivered} (h : Refuses k N m)
     · exact refuses_failed _
   · exact h
 
-theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
+theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (hN : ∀ d ∈ done, ∀ f, N d.raw.name f) (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
   unfold noticed
   split
-  · exact refuses_ok _
+  · split
+    · rename_i n c t hq
+      exact refuses_unsupported _ _ _ (of_findSome (P := fun y : String × String × String => N y.1 y.2.1) (fun d hm => of_map fun _ => hN d hm _) _ hq)
+    · exact refuses_ok _
   · exact h
 
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (hd : ∀ d ∈ p.done, d.raw.name ∈ f.static.tr.closure)
@@ -1235,7 +1240,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
                 (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
-              · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
+              · exact refuses_noticed (fun d hm => placed _ (hd d hm)) (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
               · exact refuses_failed _
 
 end

@@ -482,7 +482,7 @@ theorem starts_own {t : Desk} (ht : t.tables = tables) {own : GoogleSql.Tree.Sco
     (hy : start.types = (raw.name, own.cols.filterMap (·.2.sql?)) :: (startOf raw moved tables).names.types)
     (hh : start.has = (raw.name, true) :: (startOf raw moved tables).names.has) :
     Starts T its (.start raw.name (some own) (aroundTables raw tables)) start := by
-  have first : (Scope.start raw.name (some own) (aroundTables raw tables)).table? raw.name = some { own with name := raw.name, made := false } := by
+  have first : (Scope.start raw.name (some own) (aroundTables raw tables)).table? raw.name = some { own with name := raw.name, made := false, drawn := some own.limitTexts } := by
     simp [Scope.table?, Scope.start]
   refine ⟨fun m x hx => ?_, fun hn => ?_, fun n hn => ?_⟩
   · by_cases e : m = raw.name
@@ -517,7 +517,7 @@ inductive OfJobs (desk : String → Desk) (ages tables : List Schema.Table) (mov
   | operation {texts cs s ws outs ms} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       OfJobs desk ages tables moved n b (desk "create") (.start n.name none (aroundTables n tables)) texts cs
-        (.script (startOf n moved tables).names outs (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
+        (.script (startOf n moved tables).names outs (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) ms)
 
 theorem OfJobs.jobs {desk : String → Desk} {ages : List Schema.Table} {n : RawNode} {b : GoogleSql.Core.Branch} {t before texts cs w}
     (h : OfJobs desk ages tables moved n b t before texts cs w) : ∃ s, Jobs t 0 before texts cs s := by
@@ -590,7 +590,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     | only hq hk hi hj hg hne =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun e1 e2 => (Chosen.carrying (b := b) (.table hi hj) (hdesk _) h2 ca pl e1 e2).of (script_lapses rfl rfl (fun _ => hne)), asserted_script h2, fun T its hh hits _ =>
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hne hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun e1 e2 => (Chosen.carrying (b := b) (.table hi hne hj) (hdesk _) h2 ca pl e1 e2).of (script_lapses rfl rfl (fun _ => hne)), asserted_script h2, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
     | query hq ha => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, queryOnly_steady hq, .inl ⟨hq, _, _, ha, rfl⟩⟩
     | view _ hk hi ho => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, hi, .inr ⟨hk, _, ho, rfl⟩⟩
@@ -614,7 +614,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     | script hq hk hi hj hg hne =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun e1 e2 => (Chosen.carrying (b := b) (.table hi hj) (hdesk _) h2 ca pl e1 e2).of (script_lapses rfl rfl (fun _ => hne)), asserted_script h2, fun T its hh hits _ =>
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hne hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun e1 e2 => (Chosen.carrying (b := b) (.table hi hne hj) (hdesk _) h2 ca pl e1 e2).of (script_lapses rfl rfl (fun _ => hne)), asserted_script h2, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
     | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht hpl hown hf =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm

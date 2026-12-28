@@ -528,13 +528,17 @@ def targetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : S
     target := t
     read := { b.template.read with options := translateOptions b.inv t }
     responses := answersFor pool C }
-  if C.any b.project.searching.contains then j.searched else j
+  -- an answer that cannot be read has ended the run before (`Session.next` reads the same ones); without the shape the call would be refused
+  if C.any b.project.searching.contains then j.searched.toOption.getD j else j
 
 theorem targetInput_project {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
     SameProject b.template (targetInput b pool t C) := by
   unfold targetInput StepInput.searched
   dsimp only
-  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  split
+  · generalize Translate.searchesIn _ _ = r
+    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
 
 /-- 意味: 対象 `t` の変換が使う契約。プロジェクトの契約と、閉包 `C` の `VECTOR_SEARCH` の呼び出しについて作った契約。 -/
 def targetContracts {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) : List Translate.ContractDecl :=
@@ -933,15 +937,16 @@ def Session.start {sha : ByteArray → String} (b : Base sha) : Session sha × T
   | [] => s.advance
   | rs => (s.ask rs, .need rs)
 
-/-- 意味: 答えを受け取って進める。求めていない要求への答えは、道具の失敗とする。 -/
+/-- 意味: 答えを受け取って進める。求めていない要求への答えと、形を調べるときに読めない答え（`Translate.searchesOf`）は、道具の失敗とする。 -/
 def Session.next {sha : ByteArray → String} (s : Session sha) (answers : List Translate.Response) :
     Session sha × Turn :=
   match answers.find? fun a => (s.asked[a.id]?).isNone || (s.pool[a.id]?).isSome with
   | some a => (s, .failed ("an answer to the request " ++ a.id ++ ", which was not asked or was answered before"))
   | none =>
-    let made := if s.base.project.searching.isEmpty then [] else
-      (s.made ++ Translate.searchesIn s.base.template.descriptor (answers.filterMap fun a => match a.reply with | .answer 0 p => some p | _ => none)).eraseDups
-    Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool, made }
+    match if s.base.project.searching.isEmpty then .ok [] else
+      Translate.searchesIn s.base.template.descriptor (answers.filterMap fun a => match a.reply with | .answer 0 p => some p | _ => none) with
+    | .error e => (s, .failed e)
+    | .ok found => Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool, made := (s.made ++ found).eraseDups }
 
 /-- 意味: `s` から答えを受け取って到達しうる状態。 -/
 inductive Reachable {sha : ByteArray → String} (b : Base sha) : Session sha × Turn → Prop where
@@ -1003,7 +1008,9 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
       unfold Session.next
       split
       · exact ⟨ih.1, fun r hr => by cases hr⟩
-      · exact advance_covers ⟨ih.1.1, ih.1.2⟩
+      · split
+        · exact ⟨ih.1, fun r hr => by cases hr⟩
+        · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
 
 /-- 意味: まとめた診断 `u` のもとになった診断 `ss`。どれも、`u` と同じ名前のノードか、`u` のビューの前後の文だけのノードのもので、`u` が挙げるクエリと、先に調べたテーブルは、そのどれかにあり、妨げは失われない。 -/
@@ -1142,19 +1149,45 @@ private theorem done_good {sha : ByteArray → String} (b : Base sha) (x : Sessi
       unfold Session.next
       split
       · exact ⟨ih.1, fun r hr => by cases hr⟩
-      · exact step _ ih.1
+      · split
+        · exact ⟨ih.1, fun r hr => by cases hr⟩
+        · exact step _ ih.1
   exact ⟨key.2 r hr, key.1.2.2.1, key.1.2.2.2.2⟩
 
 private theorem sources {sha : ByteArray → String} {b : Base sha} {st : State} {u : NodeReport}
     (hu : u ∈ joinSent b.sentFor (inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)))) :
-    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
+    ∃ ss : List NodeReport, (∀ s ∈ ss, (∃ a ∈ st.finished, Keeps (a.told (resting st.finished.reverse) (leaning st.finished.reverse)) s ∧ Keeps a s) ∧ (s.name = u.name ∨ b.sentFor s.name = some u.name) ∧
         (u.examined = true → s.examined = true) ∧ ∀ o ∈ s.obstacles, o ∈ u.obstacles) ∧
       (∀ q ∈ u.parts, ∃ s ∈ ss, q ∈ s.parts) ∧ ∀ d ∈ u.early, ∃ s ∈ ss, d ∈ s.early := by
   obtain ⟨ss, h1, h2⟩ := joinSent_sources hu
   refine ⟨ss, fun s hs => ⟨?_, (h1 s hs).2⟩, h2⟩
   obtain ⟨a, ha, k⟩ := settled_from (mem_inOrder.1 (h1 s hs).1)
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ha
-  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _).trans k⟩
+  exact ⟨c, List.mem_reverse.1 hc, k, (c.told_keeps _ _).trans k⟩
+
+/-- 意味: 渡される診断で、列が契約の無い関数の型に頼るとされるノードは、`leaning` にある。 -/
+private theorem leans_marked {sentFor : String → Option String} {names : List String} {rs : List NodeReport} {v : NodeReport}
+    (hv : v ∈ joinSent sentFor (inOrder names (settled sentFor (assumeAll rs)))) (hm : v.leans = true) : (leaning rs).contains v.name = true := by
+  have key : ∀ w ∈ settled sentFor (assumeAll rs), w.leans = true → (leaning rs).contains w.name = true := by
+    intro w hw hl
+    unfold settled at hw
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hw
+    obtain ⟨a, ia, f, -, rfl⟩ := shareLists_from ha
+    obtain ⟨c, -, rfl⟩ := List.mem_map.1 ia
+    exact hl
+  unfold joinSent at hv
+  dsimp only at hv
+  split at hv
+  · exact key v (mem_inOrder.1 hv) hm
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hv
+  have hc := key c (mem_inOrder.1 (List.mem_filter.1 hc).1)
+  have same : ∀ ss, (c.withSent ss).name = c.name ∧ (c.withSent ss).leans = c.leans := fun ss => by
+    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl⟩
+  by_cases h : (sentFor c.name).isSome = true
+  · simp only [h, ite_true] at hm ⊢
+    exact hc hm
+  · simp only [h, ite_false, (same _).1, (same _).2, Bool.false_eq_true] at hm ⊢
+    exact hc hm
 
 /-- 題名: 渡された診断で、調べたノードのクエリが読むテーブルは、どれも、そのクエリを持つノードの宣言された依存先にあるか、増分クエリの読む自分のテーブルか、そのテーブルについての妨げが挙がっているかのどれかである
 
@@ -1211,7 +1244,7 @@ theorem early_reported {sha : ByteArray → String} (b : Base sha) (x : Session 
   obtain ⟨q', hq', e1, e2⟩ := k'.parts q hq
   refine ⟨n, hn, by rw [e, ← k'.name]; exact hw, earlier, ⟨later, a, hf, e.symm, q', hq', e1, e2⟩, fun d hd hne hself hp hm => ?_⟩
   have hd := hrec q' hq' d (e2 ▸ hd) hne hself hp hm
-  obtain ⟨o, h3, h4⟩ := ((told_early _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
+  obtain ⟨o, h3, h4⟩ := ((told_early _ _ a ((hg a ha).2 hea)).keeps k) (hx he) d (k'.early ▸ hd)
   exact ⟨o, ho o h3, h4⟩
 
 /-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、仮の列で調べたという妨げが挙がっている
@@ -1233,6 +1266,37 @@ theorem assumed_reported {sha : ByteArray → String} (b : Base sha) (x : Sessio
       ∀ v ∈ inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll st.finished.reverse)), Tells u v :=
     fun u hu v hv => settled_tells (fun _ hu _ hv => assumeAll_tells hu hv) (mem_inOrder.1 hu) (mem_inOrder.1 hv)
   refine joinSent_tells h1 hu hv he hm (List.mem_eraseDups.2 (List.mem_append.2 (ht.imp id fun ⟨q, hq, h⟩ => List.mem_flatMap.2 ⟨q, hq, h⟩)))
+
+/-- 題名: 渡された診断で、調べたノードのクエリが読むほかのテーブルの列が、直接に、またはほかのテーブルを通して、契約の無い関数の型に頼るなら、そのことの妨げが挙がっている
+
+**No column that rests on the type a statement writes for a function without a contract is passed on unmarked.**
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `u` — その中の、調べたノードの診断
+* `q` — そのクエリの 1 つの診断
+* `v` — その中の、列が契約の無い関数の型に頼るテーブルの診断 -/
+theorem stated_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result) (hr : x.2 = .done r)
+    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.leans = true) {q : PartReport} (hq : q ∈ u.parts) (ht : v.name ∈ q.reads)
+    (hn : b.sentFor v.name = none) (hne : v.name ≠ u.name) :
+    ∃ o ∈ u.obstacles, o.feature = .matter .statedColumns ∧ o.detail = (statedObstacle v.name).detail := by
+  obtain ⟨⟨asked, pool, rfl⟩, -, -⟩ := done_good b x h r hr
+  have hv := leans_marked hv hm
+  obtain ⟨ss, h1, h2, -⟩ := sources hu
+  obtain ⟨s, hs, hq⟩ := h2 q hq
+  obtain ⟨⟨a, ha, k, k'⟩, hw, hx, ho⟩ := h1 s hs
+  obtain ⟨q', hq', -, e2⟩ := k'.parts q hq
+  have hsv : v.name ≠ a.name := by
+    rw [← k'.name]
+    rintro e
+    rcases hw with hw | hw
+    · exact hne (e.trans hw)
+    · rw [← e, hn] at hw; cases hw
+  obtain ⟨o, h3, h4, h5⟩ := told_stated (resting _) _ a (k'.examined ▸ hx he) hq' (e2 ▸ ht) hv hsv
+  obtain ⟨o', h6, h7, h8⟩ := k.obstacles o h3
+  exact ⟨o', ho o' h6, h7.trans h4, h8.trans h5⟩
 
 /-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる。ビューの前後の文だけのノードは、そのビューの診断にまとめられて現れることがある
 

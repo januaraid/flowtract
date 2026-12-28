@@ -209,7 +209,7 @@ def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
           GoogleSql.Tree.Script.Near S gone still st xs st' → KeepsKey T0 c t k st'
 
 theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {w : Script}
-    (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h4 : n.rewritten = raw.rewritten) (h5 : n.readKeys = raw.readKeys) :
+    (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h4 : n.rewritten = raw.rewritten) :
     HoldsAlong desk raw w := by
   intro cs s hj
   obtain ⟨zs, ht, hc, hz⟩ := hj.trail
@@ -243,18 +243,28 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
   obtain ⟨st1, r1, r2⟩ := hrun.split
   have k1 : GoogleSql.Tree.KeysStand S T0 gone still w.before st1 := by
-    refine GoogleSql.Tree.first_near (others := raw.rewritten) (read := raw.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 (fun _ h => h) r1
+    refine GoogleSql.Tree.first_near (others := raw.rewritten) (read := n.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 (fun _ h => h) r1
     rw [e1, h2, h1]
     unfold Start.first
-    rw [h3, h4, h5]
+    rw [h3, h4]
     rfl
   exact hac.keeps S T0 gone still st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv k1 r2 t htc k hfound hp (GoogleSql.Tree.check_seen.2 hr) hs hf
+
+theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
+    (h : Ran desk ages tables moved raw b w all) : HoldsAlong desk raw w := by
+  cases h with
+  | operation => exact holds_along rfl rfl rfl rfl
+  | script h =>
+    cases h with
+    | table | create | update | refresh => exact holds_along rfl rfl rfl rfl
+    | first | again => exact holds_along rfl rfl rfl rfl
 
 /-- **From the first statement to the last, every declared key holds wherever a statement reads the table.**
 
 題名: 渡された変換のどのスクリプトでも、前の実行から在る行が、途中で消えも変わりもせず、外で確認する主キーを守っていれば、宣言されたキーは、在ると数える間、どの文の前でも、最後の文の後でも、テーブルの行が守っているか、実行がそこまで進まない
 
 どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`MayStand`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
+スクリプト `w` は、渡されたノードが実際に送る並び（`Sends`）のものである（`Ran`）。
 
 述べていないこと: 期限で行が消えることを書き加えた後の文の並び（`Script.commands`）と、行の写しの上で行う文。契約が宣言する外部キーを、作った直後から在るとすること。IF NOT EXISTS の付いた CREATE TABLE が書く主キー。
 成果物の文字列からキーを見つける規則に漏れが無いこと（`Adapter.declaredKeys`）。仮定することは `HoldsAlong` に挙げる。
@@ -266,12 +276,13 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
 * `d` — 渡された変換 -/
 theorem step_keys_hold {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ tables moved b w,
-        Chosen (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw b w → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
-  obtain ⟨rep, ds, cs, h1, h2, h3, -⟩ := step_passes h
-  refine ⟨rep, ds, cs, h1, h2, h3, fun raw _ tables moved b w hc => ?_⟩
-  cases hc with
-  | table | create | update | refresh => exact holds_along rfl rfl rfl rfl rfl
-  | first | again => exact holds_along rfl rfl rfl rfl rfl
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables, Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+        ∀ b start outs all ms, Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b (.script start outs all ms) →
+          (∃ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all) ∧
+          ∀ w, Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw b w all → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+  obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_ages h
+  refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, a2, snap, sql, tables, -, -, -, -, ho⟩ := hn n hn'
+  exact ⟨raw, a1, a2, snap, sql, tables, ho, fun _ _ _ _ _ hs => ⟨hs.ran, fun _ hc => ran_along hc⟩⟩
 
 end Flowtract.Translate

@@ -79,9 +79,24 @@ reading_phrase groupingBodyWords (h : Tree.Head) (s : Tree.Scan) (ks : List (Tre
     "{h}を渡す、{s}の行のキー{ks}の集計{as}を、項目{gs}が表す集合ごとに行って UNION ALL でつないだ走査（GROUPING の列：{cs}）" := Tree.groupingBody h s ks as gs cs
 reading_phrase groupingColsAll (gs : List Tree.GroupingSet) : "項目{gs}に出てくる列の並び" := Tree.GroupingSet.colsAll gs
 reading_phrase groupingMaxSets : "1 つの集約に許すグループ化の集合の数の上限" note "4096。解析器の参照実装の上限と同じ。" := Tree.maxGroupingSets
-reading_phrase groupingReasonsWords (ks : List (Tree.Col × Tree.Expr)) (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) :
-    "キー{ks}、項目{gs}、GROUPING の列{cs}からなるグループ化の記述を断る理由の一覧"
-  note "キーでない列を指すもの、グループ化の集合の無い GROUPING、多すぎる集合を断る。" := Tree.groupingReasons ks gs cs
+reading_phrase groupingAggArgs (a : Tree.Agg) : "{a}が行ごとに計算する式の一覧" := Tree.Agg.args a
+reading_phrase groupingReadHere (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) : "キー{ks}の式と集約{as}の引数が、入力の行から読む列の番号の一覧" := Tree.readHere ks as
+reading_phrase groupingOnceApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}の行で、列そのものでないキー{ks}を先に計算しても、キーの式と集約{as}の引数の値が変わらないと列の番号から分かるかどうか"
+  note "読む列が、どれも入力の列で、計算した列ではないこと。" := Tree.onceApart h ks as
+reading_phrase groupingKeysApart (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}の行のキー{ks}と集約{as}の列を、番号で見分けられるかどうか" := Tree.keysApart h ks as
+reading_phrase pivotApartWords (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List Tree.Agg) (t : Tree.Expr) (vs : List Tree.Expr) (cs : List (Tree.Col × Int × Int)) :
+    "{h}の行の PIVOT（キー：{ks}、集約：{as}、FOR の式：{t}、IN の値：{vs}、作る列：{cs}）の列を、番号で見分けられるかどうか" := Tree.pivotApart h ks as t vs cs
+reading_phrase winArgs (f : Tree.Win) : "{f}の引数の式" := Tree.Win.args f
+reading_phrase winGroupReads (g : Tree.WinGroup) : "{g}が、入力の行から読む列の番号" := Tree.WinGroup.reads g
+reading_phrase winGroupMade (g : Tree.WinGroup) : "{g}の値を入れる列" := Tree.WinGroup.made g
+reading_phrase windowsApartWords (h i : Tree.Head) (gs : List Tree.WinGroup) : "{i}の行の上の窓関数{gs}の走査（渡す列：{h}）の列を、番号で見分けられるかどうか"
+  note "組を表す文字列で区画に分ける場合だけ確かめる。" := Tree.windowsApart h i gs
+reading_phrase apartReasonsWords (m f : String) (ok : Bool) : "列を番号で見分けられるかどうか（{ok}）による、{m}の{f}を断る理由" := Tree.apartReasons m f ok
+reading_phrase groupingReasonsWords (h : Tree.Head) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) :
+    "{h}の行のキー{ks}、集約{as}、項目{gs}、GROUPING の列{cs}からなるグループ化の記述を断る理由の一覧"
+  note "番号を見分けられない列、キーでない列を指すもの、グループ化の集合の無い GROUPING、集合を表さない項目、多すぎる集合を断る。" := Tree.groupingReasons h ks as gs cs
 
 /-! ## GoogleSql/Tree/Keys.lean -/
 
@@ -92,16 +107,23 @@ reading_phrase keysKeyCol (i : Tree.ColId) (c : Tree.Col) : "{c}の値の組を�
 reading_phrase keysGroupKey (e : Tree.Expr) : "式{e}の値の入る組を表す文字列を計算する式" := Tree.groupKey e
 reading_phrase keysMaxId (cs : List Tree.Col) : "{cs}の列番号の最大値（列が無ければ 0）" := Tree.maxId cs
 reading_phrase keysIsCol (e : Tree.Expr) : "{e}が、同じ問い合わせの列をそのまま読む式かどうか" := Tree.Expr.isCol e
+reading_phrase keysTextAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
+    "{h}を渡す、{s}の行のキー{ks}を必要なら組を表す文字列に置き換えた集計{as}" := Tree.textAggregate h s ks as
+reading_phrase keysKeyRead (k : Tree.Col × Tree.Expr) : "先に計算した行から読む形にしたキー{k}" := Tree.keyRead k
+reading_phrase keysKeyInput (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) : "{s}の行に、キー{ks}のうち列そのものでないものの値の列を足した走査" := Tree.keyInput s ks
 reading_phrase keysAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、組を表す文字列をキーに使った、{s}の行のキー{ks}ごとの集計{as}"
   note "同じ組に入る値が 1 つとは限らない型のキーだけを、文字列に置き換える。そのキーの列には、組のどれかの値（ANY_VALUE）が入る。" := Tree.keyedAggregate h s ks as
 reading_phrase keysUnion (h : Tree.Head) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の UNION DISTINCT を、UNION ALL の行のすべての列での GROUP BY として書いた走査" := Tree.keyedUnion h is
-reading_phrase keysWinInexact (g : Tree.WinGroup) : "{g}の PARTITION BY の列のうち、組を表す文字列に置き換える列" note "INTERVAL の列。外側の問い合わせの列は除く。" := Tree.WinGroup.inexact g
+reading_phrase keysWinInexact (g : Tree.WinGroup) : "{g}の PARTITION BY の列のうち、組を表す文字列に置き換える列" note "同じ組に入る値が 1 つとは限らない型の列。外側の問い合わせの列は除く。" := Tree.WinGroup.inexact g
 reading_phrase keysAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.WinGroup) : "{h}を渡す、組を表す文字列で区画に分けた、{s}の行の上の窓関数{gs}の走査"
-  note "PARTITION BY の INTERVAL の列（外側の問い合わせの列は除く）だけを、文字列に置き換える。" := Tree.keyedAnalytic h s gs
+  note "同じ組に入る値が 1 つとは限らない型の PARTITION BY の列（外側の問い合わせの列は除く）だけを、文字列に置き換える。" := Tree.keyedAnalytic h s gs
 reading_phrase keysReadAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、{s}の行のキー{ks}ごとの集計{as}を、解析木にした走査"
   note "書かれたとおりの走査。必要なら、組を表す文字列をキーにした走査を添える。" := Tree.readAggregate h s ks as
+reading_phrase keysSetKinds : "重複する行を 1 つにする集合演算の種類" := Tree.setKinds
+reading_phrase keysSetApart (h : Tree.Head) (k : String) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の集合演算{k}を、読み取れるかどうか"
+  note "値の等しさで組にできない型の列のある DISTINCT では、列を番号で見分けられ、どの列の型にも値の意味があり、列の数がそろっていることを求める。" := Tree.setApart h k is
 reading_phrase keysReadSetOp (h : Tree.Head) (k : String) (is : List (Tree.Scan × List Tree.Col)) : "{h}を渡す、入力{is}の集合演算{k}を、解析木にした走査"
   note "書かれたとおりの走査。値の等しさで組にできない型の列があって、UNION、INTERSECT、EXCEPT の DISTINCT なら、組を表す文字列をキーにした走査を添える。" := Tree.readSetOp h k is
 reading_phrase keysReadAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.WinGroup) : "{h}を渡す、{s}の行の上の窓関数{gs}を、解析木にした走査"

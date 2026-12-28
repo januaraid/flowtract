@@ -69,7 +69,7 @@ theorem fresh_target {n : String} {cs : List (String × GoogleSql.Tree.Ty)} : Ta
   show List.filterMap (fun c : GoogleSql.Tree.Col => c.type.sql?) (GoogleSql.Tree.fresh 1 _) = _
   rw [GoogleSql.Tree.fresh_types, List.filterMap_map]; rfl
 
-theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false } := by
+theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false, drawn := some own.limitTexts } := by
   simp [Scope.table?, Scope.start]
 
 /-- **Every script that works on no copy.** -/
@@ -132,10 +132,10 @@ theorem Script.carrying {w : Script} {t : Desk} {s : Scope} {cs : List Command} 
     · cases hu
 
 /-- **Every operation**: it works on no copy. -/
-theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fading : List String} {before s : Scope} {start : Names} {cs : List Command} {late : List (String × GoogleSql.TableKey)} {others : List (String × String)} {target : String} {ns ms t}
-    (h5 : GoogleSql.Tree.Script.tables others start target (operationCommands ages n tables fading (cs ++ s.lastChecks late)) = .ok (ns, ms, t))
-    (h6 : operationPlaced ages n tables fading (start.has.lookup ·) (cs ++ s.lastChecks late) = true) :
-    (∀ f ∈ expiring tables, ∀ c ∈ cs, f.table ∉ c.touched) → Carrying tables before start cs (operationCommands ages n tables fading (cs ++ s.lastChecks late)) ms fun m => m ∈ cs.flatMap (·.writes) ∧ operationAge ages n fading m ≠ .never := by
+theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {moved : List String} {fading ws : List String} {before s : Scope} {start : Names} {cs : List Command} {others : List (String × String)} {target : String} {ns ms t}
+    (h5 : GoogleSql.Tree.Script.tables others start target (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t))
+    (h6 : operationPlaced ages n tables fading (start.has.lookup ·) (operationAll n (startOf n moved tables) ws s cs) = true) :
+    (∀ f ∈ expiring tables, ∀ c ∈ cs, f.table ∉ c.touched) → Carrying tables before start cs (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) ms fun m => m ∈ cs.flatMap (·.writes) ∧ operationAge ages n fading m ≠ .never := by
   intro hq
   simp only [operationPlaced, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true] at h6
   obtain ⟨⟨p1, p2⟩, p3⟩ := h6
@@ -144,14 +144,14 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fadi
     refine List.flatMap_eq_nil_iff.2 fun n _ => ?_
     unfold GoogleSql.Tree.goes
     cases age n <;> rfl
-  have plan : WearPlan start (operationNames ages n fading (cs ++ s.lastChecks late)) (operationAge ages n fading) (expiring tables) (fun _ => none) [] cs (s.lastChecks late)
-      (operationCommands ages n tables fading (cs ++ s.lastChecks late)) :=
+  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first (operationReads n cs) none) cs (s.lastChecks (n.lateOn ws))
+      (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) :=
     { is := by
         rw [GoogleSql.Tree.plannedOf, GoogleSql.Tree.onCopies_none]
         show _ = List.map _ (GoogleSql.Tree.addedFirst _ _ fun _ => none) ++ _
         rw [unseen, List.map_nil, List.nil_append, operationCommands, operationFrames]
         exact congrArg _ (GoogleSql.Tree.planOf_has rfl rfl)
-      checks := fun c hc => lastChecks_assert c hc
+      checks := fun c hc => (List.mem_append.1 hc).elim (firstChecks_assert c) (lastChecks_assert c)
       fits := p1
       sound := by rw [unseen]; rfl
       nodup := (GoogleSql.Core.nodup_eraseDups _ _ (Nat.le_refl _)).filter _
@@ -165,7 +165,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fadi
       work := fun f hf => (p3 f hf).1 }
   obtain ⟨hsteps, -⟩ := GoogleSql.Tree.tables_spec h5
   obtain ⟨is, h7⟩ := plan.conveys (GoogleSql.Tree.steps_names hsteps) hsteps
-  refine ⟨expiring tables, fun _ => none, _, is, fun m ⟨hm, he⟩ => ⟨List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_append_left _ (by rw [List.flatMap_append]; exact List.mem_append_left _ hm)), by simpa [Schema.Expiry.loses] using he⟩, he⟩,
+  refine ⟨expiring tables, fun _ => none, _, is, fun m ⟨hm, he⟩ => ⟨List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_append_left _ (by rw [operationAll, List.flatMap_append, List.flatMap_append]; exact List.mem_append_right _ (List.mem_append_left _ hm))), by simpa [Schema.Expiry.loses] using he⟩, he⟩,
     { every := fun _ => .rfl, typed := nofun, one := plan.one
       calm := fun f hf c hc hi => ?_
       apart := hq

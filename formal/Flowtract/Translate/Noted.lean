@@ -1082,6 +1082,7 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 * `jobs` — いくつものジョブを送りうるノードは、渡された警告にある
 * `added` — 行を変える文を書き加えうるノードは、渡された警告にある
 * `splits` — 書かれた 1 つの文を 2 つ以上に分けて読んだノードは、渡された警告にある
+* `aged` — 前後の文が作り直して読むテーブルの、宣言された期限は、どれも使っている（`agedBeside?`）
 * `alone` — 書くほかのテーブルのうち、ほかの誰も同時に書かないことが前提に載っていないものは、渡された警告にある
 * `views` — どのノードの書くテーブルも、前のノードのビューは指さない（`viewsFault?`）
 * `made` — `done` のそれぞれは、渡されたノードの 1 つと、名前と、木と、読むものと、過去の版と、呼ぶ外部の処理が同じである
@@ -1114,6 +1115,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   copies : ∀ e ∈ done, d.copies done e = true → copyWarning e.raw.name ∈ d.warnings
   splits : ∀ e ∈ done, e.splits = true → splitWarning e.raw.name ∈ d.warnings
   alone : ∀ e ∈ done, ∀ w ∈ e.aloneToo, aloneWarning e.raw.name w ∈ d.warnings
+  aged : agedBeside? f.ages done = none
   made : ∀ e ∈ done, ∃ n ∈ d.nodes, n.name = e.raw.name ∧ n.source = e.source ∧ n.reads = e.reads ∧ n.versions = e.versions ∧ n.calls = e.calls
   once : (done.map (·.raw.name)).Nodup
   calls : ∀ n ∈ d.nodes, ∃ e ∈ done, n.calls = e.calls
@@ -1148,7 +1150,7 @@ theorem views_apart {x : Option (String × String × String)} {drops : Bool} {fi
   have hc := (Option.or_eq_none_iff.1 h).2
   unfold crossFault? at hc
   simp only [Option.or_eq_none_iff] at hc
-  obtain ⟨-, -, -, -, -, -, -, hc⟩ := hc
+  obtain ⟨-, -, -, -, -, -, -, hc, -⟩ := hc
   unfold viewsFault? at hc
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 hc) e he
   simpa using this
@@ -1198,6 +1200,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         dsimp only at hfin
                         split at hfin
                         case isFalse => cases hfin
+                        have haged := noticed_aged hfin
                         obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
                         have kb := (besided_ok hb).2
                         obtain ⟨_, _, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
@@ -1219,7 +1222,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           fun e he => views_apart (x := none) (by simpa using (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcross).2).1) he,
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩))))),
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)))))),
-                          fun e he w hw => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hw⟩)))))),
+                          fun e he w hw => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hw⟩)))))), haged,
                           fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
@@ -1474,5 +1477,28 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
     have sure := GoogleSql.Tree.silentNotes_toConfirm (s := z.before) (place := z.item.place) (st := st)
     exact ⟨st, joined, e, fun t ht => told t (h1 t ht) (sure t (List.mem_append_right _ ht)),
       fun h0 => (h2 h0).imp id fun ⟨a, b⟩ => ⟨a, fun t ht => told t (b t ht) (sure t ht)⟩⟩
+
+/-- **An expiration that the project declares is used, or the node is refused.** What `step_ages` says of the tables a node was given, and of those an operation makes, is said here of the tables that the statements around a query make anew.
+
+題名: 前後の文が作り直して後の文が読むテーブルに、期限の宣言があれば、その期限は、ノードの文に届いている
+
+届いているとは、文を読むときに、そのテーブルを、行が期限で消えうるものとして見ていたことである（`Done.tables`）。作り直すだけでは届かないので、そのようなノードは断る（`agedBeside?`）。
+操作は、作るテーブルの期限を宣言から取る（`operationAge`）。ここでは述べない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_ages_beside {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ w ∈ e.raw.beside, (declaredExpiry i.ages w).loses = true → relies e.raw.name e.source w = true → ∃ t ∈ e.tables, t.table = w ∧ t.expires.loses = true := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hd, fun e he w hw h1 h2 => ?_⟩
+  have h3 := List.findSome?_eq_none_iff.1 hd.aged e he
+  rw [Option.map_eq_none_iff] at h3
+  have h4 := List.find?_eq_none.1 h3 w hw
+  rw [hf.ages.1, h1, h2] at h4
+  simpa using h4
 
 end Flowtract.Translate

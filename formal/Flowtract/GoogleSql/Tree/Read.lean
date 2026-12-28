@@ -53,6 +53,7 @@ inductive CallKind where
 * `claims` — 答えの中の呼び出しについて、契約が黙って述べることになる事と、計算のたびに変わりうる値の扱いを、外部で確認する前提の文にしたもの。読み取りには使わない。
 * `codes` — スクリプトが作る JavaScript の関数（ノード、名前、本体、引数と結果の型）についての契約の、答えの中での関数の名前と番号。無ければ「なし」。
 * `contracted` — この名前が指しうる関数に、契約が宣言されているか。
+* `declared` — スクリプトが作る、この名前とコードの JavaScript の関数について、合わない契約として何が宣言されているか。断る理由の文にだけ使う。
 * `varies` — 関数が、同じ引数に違う値を返しうるか。そのような項目のある結合は、項目を計算し直す形で読む（`Tree.AgainPass`）。無ければ、どの結合も書かれたとおりに読む。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
@@ -62,6 +63,7 @@ structure Env where
   claims : Msg → List String := fun _ => []
   codes : String → String → String → List Ty → Ty → Bool → Option (String × Int) := fun _ _ _ _ _ _ => none
   contracted : String → Bool := fun _ => false
+  declared : String → String → DeclaredCode := fun _ _ => .none
   varies : Option (Fn → Bool)
 
 /-! ## Small parts -/
@@ -752,10 +754,11 @@ theorem readPivot_eq (h : Head) (i : Scan) (ks : List (Col × Expr)) (calls : Li
     · exact .inl rfl
   · exact .inl rfl
 
-/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
+/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。値の等しさで組にできない型の列のある DISTINCT で、書き直せない入力は断る（`setApart`）。 -/
 def matched : Head × String × List (Scan × List Col) × String × String → V Scan
   | (h, k, is, m, p) =>
     if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
+    else if setApart h k is = false then refuse (.value "ResolvedSetOperationScanProto" "input_item_list" "rows whose equal values differ, with columns that cannot be told apart by their numbers or have no value here" "columns with numbers of their own and with values")
     else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
 /-- 意味: 再帰する問い合わせの走査。基底と再帰のそれぞれの部分を `UNION ALL` でつなぐもの。文書が認めるつなぎ方はこれだけである。 -/
@@ -1112,7 +1115,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
               fMsgs _ "grouping_set_list" (groupingRule 4) **
               fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
                 (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
-            (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
+            (Rule.check fun (_, i, k, a, g, c) => groupingReasons i.head k a g c)))))
       (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then readAggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
       (fun
         | .aggregate h i k a | .keyed _ (.aggregate h i k a) _ => some (h, i, k, a, [], [])
@@ -1126,9 +1129,10 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           cases k.any (·.1.inexact) <;> rfl
         · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
-      (message "ResolvedAnalyticScanProto"
+      ((message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
-          fMsgs _ "function_group_list" (groupRule env e)))
+          fMsgs _ "function_group_list" (groupRule env e))).comp
+        (Rule.check fun (h, i, g) => apartReasons "ResolvedAnalyticScan" "function_group_list" (windowsApart h i.head g)))
       (fun (h, i, g) => readAnalytic h i g)
       (fun | .analytic h i g | .keyed _ (.analytic h i g) _ => some (h, i, g) | _ => none)
       (fun (h, i, g) => by dsimp only [readAnalytic]; cases g.any (!·.inexact.isEmpty) <;> rfl),
@@ -1151,6 +1155,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
         · cases hb
         · rename_i hn
           obtain rfl : n = [] := by simpa using hn
+          split at hb
+          · cases hb
           by_cases e : (m, p) = ("BY_POSITION", "STRICT")
           · cases e; cases hb
             rcases readSetOp_eq ⟨c, o, []⟩ k is with e | ⟨b, e⟩ <;> simp only [↓reduceIte, e]
@@ -1217,7 +1223,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fMsgs _ "pivot_column_list" (message "ResolvedPivotColumnProto"
             (fMsg _ "column" colRule ** fNum _ "pivot_expr_index" ** fNum _ "pivot_value_index")) **
           fOnly _ "pivot_value_collation" (emptyMsg "ResolvedCollationProto"))).comp
-        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1))
+        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1 ++
+          apartReasons "ResolvedPivotScan" "group_by_list" (pivotApart d.2.1.head d.2.2.1 d.2.2.2.1 d.2.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1)))
       (fun (h, i, k, a, t, vs, cs, _) => readPivot h i k a t vs cs)
       (fun | .pivot h i k a t vs cs | .keyed _ (.pivot h i k a t vs cs) _ => some (h, i, k, a, t, vs, cs, ()) | _ => none)
       (by
