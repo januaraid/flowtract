@@ -21,7 +21,7 @@ reading_phrase bdSitesMean (env : Tree.Env) (fs : List Tree.ScopeFun) (z : Optio
   note "定義の名前は、互いに違い、呼び出しの名前と順に同じである。" := Tree.SitesMean env fs z ss ds
 reading_phrase bdMeans (env : Tree.Env) (s : Tree.CallSite) (d : Tree.FunDef) :
     "定義{d}に許される結果が、{s}の関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したときに許される結果と同じである（読むときに尋ねること：{env}）"
-  note "タイムゾーンを決めているとき、定義の結果がどれも関数の結果であることは、型の変換の代わりになる関数が値だけで決まる意味について言う。" := s.Means env d
+  note "タイムゾーンを決めているとき、定義の結果がどれも関数の結果であることは、型の変換の代わりになる関数が値だけで決まる意味について言う。本体に起点を省いた TIMESTAMP_BUCKET があれば、起点の計算が失敗しないタイムゾーンについて言う。" := s.Means env d
 reading_phrase bdFrom (fs : List Tree.ScopeFun) (z : Option Tree.ZoneSet) (s : Tree.CallSite) :
     "{s}が、関数{fs}のどれかの、引数の数と型の合う呼び出しを、既定のタイムゾーン{z}の下で残したものである" := s.From fs z
 reading_phrase bdWritten (env : Tree.Env) (f : Tree.ScopeFun) : "{f}の本体を、引数の列の上で読んだ定義（読むときに尋ねること：{env}）" := f.written env
@@ -33,11 +33,16 @@ reading_phrase bdOriginal (it : Tree.Script.Item) (env : Tree.Env) (s : Tree.Sco
 reading_phrase bdPlainCasts (M : Tree.Meaning) : "{M}で、型の変換の代わりになる関数の結果が、引数の値だけで決まる"
   note "DATE、DATETIME、TIME、STRING、TIMESTAMP への変換と同じことをする関数。契約は、その名前を取らない。" := M.PlainCasts
 reading_phrase bdUnder (M : Tree.Meaning) (z : Value) : "{M}で、既定のタイムゾーンを{z}としたもの"
-  note "タイムゾーンを書いていない呼び出しは、それを最後の引数に書いた呼び出しと同じ結果を許す。" := M.under z
+  note "タイムゾーンを書いていない呼び出しは、それを最後の引数に書いた呼び出しと同じ結果を許す。起点を省いた TIMESTAMP_BUCKET は、そのタイムゾーンでの 1950-01-01 00:00:00 を起点に書いた呼び出しと同じ結果を許す。" := M.under z
+reading_phrase bdOriginHolds (M : Tree.Meaning) (z : Value) : "{M}で、タイムゾーン{z}での 1950-01-01 00:00:00 の計算が失敗しない"
+  note "起点を省いた TIMESTAMP_BUCKET の起点である。" := M.OriginHolds z
 
 reading_names Flowtract.Translate.step_calls_mean : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文",
   "os" => "元の文", "ds" => "呼び出しの定義"
 reading_names Flowtract.Translate.casts_plain : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名"
+reading_names Flowtract.Translate.origin_holds : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名", "z" => "タイムゾーン"
+reading_names Flowtract.GoogleSql.Tree.item_inner_called : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "kept" => "書かれた本体", "c" => "後の呼び出し",
+  "d" => "置いた定義", "k" => "書かれたとおりの定義", "ds" => "中の呼び出しの定義", "M" => "関数の意味", "vs" => "引数の値", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.item_written : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
 
 /-! ## The signs of zeros in a whole pipeline (`GoogleSql.Tree.SignedAll`, `Translate.Signs`) -/

@@ -3,8 +3,8 @@ import Flowtract.Translate.Followed
 /-!
 # Flowtract.Translate.Called — every call of a function of a script that the delivered translation replaced
 
-`GoogleSql.Tree.item_called` is about one statement that is read. Here it is said of every statement of every script of a delivered translation (`step_calls_mean`), and the hypothesis that one direction
-of `GoogleSql.Tree.CallSite.Means` has about the meaning of the functions is proved for the meanings the proof goals are made with (`casts_plain`).
+`GoogleSql.Tree.item_called` is about one statement that is read. Here it is said of every statement of every script of a delivered translation (`step_calls_mean`), and the two hypotheses that one direction
+of `GoogleSql.Tree.CallSite.Means` has about the meaning of the functions are proved for the meanings the proof goals are made with (`casts_plain`; `origin_holds`, for a text that is known to be a time zone).
 -/
 
 namespace Flowtract.Translate
@@ -56,9 +56,53 @@ theorem casts_plain {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.e
   · cases op <;> first | exact absurd hp (by decide) | (simp only [GoogleSql.Tree.Op.Early] at he)
   all_goals simp only [GoogleSql.Tree.Op.Early] at he
 
-/-- 題名: 渡された変換のどのスクリプトのどの文でも、関数の呼び出しの代わりに置いた本体は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+private theorem origin_op : GoogleSql.Tree.calledOp GoogleSql.Tree.zonedText [] false (some .timestamp) 2 = some (.fn (.builtin (.time .timestampIn))) := by decide +kernel
 
-変換が置き換えたすべての呼び出しについて述べる。前提は、変換が成功したことだけである。
+private theorem origin_sure : (match GoogleSql.Core.readDatetime GoogleSql.Tree.originText.toList with
+    | .value (.datetime l) => GoogleSql.Core.inner l
+    | _ => false) = true := by decide +kernel
+
+/-- 題名: タイムゾーンだと分かる文字列では、起点を省いた TIMESTAMP_BUCKET の起点の計算は、変換が使う意味で、失敗しない
+
+`GoogleSql.Tree.CallSite.Means` の逆の向きの、もう 1 つの前提（`OriginHolds`）は、そのような文字列で、いつも成り立つ。
+
+変数:
+* `D` — 解析木の宣言
+* `cs` — プロジェクトの契約の並び
+* `w` — 外部の関数の答え
+* `node` — ノードの名前
+* `z` — タイムゾーン -/
+theorem origin_holds {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) (w : GoogleSql.Core.World) (node : String) {z : String} (hz : GoogleSql.Core.isZone z = true) :
+    (GoogleSql.Tree.meaning D w node).OriginHolds (some (.str z)) := by
+  intro e he
+  have hc : scalarCallee D (GoogleSql.Tree.zoneCast GoogleSql.Tree.zonedText GoogleSql.Tree.textTy (.simple "TIMESTAMP") false) = none := by
+    have := known_no_contract [] cs (show hasMeaning (GoogleSql.Tree.zoneCast GoogleSql.Tree.zonedText GoogleSql.Tree.textTy (.simple "TIMESTAMP") false).name = true by decide +kernel)
+    unfold scalarCallee
+    rw [show D.extern? _ _ = none by unfold GoogleSql.Tree.Decls.extern? at this ⊢; rw [h]; exact this]
+    rfl
+  simp only [GoogleSql.Tree.Meaning.Origin, GoogleSql.Tree.meaning, hc] at he
+  rw [show GoogleSql.Tree.freshOf (GoogleSql.Tree.zoneCast GoogleSql.Tree.zonedText GoogleSql.Tree.textTy (.simple "TIMESTAMP") false).name = none by decide +kernel] at he
+  obtain ⟨op, h1, h2⟩ := he
+  have h3 : GoogleSql.Tree.calledFor (GoogleSql.Tree.zoneCast GoogleSql.Tree.zonedText GoogleSql.Tree.textTy (.simple "TIMESTAMP") false) [] (GoogleSql.Tree.Ty.simple "TIMESTAMP").sql? 2 =
+      some (.fn (.builtin (.time .timestampIn))) := origin_op
+  rw [show [some (GoogleSql.Core.Datum.str GoogleSql.Tree.originText), some (GoogleSql.Core.Datum.str z)].length = 2 from rfl, h3] at h1
+  cases h1
+  obtain ⟨v, hv⟩ := w.env.fns.value_succeeds (f := .time .timestampIn) (ts := [.string, .string]) (u := .timestamp) (vs := [some (.str GoogleSql.Tree.originText), some (.str z)])
+    (by decide +kernel) (by simp [GoogleSql.Core.Row.Typed, GoogleSql.Core.Value.HasType, GoogleSql.Core.Datum.HasType]) (.inr (by
+      have hs := origin_sure
+      show (!(GoogleSql.Core.isZone z && _)) = false
+      rw [hz]
+      split at hs
+      · rename_i l hl; simp only [hl, hs, Bool.and_self, Bool.not_true]
+      · cases hs))
+  have h4 : GoogleSql.Tree.Op.value w.env (.fn (.builtin (.time .timestampIn))) [some (.str GoogleSql.Tree.originText), some (.str z)] = .ok v := hv
+  rw [h4] at h2; cases h2
+
+/-- 題名: 渡された変換のどのスクリプトのどの文でも、この仕様の規則が関数の呼び出しの代わりに置いた本体は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+
+この仕様の規則が置き換えたすべての呼び出しについて述べる。解析器が展開する関数（引数に ANY TYPE のあるものと、本体に問い合わせのあるもの）は含まない。関数の本体とは、書かれた TIMESTAMP の定数を
+呼び出しに戻した後のもの（`placed`、`statedExpr`）で、戻すことは、この定理の外にある。既定のタイムゾーンによらない関数の一覧（`zoneGrounds`）は、書き入れる処理と同じものを使い、正しいことは確かめない。
+前提は、変換が成功したことだけである。
 
 変数:
 * `sha` — ハッシュの計算

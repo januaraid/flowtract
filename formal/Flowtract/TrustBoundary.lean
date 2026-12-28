@@ -828,9 +828,12 @@ formal model. What it rests on and does not establish:
   and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a
   branch that changes rows stands under its flag (`GoogleSql.Tree.Command.gated`), and nothing of it is computed where that is not TRUE, which these theorems contain; every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. That the body stated for a call (`GoogleSql.Tree.CallSite`), with its
-  new column numbers and the default time zone of the script written in, has exactly the outcomes of the function on the values of the arguments is proved for every call that is replaced
-  (`Translate.step_calls_mean`; the zone is read by `GoogleSql.Tree.Meaning.under`, which writes down what the documentation of the functions says of a call without a zone; a body for which this cannot be
-  confirmed is refused); that replacing the calls inside the body loses nothing it permits is checked when the function is made (`GoogleSql.Tree.item_inner`, for the same body: `GoogleSql.Tree.item_written`).
+  new column numbers and the default time zone of the script written in, has exactly the outcomes of the function on the values of the arguments is proved for every call that the rules of this
+  specification replace (`Translate.step_calls_mean`; not for the functions the analyzer expands itself, those with an argument of ANY TYPE or a query in the body). The zone is read by
+  `GoogleSql.Tree.Meaning.under`, which writes down what the documentation says of `@@time_zone` (page "System variables"); a body for which this cannot be confirmed is refused. The body meant is the one whose TIMESTAMP
+  constants were turned back into calls (`GoogleSql.Tree.Scope.placed`), a step outside this theorem. That the body has no outcome beside those of the function is said, where `TIMESTAMP_BUCKET` stands in it without an
+  origin, for a zone in which that origin can be computed, which every text known to be a zone is (`Translate.origin_holds`). Proved is also that replacing the calls inside the body loses nothing it permits, checked when the function is made (`GoogleSql.Tree.item_inner`, for the same body: `GoogleSql.Tree.item_written`). The two replacements are joined in one theorem
+  only where the script sets no time zone (`GoogleSql.Tree.item_inner_called`); under a zone that is not proved yet.
   Trusted is, that BigQuery means this by a call, that a function uses the default time zone in force at its call (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write (a variable of the caller whose name the procedure uses too is kept and declared anew behind the call,
   `GoogleSql.Tree.call_restores`; that nothing between them changes the kept value rests on its name), that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
@@ -906,8 +909,9 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where neither the SQL names a time zone nor the script sets one, UTC is used. That it is the
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
-  not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`). After `SET @@time_zone` the zone is written into the analyzer's answer
-  (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default (for the body of a function of the script this reading is written down, `GoogleSql.Tree.Meaning.under`), and that the
+  not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`), and trusted is that the functions in it do not: the theorem on bodies of functions (`Translate.step_calls_mean`) reads the same list and does not check it. After `SET @@time_zone` the zone is written into the analyzer's answer
+  (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default (for the body of a function of the script this reading is written down, `GoogleSql.Tree.Meaning.under`, with its ground: the page on `@@time_zone`, because the entries of FORMAT_TIMESTAMP,
+  STRING, EXTRACT, CURRENT_DATETIME and CURRENT_TIME say nothing of a call without a zone), that the origin `TIMESTAMP_BUCKET` takes if none is given, documented as 1950-01-01 00:00:00 without a zone, is that time in the default zone (observed), and that the
   setting lasts from the statement to the end of the script, that the expression of PARTITION BY in CREATE TABLE goes by UTC in spite of it (documented is that partition boundaries are based on UTC; that the setting
   changes nothing there was observed in two forms: `GoogleSql.Tree.partitionZone`), and that the body of a SQL function, temporary or one that stays, uses the setting at its call
   (observed in a few calls; not documented).

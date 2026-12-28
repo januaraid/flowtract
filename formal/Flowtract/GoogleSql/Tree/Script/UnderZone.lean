@@ -5,9 +5,13 @@ import Flowtract.GoogleSql.Tree.Read
 /-!
 # Flowtract.GoogleSql.Tree.Script.UnderZone — what a body means under a default time zone
 
-The documentation of a function that takes a time zone says: "if no time zone is specified, the default time zone is used". `Meaning.under z` says exactly this: a call that names no zone and
-depends on it (`Fn.onZone`) has the outcomes of the same function with the value `z` as its last argument (`Fn.long?`), and a cast between TIMESTAMP and a date, a time or a text those
-of the function the documentation names for it (`castZone`). A dependent call or cast without such a form has no outcome, so nothing is said of it by accident.
+The documentation says of `@@time_zone` that it is the time zone of the functions that depend on one and are given none (page "System variables"; the grounds in full: `Meaning.under`). `Meaning.under z` says
+exactly this: a call that names no zone and depends on it (`Fn.onZone`) has the outcomes of the same function with the value `z` as its last argument (`Fn.long?`), `TIMESTAMP_BUCKET` without an origin those with the
+origin read in that zone (`Fn.bucketLong?`), and a cast between TIMESTAMP and a date, a time or a text those of the function the documentation names for it (`castZone`). A dependent call or cast without
+such a form has no outcome, so nothing is said of it by accident.
+
+Which functions depend on the zone is no result of this file: `Fn.onZone` and the rewriting (`callDepends`) read the same list, `zoneGrounds`, so a function that stands there wrongly would be left as it is on both sides
+and the comparison would not notice. That the list is right is trusted.
 
 Flowtract does not read a body in this way. It writes the zone into the analyzer's answer (`Script.Zoned`, `inZone`) and reads the result. `Expr.zonedB` compares the two, and
 `zonedB_both` says what a yes means: the body with the zone written in has the outcomes that the body as it was written has under the zone.
@@ -39,7 +43,8 @@ def Fn.given (f : Fn) : List (Option Ty) := (f.sig.args.filter fun a => decide (
 /-- 意味: タイムゾーンを最後の引数に取れる関数と、そのときの引数の数。書式のある型の変換も、関数として数える。 -/
 def longForms : List (String × Nat) := (castFormatName, 3) :: zoneForms
 
-/-- 意味: 組み込みの関数の、タイムゾーンを書いていない呼び出しで、結果が既定のタイムゾーンによりうること。木の上での `callDepends` と `castDepends`。 -/
+/-- 意味: 組み込みの関数の、タイムゾーンを書いていない呼び出しで、結果が既定のタイムゾーンによりうること。木の上での `callDepends` と `castDepends`。よらない関数の一覧（`zoneGrounds`）は `callDepends` と同じもので、
+それが正しいことは、ここでは確かめず、信頼する。 -/
 def Fn.onZone (f : Fn) : Bool :=
   "GoogleSQL:".toList.isPrefixOf f.name.toList &&
     (zonedNow.contains f.name || ((f.sig.args.any fun a => a.type.any Ty.stamped) || f.sig.ret.type.any Ty.stamped) && !zoneFree f.name f.given.length) &&
@@ -54,6 +59,15 @@ def Fn.long? (f : Fn) : Option Fn :=
       name := if f.name = "GoogleSQL:timestamp" ∧ f.given = [some textTy] then zonedText else f.name
       sig := { f.sig with args := f.sig.args ++ [if f.name = castFormatName then { zoneArg with kind := "" } else zoneArg] } }
   else none
+
+/-- 意味: 起点を省いた `TIMESTAMP_BUCKET` を、起点を最後の引数に取る形にしたもの。ほかの関数では「なし」。 -/
+def Fn.bucketLong? (f : Fn) : Option Fn :=
+  if f.onZone && f.name == bucketName && f.given.length == 2 then
+    some { f with sig := { f.sig with args := f.sig.args ++ [{ zoneArg with type := some (.simple "TIMESTAMP") }] } }
+  else none
+
+/-- 意味: 起点を省いたときの起点を、文字列で書いたもの。 -/
+def originText : String := "1950-01-01 00:00:00"
 
 /-- 意味: 型の変換の結果が、既定のタイムゾーンによりうること。 -/
 def castOnZone (a t : Ty) : Bool := decide (a ≠ t) && (a.stamped || t.stamped)
@@ -71,15 +85,33 @@ def castZone (a t : Ty) : Option String := match a, t with
 /-- 意味: `castZone` の関数の、型 `a` の値とタイムゾーンを取り、型 `t` の値を返すもの。`safe` なら、失敗を NULL にする。 -/
 def zoneCast (n : String) (a t : Ty) (safe : Bool) : Fn := ⟨n, ⟨[{ zoneArg with type := some a }, zoneArg], { zoneArg with type := some t }, 0, none⟩, safe⟩
 
-/-- **The meaning under a default time zone.** Ground: the documentation of each of these functions, "if no time zone is specified, the default time zone is used".
+/-- 意味: 意味 `M` で、起点を省いた `TIMESTAMP_BUCKET` の起点、つまりタイムゾーン `z` で読んだ 1950-01-01 00:00:00 に許される結果。 -/
+def Meaning.Origin (M : Meaning) (z : Value) (o : Except Err Value) : Prop :=
+  M.scalar (zoneCast zonedText textTy (.simple "TIMESTAMP") false) [] (.simple "TIMESTAMP") [some (.str originText), z] o
 
-意味: 既定のタイムゾーンが `z` であるときの、関数の意味。タイムゾーンを書いていない呼び出しは、`z` を最後の引数に加えた呼び出しと同じ結果を許す。 -/
+/-- **The meaning under a default time zone.** Ground: the page "System variables", `@@time_zone`: "the default time zone to use in time zone-dependent SQL functions, when a time zone is not specified as an
+argument", and, once it is set, "the chosen time zone will apply to all date/time expressions". Of the functions themselves the entries of TIMESTAMP, DATE, DATETIME, TIME, CURRENT_DATE, DATE_TRUNC, DATETIME_TRUNC
+and TIMESTAMP_TRUNC name the default time zone. Those of FORMAT_TIMESTAMP, STRING, EXTRACT, CURRENT_DATETIME and CURRENT_TIME only say that a zone can be given, and that of PARSE_TIMESTAMP names the default only for the
+parts of a time that the text leaves out: for them the ground is the page above. The entry of TIMESTAMP_BUCKET says that `1950-01-01 00:00:00` is the origin if none is given and names no zone for it; that it is
+that time in the default time zone was observed (`bucketName`) and agrees with "all date/time expressions".
+
+意味: 既定のタイムゾーンが `z` であるときの、関数の意味。タイムゾーンを書いていない呼び出しは、`z` を最後の引数に加えた呼び出しと同じ結果を許す。起点を省いた `TIMESTAMP_BUCKET` は、
+起点（`Meaning.Origin`）を最後の引数に加えた呼び出しと同じ結果を許し、起点の計算が失敗すれば、その失敗を許す。 -/
 def Meaning.under (M : Meaning) (z : Value) : Meaning :=
   { M with
-    scalar := fun f ps t vs res => if f.onZone then ∃ g, f.long? = some g ∧ M.scalar g ps t (vs ++ [z]) res else M.scalar f ps t vs res
-    form := fun f ps rs res => if f.onZone then ∃ g, f.long? = some g ∧ M.form g ps (rs ++ [.ok z]) res else M.form f ps rs res
+    scalar := fun f ps t vs res => if f.onZone then (∃ g, f.long? = some g ∧ M.scalar g ps t (vs ++ [z]) res) ∨
+        ∃ g o, f.bucketLong? = some g ∧ M.Origin z o ∧ match o with
+          | .ok w => M.scalar g ps t (vs ++ [w]) res
+          | .error e => res = .error e
+      else M.scalar f ps t vs res
+    form := fun f ps rs res => if f.onZone then (∃ g, f.long? = some g ∧ M.form g ps (rs ++ [.ok z]) res) ∨
+        ∃ g o, f.bucketLong? = some g ∧ M.Origin z o ∧ (M.form g ps (rs ++ [o]) res ∨ ∃ e, o = .error e ∧ res = .error e)
+      else M.form f ps rs res
     cast := fun a t s v res => if castOnZone a t then ∃ n, castZone a t = some n ∧ M.scalar (zoneCast n a t s) [] t [v, z] res else M.cast a t s v res
-    apart := fun f => M.apart (f.long?.getD f) }
+    apart := fun f => M.apart ((f.long?.or f.bucketLong?).getD f) }
+
+/-- 意味: タイムゾーン `z` で読んだ 1950-01-01 00:00:00 の計算が、失敗しないこと。 -/
+def Meaning.OriginHolds (M : Meaning) (z : Value) : Prop := ∀ e, ¬M.Origin z (.error e)
 
 /-- 意味: 型の変換の代わりになる関数が、引数の値で決まる結果だけを持つこと。引数の結果の並びに対する規則も、契約も持たない。 -/
 def Meaning.PlainCasts (M : Meaning) : Prop :=
@@ -99,6 +131,34 @@ theorem long_ordinary {f g : Fn} (h : f.long? = some g) : f.onZone = true ∧ f.
     split
     · decide
     · exact h2
+  · cases h
+
+theorem long_bucket {f g : Fn} (h : f.long? = some g) : f.bucketLong? = none := by
+  unfold Fn.long? at h
+  split at h
+  · rename_i h1
+    rw [Bool.and_eq_true, beq_iff_eq] at h1
+    unfold Fn.bucketLong?
+    split
+    · rename_i h2
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1.2, show longForms.lookup bucketName = none by decide] at h1; cases h1.2
+    · rfl
+  · cases h
+
+theorem bucket_long {f g : Fn} (h : f.bucketLong? = some g) : f.long? = none := by
+  cases h1 : f.long? with
+  | none => rfl
+  | some _ => rw [long_bucket h1] at h; cases h
+
+theorem bucket_ordinary {f g : Fn} (h : f.bucketLong? = some g) : f.onZone = true ∧ f.name ∉ lazyNames ∧ g.name ∉ lazyNames := by
+  unfold Fn.bucketLong? at h
+  split at h
+  · rename_i h1
+    simp only [Bool.and_eq_true, beq_iff_eq] at h1
+    have h2 : f.name ∉ lazyNames := by rw [h1.1.2]; decide
+    cases h
+    exact ⟨h1.1.1, h2, h2⟩
   · cases h
 
 theorem castZone_ordinary {a t : Ty} {n : String} (h : castZone a t = some n) :
@@ -329,11 +389,11 @@ theorem long_onto {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
     have no {p : Prop} (hn : f.name ∈ lazyNames) : p := absurd hn hf
     cases h0 with
     | call _ h2 h3 =>
-      simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left'] at h3
+      simp only [Meaning.under, hon, ite_true, hg, long_bucket hg, Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, exists_false, or_false] at h3
       exact .call hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inl ⟨_, h2.onto hv, rfl⟩)) (by rw [e2, ← hp]; exact h3)
     | callErr _ h2 => exact .callErr hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inr ⟨_, h2.onto hv, rfl⟩))
     | callForm _ h2 h3 =>
-      simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left'] at h3
+      simp only [Meaning.under, hon, ite_true, hg, long_bucket hg, Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, exists_false, or_false] at h3
       exact .callForm hl (by rw [e1]; exact (operands_last hz.ev).2 ⟨_, h2.onto hv, rfl⟩) (by rw [e2, ← hp]; exact h3)
     | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show f.name = _ from h] <;> decide)
     | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show f.name = _ from h] <;> decide)
@@ -344,7 +404,7 @@ theorem long_onto {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
   rintro e ⟨p, h1, h2⟩
   cases h1 with
   | extern h =>
-    simp only [Meaning.under, hg, Option.getD_some] at h
+    simp only [Meaning.under, hg, Option.some_or, Option.getD_some] at h
     exact ⟨_, .extern h, ev h2⟩
   | call h3 h4 =>
     obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
@@ -372,7 +432,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       rcases (exprs_last hz.ev).1 h2 with ⟨_, h4, h5⟩ | ⟨_, _, h5⟩
       · cases h5
         refine .call hf (h4.onto hv) ?_
-        simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left']
+        simp only [Meaning.under, hon, ite_true, hg, long_bucket hg, Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, exists_false, or_false]
         rwa [e2, hp] at h3
       · cases h5
     | callErr _ h2 => subst hc; exact err h2
@@ -381,7 +441,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       rw [e1] at h2
       obtain ⟨_, h4, rfl⟩ := (operands_last hz.ev).1 h2
       refine .callForm hf (h4.onto hv) ?_
-      simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left']
+      simp only [Meaning.under, hon, ite_true, hg, long_bucket hg, Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, exists_false, or_false]
       rwa [e2, hp] at h3
     | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show g.name = _ from h] <;> decide)
     | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show g.name = _ from h] <;> decide)
@@ -391,7 +451,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
   refine ⟨rfl, rfl, ev, ?_⟩
   rintro e ⟨p, h1, h2⟩
   cases h1 with
-  | extern h => exact ⟨_, .extern (by simpa only [Meaning.under, hg, Option.getD_some] using h), ev h2⟩
+  | extern h => exact ⟨_, .extern (by simpa only [Meaning.under, hg, Option.some_or, Option.getD_some] using h), ev h2⟩
   | call h3 h4 =>
     rw [e1, List.mem_append, List.mem_singleton] at h3
     rcases h3 with h3 | rfl
@@ -399,6 +459,167 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
       exact ⟨p', .call hb h5, h6⟩
     · exact absurd h4 (hz.apart p)
+
+/-! ## The origin of TIMESTAMP_BUCKET as one more argument -/
+
+/-- 意味: 式 `z` に許される結果が、タイムゾーン `v` での起点に許される結果だけで、中に別に計算する部分が無いこと。 -/
+structure OriginValue (M : Meaning) (x : Ctx) (o r : Asn) (z : Expr) (v : Value) : Prop where
+  goes : ∀ {res}, M.Origin v res → Expr.Ev M x o r z res
+  back : M.PlainCasts → ∀ {res}, Expr.Ev M x o r z res → M.Origin v res
+  part : partOf z = none
+  apart : M.PlainCasts → ∀ p, ¬Apart M z p
+
+theorem exprs_putLast {z : Expr} : ∀ {bs : List Expr} {vs : List Value} {w : Value}, Exprs.Ev M x o r bs (.ok vs) → Expr.Ev M x o r z (.ok w) → Exprs.Ev M x o r (bs ++ [z]) (.ok (vs ++ [w]))
+  | [], _, _, .nil, h => .cons h .nil
+  | _ :: _, _, _, .cons h1 h2, h => .cons h1 (exprs_putLast h2 h)
+
+theorem exprs_takeLast {z : Expr} : ∀ {bs : List Expr} {us : List Value}, Exprs.Ev M x o r (bs ++ [z]) (.ok us) → ∃ vs w, us = vs ++ [w] ∧ Exprs.Ev M x o r bs (.ok vs) ∧ Expr.Ev M x o r z (.ok w)
+  | [], _, .cons h1 .nil => ⟨[], _, rfl, .nil, h1⟩
+  | _ :: _, _, .cons h1 h2 => let ⟨_, _, e, h3, h4⟩ := exprs_takeLast h2; ⟨_, _, by rw [e]; rfl, .cons h1 h3, h4⟩
+
+theorem operands_putLast {z : Expr} {w} : ∀ {bs : List Expr} {rs}, Operands.Ev M x o r bs rs → Expr.Ev M x o r z w → Operands.Ev M x o r (bs ++ [z]) (rs ++ [w])
+  | [], _, .nil, h => .cons h .nil
+  | _ :: _, _, .cons h1 h2, h => .cons h1 (operands_putLast h2 h)
+
+theorem operands_takeLast {z : Expr} : ∀ {bs : List Expr} {us}, Operands.Ev M x o r (bs ++ [z]) us → ∃ rs w, us = rs ++ [w] ∧ Operands.Ev M x o r bs rs ∧ Expr.Ev M x o r z w
+  | [], _, .cons h1 .nil => ⟨[], _, rfl, .nil, h1⟩
+  | _ :: _, _, .cons h1 h2 => let ⟨_, _, e, h3, h4⟩ := operands_takeLast h2; ⟨_, _, by rw [e]; rfl, .cons h1 h3, h4⟩
+
+/-- `TIMESTAMP_BUCKET` without an origin, and the same call with the origin written in. -/
+theorem bucket_onto {f g : Fn} {v : Value} (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
+    (h : Each (Onto x (M.under v) o r M o' r') as bs) : Onto x (M.under v) o r M o' r' (.call f t as) (.call g t (bs ++ [z])) := by
+  obtain ⟨hon, hf, hl⟩ := bucket_ordinary hg
+  have hb := bucket_long hg
+  obtain ⟨hv, hp⟩ := into_values h
+  obtain ⟨e1, e2⟩ := values_last hz.part bs
+  have bad {e : Err} (h2 : M.Origin v (.error e)) : Expr.Ev M x o' r' (.call g t (bs ++ [z])) (.error e) :=
+    .callErr hl (by rw [e1]; exact .err (List.mem_append_right _ List.mem_cons_self) (hz.goes h2))
+  have ev : ∀ {res}, Expr.Ev (M.under v) x o r (.call f t as) res → Expr.Ev M x o' r' (.call g t (bs ++ [z])) res := by
+    intro res h0
+    have no {p : Prop} (hn : f.name ∈ lazyNames) : p := absurd hn hf
+    cases h0 with
+    | call _ h2 h3 =>
+      simp only [Meaning.under, hon, ite_true, hg, hb, Option.some.injEq, reduceCtorEq, false_and, exists_false, false_or] at h3
+      obtain ⟨_, w, rfl, h4, h5⟩ := h3
+      cases w with
+      | ok w => exact .call hl (by rw [e1]; exact exprs_putLast (h2.onto hv) (hz.goes h4)) (by rw [e2, ← hp]; exact h5)
+      | error e => cases h5; exact bad h4
+    | callErr _ h2 =>
+      obtain ⟨_, h3, h4⟩ := exprs_error (h2.onto hv)
+      exact .callErr hl (by rw [e1]; exact .err (List.mem_append_left _ h3) h4)
+    | callForm _ h2 h3 =>
+      simp only [Meaning.under, hon, ite_true, hg, hb, Option.some.injEq, reduceCtorEq, false_and, exists_false, false_or] at h3
+      obtain ⟨_, w, rfl, h4, h5 | ⟨e, rfl, rfl⟩⟩ := h3
+      · exact .callForm hl (by rw [e1]; exact operands_putLast (h2.onto hv) (hz.goes h4)) (by rw [e2, ← hp]; exact h5)
+      · exact bad h4
+    | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show f.name = _ from h] <;> decide)
+    | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show f.name = _ from h] <;> decide)
+    | ifTrue h1 | ifElse h1 | ifErr h1 | ifBad h1 | caseNo h1 | caseWith h1 | caseErr h1 => exact no (by rw [h1]; decide)
+    | first h1 => exact no (by rcases h1 with h | h <;> rw [h] <;> decide)
+    | early h1 => exact no h1
+  refine ⟨rfl, rfl, ev, ?_⟩
+  rintro e ⟨p, h1, h2⟩
+  cases h1 with
+  | extern h =>
+    simp only [Meaning.under, hg, hb, Option.none_or, Option.getD_some] at h
+    exact ⟨_, .extern h, ev h2⟩
+  | call h3 h4 =>
+    obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
+    obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
+    exact ⟨p', .call (by rw [e1]; exact List.mem_append_left _ hb) h5, h6⟩
+
+theorem bucket_from {f g : Fn} {v : Value} (hM : M.PlainCasts) (hO : M.OriginHolds v) (hg : f.bucketLong? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : OriginValue M x o' r' z v)
+    (h : Each (Onto x M o' r' (M.under v) o r) bs as) : Onto x M o' r' (M.under v) o r (.call g t (bs ++ [z])) (.call f t as) := by
+  obtain ⟨hon, hf, hl⟩ := bucket_ordinary hg
+  have hb := bucket_long hg
+  obtain ⟨hv, hp⟩ := into_values h
+  obtain ⟨e1, e2⟩ := values_last hz.part bs
+  have ev : ∀ {res}, Expr.Ev M x o' r' (.call g t (bs ++ [z])) res → Expr.Ev (M.under v) x o r (.call f t as) res := by
+    intro res h0
+    have no {p : Prop} (hn : g.name ∈ lazyNames) : p := absurd hn hl
+    generalize hc : bs ++ [z] = cs at h0
+    cases h0 with
+    | call _ h2 h3 =>
+      subst hc
+      rw [e1] at h2; rw [e2, hp] at h3
+      obtain ⟨_, w, rfl, h4, h5⟩ := exprs_takeLast h2
+      refine .call hf (h4.onto hv) ?_
+      simp only [Meaning.under, hon, ite_true]
+      exact .inr ⟨g, .ok w, hg, hz.back hM h5, h3⟩
+    | callErr _ h2 =>
+      subst hc
+      rw [e1] at h2
+      obtain ⟨_, h3, h4⟩ := exprs_error h2
+      rcases List.mem_append.1 h3 with h3 | h3
+      · obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
+        exact .callErr hf (.err hb (hr.ev h4))
+      · cases List.mem_singleton.1 h3; exact absurd (hz.back hM h4) (hO _)
+    | callForm _ h2 h3 =>
+      subst hc
+      rw [e1] at h2; rw [e2, hp] at h3
+      obtain ⟨_, w, rfl, h4, h5⟩ := operands_takeLast h2
+      refine .callForm hf (h4.onto hv) ?_
+      simp only [Meaning.under, hon, ite_true]
+      exact .inr ⟨g, w, hg, hz.back hM h5, .inl h3⟩
+    | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show g.name = _ from h] <;> decide)
+    | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show g.name = _ from h] <;> decide)
+    | ifTrue h1 | ifElse h1 | ifErr h1 | ifBad h1 | caseNo h1 | caseWith h1 | caseErr h1 => exact no (by rw [h1]; decide)
+    | first h1 => exact no (by rcases h1 with h | h <;> rw [h] <;> decide)
+    | early h1 => exact no h1
+  refine ⟨rfl, rfl, ev, ?_⟩
+  rintro e ⟨p, h1, h2⟩
+  cases h1 with
+  | extern h => exact ⟨_, .extern (by simpa only [Meaning.under, hg, hb, Option.none_or, Option.getD_some] using h), ev h2⟩
+  | call h3 h4 =>
+    rw [e1, List.mem_append, List.mem_singleton] at h3
+    rcases h3 with h3 | rfl
+    · obtain ⟨b, hb, hr⟩ := Each.to_mem hv _ h3
+      obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
+      exact ⟨p', .call hb h5, h6⟩
+    · exact absurd h4 (hz.apart hM p)
+
+/-- The origin as it is written in: the text, read in the zone. -/
+theorem ZoneValue.origin {z : Expr} {v : Value} (hz : ZoneValue M x o r z v) (l : Bool) (i : Int) :
+    OriginValue M x o r (.call (zoneCast zonedText textTy (.simple "TIMESTAMP") false) (.simple "TIMESTAMP") [.lit textTy (.string originText) l i, z]) v := by
+  have hl : (zoneCast zonedText textTy (.simple "TIMESTAMP") false).name ∉ lazyNames := by decide
+  have e1 : valueArgs [.lit textTy (.string originText) l i, z] = [.lit textTy (.string originText) l i, z] := by
+    simp only [valueArgs, List.filter_cons, hz.part]; rfl
+  have e2 : [Expr.lit textTy (.string originText) l i, z].filterMap partOf = [] := by simp only [List.filterMap_cons, hz.part]; rfl
+  refine ⟨fun h => ?_, fun hM _ hv => ?_, rfl, fun hM p h1 => ?_⟩
+  · exact .call hl (by rw [e1]; exact .cons (.lit rfl) (.cons ((hz.ev _).2 rfl) .nil)) (by rw [e2]; exact h)
+  · obtain ⟨hform, -⟩ := hM (zoneCast zonedText textTy (.simple "TIMESTAMP") false) (by simp [zoneCast])
+    have no {p : Prop} (hn : (zoneCast zonedText textTy (.simple "TIMESTAMP") false).name ∈ lazyNames) : p := absurd hn hl
+    generalize hcs : [Expr.lit textTy (.string originText) l i, z] = cs at hv
+    cases hv with
+    | call _ h2 h3 =>
+      subst hcs
+      rw [e1] at h2; rw [e2] at h3
+      cases h2 with
+      | cons h4 h5 => cases h5 with
+        | cons h6 h7 => cases h7; cases (hz.ev _).1 h6; cases h4 with | lit h4 => cases h4; exact h3
+    | callErr _ h2 =>
+      subst hcs
+      rw [e1] at h2
+      cases h2 with
+      | err h4 h5 =>
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at h4
+        rcases h4 with rfl | rfl
+        · cases h5
+        · cases (hz.ev _).1 h5
+    | callForm _ _ h3 => exact absurd h3 (hform _ _ _)
+    | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show (zoneCast zonedText textTy (.simple "TIMESTAMP") false).name = _ from h] <;> decide)
+    | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show (zoneCast zonedText textTy (.simple "TIMESTAMP") false).name = _ from h] <;> decide)
+    | ifTrue h1 | ifElse h1 | ifErr h1 | ifBad h1 | caseNo h1 | caseWith h1 | caseErr h1 => exact no (by rw [h1]; decide)
+    | first h1 => exact no (by rcases h1 with h | h <;> rw [h] <;> decide)
+    | early h1 => exact no h1
+  · cases h1 with
+    | extern h => exact absurd h (hM _ (by simp [zoneCast])).2
+    | call h3 h4 =>
+      rw [e1] at h3
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h3
+      rcases h3 with rfl | rfl
+      · cases h4
+      · exact absurd h4 (hz.apart p)
 
 /-- A cast that names no zone, and the function with the zone written in. -/
 theorem zoneCast_onto {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool) (hz : ZoneValue M x o' r' z v)
@@ -474,6 +695,12 @@ def ZoneAt.is (zc : Col) : ZoneAt → Expr → Bool
   | .read k, .col c b => decide (c = zc) && k == b
   | _, _ => false
 
+/-- 意味: 式が、いまの所でのタイムゾーンで読んだ 1950-01-01 00:00:00 であること。 -/
+def ZoneAt.isOrigin (zc : Col) (a : ZoneAt) : Expr → Bool
+  | .call f t [.lit u l _ _, z] => decide (f = zoneCast zonedText textTy (.simple "TIMESTAMP") false) && decide (t = .simple "TIMESTAMP") && decide (u = textTy) &&
+      Lit.same 1 l (.string originText) && a.is zc z
+  | _ => false
+
 /-- 意味: 列 `ps` を受け取る副問い合わせの中での、タイムゾーンの読み方。 -/
 def ZoneAt.inner (zc : Col) (ps : List (Col × Bool)) : ZoneAt → ZoneAt
   | .text s => .text s
@@ -495,28 +722,30 @@ mutual
 /-- **The body with the zone written in, against the body as it was written.** `a` and `b` say how the zone is read at this place in each of them.
 
 意味: 式 `f` が、式 `e` の、タイムゾーンを書いていない呼び出しと型の変換のすべてに、タイムゾーンを書き入れたものであることの検査。既定のタイムゾーンによりうるのに
-書き入れる形の無いものがあれば、通らない。問い合わせのうちで中を調べるのは、`WITH` を書き直した、1 行の上の計算だけである。 -/
-def Expr.zonedB (zc : Col) : Nat → ZoneAt → ZoneAt → Expr → Expr → Bool
+書き入れる形の無いものがあれば、通らない。起点を省いた `TIMESTAMP_BUCKET` に起点を書き入れたものは、`k` のときだけ通る。問い合わせのうちで中を調べるのは、`WITH` を書き直した、1 行の上の計算だけである。 -/
+def Expr.zonedB (k : Bool) (zc : Col) : Nat → ZoneAt → ZoneAt → Expr → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, _, _, .lit t l e i, f => Expr.same (n + 1) (.lit t l e i) f
-  | n + 1, a, b, .col c k, f => if c.id = zc.id then a.is zc (.col c k) && b.is zc f else Expr.same (n + 1) (.col c k) f
+  | n + 1, a, b, .col c l, f => if c.id = zc.id then a.is zc (.col c l) && b.is zc f else Expr.same (n + 1) (.col c l) f
   | n + 1, a, b, .call f t as, .call g u bs => decide (t = u) &&
-      if f.onZone then decide (f.long? = some g) && sameButLast (Expr.zonedB zc n a b) (b.is zc) as bs else decide (f = g) && sameAll (Expr.zonedB zc n a b) as bs
-  | n + 1, a, b, .cast t e s, .cast u f q => decide (t = u) && s == q && !castOnZone e.type t && Expr.zonedB zc n a b e f
+      if f.onZone then decide (f.long? = some g) && sameButLast (Expr.zonedB k zc n a b) (b.is zc) as bs ||
+        k && decide (f.bucketLong? = some g) && sameButLast (Expr.zonedB k zc n a b) (b.isOrigin zc) as bs
+      else decide (f = g) && sameAll (Expr.zonedB k zc n a b) as bs
+  | n + 1, a, b, .cast t e s, .cast u f q => decide (t = u) && s == q && !castOnZone e.type t && Expr.zonedB k zc n a b e f
   | n + 1, a, b, .cast t e s, .call g u [f, z] => decide (t = u) && castOnZone e.type t && (partOf e).isNone &&
-      (castZone e.type t).any (fun m => decide (g = zoneCast m e.type t s)) && Expr.zonedB zc n a b e f && b.is zc z
-  | n + 1, a, b, .makeStruct t as, .makeStruct u bs => decide (t = u) && sameAll (Expr.zonedB zc n a b) as bs
-  | n + 1, a, b, .getField t e i, .getField u f k => decide (t = u) && decide (i = k) && Expr.zonedB zc n a b e f
-  | n + 1, a, b, .withExpr t _ _ e, .withExpr u _ _ f => decide (t = u) && Expr.zonedB zc n a b e f
-  | n + 1, a, b, .subquery t k ps none s, .subquery u l qs none q =>
-      decide (t = u) && k == l && handedAlike zc a b ps qs && Scan.zonedB zc n (a.inner zc ps) (b.inner zc qs) s q
+      (castZone e.type t).any (fun m => decide (g = zoneCast m e.type t s)) && Expr.zonedB k zc n a b e f && b.is zc z
+  | n + 1, a, b, .makeStruct t as, .makeStruct u bs => decide (t = u) && sameAll (Expr.zonedB k zc n a b) as bs
+  | n + 1, a, b, .getField t e i, .getField u f j => decide (t = u) && decide (i = j) && Expr.zonedB k zc n a b e f
+  | n + 1, a, b, .withExpr t _ _ e, .withExpr u _ _ f => decide (t = u) && Expr.zonedB k zc n a b e f
+  | n + 1, a, b, .subquery t l ps none s, .subquery u m qs none q =>
+      decide (t = u) && l == m && handedAlike zc a b ps qs && Scan.zonedB k zc n (a.inner zc ps) (b.inner zc qs) s q
   | _ + 1, _, _, _, _ => false
 /-- 意味: 1 行の上の計算についての、同じ検査。 -/
-def Scan.zonedB (zc : Col) : Nat → ZoneAt → ZoneAt → Scan → Scan → Bool
+def Scan.zonedB (k : Bool) (zc : Col) : Nat → ZoneAt → ZoneAt → Scan → Scan → Bool
   | 0, _, _, _, _ => false
   | _ + 1, _, _, .singleRow h, .singleRow g => decide (h = g)
   | n + 1, a, b, .project h cs i, .project g ds j =>
-      decide (h = g) && sameAll (fun c d => decide (c.1 = d.1) && Expr.zonedB zc n a b c.2 d.2) cs ds && Scan.zonedB zc n a b i j
+      decide (h = g) && sameAll (fun c d => decide (c.1 = d.1) && Expr.zonedB k zc n a b c.2 d.2) cs ds && Scan.zonedB k zc n a b i j
   | _ + 1, _, _, _, _ => false
 end
 
@@ -554,6 +783,15 @@ theorem ZoneAt.settled {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.is 
       cases k
       · exact .col hv
       · exact .outer hv
+  · cases h
+
+theorem ZoneAt.origin {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.isOrigin zc e = true) (hv : a.Holds zc v o r) (M : Meaning) (x : Ctx) : OriginValue M x o r e v := by
+  unfold ZoneAt.isOrigin at h
+  split at h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h1⟩, h2⟩ := h
+    rw [Lit.same_eq _ _ _ h1]
+    exact (ZoneAt.settled h2 hv M x).1.origin _ _
   · cases h
 
 theorem ZoneValue.onto {v : Value} {a b : Expr} (ha : ZoneValue M x o r a v) (hb : ZoneValue M' x o' r' b v) (ht : a.type = b.type) : Onto x M o r M' o' r' a b :=
@@ -624,7 +862,7 @@ theorem sameButLast_split {f : Expr → Expr → Bool} {l : Expr → Bool} : ∀
     exact ⟨b :: cs, z, rfl, by simp only [sameAll, h.1, h1, Bool.and_self], h2⟩
   | [], [], h | [], _ :: _ :: _, h | _ :: _, [], h => by simp [sameButLast] at h
 
-theorem Scan.zonedB_head {zc : Col} {n : Nat} {a b : ZoneAt} {s t : Scan} (h : Scan.zonedB zc n a b s t = true) : s.head = t.head := by
+theorem Scan.zonedB_head {k : Bool} {zc : Col} {n : Nat} {a b : ZoneAt} {s t : Scan} (h : Scan.zonedB k zc n a b s t = true) : s.head = t.head := by
   unfold Scan.zonedB at h
   split at h
   · contradiction
@@ -636,7 +874,7 @@ theorem under_plain {f : Fn} {v : Value} (h : f.onZone = false) : (M.under v).sc
   refine ⟨?_, ?_, ?_⟩
   · funext ps t vs res; simp only [Meaning.under, h, Bool.false_eq_true, ite_false]
   · funext ps rs res; simp only [Meaning.under, h, Bool.false_eq_true, ite_false]
-  · simp only [Meaning.under, Fn.long?, h, Bool.false_and, Bool.false_eq_true, ite_false, Option.getD_none]
+  · simp only [Meaning.under, Fn.long?, Fn.bucketLong?, h, Bool.false_and, Bool.false_eq_true, ite_false, Option.or_none, Option.getD_none]
 
 theorem each_and {α β : Type} {R : α → β → Prop} {S : β → α → Prop} {p : Prop} : ∀ {l : List α} {m : List β}, Each (fun a b => R a b ∧ (p → S b a)) l m → Each R l m ∧ (p → Each S m l)
   | [], [], _ => ⟨trivial, fun _ => trivial⟩
@@ -649,14 +887,14 @@ theorem columns_both {R : Expr → Expr → Prop} : ∀ {cs ds : List (Col × Ex
   | _ :: _, _ :: _, ⟨h, hs⟩ => ⟨by simp only [List.map_cons, h.1, (columns_both hs).1], ⟨h.2, (columns_both hs).2⟩⟩
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
-theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
-    (∀ {a b : ZoneAt} {o r o' r' : Asn} (e f : Expr), ZoneRows zc v a b o r o' r' → Expr.zonedB zc n a b e f = true →
-      Onto x (M.under v) o r M o' r' e f ∧ (M.PlainCasts → Onto x M o' r' (M.under v) o r f e)) ∧
-    ∀ {a b : ZoneAt} {p p' : Asn} (s t : Scan), (∀ q, ZoneRows zc v a b p q p' q) → Scan.zonedB zc n a b s t = true →
-      (∀ res, Scan.Ev (M.under v) x p s res → Scan.Ev M x p' t res) ∧ (M.PlainCasts → ∀ res, Scan.Ev M x p' t res → Scan.Ev (M.under v) x p s res)
+theorem zonedB_both {k : Bool} {zc : Col} {v : Value} : ∀ n : Nat,
+    (∀ {a b : ZoneAt} {o r o' r' : Asn} (e f : Expr), ZoneRows zc v a b o r o' r' → Expr.zonedB k zc n a b e f = true →
+      Onto x (M.under v) o r M o' r' e f ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → Onto x M o' r' (M.under v) o r f e)) ∧
+    ∀ {a b : ZoneAt} {p p' : Asn} (s t : Scan), (∀ q, ZoneRows zc v a b p q p' q) → Scan.zonedB k zc n a b s t = true →
+      (∀ res, Scan.Ev (M.under v) x p s res → Scan.Ev M x p' t res) ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → ∀ res, Scan.Ev M x p' t res → Scan.Ev (M.under v) x p s res)
   | 0 => ⟨fun _ _ _ h => by simp [Expr.zonedB] at h, fun _ _ _ h => by simp [Scan.zonedB] at h⟩
   | n + 1 => by
-    have ih := zonedB_both (zc := zc) (v := v) n
+    have ih := zonedB_both (k := k) (zc := zc) (v := v) n
     constructor
     · intro a b o r o' r' e f hr h
       unfold Expr.zonedB at h
@@ -680,12 +918,16 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨rfl, h⟩ := h
         split at h
-        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-          obtain ⟨h1, h2⟩ := h
-          obtain ⟨cs, z, rfl, h3, h4⟩ := sameButLast_split h2
-          obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h3)
-          have h7 := (ZoneAt.settled h4 hr.right M x).1
-          exact ⟨long_onto h1 _ h7 h5, fun hM => long_from h1 _ h7 (h6 hM)⟩
+        · simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+          rcases h with ⟨h1, h2⟩ | ⟨⟨hk, h1⟩, h2⟩
+          · obtain ⟨cs, z, rfl, h3, h4⟩ := sameButLast_split h2
+            obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h3)
+            have h7 := (ZoneAt.settled h4 hr.right M x).1
+            exact ⟨long_onto h1 _ h7 h5, fun hM => long_from h1 _ h7 (h6 hM)⟩
+          · obtain ⟨cs, z, rfl, h3, h4⟩ := sameButLast_split h2
+            obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h3)
+            have h7 := ZoneAt.origin h4 hr.right M x
+            exact ⟨bucket_onto h1 _ h7 h5, fun hM => bucket_from hM.1 (hM.2 hk) h1 _ h7 (h6 hM)⟩
         · rename_i hz
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           obtain ⟨rfl, h⟩ := h
@@ -702,7 +944,7 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
         obtain ⟨⟨⟨⟨⟨rfl, h1⟩, h2⟩, m, h3, rfl⟩, h4⟩, h5⟩ := h
         obtain ⟨h6, h7⟩ := ih.1 _ _ hr h4
         have h8 := (ZoneAt.settled h5 hr.right M x).1
-        exact ⟨zoneCast_onto h1 h3 _ h8 h2 h6, fun hM => zoneCast_from hM h1 h3 _ h8 h2 (h7 hM)⟩
+        exact ⟨zoneCast_onto h1 h3 _ h8 h2 h6, fun hM => zoneCast_from hM.1 h1 h3 _ h8 h2 (h7 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨rfl, h⟩ := h
         obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h)
@@ -741,8 +983,8 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
         rename_i cs i ds j
         obtain ⟨h3, h3'⟩ := ih.2 _ _ hr h2
         have h4 : ∀ q, cs.map (·.1.id) = ds.map (·.1.id) ∧
-            Each (fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Onto x M p' q (M.under v) p q f e)) (cs.map (·.2)) (ds.map (·.2)) :=
-          fun q => columns_both (R := fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Onto x M p' q (M.under v) p q f e))
+            Each (fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → Onto x M p' q (M.under v) p q f e)) (cs.map (·.2)) (ds.map (·.2)) :=
+          fun q => columns_both (R := fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts ∧ (k = true → M.OriginHolds v) → Onto x M p' q (M.under v) p q f e))
             (sameAll_each (fun c d h => by simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨h.1, ih.1 _ _ (hr q) h.2⟩) _ _ h1)
         have h5 := (h4 .empty).1
         have h6 := fun q => each_and (h4 q).2
