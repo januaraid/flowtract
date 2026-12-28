@@ -620,6 +620,21 @@ def takenEnding (own filter : Bool) : String :=
   ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has " ++
     (if own then "" else "no default rounding mode and ") ++ "no expiration" ++ if filter then " and demands no partition filter." else "."
 
+/-- 意味: 前までの実行が残した内容について、外で確認する前提の文。`t` はテーブル、`begun` は、読む文より先に、無ければ作ること、`may` は、書くかもしれないほかの要素、`mid` は、順序の間に入る、閉包の外の要素。 -/
+def earlierNote (t : String) (begun : Bool := false) (may mid : List String := []) : String :=
+  "On " ++ Adapter.pastName t ++ ": it stands for what " ++ t ++ " holds when the run begins, written by earlier runs. In the project, what is seen to write " ++ t ++
+    " is declared to wait, directly or through other elements, for the nodes that read it here. Confirm that the table has the declared columns before each run and that nothing else writes it between the beginning of the run and those nodes. " ++
+    (if mid.isEmpty then "" else "This order goes through elements outside the closure. A run of selected elements may leave them out, and the order is lost with them: confirm that every run which executes the closure and one that writes " ++ t ++ " executes these as well: " ++ ", ".intercalate mid ++ ". ") ++
+    (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, and no declared order makes them wait for the reads, so that one of them may write the table first: " ++ ", ".intercalate may ++ ". ") ++
+    if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before every read here then makes it without rows" else "Before the first run there is no such table"
+
+/-- 意味: 順序の決まっていない読み取りが見る内容 `n`（`Adapter.seenName`）について、外で確認する前提の文。`t` はテーブル、`may` は、`t` に書くかもしれないほかの要素。 -/
+def seenNote (n t : String) (may : List String := []) : String :=
+  "On " ++ n ++ ": no declared order says whether this node reads " ++ t ++ " before or after this run makes it. So this stands for one whole contents of the table, either what earlier runs left there or what this run makes. Both are covered, and nothing says which of the two a run finds. " ++
+    "Confirm that the table has the declared columns before each run and that during the run nothing writes it but the node that makes it. " ++
+    (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, so that one of them may write the table during the run: " ++ ", ".intercalate may ++ ". ") ++
+    "Before the first run there is no such table, and the reading fails if it comes first"
+
 /-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。`filter` は、文がパーティションの条件の要求を外していないこと。 -/
 def takenNote (s : String) (own filter : Bool) : String :=
   "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding own filter

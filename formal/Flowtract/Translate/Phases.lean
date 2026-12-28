@@ -366,7 +366,8 @@ def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.E
 def sightText (x : String) : Option Adapter.Sight → String
   | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. To verify under what you know of those contents, declare their columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs, and state the premises about that table. The first run fails, so that normal execution and with it a verification cannot be established, unless a CREATE TABLE IF NOT EXISTS of the table is sent before the read"
   | some (.either partway) => ", which is not among its declared dependencies, and no declared order says which of the two runs first: the node may find what earlier runs left there, no table, or what this run makes" ++
-      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node"
+      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node. " ++
+      "To verify for either contents instead, where the reader and " ++ x ++ " are both tables made by one query alone, declare the columns as the schema of the table " ++ Adapter.pastName x ++ " beside the external inputs. In a first run the reader fails if it comes first, so that normal execution and with it a verification cannot be established then"
   | _ => ", which is not among its declared dependencies"
 
 /-- 意味: プロジェクト `c` で、ノードがテーブルを読むときに見える内容。断る理由の文にだけ使う。 -/

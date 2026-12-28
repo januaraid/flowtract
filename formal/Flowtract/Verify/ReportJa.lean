@@ -622,6 +622,23 @@ def takenTemplate (own filter : Bool) : Template where
   ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無く、列の中の項目と要素にも NOT NULL、長さ、桁数が無いこと、その表に" ++
     (if own then "" else "既定の丸め方と") ++ "期限が無" ++ (if filter then "く、パーティションの条件を求める設定も無" else "") ++ "いことを、外部で確認する。"]
 
+/-- 意味: 前までの実行が残した内容についての前提（`Translate.earlierNote`）。入るのは、テーブル（3 回）、間に入る要素があればテーブルとその一覧、書くかもしれない要素があればその一覧。
+引数は、無ければ作る文が先にあること、2 つの一覧があること。 -/
+def earlierTemplate (begun mid may : Bool) : Template where
+  en := (Translate.earlierNote hole begun (if may then [hole] else []) (if mid then [hole] else [])).splitOn hole
+  ja := (hole ++ " (before) は、実行の始まりに表 " ++ hole ++ " に在る、前までの実行が書いた内容を表す。プロジェクトで、表 " ++ hole ++ " に書くと分かるものはどれも、それをここで読むノードを、直接か、ほかの要素を通して待つと宣言されている。" ++
+    "どの実行の前にも、この表が宣言の列を持つことと、実行の始まりからそれらのノードまでの間に、ほかの何もこの表に書かないことを、外部で確認する。" ++
+    (if mid then "この順序は、依存閉包の外の要素を通る。要素を選んだ実行がそれらを外せば、順序も失われる。依存閉包と、表 " ++ hole ++ " に書く要素とを実行するどの実行も、次の要素も実行することを、外部で確認する：" ++ hole ++ "。" else "") ++
+    (if may then "次の要素は、実行するもののすべてが成果物から分からず、読み取りを待つとも宣言されていないので、先にこの表に書くかもしれない：" ++ hole ++ "。" else "") ++
+    if begun then "最初の実行の前には、この表は無い。ここでのどの読み取りよりも必ず先に動く CREATE TABLE IF NOT EXISTS が、行の無い表を作る。" else "最初の実行の前には、この表は無い。").splitOn hole
+
+/-- 意味: 順序の決まっていない読み取りが見る内容についての前提（`Translate.seenNote`）。入るのは、その名前、テーブル、書くかもしれない要素があればその一覧。`may` は、一覧があること。 -/
+def seenTemplate (may : Bool) : Template where
+  en := (Translate.seenNote hole hole (if may then [hole] else [])).splitOn hole
+  ja := (hole ++ " について：このノードが表 " ++ hole ++ " を読むのが、この実行がそれを作る前か後かは、宣言された順序からは決まらない。そこで、これは、その表の内容 1 つの全体を表し、前までの実行が残したものか、この実行が作るもののどちらかである。" ++
+    "どちらも検証の対象に入る。実行がどちらを見るかは述べない。どの実行の前にも、この表が宣言の列を持つことと、実行の間に、それを作るノードのほかの何もこの表に書かないことを、外部で確認する。" ++
+    (if may then "次の要素は、実行するもののすべてが成果物から分からないので、実行の間にこの表に書くかもしれない：" ++ hole ++ "。" else "") ++ "最初の実行の前には、この表は無く、読み取りが先なら失敗する。").splitOn hole
+
 /-- 意味: `takenTemplate` の、元の表を、同じスクリプトが書きもするときのもの（`GoogleSql.Tree.thereTakenNote`）。 -/
 def thereTakenTemplate (filter : Bool) : Template where
   en := ["A script makes a table from ", " with LIKE, COPY or CLONE, and also writes ", ". The new table takes over its settings. Confirm outside that it has no expiration" ++ if filter then " and demands no partition filter." else "."]
@@ -739,10 +756,11 @@ statement that is passed over, and that of a table that demands a partition filt
 
 意味: 名前の入る定型の文。入力テーブルのスキーマについての外部の前提（テーブルの名前）、外部の処理の契約についての外部の前提
 （処理の名前、契約の一覧の中の位置、一覧の定数の名前）、変換しなかった文が成功するという前提（文の種類と対象）、パーティションの
-絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
+絞り込みを要求するテーブルについての前提（テーブルの名前）。始まりが同じものは、長い方を先に置く。 -/
 def templates : List Template :=
   schemaTemplates ++
-  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
+  [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, earlierTemplate false false false, earlierTemplate false false true, earlierTemplate false true true, earlierTemplate false true false, earlierTemplate true false false, earlierTemplate true false true, earlierTemplate true true true, earlierTemplate true true false,
+    seenTemplate false, seenTemplate true, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
     historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
