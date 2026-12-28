@@ -236,12 +236,12 @@ theorem Maker.makes_of {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made}
 
 /-! ## The search -/
 
-/-- 意味: `seen` にある名前のノードと、それらが待つもののすべて。順序だけの依存（アサーションを通るもの）もたどる。`fuel` は、たどる段数。 -/
+/-- 意味: `seen` にある名前のノードと、それらが待つもののすべて。順序だけの依存（アサーションを通るもの）もたどる。`fuel` は、たどる段数。重複を除いた数が増えなければ終わる。 -/
 def allBefore (nodes : List RawNode) : Nat → List String → List String
   | 0, seen => seen
   | fuel + 1, seen =>
     let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun n => n.declaredDeps ++ n.ordering).eraseDups
-    if next.length = seen.length then seen else allBefore nodes fuel next
+    if next.length = seen.eraseDups.length then seen else allBefore nodes fuel next
 
 theorem allBefore_waits {nodes : List RawNode} {b : String} : ∀ (fuel : Nat) {seen : List String}, b ∈ allBefore nodes fuel seen → b ∈ seen ∨ ∃ d ∈ seen, Waits nodes d b
   | 0, _, h => .inl h
@@ -293,7 +293,7 @@ def allUses {ms : List Maker} (m : Index ms) : Nat → List Made → List Made
   | 0, os => os
   | fuel + 1, os =>
     let next := (os ++ os.flatMap fun o => (m.of o).flatMap fun x => x.uses.filter fun p => !(m.of p).isEmpty).eraseDups
-    if next.length = os.length then os else allUses m fuel next
+    if next.length = os.eraseDups.length then os else allUses m fuel next
 
 /-- 意味: 使うもの `os` が、作り手の使うものを、すべて含むこと。作り手の無いものは除く。 -/
 def closedUses {ms : List Maker} (m : Index ms) (os : List Made) : Bool :=
