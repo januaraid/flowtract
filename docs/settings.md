@@ -77,6 +77,17 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 
 実行のときに別の変数や接尾辞を指定すれば、別のコンパイル結果になる。検証の対象は、渡されたコンパイル結果だけである。
 
+## ツールの記録
+
+コンパイル結果には、設定として分類しないキーもある。名前、SQL、ほかの設定の入れ物、ツールの版や時刻など、ツールが書き出す記録である。`settings` の一覧には挙げず、下の章では、扱いに関わるものだけを説明する。
+
+<!-- records: written from the key tables by formal/scripts/WriteTables.lean; do not edit -->
+| ツール | `read` が読む記録 | 読まない記録 |
+|---|---|---|
+| Dataform | `database`、`schema`、`name`、`columns`、`additionalOptions`、`type`、`enumType`、`target`、`query`、`dependencyTargets`、`bigquery`、`actionDescriptor`、`incrementalQuery`、`jitCode`、`queries`、`tables`、`operations`、`assertions`、`declarations`、`tests`、`notebooks`、`dataPreparations`、`propertyGraphs`、`projectConfig`、`graphErrors`、`dataformCoreVersion`、`warehouse` | `path`、`canonicalTarget`、`fileName`、`targets`、`jitData` |
+| dbt | `unique_id`、`resource_type`、`relation_name`、`language`、`config`、`depends_on`、`compiled_code`、`compiled_path`、`columns`、`name`、`checksum`、`sources`、`metrics`、`enforced`、`sql`、`transaction`、`field`、`data_type`、`granularity`、`range`、`metadata`、`nodes`、`exposures`、`semantic_models`、`saved_queries`、`unit_tests`、`macros`、`dbt_schema_version`、`dbt_version`、`adapter_type`、`invocation_id`、`identifier`、`quote`、`returns`、`arguments`、`overloads` | `compiled`、`package_name`、`path`、`original_file_path`、`fqn`、`raw_code`、`patch_path`、`build_path`、`unrendered_config`、`created_at`、`doc_blocks`、`refs`、`extra_ctes`、`primary_key`、`time_spine`、`version`、`latest_version`、`deprecation_date`、`alias_types`、`index`、`parent_map`、`child_map`、`groups`、`group_map`、`selectors`、`disabled`、`generated_at`、`invocation_started_at`、`run_started_at`、`env`、`project_name`、`project_id`、`user_id`、`send_anonymous_usage_stats`、`source_name`、`source_description`、`loader`、`loaded_at_field`、`loaded_at_query`、`source_meta`、`unrendered_database`、`unrendered_schema`、`dimension`、`entity`、`root_path` |
+<!-- records end -->
+
 ## Dataform
 
 ### テーブル・ビュー・増分テーブル
@@ -174,6 +185,7 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う。そこでは、`max_staleness` は返る行の時点を決め、`on_configuration_change` は `apply` 以外なら前提になる | 前提: 既にあるビューが、いまの SQL と設定から作られている（`full_refresh: true` なら不要）、実行の始まりにビューを読める。実行のたびに作り直されるテーブルの上のビューは、`full_refresh: true` でなければ断る（4） |
 | `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id`、`timeout`、`batch_id`、`dataproc_cluster_name`、`jar_file_uri` | 1 | Python のモデルだけが使う | Python のモデルでは、設定の全体をプログラムの一部として識別し、値の違いは定義の違いになる。最後の 4 つを SQL のモデルに書けば、規則の知らないキーである |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
+| `config_keys_used`、`config_keys_defaults`、`meta_keys_used`、`meta_keys_defaults` | 1 | dbt の解析が書く、コードが尋ねた設定の名前。設定の値は、それぞれのキーにある | |
 
 ### 分割と更新
 
@@ -204,6 +216,8 @@ dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、
 | Python のモデル（`materialized` が `table`）、独自のマテリアライゼーションの SQL のモデル | 外部契約が要る | テーブルの行を、成果物の問い合わせが決めない。フック、`sql_header`、強制される契約、プロジェクトが作った設定があれば 4。全件更新のコンパイル結果が無ければ、警告 `flag_dependence_not_checked` |
 | ほかの Python のモデル、複製 | 4 | 種別として断る |
 | シード（seed） | 3 | スキーマを宣言する入力テーブルとして読む。前提: 行がファイルから読み込まれたものである（警告 `seed_load`。必ず挙げる）。`column_types` の型が宣言と違えば、入力が使えない（3） |
+| シードの `delimiter`、`quote_columns` | 1 | ファイルの列の区切りは、読み込みの一部で、上の `seed_load` の前提に含まれる。`quote_columns` は、BigQuery への読み込みでは使われない |
+| 関数の `type`、`volatility`、`snowflake` | `type` は 2、ほかは 1 | 関数を作る文は、`type` が `scalar` のものだけを書く。ほかの種類の関数には、外部契約が要る。`volatility` は、JavaScript の関数を決定的とするかだけを変え、それは契約の側で述べる。`snowflake` は、Snowflake のアダプターだけが読む |
 | シードの `seed` でない `materialized`、`pre-hook`、`post-hook`、`partition_expiration_days`、カタログの設定、知らないキー | 4 | そのシードを読むモデルを断る。プロジェクトが決めたキーは、確かめた版の dbt でも断るので、`meta` の下に書く |
 | テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |
 
