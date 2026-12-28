@@ -1,11 +1,12 @@
 import Flowtract.GoogleSql.Tree.AgainMean
 import Flowtract.GoogleSql.Tree.AgainPass
+import Flowtract.GoogleSql.Tree.Preserve
 
 /-!
 # Flowtract.GoogleSql.Tree.AgainOnce — a join whose items are computed once is one of the permitted ones
 
-`Again.Ev` is what the documentation permits for a join with an item that may be computed again. It contains every outcome of the join of which both items are computed
-once (`again_once`, and `again_once_swap` for the other order of the items). So reading a join in that way drops no outcome and no failure that the join had.
+`Again.Ev` is what the documentation permits for a join with an item that may be computed again. It contains every result of the join of which both items are computed once
+(`once_ok`), and where that join can fail it can fail, too (`once_error`). So reading a join in that way drops no result, and never the fact that the join can fail.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -203,21 +204,6 @@ theorem driven_values {ι κ : Type} {f : ι → Asn} {g : κ → Asn} {w : ι �
       cases hc : r.filter fun j => decide (w i j = some (.bool true)) <;> cases keep <;> rfl
     rw [he]; exact this
 
-theorem lonely_values {ι κ : Type} {f : ι → Asn} {g : κ → Asn} {w : ι → κ → Value} {l : List ι} (ha : Item.Ev M x o a (.ok (l.map f))) :
-    ∀ {r : List κ}, (∀ i ∈ l, ∀ j ∈ r, Expr.Ev M x o ((f i).with (g j)) on (.ok (w i j))) →
-      Lonely.Ev M x o a on (r.map g) (.ok ((r.filter fun j => (l.filter fun i => decide (w i j = some (.bool true))).isEmpty).map fun j => (nullRow a.head).with (g j)))
-  | [], _ => .nil
-  | j :: r, hv => by
-    have ih := lonely_values ha fun i hi j hj => hv i hi j (List.mem_cons_of_mem _ hj)
-    have h1 := keep_values (f := fun i => (f i).with (g j)) (fun i hi => hv i hi j (List.mem_cons_self ..))
-    rw [show (l.map fun i => (f i).with (g j)) = (l.map f).map (·.with (g j)) by rw [List.map_map]; rfl] at h1
-    have := Lonely.Ev.cons ha h1 ih
-    rw [List.map_cons, List.filter_cons]
-    rw [List.isEmpty_map] at this
-    cases hc : (l.filter fun i => decide (w i j = some (.bool true))).isEmpty with
-    | true => simpa [hc] using this
-    | false => simpa [hc] using this
-
 /-! ## The whole -/
 
 /-- 意味: 走査の結果の行が、どれも、渡す列だけの値を持つこと。 -/
@@ -245,22 +231,22 @@ theorem pairs_failed {x : Ctx} {o n : Asn} {on : Option Expr} {keep : Bool} {rs 
     cases h2 with
     | err h3 h4 => exact ⟨_, h1, _, h3, h4⟩
 
-/-- **Every outcome of the join with both items computed once is permitted where an item may be computed again**, whichever item that is.
+section
+variable {on : Option Expr} {k : String} {u : Bool}
+
+/-- **Every result of the join with both items computed once is permitted where an item may be computed again**, whichever item that is.
 
 `k`: the kind of the join. The rows of the items hold values of their own columns only (`Exact`). -/
-theorem again_once {on : Option Expr} {k : String} (hf : againFits h a b (on.getD yes) = true) (ha : Exact M x o a) (hb : Exact M x o b) {res}
-    (hv : Scan.Ev M x o (.join h k a b on false) res) :
-    Again.Ev M x o h a b (on.getD yes) (k = "LEFT" ∨ k = "FULL") (k = "RIGHT" ∨ k = "FULL") res ∧
-      Again.Ev M x o h b a (on.getD yes) (k = "RIGHT" ∨ k = "FULL") (k = "LEFT" ∨ k = "FULL") res := by
-  simp only [againFits, Bool.and_eq_true, Bool.not_eq_true', distinct_nodup] at hf
-  obtain ⟨⟨⟨⟨⟨h1, h2⟩, -⟩, -⟩, -⟩, -⟩ := hf
-  have hn : (a.head.ids ++ b.head.ids).Nodup := by simpa [Head.ids] using h2
+theorem once_ok (h1 : h.ordered = false) (hn : (a.head.ids ++ b.head.ids).Nodup) (ha : Exact M x o a) (hb : Exact M x o b) {l'}
+    (hv : Scan.Ev M x o (.join h k a b on u) (.ok l')) :
+    (k = "INNER" ∨ k = "LEFT" → Again.Ev M x o h a b (on.getD yes) (k = "LEFT") (.ok l')) ∧
+      (k = "INNER" ∨ k = "RIGHT" → Again.Ev M x o h b a (on.getD yes) (k = "RIGHT") (.ok l')) := by
   have hna := (List.nodup_append.1 hn).1
   have hnb := (List.nodup_append.1 hn).2.1
   have hd : ∀ i ∈ a.head.ids, i ∉ b.head.ids := fun i h1 h2 => (List.nodup_append.1 hn).2.2 i h1 i h2 rfl
   cases hv with
   | join hk hl hr hp hd' =>
-    rename_i ls rs ps hits l'
+    rename_i ls rs ps hits
     have il := ha.item hna hl
     have ir := hb.item hnb hr
     obtain ⟨val, h3, rfl, rfl⟩ := pairs_values 0 hp
@@ -286,55 +272,50 @@ theorem again_once {on : Option Expr} {k : String} (hf : againFits h a b (on.get
         rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty := List.filter_congr fun q hq => unmet_values hq
     rw [hrest] at hd'
     have hd' := (UnnestOn.delivered_unordered h1).1 hd'
-    have dl := driven_values (keep := decide (k = "LEFT" ∨ k = "FULL")) (by rw [hrs]; exact ir) h3
-    have dr := driven_values (keep := decide (k = "RIGHT" ∨ k = "FULL")) (w := fun (q p : Asn × Nat) => val p.2 q.2) (by rw [hls]; exact il)
-      (fun q hq p hp => by rw [← comm p hp q hq]; exact h3 p hp q hq)
-    have lb := lonely_values (by rw [hls]; exact il) h3
-    have la := lonely_values (w := fun (q p : Asn × Nat) => val p.2 q.2) (by rw [hrs]; exact ir) (fun q hq p hp => by rw [← comm p hp q hq]; exact h3 p hp q hq)
-    rw [hls] at dl la
-    rw [hrs] at dr lb
     constructor
-    · refine .rows (u := if k = "RIGHT" ∨ k = "FULL" then (rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty).map fun q => (nullRow a.head).with q.1 else [])
-        il dl ir ?_ hd'
-      by_cases hr : k = "RIGHT" ∨ k = "FULL"
-      · simp only [hr, decide_true, ↓reduceIte]; exact lb
-      · simp only [hr, decide_false, ↓reduceIte, Bool.false_eq_true]
-    · refine .rows (u := if k = "LEFT" ∨ k = "FULL" then (ls.zipIdx.filter fun p => (rs.zipIdx.filter (hitBy val p)).isEmpty).map fun p => (nullRow b.head).with p.1 else [])
-        ir dr il ?_ (hd'.trans (List.Perm.map _ ?_))
-      · by_cases hl : k = "LEFT" ∨ k = "FULL"
-        · simp only [hl, decide_true, ↓reduceIte]; exact la
-        · simp only [hl, decide_false, ↓reduceIte, Bool.false_eq_true]
-      · have key := pairRows_swap (hitBy val) (fun p q => p.1.with q.1) (fun p => if k = "LEFT" ∨ k = "FULL" then [p.1.with (nullRow b.head)] else [])
-          (fun q => if k = "RIGHT" ∨ k = "FULL" then [q.1.with (nullRow a.head)] else []) ls.zipIdx rs.zipIdx
-        have e1 : (rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty).flatMap (fun q => if k = "RIGHT" ∨ k = "FULL" then [q.1.with (nullRow a.head)] else []) =
-            if k = "RIGHT" ∨ k = "FULL" then (rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty).map fun q => (nullRow a.head).with q.1 else [] := by
-          have hc : ∀ q ∈ rs.zipIdx, q.1.with (nullRow a.head) = (nullRow a.head).with q.1 := fun q hq => by
-            obtain ⟨w, hw⟩ := cr q hq
-            rw [hw]; exact (with_comm hd _ w).symm
-          exact flat_if fun q hq => hc q (List.mem_filter.1 hq).1
-        have e2 : (ls.zipIdx.filter fun p => (rs.zipIdx.filter (hitBy val p)).isEmpty).flatMap (fun p => if k = "LEFT" ∨ k = "FULL" then [p.1.with (nullRow b.head)] else []) =
-            if k = "LEFT" ∨ k = "FULL" then (ls.zipIdx.filter fun p => (rs.zipIdx.filter (hitBy val p)).isEmpty).map fun p => (nullRow b.head).with p.1 else [] := by
-          have hc : ∀ p ∈ ls.zipIdx, p.1.with (nullRow b.head) = (nullRow b.head).with p.1 := fun p hp => by
-            obtain ⟨u, hu⟩ := cl p hp
-            rw [hu]; exact with_comm hd u _
-          exact flat_if fun p hp => hc p (List.mem_filter.1 hp).1
-        rw [e1, e2] at key
-        have e3 : pairRows (fun q p => hitBy val p q) (fun q p => p.1.with q.1) (fun q => if k = "RIGHT" ∨ k = "FULL" then [q.1.with (nullRow a.head)] else []) rs.zipIdx ls.zipIdx =
-            pairRows (fun q p => hitBy val p q) (fun q p => q.1.with p.1) (fun q => if k = "RIGHT" ∨ k = "FULL" then [q.1.with (nullRow a.head)] else []) rs.zipIdx ls.zipIdx := by
-          unfold pairRows
-          rw [List.flatMap_def, List.flatMap_def]
-          congr 1
-          refine List.map_congr_left fun q hq => ?_
-          split
-          · rfl
-          · exact List.map_congr_left fun p hp => comm p (List.mem_filter.1 hp).1 q hq
-        rw [e3] at key
-        simpa only [decide_eq_true_eq] using key
+    · intro hc
+      have dl := driven_values (keep := decide (k = "LEFT")) (by rw [hrs]; exact ir) h3
+      rw [hls] at dl
+      refine .rows il dl ir ?_
+      rcases hc with rfl | rfl <;> simpa using hd'
+    · intro hc
+      have dr := driven_values (keep := decide (k = "RIGHT")) (w := fun (q p : Asn × Nat) => val p.2 q.2) (by rw [hls]; exact il)
+        (fun q hq p hp => by rw [← comm p hp q hq]; exact h3 p hp q hq)
+      rw [hrs] at dr
+      refine .rows ir dr il (hd'.trans (List.Perm.map _ ?_))
+      have key := pairRows_swap (hitBy val) (fun p q => p.1.with q.1) (fun _ => []) (fun q => if k = "RIGHT" then [q.1.with (nullRow a.head)] else []) ls.zipIdx rs.zipIdx
+      have e1 : (rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty).flatMap (fun q => if k = "RIGHT" then [q.1.with (nullRow a.head)] else []) =
+          if k = "RIGHT" then (rs.zipIdx.filter fun q => (ls.zipIdx.filter (hitBy val · q)).isEmpty).map fun q => (nullRow a.head).with q.1 else [] :=
+        flat_if fun q hq => by
+          obtain ⟨w, hw⟩ := cr q (List.mem_filter.1 hq).1
+          rw [hw]; exact (with_comm hd _ w).symm
+      have e3 : pairRows (fun q p => hitBy val p q) (fun q p => p.1.with q.1) (fun q => if k = "RIGHT" then [q.1.with (nullRow a.head)] else []) rs.zipIdx ls.zipIdx =
+          pairRows (fun q p => hitBy val p q) (fun q p => q.1.with p.1) (fun q => if k = "RIGHT" then [q.1.with (nullRow a.head)] else []) rs.zipIdx ls.zipIdx := by
+        unfold pairRows
+        rw [List.flatMap_def, List.flatMap_def]
+        congr 1
+        refine List.map_congr_left fun q hq => ?_
+        split
+        · rfl
+        · exact List.map_congr_left fun p hp => comm p (List.mem_filter.1 hp).1 q hq
+      have e0 : ∀ l : List (Asn × Nat), l.flatMap (fun _ => ([] : List Asn)) = [] := fun l => List.flatMap_eq_nil_iff.2 fun _ _ => rfl
+      rw [e1, e3, e0, List.append_nil] at key
+      rcases hc with rfl | rfl <;> simpa using key
+
+/-- **Where the join with both items computed once can fail, it can fail with an item computed again**, too, if both items have an outcome at all. The error may be another one: if both
+items fail, the join of the page gives either error. -/
+theorem once_error (hn : (a.head.ids ++ b.head.ids).Nodup) (ha : Exact M x o a) (hb : Exact M x o b) (ra : ∃ res, Scan.Ev M x o a res) (rb : ∃ res, Scan.Ev M x o b res) {e : Err}
+    (hv : Scan.Ev M x o (.join h k a b on u) (.error e)) (keep : Bool) :
+    (∃ e', Again.Ev M x o h a b (on.getD yes) keep (.error e')) ∧ ∃ e', Again.Ev M x o h b a (on.getD yes) keep (.error e') := by
+  have hna := (List.nodup_append.1 hn).1
+  have hnb := (List.nodup_append.1 hn).2.1
+  have hd : ∀ i ∈ a.head.ids, i ∉ b.head.ids := fun i h1 h2 => (List.nodup_append.1 hn).2.2 i h1 i h2 rfl
+  cases hv with
   | joinErr hl hr hp =>
     have il := ha.item hna hl
     have ir := hb.item hnb hr
     obtain ⟨r, h3, r', h4, h5⟩ := pairs_failed hp
-    refine ⟨.drivenErr il (.onErr h3 ir (.err (List.mem_map_of_mem h4) h5)), .drivenErr ir (.onErr h4 il (.err (List.mem_map_of_mem h3) ?_))⟩
+    refine ⟨⟨e, .drivenErr il (.onErr h3 ir (.err (List.mem_map_of_mem h4) h5))⟩, ⟨e, .drivenErr ir (.onErr h4 il (.err (List.mem_map_of_mem h3) ?_))⟩⟩
     obtain ⟨vs, rfl⟩ := ha _ hl
     obtain ⟨ws, rfl⟩ := hb _ hr
     obtain ⟨v, -, rfl⟩ := List.mem_map.1 h3
@@ -343,37 +324,122 @@ theorem again_once {on : Option Expr} {k : String} (hf : againFits h a b (on.get
   | input hi he =>
     simp only [Scan.inputs, List.mem_cons, List.not_mem_nil, or_false] at hi
     rcases hi with rfl | rfl
-    · exact ⟨.itemErr (.err he), .restErr (.err he)⟩
-    · exact ⟨.restErr (.err he), .itemErr (.err he)⟩
+    · refine ⟨⟨e, .itemErr (.err he)⟩, ?_⟩
+      obtain ⟨_ | l, h⟩ := rb
+      · exact ⟨_, .itemErr (.err h)⟩
+      · exact ⟨e, .restErr (hb.item hnb h) (.err he)⟩
+    · refine ⟨?_, ⟨e, .itemErr (.err he)⟩⟩
+      obtain ⟨_ | l, h⟩ := ra
+      · exact ⟨_, .itemErr (.err h)⟩
+      · exact ⟨e, .restErr (ha.item hna h) (.err he)⟩
 
-/-- 題名: 計算し直すと値が変わる項目の結合について、相手の行ごとに計算し直した結果も、1 回だけ計算した結果も、許される結果に含める
+theorem fits_facts (hf : againFits h a b (on.getD yes) = true) : h.ordered = false ∧ (a.head.ids ++ b.head.ids).Nodup := by
+  simp only [againFits, Bool.and_eq_true, Bool.not_eq_true', distinct_nodup] at hf
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, -⟩, -⟩, -⟩, -⟩ := hf
+  exact ⟨h1, by simpa [Head.ids] using h2⟩
 
-`Tree.AgainPass` は、`RAND` のような関数を呼ぶ項目のある結合を、項目を相手の行ごとに計算し直す形に書き直す。書き直した走査は、文書が許す結果（`Again.Ev`）をすべて持つ。
-読んだとおりの結合の結果も、失敗も、すべて持つので、書き直しで失われる結果は無い。
+/-- 題名: 計算し直すと値が変わる項目の結合を書き直しても、文書が許す計算し直しの結果も、1 回だけ計算した結果も、失敗しうることも、失われない
 
-述べていないこと: 書き直した走査の結果が、文書の許すものだけであること（許される結果が広い分には、検証の成立は正しい）。書き直せない結合（`againFits` が「いいえ」のもの）は、1 回だけ
-計算するものとして読み、その前提を示す。
+`Tree.AgainPass` は、`RAND` のような関数を呼ぶ項目のある結合を、項目を相手の行ごとに計算し直す形に書き直す（`againJoin`）。
+
+1. 右の項目を計算し直す形は、文書が許す結果とエラー（`Again.Ev`）をすべて持つ。
+2. 左の項目を計算し直す形も、同じである。
+3. 書き直した結合は、読んだとおりの結合の結果をすべて持つ。
+4. 読んだとおりの結合が失敗しうるなら、書き直した結合も失敗しうる。エラーの種類は違いうる。
+
+述べていないこと: 書き直した走査の結果が、文書の許すものだけであること（許される結果が広い分には、検証の成立は正しい）。
 
 変数:
 * `M` — 関数や演算の意味
 * `x`、`o` — `WITH` の名前と、外側の行の値
 * `h`、`k`、`a`、`b`、`on`、`u` — 結合の列、種類、2 つの項目、条件、`USING` で書かれたか
-* `res` — 結果。行の並びかエラー -/
-theorem againJoin_all {on : Option Expr} {k : String} {u : Bool} (hk : k ∈ ["INNER", "LEFT", "RIGHT", "FULL"])
-    (hf : againFits h a b (on.getD yes) = true) (hf' : againFits h b a (on.getD yes) = true)
-    (ho : ∀ c ∈ (on.getD yes).around, c.2 = true → ∃ w, o c.1.id = some w) {res} :
-    (Again.Ev M x o h a b (on.getD yes) (k = "LEFT" ∨ k = "FULL") (k = "RIGHT" ∨ k = "FULL") res → Scan.Ev M x o (againJoin true h k a b on u) res) ∧
-      (Again.Ev M x o h b a (on.getD yes) (k = "RIGHT" ∨ k = "FULL") (k = "LEFT" ∨ k = "FULL") res → Scan.Ev M x o (againJoin false h k a b on u) res) ∧
-        (Exact M x o a → Exact M x o b → Scan.Ev M x o (.join h k a b on false) res → ∀ vb, Scan.Ev M x o (againJoin vb h k a b on u) res) := by
-  have hk' : ["INNER", "LEFT", "RIGHT", "FULL"].contains k = true := List.contains_iff_mem.2 hk
-  have e1 : againJoin true h k a b on u = againScan h a b (on.getD yes) (k = "LEFT" ∨ k = "FULL") (k = "RIGHT" ∨ k = "FULL") := by
-    simp only [againJoin, keepsOf, hk', hf, hf', Bool.and_self, ↓reduceIte, Bool.decide_or]
-  have e2 : againJoin false h k a b on u = againScan h b a (on.getD yes) (k = "RIGHT" ∨ k = "FULL") (k = "LEFT" ∨ k = "FULL") := by
-    simp only [againJoin, keepsOf, hk', hf, hf', Bool.and_self, ↓reduceIte, Bool.decide_or, Bool.false_eq_true]
-  refine ⟨fun hv => e1 ▸ againScan_all hf ho hv, fun hv => e2 ▸ againScan_all hf' ho hv, fun ha hb hv vb => ?_⟩
-  obtain ⟨h1, h2⟩ := again_once hf ha hb hv
-  cases vb
-  · exact e2 ▸ againScan_all hf' ho h2
-  · exact e1 ▸ againScan_all hf ho h1
+* `va`、`vb` — 左と右の項目が、計算し直すと違う結果になりうるか -/
+theorem againJoin_all {va vb : Bool} :
+    (vb = true → k = "INNER" ∨ k = "LEFT" → againFits h a b (on.getD yes) = true →
+      ∀ res, Again.Ev M x o h a b (on.getD yes) (k = "LEFT") res → Scan.Ev M x o (againJoin va vb h k a b on u) res) ∧
+    (va = true → k = "INNER" ∧ vb = false ∨ k = "RIGHT" → againFits h b a (on.getD yes) = true →
+      ∀ res, Again.Ev M x o h b a (on.getD yes) (k = "RIGHT") res → Scan.Ev M x o (againJoin va vb h k a b on u) res) ∧
+    (Exact M x o a → Exact M x o b →
+      (∀ l, Scan.Ev M x o (.join h k a b on u) (.ok l) → Scan.Ev M x o (againJoin va vb h k a b on u) (.ok l)) ∧
+      ((∃ res, Scan.Ev M x o a res) → (∃ res, Scan.Ev M x o b res) →
+        ∀ e, Scan.Ev M x o (.join h k a b on u) (.error e) → ∃ e', Scan.Ev M x o (againJoin va vb h k a b on u) (.error e'))) := by
+  refine ⟨?_, ?_, fun ha hb => ?_⟩
+  · intro hv hk hf res h'
+    have : ["INNER", "LEFT"].contains k = true := by rcases hk with rfl | rfl <;> decide
+    unfold againJoin
+    simp only [hv, this, hf, Bool.and_self, ↓reduceIte]
+    exact againScan_all hf h'
+  · intro hv hk hf res h'
+    have h1 : (vb && ["INNER", "LEFT"].contains k) = false := by rcases hk with ⟨-, rfl⟩ | rfl <;> simp
+    have h2 : ["INNER", "RIGHT"].contains k = true := by rcases hk with ⟨rfl, -⟩ | rfl <;> decide
+    unfold againJoin
+    simp only [hv, h1, h2, hf, Bool.and_self, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    exact againScan_all hf h'
+  · unfold againJoin
+    dsimp only
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at hc
+      obtain ⟨⟨-, hk⟩, hf⟩ := hc
+      obtain ⟨h1, hn⟩ := fits_facts hf
+      refine ⟨fun l hv => againScan_all hf ((once_ok h1 hn ha hb hv).1 hk), fun ra rb e hv => ?_⟩
+      obtain ⟨⟨e', h'⟩, -⟩ := once_error hn ha hb ra rb hv (k = "LEFT")
+      exact ⟨e', againScan_all hf h'⟩
+    · split
+      · rename_i hc
+        simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at hc
+        obtain ⟨⟨-, hk⟩, hf⟩ := hc
+        obtain ⟨h1, hn⟩ := fits_facts hf
+        have hn : (a.head.ids ++ b.head.ids).Nodup := (List.perm_append_comm.nodup_iff).1 hn
+        refine ⟨fun l hv => againScan_all hf ((once_ok h1 hn ha hb hv).2 hk), fun ra rb e hv => ?_⟩
+        obtain ⟨-, e', h'⟩ := once_error hn ha hb ra rb hv (k = "RIGHT")
+        exact ⟨e', againScan_all hf h'⟩
+      · exact ⟨fun _ h => h, fun _ _ e h => ⟨e, h⟩⟩
+
+end
+
+/-- 題名: 変換が受け付け、計画がエラーに出会わない項目の結果の行は、項目の列だけの、欠けの無い行である
+
+`againJoin_all` の 3 と 4 が 2 つの項目に求める `Exact` は、変換が受け付けた項目では、その計画がエラーに出会わない限り、いつも成り立つ。
+
+変数:
+* `s`、`P` — 項目と、その計画
+* `x`、`o` — `WITH` の名前と、外側の行の値。`ρo` は、計画から見た外側の行 -/
+theorem Exact.converted {D : Decls} {w : Core.World} {db : Core.Source} {node : String} {W : Withs} (hx : CtxOk D w db node W x) {O : Outer} {s : Scan} {P : Plan}
+    (hc : s.conv D W O = .ok P) {ρo : Core.Row} (hO : Sees O o ρo) (clean : P.rel.DocClean w db node ρo) : Exact (meaning D w node) x o s := by
+  intro l hl
+  obtain ⟨_, t, ⟨⟩, -, h2, h3⟩ := Scan.sim hx s hc o ρo _ hO clean hl
+  rw [conv_cols hc] at h2 h3
+  clear hl
+  induction l generalizing t with
+  | nil => exact ⟨[], rfl⟩
+  | cons r l ih =>
+    cases t with
+    | nil => cases h2
+    | cons ρ t =>
+      obtain ⟨vs, hvs⟩ := ih t h2.2 fun r hr => h3 r (List.mem_cons_of_mem _ hr)
+      obtain ⟨hl, hr⟩ := h2.1
+      have hw := h3 r (List.mem_cons_self ..)
+      have hn : r = Asn.of s.head.ids (s.head.ids.map fun i => (r i).getD none) := by
+        have hs : ∀ i ∈ s.head.ids, ∃ v, r i = some v := fun i hi => by
+          obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hi
+          obtain ⟨n, hn, e⟩ := List.getElem_of_mem hc
+          have := hr n c (by simp [slots, hn, e])
+          rw [this]
+          exact ⟨_, List.getElem?_eq_getElem (by rw [hl]; simpa [slots] using hn)⟩
+        have key : ∀ is : List ColId, (∀ i ∈ is, ∃ v, r i = some v) → ∀ i ∈ is, Asn.of is (is.map fun i => (r i).getD none) i = r i := fun is => by
+          induction is with
+          | nil => exact fun _ _ h => by cases h
+          | cons j is ih =>
+            intro h i hi
+            simp only [List.map_cons, Asn.of]
+            split
+            · next e => obtain ⟨v, hv⟩ := h j (List.mem_cons_self ..); rw [e, hv]; rfl
+            · next e => exact ih (fun i hi => h i (List.mem_cons_of_mem _ hi)) i ((List.mem_cons.1 hi).resolve_left e)
+        funext i
+        by_cases hi : i ∈ s.head.ids
+        · exact (key _ hs i hi).symm
+        · rw [of_out hi]; exact hw i hi
+      exact ⟨⟨s.head.ids.map fun i => (r i).getD none, by simp⟩ :: vs, by rw [List.map_cons, ← hvs]; exact congrArg (· :: l) hn⟩
 
 end Flowtract.GoogleSql.Tree

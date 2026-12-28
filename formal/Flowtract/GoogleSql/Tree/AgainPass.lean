@@ -9,8 +9,9 @@ The analyzer's answer is read by rules (`Tree.Read`). Behind them this pass writ
 does, inside `.keyed` beside the join as it was read. So the answer can still be written back: `Scan.original` undoes the pass (`original_again`), and what is proved of the
 reading of an answer holds with the pass, too.
 
-`vol` tells the functions that can give another value for the same arguments. Not written so: a join that `againFits` does not accept, an UNNEST beside such an item, and of two such items
-the one that the other is computed again for. These items are computed once, and the premise `Translate.evaluationsPremise` says so (`Core.Rel.crossed` finds them).
+`vol` tells the functions that can give another value for the same arguments. Not written so: a join that `againFits` does not accept, a join that keeps the rows of such an item
+without a partner, an UNNEST beside such an item, and of two such items the one that the other is computed again for. These items are computed once, and the premise
+`Translate.evaluationsPremise` says so (`Core.Rel.crossed` finds them).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -19,18 +20,13 @@ open Build
 
 /-! ## One join -/
 
-/-- 意味: 結合が持つ、相手の無い行。左の行と、右の行。 -/
-def keepsOf (kind : String) : Bool × Bool := (kind = "LEFT" || kind = "FULL", kind = "RIGHT" || kind = "FULL")
+/-- **The join of `a` and `b` where an item may be computed again for every row of the other one.** `va`, `vb`: whether the item may give another result.
 
-/-- **The join of `a` and `b` where an item may be computed again for every row of the other one.** `vb`: whether `b` may give another result; it is then the one computed
-again. Otherwise it is `a`.
-
-意味: 計算し直すと結果が変わりうる項目のある結合。書き直せなければ、読んだとおりの結合。 -/
-def againJoin (vb : Bool) (h : Head) (kind : String) (a b : Scan) (on : Option Expr) (u : Bool) : Scan :=
+意味: 計算し直すと結果が変わりうる項目のある結合。計算し直すのは、相手の無い行が残らない側である。書き直せなければ、読んだとおりの結合。 -/
+def againJoin (va vb : Bool) (h : Head) (kind : String) (a b : Scan) (on : Option Expr) (u : Bool) : Scan :=
   let p := on.getD yes
-  let (ka, kb) := keepsOf kind
-  if ["INNER", "LEFT", "RIGHT", "FULL"].contains kind && againFits h a b p && againFits h b a p then
-    if vb then againScan h a b p ka kb else againScan h b a p kb ka
+  if vb && ["INNER", "LEFT"].contains kind && againFits h a b p then againScan h a b p (kind = "LEFT")
+  else if va && ["INNER", "RIGHT"].contains kind && againFits h b a p then againScan h b a p (kind = "RIGHT")
   else .join h kind a b on u
 
 /-! ## The whole tree -/
@@ -100,7 +96,7 @@ def Scan.again (vol : Fn → Bool) (V : List String) : Scan → Scan
     let r' := r.again vol V
     let on' := Expr.again? vol V on
     if l.varies vol V || r.varies vol V then
-      .keyed h.marked (.join h k l r on u) (againJoin (r.varies vol V) h k l' r' on' u)
+      .keyed h.marked (.join h k l r on u) (againJoin (l.varies vol V) (r.varies vol V) h k l' r' on' u)
     else .join h k l' r' on' u
   | .aggregate h i ks as => .aggregate h (i.again vol V) (Computed.again vol V ks) (Aggs.again vol V as)
   | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.again vol V)
@@ -279,12 +275,14 @@ end
 
 /-! ## The rules -/
 
-/-- 意味: 読んだ走査を `Scan.again` で書き直す規則。 -/
-def againScanRule (vol : Fn → Bool) : Rule Scan Scan :=
-  Rule.build (fun s => .ok (s.again vol [])) Scan.original fun s _ h => by cases h; exact Scan.original_again s []
+/-- 意味: 読んだ走査を `Scan.again` で書き直す規則。`vol` が無ければ、読んだとおりにする。 -/
+def againScanRule : Option (Fn → Bool) → Rule Scan Scan
+  | some vol => Rule.build (fun s => .ok (s.again vol [])) Scan.original fun s _ h => by cases h; exact Scan.original_again s []
+  | none => Rule.iso id id fun _ => rfl
 
 /-- 意味: 読んだ式の中の問い合わせを、同じように書き直す規則。 -/
-def againExprRule (vol : Fn → Bool) : Rule Expr Expr :=
-  Rule.build (fun a => .ok (a.again vol [])) Expr.original fun a _ h => by cases h; exact Expr.original_again a []
+def againExprRule : Option (Fn → Bool) → Rule Expr Expr
+  | some vol => Rule.build (fun a => .ok (a.again vol [])) Expr.original fun a _ h => by cases h; exact Expr.original_again a []
+  | none => Rule.iso id id fun _ => rfl
 
 end Flowtract.GoogleSql.Tree

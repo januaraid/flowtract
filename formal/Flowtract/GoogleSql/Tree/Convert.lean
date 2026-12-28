@@ -1283,7 +1283,7 @@ def Decls.env (D : Decls) : Env where
   claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
-  varies f := drawsAnew f.name || D.externs.any fun e => decide (e.name = f.name) && !e.repeats
+  varies := some fun f => drawsAnew f.name || D.externs.any fun e => decide (e.name = f.name) && !e.repeats
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

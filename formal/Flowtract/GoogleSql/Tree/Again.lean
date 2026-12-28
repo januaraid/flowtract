@@ -8,13 +8,16 @@ import Flowtract.GoogleSql.Tree.Build
 rows are those of the item it is joined with. So where an item of FROM may give another result at every evaluation, one row of it may have other values
 beside every partner, and may be there for one partner and not for another. Within one row of the join every reading comes from one evaluation.
 
-`Tree.Sem` evaluates each item of a join once. For a join with such an item the pass below adds the table of the same join written so that the item is computed
-for each row of the other one:
+`Tree.Sem` evaluates each item of a join once. For `a JOIN b ON p` and `a LEFT JOIN b ON p` with such an item `b` the pass below adds the table of the same join written so that
+`b` is computed for each row of `a`:
 
-  `a LEFT JOIN b ON p`  as  `a LEFT JOIN UNNEST(ARRAY(SELECT AS STRUCT * FROM b WHERE p)) AS row`
+  `a' LEFT JOIN UNNEST(ARRAY(SELECT AS STRUCT * FROM b WHERE IF(there, p, FALSE))) AS row`   and behind it   `WHERE there`
 
-and, where the rows of `b` without a partner are kept, the rows of a further evaluation of `b` for which `a` has no row. Both items are named with WITH, because every
-reference to such a name is an evaluation of its own. `Tree.AgainMean` shows that nothing the page permits is lost.
+`a'` is `a` with a column `there` that is TRUE, or one row of NULLs if `a` has no row: the engine can compute `b` also then, and `b` can fail. Each item is written once, so a chain of
+such joins grows by the same amount with every join. `b` is named with WITH, because every reference to such a name is an evaluation of its own. `Tree.AgainMean` shows that nothing
+the page permits is lost.
+
+Not written so is a join that keeps the rows of `b` without a partner (`b LEFT JOIN a`, FULL): which rows have none depends on every evaluation at once.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -123,22 +126,18 @@ def partnersOf (b : Scan) (n : String) (on : Expr) (v : Col) : Expr :=
     (.project ⟨[v], false, []⟩ [(v, .makeStruct v.type (b.head.cols.map (.col · false)))]
       (.filter ⟨b.head.cols, false, []⟩ (b.named n) (on.inside b.head.ids)))
 
+/-- 意味: 項目 `a` の行に、値が TRUE の列 `f` を足したもの。`a` に行が無ければ、NULL だけの 1 行。 -/
+def drivers (a : Scan) (f : Col) : Scan :=
+  .join ⟨a.head.cols ++ [f], false, []⟩ "LEFT" (.singleRow ⟨[], false, []⟩) (.project ⟨a.head.cols ++ [f], false, []⟩ [(f, yes)] a) none false
+
+/-- 意味: `drivers` の、`a` の行である行についての条件 `on`。NULL だけの行では FALSE。 -/
+def onThere (f : Col) (on : Expr) : Expr := ifE boolT (at_ f) on no
+
 /-- 意味: 項目 `a` の行ごとに、項目 `b` を計算し直した結合。`keep` なら、相手の無い `a` の行も残す。 -/
-def drivenScan (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (keep : Bool) (v : Col) : Scan :=
+def drivenScan (a b : Scan) (nb : String) (on : Expr) (keep : Bool) (f v : Col) : Scan :=
   .project ⟨a.head.cols ++ b.head.cols, false, []⟩ (b.head.cols.zipIdx.map fun k => (k.1, .getField k.1.type (.col v false) k.2))
-    (.array ⟨a.head.cols ++ [v], false, []⟩ (some (a.named na)) [partnersOf b nb on v] [v] none none keep)
-
-/-- 意味: 項目 `b` の行のうち、項目 `a` に相手の無いもの。`a` の列は NULL。`a` は、行ごとに計算する。 -/
-def lonelyScan (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (f : Col) : Scan :=
-  .project ⟨a.head.cols ++ b.head.cols, false, []⟩ (a.head.cols.map fun k => (k, nullOf k))
-    (.filter ⟨b.head.cols ++ [f], false, []⟩
-      (.project ⟨b.head.cols ++ [f], false, []⟩ [(f, .subquery boolT "EXISTS" (condReads a.head.ids on) none
-        (.filter ⟨a.head.cols, false, []⟩ (a.named na) (on.inside a.head.ids)))] (b.named nb))
-      (ifE boolT (at_ f) no yes))
-
-/-- 意味: 項目 `b` を計算し、行は渡さない走査。相手の行が 1 つも無くても項目は計算されうるので、そのエラーを残すためにある。 -/
-def idleScan (a : Scan) (b : Scan) (nb : String) : Scan :=
-  .project ⟨a.head.cols ++ b.head.cols, false, []⟩ (a.head.cols.map fun k => (k, nullOf k)) (.filter ⟨b.head.cols, false, []⟩ (b.named nb) no)
+    (.filter ⟨a.head.cols ++ [f] ++ [v], false, []⟩
+      (.array ⟨a.head.cols ++ [f] ++ [v], false, []⟩ (some (drivers a f)) [partnersOf b nb (onThere f on) v] [v] none none keep) (at_ f))
 
 /-- 意味: 使われている `WITH` の名前の、いちばん長いものの長さ。 -/
 def longest : List Dep → Nat
@@ -149,21 +148,69 @@ def longest : List Dep → Nat
 /-- 意味: 使われているどの名前よりも長い、`WITH` の名前。 -/
 def longerName (us : List Dep) : String := String.ofList (List.replicate (longest us + 1) '#')
 
-/-- 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合。`keepA` と `keepB` は、相手の無い行を残すかどうか。 -/
-def againScan (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Scan :=
-  let na := longerName (a.deps ++ (b.deps ++ on.deps))
-  let nb := na ++ "#"
-  let v : Col := ⟨freshId (a.head.cols ++ b.head.cols ++ h.all ++ on.around.map (·.1)), "$again", "row", elementRow b.head.cols⟩
-  let f : Col := ⟨v.id, "$again", "partner", boolT⟩
-  let all : List Col := a.head.cols ++ b.head.cols
-  .withs ⟨h.all, false, []⟩ [(na, a), (nb, b)] (.project ⟨h.all, false, []⟩ []
-    (.setOp ⟨all, false, []⟩ "UNION_ALL" [(drivenScan a na b nb on keepA v, all), (if keepB then lonelyScan a na b nb on f else idleScan a b nb, all)]))
+/-- 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合。`keep` なら、相手の無い `a` の行も残す。 -/
+def againScan (h : Head) (a b : Scan) (on : Expr) (keep : Bool) : Scan :=
+  let nb := longerName (a.deps ++ (b.deps ++ on.deps))
+  let f : Col := ⟨freshId (a.head.cols ++ b.head.cols), "$again", "there", boolT⟩
+  let v : Col := ⟨f.id + 1, "$again", "row", elementRow b.head.cols⟩
+  .withs ⟨h.all, false, []⟩ [(nb, b)] (.project ⟨h.all, false, []⟩ [] (drivenScan a b nb on keep f v))
 
-/-- 意味: 書き直してよい結合。列を番号で見分けられ、条件と結果の列が、2 つの項目の列である。 -/
+/-! ## What a query reads of the query around it -/
+
+/-- 意味: 式が、外側の問い合わせの列を読むか。 -/
+def Expr.looksOut (e : Expr) : Bool := e.around.any (·.2)
+
+def Agg.looksOut : Agg → Bool
+  | .mk _ _ as _ _ _ os n => as.any (·.looksOut) || os.any (·.correlated) || n.any (·.looksOut)
+
+def Win.looksOut : Win → Bool
+  | .mk _ _ as _ _ fr => as.any (·.looksOut) || fr.any fun | (_, .mk _ m, .mk _ n) => m.any (·.looksOut) || n.any (·.looksOut)
+
+def WinGroup.looksOut : WinGroup → Bool
+  | .mk ps os fs => ps.any (·.any (·.2)) || os.any (·.any (·.correlated)) || fs.any (·.2.looksOut)
+
+def looksOutAll (cs : List (Col × Expr)) : Bool := cs.any (·.2.looksOut)
+
+mutual
+/-- 意味: 走査が、外側の問い合わせの列を読むか。 -/
+def Scan.looksOut : Scan → Bool
+  | .singleRow _ | .table .. | .withRef .. | .recursiveRef _ => false
+  | .filter _ i p => i.looksOut || p.looksOut
+  | .project _ cs i => i.looksOut || looksOutAll cs
+  | .join _ _ l r on _ => l.looksOut || r.looksOut || on.any (·.looksOut)
+  | .aggregate _ i ks as => i.looksOut || looksOutAll ks || as.any (·.2.looksOut)
+  | .grouping _ _ _ _ _ _ b => b.looksOut
+  | .keyed _ _ b => b.looksOut
+  | .analytic _ i gs => i.looksOut || gs.any (·.looksOut)
+  | .setOp _ _ is => Inputs.looksOut is
+  | .array _ none as _ _ on _ => as.any (·.looksOut) || on.any (·.looksOut)
+  | .array _ (some i) as _ _ on _ => i.looksOut || as.any (·.looksOut) || on.any (·.looksOut)
+  | .withs _ es q => Entries.looksOut es || q.looksOut
+  | .recursive _ b st => Inputs.looksOut b || Inputs.looksOut st
+  | .tvf _ _ _ _ _ as _ _ => TvfArgs.looksOut as
+  | .pivot _ i ks calls t vs _ => i.looksOut || looksOutAll ks || calls.any (·.looksOut) || t.looksOut || vs.any (·.looksOut)
+  | .unpivot _ i _ _ _ _ ps _ => i.looksOut || looksOutAll ps
+  | .sample _ i _ z _ => i.looksOut || z.looksOut
+  | .orderBy _ i is => i.looksOut || is.any (·.correlated)
+  | .limit _ i c d => i.looksOut || c.any (·.looksOut) || d.any (·.looksOut)
+def Entries.looksOut : List (String × Scan) → Bool
+  | [] => false
+  | (_, s) :: es => s.looksOut || Entries.looksOut es
+def Inputs.looksOut : List (Scan × List Col) → Bool
+  | [] => false
+  | (s, _) :: is => s.looksOut || Inputs.looksOut is
+def TvfArgs.looksOut : List TvfArg → Bool
+  | [] => false
+  | .scalar e :: as => e.looksOut || TvfArgs.looksOut as
+  | .relation s _ :: as => s.looksOut || TvfArgs.looksOut as
+  | .model .. :: as => TvfArgs.looksOut as
+end
+
+/-- The query of a name of WITH reads nothing of a query around it (`Tree.Convert`); so an item `b` that does is not written so.
+
+意味: `b` を `a` の行ごとに計算し直す形に書き直してよい結合。列を番号で見分けられ、条件と結果の列が 2 つの項目の列であり、`b` が外側の問い合わせの列を読まない。 -/
 def againFits (h : Head) (a b : Scan) (on : Expr) : Bool :=
-  !h.ordered && distinctIds (a.head.cols ++ b.head.cols) &&
-    distinctIds ((condReads b.head.ids on).map (·.1)) && distinctIds ((condReads a.head.ids on).map (·.1)) &&
-    on.around.all (fun c => c.2 || (a.head.ids ++ b.head.ids).contains c.1.id) &&
-    h.ids.all (a.head.ids ++ b.head.ids).contains
+  !h.ordered && distinctIds (a.head.cols ++ b.head.cols) && distinctIds ((condReads b.head.ids on).map (·.1)) &&
+    on.around.all (fun c => !c.2 && (a.head.ids ++ b.head.ids).contains c.1.id) && !b.looksOut && h.ids.all (a.head.ids ++ b.head.ids).contains
 
 end Flowtract.GoogleSql.Tree
