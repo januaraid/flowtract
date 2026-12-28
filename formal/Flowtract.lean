@@ -411,6 +411,7 @@ import Flowtract.Whole.SentJobs
 import Flowtract.Whole.SentJob
 import Flowtract.Whole.Renamed
 import Flowtract.Whole.Reordered
+import Flowtract.Whole.SentCompared
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

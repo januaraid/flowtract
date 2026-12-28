@@ -41,7 +41,7 @@ def spellings : List (String × String) :=
     ("\t\ninsert into ", "insert into "), ("\nmerge ", "merge "),
     ("\n\n", "\n"), (" \n\n", "\n"), (" \n ", "\n "),
     ("\n   ", "\n "), ("\n  \n", "\n"), (" \n   ", "\n "), (" \n  \n", "\n"),
-    ("-- Cleanup staging table\nDROP TABLE IF EXISTS ", "DROP TABLE IF EXISTS ")]
+    (", ", ","), ("-- Cleanup staging table\nDROP TABLE IF EXISTS ", "DROP TABLE IF EXISTS ")]
 
 /-- 意味: ツール自身の言葉が、同じ文字列か、`spellings` の組であること。 -/
 def Part.Fits : Part → Prop
@@ -68,6 +68,40 @@ inductive RespeltAll : List (List String) → List String → List String → Pr
   | nil : RespeltAll [] [] []
   | cons {l ls a as b bs} : Respelt l a b → RespeltAll ls as bs → RespeltAll (l :: ls) (a :: as) (b :: bs)
 
+theorem Respelt.same (s : String) : Respelt [] s s := ⟨[.own s s], by simp [Part.Fits], rfl, by simp [said, Part.sent], by simp [said, Part.here]⟩
+theorem Respelt.given (s : String) : Respelt [s] s s := ⟨[.given s], by simp [Part.Fits], rfl, by simp [said, Part.sent], by simp [said, Part.here]⟩
+theorem Respelt.own {a b : String} (h : (a, b) ∈ spellings) : Respelt [] a b := ⟨[.own a b], by simpa [Part.Fits] using .inr h, rfl, by simp [said, Part.sent], by simp [said, Part.here]⟩
+
+theorem Respelt.append {l l' : List String} {a a' b b' : String} : Respelt l a b → Respelt l' a' b' → Respelt (l ++ l') (a ++ a') (b ++ b') := by
+  rintro ⟨ps, h1, h2, h3, h4⟩ ⟨qs, g1, g2, g3, g4⟩
+  refine ⟨ps ++ qs, fun p hp => (List.mem_append.1 hp).elim (h1 p) (g1 p), by rw [List.flatMap_append, h2, g2], ?_, ?_⟩
+  · rw [said_append, h3, g3]
+  · rw [said_append, h4, g4]
+
+theorem Respelt.of {l l' : List String} {a a' b b' : String} (h : Respelt l a b) (hl : l = l') (ha : a = a') (hb : b = b') : Respelt l' a' b' := hl ▸ ha ▸ hb ▸ h
+
+/-- 意味: 列を隔てる文字列が、Flowtract の書く `,` か、列を先に比べる更新の `, ` であること。 -/
+def Separates (sep : String) : Prop := sep = "," ∨ (sep, ",") ∈ spellings
+
+theorem Respelt.between {sep : String} (hs : Separates sep) : Respelt [] sep "," := hs.elim (fun h => h ▸ .same _) .own
+
+/-- 意味: 列ごとに同じ形で書いたものを、`sep` で続けたものと、`,` で続けたもの。 -/
+theorem Respelt.each {sep : String} (hs : Separates sep) {g : String → List String} {f f' : String → String} (h : ∀ c, Respelt (g c) (f c) (f' c)) : ∀ cs : List String, Respelt (cs.flatMap g) (sep.intercalate (cs.map f)) (",".intercalate (cs.map f'))
+  | [] => .same ""
+  | [c] => (h c).of (by simp) (by simp) (by simp)
+  | c :: d :: cs => ((h c).append ((Respelt.between hs).append (Respelt.each hs h (d :: cs)))).of (by simp) (by simp [String.append_assoc]) (by simp [String.append_assoc])
+
+theorem listed_respelt {sep : String} (hs : Separates sep) (cs : List String) : Respelt cs (listed cs sep) (",".intercalate (cs.map backquoted)) :=
+  (Respelt.each hs (g := fun c => [c]) (fun c => ((Respelt.same "`").append ((Respelt.given c).append (.same "`"))).of rfl rfl rfl) cs).of (List.flatMap_singleton' cs) (by simp only [listed, String.append_assoc]) (by rw [show backquoted = fun c => "`" ++ (c ++ "`") from funext fun c => String.append_assoc ..])
+
+/-- 意味: 列ごとの代入に入る列の名前。列ごとに 2 度。 -/
+def twice (cs : List String) : List String := cs.flatMap fun c => [c, c]
+
+theorem assigned_respelt {sep : String} (hs : Separates sep) (cs : List String) : Respelt (twice cs) (assigned cs sep) (",".intercalate (cs.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c)) := by
+  have e : ("` = DATAFORM_SOURCE.`" : String) = "`" ++ " = DATAFORM_SOURCE." ++ "`" := rfl
+  exact (Respelt.each hs (g := fun c => [c, c]) (fun c => ((Respelt.same "`").append ((Respelt.given c).append ((Respelt.same "` = DATAFORM_SOURCE.`").append ((Respelt.given c).append (.same "`"))))).of rfl rfl rfl) cs).of rfl
+    (by simp only [assigned, String.append_assoc]) (by simp only [backquoted, e, String.append_assoc])
+
 /-! ## The update -/
 
 /-- 意味: 更新先を絞るために作者の書いたもの。`updatePartitionFilter` と、`incrementalPredicates` を続けたもの。 -/
@@ -76,9 +110,6 @@ def conditions (t : Json) : List String :=
 
 /-- 意味: キーを照らし合わせる条件。 -/
 def keyed (t : Json) : String := " and ".intercalate ((texts t "uniqueKey").map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k)
-
-/-- 意味: 列ごとの代入（ES 643-645）。 -/
-def assigned (columns : List String) : String := ",".intercalate (columns.map fun c => "`" ++ c ++ "` = DATAFORM_SOURCE.`" ++ c ++ "`")
 
 theorem backquoted_eq : backquoted = fun c => "`" ++ c ++ "`" := rfl
 
@@ -104,143 +135,98 @@ theorem restriction_same {t : Json} {d : DataformUpdate} (hf : d.partitionFilter
       rw [ite_eq_right (by simp), ite_eq_right h, ← String.append_assoc]
       rfl
 
-/-- 題名: キーで照らし合わせる更新の文は、作者の書いたものを、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
+/-- 意味: Flowtract が、更新先を絞る条件を書いたもの（`DataformUpdate.restriction`）。 -/
+def narrowed (t : Json) : String := (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t)
+
+/-- 意味: 更新先を絞る条件を、前後の改行と一緒に書いたもの。`gap` は、2 つの条件の間の改行。 -/
+theorem narrowed_respelt (t : Json) {gap : String} (hg : gap = "\n" ∨ gap = "\n  ") : Respelt (conditions t) (" " ++ narrowing t ++ gap ++ spaced (predicates t) ++ "\n") (narrowed t ++ "\n") := by
+  have w {x y z : String} (e : z = x ++ y) : x ++ y = z := e.symm
+  unfold conditions narrowing spaced narrowed
+  by_cases hf : text (bigquery t) "updatePartitionFilter" = "" <;> by_cases hc : predicates t = "" <;> simp only [hf, hc, ite_true, ite_false, String.append_empty, String.empty_append, List.nil_append, List.append_nil]
+  · rcases hg with rfl | rfl <;> exact .own (by decide +kernel)
+  · have h : Respelt [] (" " ++ gap ++ " ") "\n " := by rcases hg with rfl | rfl <;> exact .own (by decide +kernel)
+    exact (h.append ((Respelt.given (predicates t)).append (.same "\n"))).of rfl (by simp only [String.append_assoc]) (by simp only [String.append_assoc])
+  · have h : Respelt [] (gap ++ "\n") "\n" := by rcases hg with rfl | rfl <;> exact .own (by decide +kernel)
+    have e : (" and DATAFORM_DEST." : String) = " " ++ "and DATAFORM_DEST." := rfl
+    exact ((Respelt.same " and DATAFORM_DEST.").append ((Respelt.given _).append h)).of rfl (by simp only [e, String.append_assoc]) (by simp only [String.append_assoc])
+  · have h : Respelt [] (gap ++ " ") "\n " := by rcases hg with rfl | rfl <;> first | exact .same _ | exact .own (by decide +kernel)
+    have e : (" and DATAFORM_DEST." : String) = " " ++ "and DATAFORM_DEST." := rfl
+    exact ((Respelt.same " and DATAFORM_DEST.").append ((Respelt.given _).append (h.append ((Respelt.given (predicates t)).append (.same "\n"))))).of rfl (by simp only [e, String.append_assoc]) (by simp only [String.append_assoc])
+
+/-- 題名: キーで照らし合わせる更新の文は、作者の書いたものと列の名前を、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
 
 変数:
+* `sep` — ツールが列を隔てる文字列
 * `t` — `tables` の要素
 * `name` — テーブルの、引用符で囲んだ名前
-* `columns` — 既存のテーブルの列
-* `r` — 更新先を絞る条件の、Flowtract の書き方
-* `q` — 更新のクエリ -/
-theorem merging_respelt {t : Json} {name : String} {columns : List String} {r q : String}
-    (hr : r = (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t)) :
-    Respelt ([name, q, keyed t] ++ conditions t ++ [assigned columns, listed columns, listed columns]) (merging t name columns ("(" ++ q ++ "\n)"))
-      ("merge " ++ name ++ " DATAFORM_DEST\nusing " ++ ("(" ++ q ++ "\n)") ++ " DATAFORM_SOURCE\non " ++ keyed t ++ r ++ "\nwhen matched then\n  update set " ++
+* `columns` — 文の挙げる列
+* `l`、`a`、`b` — 新しい行の書き方。中の作者の書いたものと、ツールの書き方と、Flowtract の書き方 -/
+theorem merging_respelt {sep : String} (hs : Separates sep) (t : Json) (name : String) (columns : List String) {l : List String} {a b : String} (hq : Respelt l a b) :
+    Respelt (name :: l ++ [keyed t] ++ conditions t ++ (twice columns ++ (columns ++ columns))) (merging t name columns a sep)
+      ("merge " ++ name ++ " DATAFORM_DEST\nusing " ++ b ++ " DATAFORM_SOURCE\non " ++ keyed t ++ narrowed t ++ "\nwhen matched then\n  update set " ++
         ",".intercalate (columns.map fun c => backquoted c ++ " = DATAFORM_SOURCE." ++ backquoted c) ++
         "\nwhen not matched then\n  insert (" ++ ",".intercalate (columns.map backquoted) ++ ") values (" ++ ",".intercalate (columns.map backquoted) ++ ")") := by
-  let f := text (bigquery t) "updatePartitionFilter"
-  let c := predicates t
-  let same (s : String) : Part := .own s s
-  let rest : List Part := [same "when matched then\n  update set ", .given (assigned columns), same "\nwhen not matched then\n  insert (", .given (listed columns), same ") values (", .given (listed columns), same ")"]
-  have hrest : ∀ p ∈ rest, p.Fits := by simp [rest, same, Part.Fits]
-  let start : List Part := [.own ("\n" ++ "merge ") "merge ", .given name, .own (" DATAFORM_DEST\nusing " ++ "(") (" DATAFORM_DEST\nusing " ++ "("), .given q, .own ("\n)" ++ " DATAFORM_SOURCE\non ") ("\n)" ++ " DATAFORM_SOURCE\non "), .given (keyed t)]
-  let mid : List Part :=
-    if f = "" then if c = "" then [.own (" " ++ ("\n" ++ "\n")) "\n"] else [.own (" " ++ ("\n" ++ " ")) "\n ", .given c, .own "\n" "\n"]
-    else [.own (" " ++ "and DATAFORM_DEST.") " and DATAFORM_DEST.", .given f] ++ if c = "" then [.own ("\n" ++ "\n") "\n"] else [.own ("\n" ++ " ") "\n ", .given c, .own "\n" "\n"]
-  have hmid : ∀ p ∈ mid, p.Fits := by
-    simp only [mid]
-    split <;> split <;> simp [Part.Fits, spellings]
   have e1 : ("\nwhen matched then\n  update set " : String) = "\n" ++ "when matched then\n  update set " := rfl
-  have e2 : (fun c => "`" ++ c ++ "`" ++ " = DATAFORM_SOURCE." ++ ("`" ++ c ++ "`")) = fun c : String => "`" ++ c ++ "` = DATAFORM_SOURCE.`" ++ c ++ "`" := funext fun c => by
-    have : ("` = DATAFORM_SOURCE.`" : String) = "`" ++ " = DATAFORM_SOURCE." ++ "`" := rfl
-    rw [this]; simp only [String.append_assoc]
-  refine ⟨start ++ mid ++ rest, ?_, ?_, ?_, ?_⟩
-  · intro p hp
-    simp only [start, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with ((rfl | rfl | rfl | rfl | rfl | rfl) | hp) | hp
-    all_goals first
-      | exact .inl rfl
-      | exact trivial
-      | exact .inr (by decide +kernel)
-      | exact hmid p hp
-      | exact hrest p hp
-  · simp only [start, mid, rest, same, conditions, f, c]
-    split <;> split <;> simp [Part.author]
-  · unfold merging narrowing spaced
-    simp only [start, mid, f, c, rest, same, assigned]
-    split <;> split <;> simp only [said, Part.sent, keyed, String.append_assoc, String.append_empty, List.cons_append, List.nil_append]
-  · rw [e1, hr]
-    simp only [backquoted_eq, e2]
-    simp only [start, mid, f, c, rest, same, assigned, listed]
-    split <;> split <;> simp only [said, Part.here, String.append_assoc, String.append_empty, String.empty_append, List.cons_append, List.nil_append]
+  refine ((Respelt.own (a := "\nmerge ") (b := "merge ") (by decide +kernel)).append ((Respelt.given name).append ((Respelt.same " DATAFORM_DEST\nusing ").append (hq.append ((Respelt.same " DATAFORM_SOURCE\non ").append ((Respelt.given (keyed t)).append
+    ((narrowed_respelt t (.inl rfl)).append ((Respelt.same "when matched then\n  update set ").append ((assigned_respelt hs columns).append ((Respelt.same "\nwhen not matched then\n  insert (").append ((listed_respelt hs columns).append
+      ((Respelt.same ") values (").append ((listed_respelt hs columns).append (.same ")")))))))))))))).of ?_ ?_ ?_
+  · simp
+  · have e2 : ("\nmerge " : String) = "\n" ++ "merge " := rfl
+    simp only [merging, keyed, e2, String.append_assoc]
+  · rw [e1]; simp only [String.append_assoc]
 
-/-- 題名: 行を追加する更新の文は、ツールの送るものと、始まりの空白のほかは同じ文字列である
+/-- 題名: 行を追加する更新の文は、ツールの送るものと、始まりの空白と、列の間の空白のほかは、同じ文字列である
 
 変数:
+* `sep` — ツールが列を隔てる文字列
 * `name` — テーブルの、引用符で囲んだ名前
-* `columns` — 既存のテーブルの列
-* `q` — 更新のクエリ -/
-theorem inserting_respelt (name : String) (columns : List String) (q : String) :
-    Respelt [name, listed columns, listed columns, q] (inserting name columns ("(" ++ q ++ "\n)" ++ " as insertions"))
-      ("insert into " ++ name ++ "\n(" ++ ",".intercalate (columns.map backquoted) ++ ")\nselect " ++ ",".intercalate (columns.map backquoted) ++ "\nfrom " ++ ("(" ++ q ++ "\n) as insertions")) := by
-  have e : ("\n) as insertions" : String) = "\n)" ++ " as insertions" := rfl
-  refine ⟨[.own "\t\ninsert into " "insert into ", .given name, .own "\n(" "\n(", .given (listed columns), .own ")\nselect " ")\nselect ", .given (listed columns), .own ("\nfrom " ++ "(") ("\nfrom " ++ "("), .given q, .own ("\n)" ++ " as insertions") ("\n)" ++ " as insertions")], ?_, rfl, ?_, ?_⟩
-  · intro p hp
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first | exact trivial | exact .inl rfl | exact .inr (by decide +kernel)
-  · unfold inserting
-    simp only [said, Part.sent, String.append_assoc, String.append_empty]
-  · rw [e]; simp only [said, Part.here, listed, backquoted_eq, String.append_assoc, String.append_empty]
+* `columns` — 文の挙げる列
+* `l`、`a`、`b` — 新しい行の書き方。中の作者の書いたものと、ツールの書き方と、Flowtract の書き方 -/
+theorem inserting_respelt {sep : String} (hs : Separates sep) (name : String) (columns : List String) {l : List String} {a b : String} (hq : Respelt l a b) :
+    Respelt (name :: (columns ++ columns) ++ l) (inserting name columns a sep)
+      ("insert into " ++ name ++ "\n(" ++ ",".intercalate (columns.map backquoted) ++ ")\nselect " ++ ",".intercalate (columns.map backquoted) ++ "\nfrom " ++ b) := by
+  refine ((Respelt.own (a := "\t\ninsert into ") (b := "insert into ") (by decide +kernel)).append ((Respelt.given name).append ((Respelt.same "\n(").append ((listed_respelt hs columns).append ((Respelt.same ")\nselect ").append
+    ((listed_respelt hs columns).append ((Respelt.same "\nfrom ").append hq))))))).of ?_ ?_ ?_
+  · simp
+  · simp only [inserting, String.append_assoc]
+  · simp only [String.append_assoc]
 
-/-- 題名: 分割を置き換える 3 つの文は、途中のテーブルの名前が同じなら、作者の書いたものを、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
+/-- 意味: 途中の一時テーブルを作って消す文は、消す文の前の注釈のほか、同じ文字列であること。 -/
+theorem staged_respelt (staging q : String) {ls : List (List String)} {body body' : List String} (h : RespeltAll ls body body') :
+    RespeltAll ([staging, q] :: ls ++ [[staging]]) (staged staging q body) (["CREATE OR REPLACE TEMP TABLE " ++ staging ++ " AS (\n  " ++ q ++ "\n)"] ++ body' ++ ["DROP TABLE IF EXISTS " ++ staging]) := by
+  refine .cons (((Respelt.same "CREATE OR REPLACE TEMP TABLE ").append ((Respelt.given staging).append ((Respelt.same " AS (\n  ").append ((Respelt.given q).append (.same "\n)"))))).of rfl (by simp only [String.append_assoc]) (by simp only [String.append_assoc])) ?_
+  induction h with
+  | nil => exact .cons (((Respelt.own (a := "-- Cleanup staging table\nDROP TABLE IF EXISTS ") (b := "DROP TABLE IF EXISTS ") (by decide +kernel)).append (.given staging)).of rfl rfl rfl) .nil
+  | cons h _ ih => exact .cons h ih
+
+/-- 意味: 分割を置き換えるブロックの形。`k1` から `k8` は、ツール自身の言葉。 -/
+theorem replacing_shape {sep : String} (hs : Separates sep) (t : Json) (p name staging : String) (columns : List String) (k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 : String) :
+    Respelt ([p, staging, p, name, staging, p] ++ conditions t ++ (columns ++ columns))
+      (k1 ++ p ++ k2 ++ staging ++ k3 ++ p ++ k4 ++ name ++ k5 ++ staging ++ k6 ++ p ++ k7 ++ " " ++ narrowing t ++ "\n  " ++ spaced (predicates t) ++ "\n" ++ k8 ++ listed columns sep ++ k9 ++ listed columns sep ++ k10)
+      (k1 ++ p ++ k2 ++ staging ++ k3 ++ p ++ k4 ++ name ++ k5 ++ staging ++ k6 ++ p ++ k7 ++ narrowed t ++ ("\n" ++ k8) ++ ",".intercalate (columns.map backquoted) ++ k9 ++ ",".intercalate (columns.map backquoted) ++ k10) := by
+  refine ((Respelt.same k1).append ((Respelt.given p).append ((Respelt.same k2).append ((Respelt.given staging).append ((Respelt.same k3).append ((Respelt.given p).append ((Respelt.same k4).append ((Respelt.given name).append ((Respelt.same k5).append
+    ((Respelt.given staging).append ((Respelt.same k6).append ((Respelt.given p).append ((Respelt.same k7).append ((narrowed_respelt t (.inr rfl)).append ((Respelt.same k8).append ((listed_respelt hs columns).append ((Respelt.same k9).append
+      ((listed_respelt hs columns).append (.same k10))))))))))))))))))).of ?_ ?_ ?_
+  · simp only [List.nil_append, List.cons_append, List.append_nil]
+  · simp only [String.append_assoc]
+  · simp only [String.append_assoc]
+
+/-- 題名: 分割を置き換えるブロックは、作者の書いたものと列の名前を、ツールの送るものと 1 文字も違わずに持ち、ほかはツール自身の言葉の書き方だけが違う
 
 変数:
+* `sep` — ツールが列を隔てる文字列
 * `t` — `tables` の要素
 * `name` — テーブルの、引用符で囲んだ名前
 * `staging` — 途中のテーブルの、引用符で囲んだ名前。ツールは、実行ごとに決める
-* `columns` — 既存のテーブルの列
-* `d` — 読み取った更新の宣言
-* `q` — 更新のクエリ -/
-theorem overwriting_respelt {t : Json} {name staging : String} {columns : List String} {d : DataformUpdate} {q : String}
-    (hr : d.restriction = (if text (bigquery t) "updatePartitionFilter" = "" then "" else " and DATAFORM_DEST." ++ text (bigquery t) "updatePartitionFilter") ++ (if predicates t = "" then "" else "\n " ++ predicates t))
-    (hm : d.method = .overwrite (text (bigquery t) "partitionBy")) (query : String) (hq : d.source query = q) :
-    RespeltAll [[staging, q], [text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t ++ [listed columns, listed columns], [staging]]
-      (overwriting t name staging columns q) (d.statements ⟨name, staging, columns, none⟩ query) := by
-  let b := text (bigquery t) "partitionBy"
-  let f := text (bigquery t) "updatePartitionFilter"
-  let c := predicates t
-  have e1 : ("\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" : String) = "\n" ++ "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" := rfl
-  have e2 : (" IN UNNEST(dataform_partitions_for_replacement) " : String) = " IN UNNEST(dataform_partitions_for_replacement)" ++ " " := rfl
-  let same (s : String) : Part := .own s s
-  let rest : List Part := [same "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (", .given (listed columns), same ") VALUES (", .given (listed columns), same ");\nEND"]
-  have hrest : ∀ p ∈ rest, p.Fits := by simp [rest, same, Part.Fits]
-  let start : List Part := [same "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT ", .given b, same "\n      FROM ", .given staging, same "\n      WHERE ", .given b,
-    same " IS NOT NULL\n    )\n  );\n\n  MERGE ", .given name, same " DATAFORM_DEST\n  USING ", .given staging, same " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND ", .given b,
-    same " IN UNNEST(dataform_partitions_for_replacement)"]
-  let mid : List Part :=
-    if f = "" then if c = "" then [.own (" " ++ ("\n  " ++ "\n")) "\n"] else [.own (" " ++ ("\n  " ++ " ")) "\n ", .given c, .own "\n" "\n"]
-    else [.own (" " ++ "and DATAFORM_DEST.") " and DATAFORM_DEST.", .given f] ++ if c = "" then [.own ("\n  " ++ "\n") "\n"] else [.own ("\n  " ++ " ") "\n ", .given c, .own "\n" "\n"]
-  have hmid : ∀ p ∈ mid, p.Fits := by
-    simp only [mid]
-    split <;> split <;> simp [Part.Fits, spellings]
-  have hs : d.statements ⟨name, staging, columns, none⟩ query = ["CREATE OR REPLACE TEMP TABLE " ++ staging ++ " AS (\n  " ++ q ++ "\n)",
-      "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ b ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ b ++ " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++
-        " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ b ++ " IN UNNEST(dataform_partitions_for_replacement)" ++ d.restriction ++
-        "\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ ",".intercalate (columns.map backquoted) ++ ") VALUES (" ++ ",".intercalate (columns.map backquoted) ++ ");\nEND",
-      "DROP TABLE IF EXISTS " ++ staging] := by
-    unfold DataformUpdate.statements
-    rw [hm, ← hq]; rfl
-  rw [hs]
-  refine .cons ⟨[same "CREATE OR REPLACE TEMP TABLE ", .given staging, same " AS (\n  ", .given q, same "\n)"], ?_, rfl, ?_, ?_⟩ (.cons ⟨start ++ mid ++ rest, ?_, ?_, ?_, ?_⟩ (.cons ⟨[.own "-- Cleanup staging table\nDROP TABLE IF EXISTS " "DROP TABLE IF EXISTS ", .given staging], ?_, rfl, ?_, ?_⟩ .nil))
-  · intro p hp
-    simp only [same, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl <;> first | exact trivial | exact .inl rfl
-  · simp only [said, same, Part.sent, String.append_assoc, String.append_empty]
-  · simp only [said, same, Part.here, String.append_assoc, String.append_empty]
-  · intro p hp
-    simp only [start, same, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with ((rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) | hp) | hp
-    all_goals first
-      | exact .inl rfl
-      | exact trivial
-      | exact hmid p hp
-      | exact hrest p hp
-  · simp only [start, mid, rest, same, conditions, f, c, b]
-    split <;> split <;> simp [Part.author]
-  · rw [e2]
-    unfold narrowing spaced
-    simp only [start, mid, rest, same, f, c, b]
-    split <;> split <;> simp only [said, Part.sent, String.append_assoc, String.append_empty, List.cons_append, List.nil_append]
-  · rw [e1, hr]
-    simp only [start, mid, rest, same, f, c, b, listed, backquoted_eq]
-    split <;> split <;> simp only [said, Part.here, String.append_assoc, String.append_empty, String.empty_append, List.cons_append, List.nil_append]
-  · intro p hp
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact .inr (by decide +kernel)
-    · exact trivial
-  · simp only [said, Part.sent, String.append_empty]
-  · simp only [said, Part.here, String.append_empty]
+* `columns` — 文の挙げる列 -/
+theorem replacing_respelt {sep : String} (hs : Separates sep) (t : Json) (name staging : String) (columns : List String) :
+    Respelt ([text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t ++ (columns ++ columns)) (replacing t name staging columns sep)
+      ("BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ text (bigquery t) "partitionBy" ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ text (bigquery t) "partitionBy" ++
+        " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++ " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ text (bigquery t) "partitionBy" ++
+        " IN UNNEST(dataform_partitions_for_replacement)" ++ narrowed t ++ "\n  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ ",".intercalate (columns.map backquoted) ++ ") VALUES (" ++
+        ",".intercalate (columns.map backquoted) ++ ");\nEND") :=
+  replacing_shape hs t (text (bigquery t) "partitionBy") name staging columns "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " "\n      FROM " "\n      WHERE " " IS NOT NULL\n    )\n  );\n\n  MERGE "
+    " DATAFORM_DEST\n  USING " " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " " IN UNNEST(dataform_partitions_for_replacement)" "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ") VALUES (" ");\nEND"
 
 /-! ## The statement that makes a table -/
 
@@ -689,30 +675,24 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
     simp only [Bool.false_eq_true, ite_false, String.append_assoc, String.empty_append] at ha ⊢
     exact ha
 
-/-- 意味: 更新の文のそれぞれに入る、作者の書いたものと、既存のテーブルの列の並び `columns`。`staging` は、途中のテーブルの名前。 -/
-def updateAuthors (t : Json) (name staging : String) (columns : List String) : List (List String) :=
-  if text t "incrementalStrategy" = "INSERT_OVERWRITE" then
-    [[staging, updating t], [text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t ++ [listed columns, listed columns], [staging]]
-  else if texts t "uniqueKey" = [] then [[name, listed columns, listed columns, updating t]] else [[name, updating t, keyed t] ++ conditions t ++ [assigned columns, listed columns, listed columns]]
+/-- 意味: 更新の文のそれぞれに入る、作者の書いたものと、文の挙げる列 `columns`。`staging` は、途中のテーブルの名前。`compared` は、列を先に比べて、どの更新でも、行を途中のテーブルに置いてから使うこと。 -/
+def updateAuthors (t : Json) (name staging : String) (columns : List String) (compared : Bool := false) : List (List String) :=
+  let source := if compared then staging else updating t
+  let body : List String :=
+    if text t "incrementalStrategy" = "INSERT_OVERWRITE" then [text (bigquery t) "partitionBy", staging, text (bigquery t) "partitionBy", name, staging, text (bigquery t) "partitionBy"] ++ conditions t ++ (columns ++ columns)
+    else if texts t "uniqueKey" = [] then name :: (columns ++ columns) ++ [source] else [name, source, keyed t] ++ conditions t ++ (twice columns ++ (columns ++ columns))
+  if compared ∨ text t "incrementalStrategy" = "INSERT_OVERWRITE" then [[staging, updating t], body, [staging]] else [body]
 
-/-- 題名: 既存の増分テーブルを更新する実行では、ツールの送る文は、更新の前の文、更新の文、更新の後の文の順に並び（1.4.8 までの版の文書では、前後の文は `preOps` と `postOps`）、更新の文は、途中のテーブルの名前をツールの決めるものとすれば、作者の書いたものは Flowtract の書くものと 1 文字も違わず、ほかはツール自身の言葉の書き方だけが違う
+/-- 意味: 読み取った更新の宣言 `d` が、要素 `t` の書いているとおりであること。方法ごとに、問い合わせと、更新先を絞る条件。 -/
+structure Reads (t : Json) (q : String) (d : DataformUpdate) : Prop where
+  source : d.source q = updating t
+  compared : d.compared = (t.getStr? "onSchemaChange").any (· ≠ "IGNORE")
+  method : (text t "incrementalStrategy" = "INSERT_OVERWRITE" ∧ text (bigquery t) "partitionBy" ≠ "" ∧ d.method = .overwrite (text (bigquery t) "partitionBy") ∧ d.restriction = narrowed t) ∨
+    (text t "incrementalStrategy" ≠ "INSERT_OVERWRITE" ∧ text t "incrementalStrategy" ∈ ["", "INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"] ∧
+      ((texts t "uniqueKey" ≠ [] ∧ d.method = .merge (texts t "uniqueKey") ∧ d.restriction = narrowed t) ∨ (texts t "uniqueKey" = [] ∧ d.method = .insert)))
 
-列を比べる更新（`onSchemaChange` が `IGNORE` でないもの）については、何も述べない。ツールの述べ方が、その場合を述べないとしているからである。
-
-変数:
-* `t` — `tables` の、増分テーブルの要素
-* `columns` — 既存のテーブルの列
-* `d` — 読み取った更新の宣言
-* `q` — 更新のクエリ -/
-theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
-    (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
-    {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") :
-    ∃ main, ofTable version t found asked missing suffix = .jobs (if modern v then job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job (if missing then home? t else none) (texts t "preOps") main (texts t "postOps")) ∧
-      RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) := by
-  have hn1 := name_same h.names h.target h.named
+theorem reads_declared {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") : Reads t q d := by
   have hbl := (blank_alike h.values).1
-  obtain ⟨hen, hj⟩ := kind_typed hk (en := "INCREMENTAL") (by simp)
-  have hr : (Adapter.Dataform.tableNode t).relation = name := hn1.symm
   have ek : ∀ k, Adapter.Dataform.nonempty (bigquery t) k = if text (bigquery t) k = "" then none else some (text (bigquery t) k) := by
     intro k
     unfold Adapter.Dataform.nonempty text
@@ -728,35 +708,11 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
     cases t.getStr? "where" with
     | none => rfl
     | some w => by_cases hw : w = "" <;> simp [hw, Option.filter]
-  have hcmp : (t.getStr? "onSchemaChange").any (· ≠ "IGNORE") = false := by
-    have h1 : Adapter.Dataform.policyProblems t = [] := by
-      have := h.values
-      simp only [Adapter.Dataform.valueProblems, List.append_eq_nil_iff] at this
-      exact this.1.2
-    unfold Adapter.Dataform.policyProblems at h1
-    unfold text at hs
-    cases e : t.getStr? "onSchemaChange" with
-    | none => rfl
-    | some x =>
-      rw [e] at h1 hs
-      simp only [Option.getD_some, List.mem_cons, List.not_mem_nil, or_false] at hs
-      rcases hs with rfl | rfl
-      · exact absurd h1 (by simp [Adapter.Dataform.schemaPolicies])
-      · rfl
-  suffices hmain : ∃ main, changing t name suffix columns = some main ∧ RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨name, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) by
-    obtain ⟨main, h1, h2⟩ := hmain
-    refine ⟨main, ?_, by rw [hr]; exact h2⟩
-    unfold ofTable
-    rw [ite_eq_right (by simp [h.running]), ite_eq_right (compiled_mode hj), h.target, h.version]
-    dsimp only
-    rw [ite_eq_right (by rw [hen]; decide), ite_eq_right (by rw [hen]; decide), ite_eq_left hen, hu]
-    dsimp only
-    rw [ite_eq_left hs, h1]
   have eb : Adapter.Dataform.bigqueryOf t = bigquery t := rfl
   have et : Adapter.Dataform.textsOf (bigquery t) "incrementalPredicates" = texts (bigquery t) "incrementalPredicates" := rfl
   unfold Adapter.Dataform.statementOf Adapter.dataformStatement at hd
   dsimp only at hd
-  rw [eb, et, hcmp] at hd
+  rw [eb, et] at hd
   split at hd
   · cases hd
   rename_i hupd
@@ -767,12 +723,7 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
     · rw [ite_eq_left hp] at hd; cases hd
     · rw [ite_eq_right hp] at hd
       cases hd
-      refine ⟨_, by unfold changing; rw [ite_eq_left hst, ite_eq_right hp], ?_⟩
-      unfold updateAuthors
-      rw [ite_eq_left hst]
-      refine overwriting_respelt (restriction_same ?_ ?_ hbl) rfl q (hsrc rfl)
-      · simp [hov]
-      · simp [hov]
+      exact ⟨hsrc rfl, rfl, .inl ⟨hst, hp, rfl, restriction_same (by simp [hov]) (by simp [hov]) hbl⟩⟩
   · rw [ite_eq_right hov] at hd
     have hst : text t "incrementalStrategy" ≠ "INSERT_OVERWRITE" ∧ text t "incrementalStrategy" ∈ ["", "INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"] := by
       unfold text
@@ -806,34 +757,74 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
             | nil => exact .inr ⟨by simp [e2], by intro k r e; simp [Adapter.DeclaredKey.ofJson, e2] at e⟩
             | cons k r => exact .inl ⟨k, r, by simp [e2], by simp [Adapter.DeclaredKey.ofJson, e2]⟩
         | _ => exact .inr ⟨rfl, by intro k r e; cases e⟩
-    have hch : changing t name suffix columns = some [if texts t "uniqueKey" = [] then inserting name columns ("(" ++ updating t ++ "\n)" ++ " as insertions") else merging t name columns ("(" ++ updating t ++ "\n)")] := by
-      unfold changing
-      rw [ite_eq_right hst.1, ite_eq_left hst.2]
-    refine ⟨_, hch, ?_⟩
-    unfold updateAuthors
-    rw [ite_eq_right hst.1]
     rcases hkeys _ rfl with ⟨k, r, e1, e2⟩ | ⟨e1, e2⟩
     · rw [e2] at hd
       cases hd
-      rw [ite_eq_right (by rw [e1]; exact List.cons_ne_nil _ _), ite_eq_right (by rw [e1]; exact List.cons_ne_nil _ _)]
-      let d0 : DataformUpdate :=
-        { method := .merge (k :: r)
-          condition := Adapter.Dataform.nonempty t "where"
-          partitionFilter := Adapter.Dataform.nonempty (bigquery t) "updatePartitionFilter"
-          predicates := texts (bigquery t) "incrementalPredicates"
-          compared := false }
-      have hm := merging_respelt (name := name) (columns := columns) (q := updating t) (restriction_same (d := d0) rfl rfl hbl)
       have hf : (decide (t.getStr? "incrementalStrategy" = some "INSERT_OVERWRITE") || !(Adapter.DeclaredKey.columns (k :: r) == .absent || Adapter.DeclaredKey.columns (k :: r) == .columns [])) = true := by simp
-      unfold DataformUpdate.statements
-      simp only [hf, ite_true]
-      rw [hsrc rfl, ← e1]
-      exact .cons hm .nil
-    · rw [ite_eq_left e1, ite_eq_left e1]
-      split at hd
+      exact ⟨hsrc rfl, rfl, .inr ⟨hst.1, hst.2, .inl ⟨by rw [e1]; exact List.cons_ne_nil _ _, by rw [e1], restriction_same (by simp) (by simp) hbl⟩⟩⟩
+    · split at hd
       · rename_i k r e3; exact absurd e3 (e2 k r)
       · cases hd
-        unfold DataformUpdate.statements
-        rw [hsrc rfl]
-        exact .cons (inserting_respelt name columns (updating t)) .nil
+        exact ⟨hsrc rfl, rfl, .inr ⟨hst.1, hst.2, .inr ⟨e1, rfl⟩⟩⟩
+
+/-- 題名: 既存の増分テーブルを更新する実行では、ツールの送る文は、更新の前の文、更新の文、更新の後の文の順に並び（1.4.8 までの版の文書では、前後の文は `preOps` と `postOps`）、更新の文は、途中のテーブルの名前をツールの決めるものとすれば、作者の書いたものは Flowtract の書くものと 1 文字も違わず、ほかはツール自身の言葉の書き方だけが違う
+
+列を比べる更新（`onSchemaChange` が `IGNORE` でないもの）については、何も述べない。ツールの述べ方が、その場合を述べないとしているからである。
+
+変数:
+* `t` — `tables` の、増分テーブルの要素
+* `columns` — 既存のテーブルの列
+* `d` — 読み取った更新の宣言
+* `q` — 更新のクエリ -/
+theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
+    (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
+    {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") :
+    ∃ main, ofTable version t found asked missing suffix = .jobs (if modern v then job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job (if missing then home? t else none) (texts t "preOps") main (texts t "postOps")) ∧
+      RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) := by
+  have hn1 := name_same h.names h.target h.named
+  obtain ⟨hen, hj⟩ := kind_typed hk (en := "INCREMENTAL") (by simp)
+  have hr : (Adapter.Dataform.tableNode t).relation = name := hn1.symm
+  have hcmp : (t.getStr? "onSchemaChange").any (· ≠ "IGNORE") = false := by
+    have h1 : Adapter.Dataform.policyProblems t = [] := by
+      have := h.values
+      simp only [Adapter.Dataform.valueProblems, List.append_eq_nil_iff] at this
+      exact this.1.2
+    unfold Adapter.Dataform.policyProblems at h1
+    unfold text at hs
+    cases e : t.getStr? "onSchemaChange" with
+    | none => rfl
+    | some x =>
+      rw [e] at h1 hs
+      simp only [Option.getD_some, List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact absurd h1 (by simp [Adapter.Dataform.schemaPolicies])
+      · rfl
+  suffices hmain : ∃ main, changing t name suffix columns = some main ∧ RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨name, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) by
+    obtain ⟨main, h1, h2⟩ := hmain
+    refine ⟨main, ?_, by rw [hr]; exact h2⟩
+    unfold ofTable
+    rw [ite_eq_right (by simp [h.running]), ite_eq_right (compiled_mode hj), h.target, h.version]
+    dsimp only
+    rw [ite_eq_right (by rw [hen]; decide), ite_eq_right (by rw [hen]; decide), ite_eq_left hen, hu]
+    dsimp only
+    rw [ite_eq_left hs, h1]
+  obtain ⟨e1, e2, e3⟩ := reads_declared h hd hq h0
+  rw [hcmp] at e2
+  have hsep : Separates "," := .inl rfl
+  unfold changing DataformUpdate.statements updateAuthors
+  rcases e3 with ⟨g1, g2, g3, g4⟩ | ⟨g1, g2, ⟨g3, g4, g5⟩ | ⟨g3, g4⟩⟩
+  · refine ⟨_, by rw [ite_eq_left g1, ite_eq_right g2], ?_⟩
+    rw [g3, e1, g4]
+    simp only [g1, or_true, ite_true]
+    exact staged_respelt _ _ (.cons (replacing_respelt hsep t name _ columns) .nil)
+  · refine ⟨_, by rw [ite_eq_right g1, ite_eq_left g2, ite_eq_right g3], ?_⟩
+    rw [g4, e2, e1, g5]
+    simp only [g1, g3, or_false, Bool.false_eq_true, ite_false]
+    exact .cons (merging_respelt hsep t name columns (((Respelt.same "(").append ((Respelt.given (updating t)).append (.same "\n)"))).of rfl (String.append_assoc ..).symm (String.append_assoc ..).symm)) .nil
+  · refine ⟨_, by rw [ite_eq_right g1, ite_eq_left g2, ite_eq_left g3], ?_⟩
+    rw [g4, e2, e1]
+    simp only [g1, g3, or_false, Bool.false_eq_true, ite_false, ite_true]
+    have e : ("\n) as insertions" : String) = "\n)" ++ " as insertions" := rfl
+    exact .cons (inserting_respelt hsep name columns (((Respelt.same "(").append ((Respelt.given (updating t)).append (.same "\n) as insertions"))).of rfl (by simp only [e, String.append_assoc]) (String.append_assoc ..).symm)) .nil
 
 end Flowtract.Whole.Cli

@@ -134,6 +134,22 @@ theorem creation_jobs {version : String} {t : Json} {v} {name : String} (h : Tak
     rw [e, hq]; rfl
   · rw [a1, job_sent ((blank_alike h.values).2 _ (by decide)) ((blank_alike h.values).2 _ (by decide))]
 
+/-- 意味: 既存の増分テーブルを更新する実行の、変換の元になるジョブは、1 つで、作者の前の文、更新の文、作者の後の文を、この順に持つ。 -/
+theorem update_written {t : Json} (hk : kindOf t = .incremental) (columns : List String) {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) :
+    (tableNode t).jobs ((tableNode t).destination columns) .incremental =
+      some [scriptText (sent (texts t "incrementalPreOps") ++ d.statements ((tableNode t).destination columns) q ++ sent (texts t "incrementalPostOps"))] := by
+  have hr : (tableNode t).runs.on .incremental = [scriptJob (texts t "incrementalPreOps") (texts t "incrementalPostOps")] := by
+    have e : (tableNode t).runs = Adapter.Dataform.runsOf t := by unfold tableNode; dsimp only; rw [hk]; rfl
+    rw [e]; unfold Adapter.Dataform.runsOf; rw [hk]; rfl
+  have hi : (tableNode t).incremental = some (Adapter.Dataform.incrementalOf t) := by unfold tableNode; dsimp only; rw [hk]; rfl
+  have hm : (tableNode t).mainJobs ((tableNode t).destination columns) .incremental = some [d.statements ((tableNode t).destination columns) q] := by
+    unfold RawNode.mainJobs
+    rw [hi]
+    show (do let jobs := (Adapter.Dataform.statementOf t).jobs _ (← t.getStr? "incrementalQuery"); if jobs.isEmpty then none else some jobs) = _
+    rw [hq, hd]; rfl
+  obtain ⟨s, hs1, hs2⟩ : ∃ s ∈ d.statements ((tableNode t).destination columns) q, blankText s = false := statements_solid d _ q
+  exact jobs_made hr hm hs1 hs2
+
 /-- 題名: 既存の増分テーブルを更新する実行では、変換の元になるジョブ（`RawNode.jobs`）と、ツールの送るジョブは、どちらも 1 つで、前後の文が同じ並びで入り、間の更新の文は、作者の書いたものを 1 文字も違わずに持ち、途中のテーブルの名前と、ツール自身の言葉の書き方だけが違う（`RespeltAll`）
 
 変数:
@@ -157,17 +173,7 @@ theorem update_jobs {version : String} {t : Json} {v} {name : String} (h : Taken
       ∃ main, ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (sent (texts t "incrementalPreOps")) main (sent (texts t "incrementalPostOps"))) ∧
         RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements { (tableNode t).destination columns with temp := "`staging_table_temp_" ++ suffix ++ "`" } q) := by
   constructor
-  · have hr : (tableNode t).runs.on .incremental = [scriptJob (texts t "incrementalPreOps") (texts t "incrementalPostOps")] := by
-      have e : (tableNode t).runs = Adapter.Dataform.runsOf t := by unfold tableNode; dsimp only; rw [hk]; rfl
-      rw [e]; unfold Adapter.Dataform.runsOf; rw [hk]; rfl
-    have hi : (tableNode t).incremental = some (Adapter.Dataform.incrementalOf t) := by unfold tableNode; dsimp only; rw [hk]; rfl
-    have hm : (tableNode t).mainJobs ((tableNode t).destination columns) .incremental = some [d.statements ((tableNode t).destination columns) q] := by
-      unfold RawNode.mainJobs
-      rw [hi]
-      show (do let jobs := (Adapter.Dataform.statementOf t).jobs _ (← t.getStr? "incrementalQuery"); if jobs.isEmpty then none else some jobs) = _
-      rw [hq, hd]; rfl
-    obtain ⟨s, hs1, hs2⟩ : ∃ s ∈ d.statements ((tableNode t).destination columns) q, blankText s = false := statements_solid d _ q
-    exact jobs_made hr hm hs1 hs2
+  · exact update_written hk columns hd hq
   · obtain ⟨main, a1, a2⟩ := update_agrees h missing suffix hk hu hs hd hq h0
     refine ⟨main, ?_, a2⟩
     have e1 := job_sent (dataset := if missing then home? t else none) (main := main) ((blank_alike h.values).2 "incrementalPreOps" (by decide)) ((blank_alike h.values).2 "incrementalPostOps" (by decide))

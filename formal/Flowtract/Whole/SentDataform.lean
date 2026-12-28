@@ -144,8 +144,11 @@ theorem dropping_leaves {kind : String} (hk : kind = "table" ∨ kind = "view") 
 
 /-! ## The statements that change a table that is there -/
 
-/-- 意味: 列の一覧（ES 707-711）。 -/
-def listed (columns : List String) : String := ",".intercalate (columns.map fun c => "`" ++ c ++ "`")
+/-- 意味: 列の一覧（ES 707-711）。`sep` は、列を隔てる文字列。列を先に比べる更新だけが、`, ` と書く（ES 507-521）。 -/
+def listed (columns : List String) (sep : String := ",") : String := sep.intercalate (columns.map fun c => "`" ++ c ++ "`")
+
+/-- 意味: 列ごとの代入（ES 645-647、515-520）。 -/
+def assigned (columns : List String) (sep : String := ",") : String := sep.intercalate (columns.map fun c => "`" ++ c ++ "` = DATAFORM_SOURCE.`" ++ c ++ "`")
 
 /-- 意味: 更新のクエリ（ES 82-88、138-140）。`incrementalQuery` が無いか空なら、`query`。 -/
 def updating (t : Json) : String :=
@@ -166,33 +169,102 @@ def narrowing (t : Json) : String :=
 def spaced (s : String) : String := if s = "" then "" else " " ++ s
 
 /-- 意味: 行を追加する文（ES 60-69）。 -/
-def inserting (name : String) (columns : List String) (source : String) : String :=
-  "\t\ninsert into " ++ name ++ "\n(" ++ listed columns ++ ")\nselect " ++ listed columns ++ "\nfrom " ++ source
+def inserting (name : String) (columns : List String) (source : String) (sep : String := ",") : String :=
+  "\t\ninsert into " ++ name ++ "\n(" ++ listed columns sep ++ ")\nselect " ++ listed columns sep ++ "\nfrom " ++ source
 
-/-- 意味: キーで照らし合わせる文（ES 637-665）。 -/
-def merging (t : Json) (name : String) (columns : List String) (source : String) : String :=
+/-- 意味: キーで照らし合わせる文（ES 637-665）。`sets` は、代入の列の並び。列を先に比べる更新では、`columns` と別に並べる（ES 515-520）。 -/
+def merging (t : Json) (name : String) (columns : List String) (source : String) (sep : String := ",") (sets : List String := columns) : String :=
   "\n" ++ "merge " ++ name ++ " DATAFORM_DEST\nusing " ++ source ++ " DATAFORM_SOURCE\non " ++
     " and ".intercalate ((texts t "uniqueKey").map fun k => "DATAFORM_DEST." ++ k ++ " = DATAFORM_SOURCE." ++ k) ++ " " ++ narrowing t ++ "\n" ++ spaced (predicates t) ++
-    "\n" ++ "when matched then\n  update set " ++ ",".intercalate (columns.map fun c => "`" ++ c ++ "` = DATAFORM_SOURCE.`" ++ c ++ "`") ++
-    "\nwhen not matched then\n  insert (" ++ listed columns ++ ") values (" ++ listed columns ++ ")"
+    "\n" ++ "when matched then\n  update set " ++ assigned sets sep ++
+    "\nwhen not matched then\n  insert (" ++ listed columns sep ++ ") values (" ++ listed columns sep ++ ")"
 
-/-- 意味: 分割を置き換える 3 つの文（ES 624-635、667-705）。`staging` は、途中の一時テーブルの、引用符で囲んだ名前。 -/
-def overwriting (t : Json) (name staging : String) (columns : List String) (query : String) : List String :=
+/-- 意味: 更新のクエリの行を途中の一時テーブルに置き、`body` を行い、それを消す（ES 624-635）。`staging` は、一時テーブルの、引用符で囲んだ名前。 -/
+def staged (staging query : String) (body : List String) : List String :=
+  ["CREATE OR REPLACE TEMP TABLE " ++ staging ++ " AS (\n  " ++ query ++ "\n)"] ++ body ++ ["-- Cleanup staging table\nDROP TABLE IF EXISTS " ++ staging]
+
+/-- 意味: 途中の一時テーブルにある分割を、その行で置き換えるブロック（ES 667-705）。 -/
+def replacing (t : Json) (name staging : String) (columns : List String) (sep : String := ",") : String :=
   let by_ := text (bigquery t) "partitionBy"
-  ["CREATE OR REPLACE TEMP TABLE " ++ staging ++ " AS (\n  " ++ query ++ "\n)",
-    "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ by_ ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ by_ ++
-      " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++ " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ by_ ++
-      " IN UNNEST(dataform_partitions_for_replacement) " ++ narrowing t ++ "\n  " ++ spaced (predicates t) ++
-      "\n" ++ "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ listed columns ++ ") VALUES (" ++ listed columns ++ ");\nEND",
-    "-- Cleanup staging table\nDROP TABLE IF EXISTS " ++ staging]
+  "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT " ++ by_ ++ "\n      FROM " ++ staging ++ "\n      WHERE " ++ by_ ++
+    " IS NOT NULL\n    )\n  );\n\n  MERGE " ++ name ++ " DATAFORM_DEST\n  USING " ++ staging ++ " DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND " ++ by_ ++
+    " IN UNNEST(dataform_partitions_for_replacement)" ++ " " ++ narrowing t ++ "\n  " ++ spaced (predicates t) ++
+    "\n" ++ "  THEN\n    DELETE\n  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (" ++ listed columns sep ++ ") VALUES (" ++ listed columns sep ++ ");\nEND"
 
 /-- 意味: 既存のテーブルを変える文（ES 740-757）。`suffix` は、ツールが決める、途中のテーブルの名前の終わり。知らない方法と、`partitionBy` の無い置き換えでは「なし」。 -/
 def changing (t : Json) (name suffix : String) (columns : List String) : Option (List String) :=
   let source := "(" ++ updating t ++ "\n)"
   if text t "incrementalStrategy" = "INSERT_OVERWRITE" then
-    if text (bigquery t) "partitionBy" = "" then none else some (overwriting t name ("`staging_table_temp_" ++ suffix ++ "`") columns (updating t))
+    if text (bigquery t) "partitionBy" = "" then none else some (staged ("`staging_table_temp_" ++ suffix ++ "`") (updating t) [replacing t name ("`staging_table_temp_" ++ suffix ++ "`") columns])
   else if text t "incrementalStrategy" ∈ ["", "INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"] then
     some [if texts t "uniqueKey" = [] then inserting name columns (source ++ " as insertions") else merging t name columns source]
+  else none
+
+/-! ## An update that compares the columns first (`onSchemaChange` other than IGNORE)
+
+One statement of the job, `BEGIN … EXCEPTION WHEN ERROR THEN DROP TABLE IF EXISTS <empty table>; RAISE; END` (ES 301-333), looks at the columns in the warehouse and then decides. What it runs therefore depends on what it finds: `Look`.
+
+**Read here as what is run, not as text**: `DECLARE`, `SET` of the tool's variables and `IF` change no table and are left out; `EXECUTE IMMEDIATE` is given as the text it computes, with the target's name and the conditions as they were before `escapeSqlString` (ES 620-622), and
+`@dataform_partitions_for_replacement` (ES 678-704), a parameter that carries the value of the variable of the same name, is written as that variable. -/
+
+/-- What the script finds, and the orders in which its lists come. No `ARRAY_AGG` or `STRING_AGG` of it has an ORDER BY.
+
+意味: 列を比べるスクリプトが見つけるもの。例: 対象に `id` と `amount` が在り、新しい行にも同じ 2 つの列が在るとき、足す列も消す列も無い。 -/
+structure Look where
+  /-- 意味: 対象のテーブルの、`INFORMATION_SCHEMA.COLUMNS` にある列の名前（`dataform_columns`、ES 373-377）。 -/
+  there : List String
+  /-- 意味: 空のテーブルの列の、名前と型の文字列（`dataform_temp_table_columns`、ES 379-383）。 -/
+  new : List (String × String)
+  /-- 意味: 文の挙げる列の並び（`dataform_columns_list`、ES 509-512）。 -/
+  listed : List String
+  /-- 意味: 代入の列の並び（`dataform_columns_merge`、ES 515-520）。 -/
+  sets : List String
+
+/-- 意味: 新しい行にだけある列（ES 385-389）。名前は、大文字と小文字を区別する。 -/
+def Look.added (k : Look) : List (String × String) := k.new.filter fun c => !k.there.contains c.1
+
+/-- 意味: 対象にだけある列（ES 390-394）。 -/
+def Look.removed (k : Look) : List String := k.there.filter fun c => !(k.new.map (·.1)).contains c
+
+/-- 意味: 列を足す文（ES 495-505）。足す列が無ければ、文も無い。 -/
+def adding (name : String) : List (String × String) → List String
+  | [] => []
+  | cs => ["ALTER TABLE " ++ name ++ " " ++ ", ".intercalate (cs.map fun c => "ADD COLUMN IF NOT EXISTS `" ++ c.1 ++ "` " ++ c.2)]
+
+/-- 意味: 列を消す文（ES 456-468）。消す列が無ければ、文も無い。 -/
+def removing (name : String) : List String → List String
+  | [] => []
+  | cs => ["ALTER TABLE " ++ name ++ " " ++ ", ".intercalate (cs.map fun c => "DROP COLUMN IF EXISTS `" ++ c ++ "`")]
+
+/-- What the setting makes of the comparison (ES 401-445, 447-472): `none` is a script that raises an error, `some` the statements that change the columns. The list holds every possibility.
+
+意味: 設定 `policy` のときに、比べた後に起きうること。「なし」は、エラーで止まること。SYNCHRONIZE で列を消すときは、キーの列なら止まる（ES 429-442）。どちらかは、ここでは決めない。知らない設定では、空。 -/
+def decided (policy name : String) (k : Look) : List (Option (List String)) :=
+  if policy = "FAIL" then [if k.added = [] ∧ k.removed = [] then some [] else none]
+  else if policy = "EXTEND" then [if k.removed = [] then some (adding name k.added) else none]
+  else if policy = "SYNCHRONIZE" then (if k.removed = [] then [] else [none]) ++ [some (removing name k.removed ++ adding name k.added)]
+  else []
+
+/-- 意味: 途中のテーブル `staging` の行で、既存のテーブルを変える文（ES 743-753）。知らない方法と、`partitionBy` の無い置き換えでは「なし」。 -/
+def fromStaging (t : Json) (name staging : String) (columns sets : List String) (sep : String) : Option String :=
+  if text t "incrementalStrategy" = "INSERT_OVERWRITE" then if text (bigquery t) "partitionBy" = "" then none else some (replacing t name staging columns sep)
+  else if text t "incrementalStrategy" ∈ ["", "INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"] then some (if texts t "uniqueKey" = [] then inserting name columns staging sep else merging t name columns staging sep sets)
+  else none
+
+/-- 意味: 新しい行の列を知るために、空のテーブル `probe` を作って消す文（ES 358-365、525-530）。 -/
+def probing (t : Json) (probe : String) : List String :=
+  ["\n-- Create empty table to extract schema of new query.\nCREATE OR REPLACE TABLE " ++ probe ++ " AS (\n  SELECT * FROM (" ++ updating t ++ "\n) AS insertions LIMIT 0\n)", "\n-- Cleanup empty temp table\nDROP TABLE IF EXISTS " ++ probe]
+
+/-- What an update that compares the columns runs, when no statement of it fails (ES 532-562).
+
+意味: 列を先に比べる更新が行う文の並びの、起きうるもの。`true` は、最後にエラーで止まること。`probe` は、空のテーブルの、`staging` は、途中のテーブルの、引用符で囲んだ名前。知らない設定、知らない方法、`partitionBy` の無い置き換えでは「なし」。
+
+例: 列の名前が同じなら、空のテーブルを作って消し、途中のテーブルを作り、その行で対象を変え、途中のテーブルを消す。 -/
+def comparing (t : Json) (name probe staging : String) (k : Look) : Option (List (List String × Bool)) :=
+  if text t "onSchemaChange" ∈ ["FAIL", "EXTEND", "SYNCHRONIZE"] then
+    (fromStaging t name staging k.listed k.sets ", ").map fun change => (decided (text t "onSchemaChange") name k).map fun
+      | none => (probing t probe ++ ["DROP TABLE IF EXISTS " ++ probe], true)
+      | some alters => (probing t probe ++ staged staging (updating t) (alters ++ [change]), false)
   else none
 
 /-! ## An entry of `tables` -/
@@ -241,7 +313,7 @@ def ofTable (version : String) (t : Json) (found : Found) (asked : Asked) (missi
           match changing t name suffix columns with
           | none => .uncovered "a way of updating the source does not know, or a replacement of partitions without partitionBy"
           | some main => .jobs (if modern v then job dataset (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job dataset (texts t "preOps") main (texts t "postOps"))
-        else .uncovered "an update that compares the columns first (onSchemaChange): one block with statements made at run time (ES 301-582)"
+        else .uncovered "an update that compares the columns first (onSchemaChange): what it runs depends on the columns of the new rows as well, see Cli.comparing (ES 301-582)"
     else .uncovered "a type of table the source does not know"
 
 /-! ## The other actions -/
