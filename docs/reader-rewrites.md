@@ -1,0 +1,89 @@
+# 読み取りが自分で書くもの（一覧）
+
+解析器の答えを意味の付いた木にするとき、Flowtract が答えに無い形を自分で書く所の一覧。フェーズ 20 の実装者の調査であり、承認されたものではない。
+対象は `Translate.step` が通る経路、コミット `5b5a5c43`。探し方: `Scan.keyed`・`.grouping`・`.withExpr` を作る定義のすべて、`Tree.answerRule` の規則のうち
+`Rule.build`・`Rule.check` で木を作るもの、`Tree.read` の前に答えを変える関数、`Tree/Script/` の各ファイルの先頭の説明。スクリプトの側（4 章）は、ファイルの説明と
+`TrustBoundary.lean` の「Scripts」から集めたもので、証明の中身は読んでいない。
+
+「独立の意味」は、書いた本体を使わずに、もとの SQL の形について述べた意味。「向き」の「失わない」は、もとの形に許される結果がどれも、書いた形にも許されること（健全性に要る向き）。「両方向」は、加えて、書いた形が余分な結果を許さないこと。
+`read_written` は、読んだ木から答えを書き戻せることを述べる。書いた形の意味については何も述べない。
+
+## 1. 独立の意味も定理も無いもの
+
+`Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって次の 2 群では、本体の誤りをどの定理も見つけない。
+
+| 書くもの | いつ | 定義 | 在るもの | 要るもの |
+|---|---|---|---|---|
+| `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | いつも | `groupingBody`（Tree/Grouping.lean） | 展開の例 4 つ | 公式の文書から書いた意味と、本体がそれを失わないこと。入力を集合ごとに計算し直すこと、行の無い総計（`openTotal`）を含む |
+| `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE` | キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT | `readAggregate`・`keyedAggregate`（Tree/Keys.lean） | 部品の定理 `key_same_group`・`shown_of_group`（KeysMean.lean） | 値の等しさ `sameGroup` で組にする意味と、本体がそれを失わないこと |
+| `UNION DISTINCT`: `UNION ALL` の `GROUP BY` | 同じ型の列がある | `readSetOp`・`keyedUnion` | 同上 | 同上 |
+| `INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の印を付けた `GROUP BY` | 同じ型の列がある | `keyedSources`・`bySource` | 印の書き方の定理 `plainSet_ev`（両方向）は、キーで組にできる列の場合だけ | 同上 |
+| `PIVOT`: 印を `HAVING MAX` にした `GROUP BY` | 使わない列に同じ型の列がある | `readPivot`・`Agg.marked` | `plainPivot_ev`（両方向）は、キーで組にできる列の場合だけ | 同上。`Agg.marked` の定理も要る |
+| ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列 | INTERVAL の列で分ける | `readAnalytic`・`keyedAnalytic` | 同上の部品だけ | 同上 |
+
+下の 5 行は 1 つの意味（`sameGroup` で組にする集約）で足りる見込み。どの定理も `keyedAggregate`・`keyedUnion`・`keyedSources`・`keyedAnalytic`・`groupingBody` の名を挙げないことは、`theorem` の行の検索で確かめた。
+
+## 2. 独立の意味があるもの
+
+| 書くもの | 定義 | 独立の意味 | 定理 | 向き・残り |
+|---|---|---|---|---|
+| `WITH(x AS …, …)` の式 | `withBody`（WithExpr.lean） | `With.Ev` | `withExpr_sound`・`withExpr_read`・`withExpr_direct` | 失わない |
+| 条件の付いた `UNNEST` の結合 | `arrayOn`（ArrayOn.lean） | `Unnest.Ev` | `UnnestOn.arrayOn_all`、逆向きの `arrayOn_ok`・`arrayOn_error` | 両方向（エラーは、要素の数が INT64 を超える場合だけ増える） |
+| 計算し直すと変わる項目の結合 | `againScan`・`againScanRule`（Again.lean、AgainPass.lean） | `Again.Ev` | `againScan_all`・`againJoin_all` | 失わない。書けない形は前提 `evaluationsPremise` |
+| `TO_JSON_STRING` の引数の、ゼロの符号 | `drawnArgs`・`jsonArgument`（Read.lean、Signed.lean） | `Meaning.zeros` | `signedCall_ev`・`json_written` | 失わない |
+| `PIVOT`・`UNPIVOT`・`TABLESAMPLE`・集合演算・`UNNEST`（変換の前。読み取りではない） | `Stmt.plain`（Plain.lean ほか） | `Stmt.Ev` | `Stmt.plain_ev` | 両方向 |
+| 実体化ビューの、保存した値としない値 | `Stmt.answered`（Answered.lean） | 書いた列の意味 | `Stmt.answered_ev` | 両方向 |
+
+## 3. 名前や形だけを変えるもの
+
+本体は作らない。書き戻せることは `read_written` が述べる。変えた形が同じ意味であることは、公式の文書を根拠とする信頼で、定理は無い。
+関係「答えが木を言う」の文面には、次を名前で挙げる。
+
+| 変えるもの | 定義 | 根拠 |
+|---|---|---|
+| `MAX_BY(x, y)`・`MIN_BY(x, y)` → `ANY_VALUE(x HAVING MAX/MIN y)` | `Agg.byRead` | 公式の「Aggregate functions」が同義と書く |
+| `BIT_AND` などの `mode => 'STRICT'` を外す | `Agg.values` | 核の関数が STRICT。ほかの値は断る |
+| 書式・長さ・桁の付いた `CAST` → `$cast_format`・`$type_length`・`$type_digits` の呼び出し | `castExpr` | 関数の意味は名前の表にある |
+| JSON の項目 → `$json_field` の呼び出し | `writtenCall` | 同上 |
+| 評価のたびに変わる関数に、`GENERATE_UUID()` の引数を足す | `drawnArgs` | 同じ引数でも同じ値とは言わなくなるだけ |
+| `FOR SYSTEM_TIME AS OF` → 時点の式を名前に持つ別のテーブル | `timed`（Past.lean） | 版の中身については何も言わない。名前が衝突しないことは `current_version` |
+| 集合演算の列の対応、`WITH RECURSIVE` の語 → 走査の注記 | `matched`・`withQueries`・`recursiveOf` | 意味は変えない。`UNION ALL` でない再帰は断る |
+
+`Tree.read` の前に、答えそのものを変えるもの。
+
+| 変えるもの | 定義 | 在るもの | 残り |
+|---|---|---|---|
+| 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr` | **変えた答えがもとの SQL を言うことは、どこにも述べられていない** |
+| 値の意味を持たない列の型 | `blinded`（Script/Blind.lean） | `blinded_same` | 漏れた列は、変換が断る |
+| CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps` | **取り出したものがその文の問い合わせであることの定理は無い** |
+| 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠 | 名前の一覧にする |
+
+## 4. スクリプトの文を読むときに書くもの
+
+定理の範囲は `TrustBoundary.lean` の「Scripts」に従う。ここでは残りだけを太字にする。
+
+| 書くもの | 定義 | 定理 | 残り |
+|---|---|---|---|
+| IF・CASE・RAISE の `ASSERT` と条件 | Script/Control・Aim | `Control.flat_permits`・`item_aimed`・`written_permits` | |
+| ループの回の並び、FOR の行 | Script/Loops・Listed | `Control.loops_ok`・`for_round`・`for_unturned` | 回の順序 |
+| `INTO`、`SET (a, b) = …` | Script/Fields | `item_into`・`fields_permits`・`layered_permits` | **INTO のために取っておく表が、読むときに問い合わせの行を持つこと** |
+| 変数 → 1 行の表、関数の呼び出し → 本体 | Script/Variables・Inline | `item_rewritten`・`item_inner`・`step_calls_mean` | **タイムゾーンを決めたスクリプトでの、2 つの置き換えの合成** |
+| DECLARE・SET → `CAST` の付いた問い合わせ | Script/Read | 値の書き方の `Reference.Assigns` | 同じ意味であることは信頼 |
+| 既定のタイムゾーンの書き入れ | `inZone`（Script/Zoned.lean） | 関数の本体について `zonedB_both`・`step_calls_mean` | **文の全体について同じことを述べる定理は見つからなかった** |
+| CALL の書き下し | `callPieces`・`backPieces` | 変数を戻すこと `call_restores` | **書き下しの全体** |
+| `EXECUTE IMMEDIATE` の文 | `textPieces` | `hidden_unseen`・`visible_seen`。計算した文字列は `ASSERT` で確かめる | その文字列の構文 |
+| ROLLBACK のための控えのテーブル | Script/Items | `WrittenItems.rollback` | |
+| INSERT・UPDATE・DELETE・MERGE → 問い合わせ | Script/Steps・Updates | `Translate.step_statements` | |
+| 列の長さと桁の制限 | `columnLimits`（Script/Limits・Inside） | `limited_all`・`limited_ev` | |
+| 宣言したキーの検査、省いた列の既定値 | `Scope.keyChecks`・Script/Refilled | `keyCheck_assert`・`refilled_from` | |
+| 期限で消える行 | `losses`・`loseRows`（Script/Fading・Lossy） | `Stmt.losses_ev`・`Target.lose_some` | |
+| `copy_partitions` の代わりの MERGE | `Adapter.DbtUpdate.jobs`・Script/CopyForm | `copyForm?` と `Translate.CopyRows` | |
+
+解析器が展開する関数（ANY TYPE の引数、本体に問い合わせ）は、Flowtract が書くものではなく、解析器への信頼に入る。
+
+## 5. 順序の提案
+
+1. 組を表す文字列の 5 つ（1 章）。FLOAT64 の `GROUP BY`・`UNION DISTINCT` は実務に現れ、1 つの意味で 5 つとも済む見込みである。
+2. `GROUPING SETS`・`ROLLUP`・`CUBE`。本体が `keyedAggregate` を使うので、1 の後がよい。
+3. `stated` と `createdQuery`（3 章）。
+4. 4 章の太字。
