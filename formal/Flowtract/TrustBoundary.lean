@@ -1552,8 +1552,9 @@ formal model. What it rests on and does not establish:
 
 ## The run of a pipeline, from the artifact to the tables (`Flowtract.Whole`)
 
-`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. For a logical view of Dataform the run and the reading are covered (`Whole.one_view`), and that BigQuery takes the query behind
-`create or replace view` as the one behind `create or replace table` is trusted (`Whole.Cli.ViewHeard`); the way from the goals to it is open. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
+`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. `Whole.one_view` says what
+a run and a reading behind it give for a pipeline of one logical view without statements around its query, whose dataset is there and whose query reads nothing that the pipeline makes. It rests on the trust that BigQuery takes the query behind `create or replace view` as the one behind
+`create or replace table` (`Whole.Cli.ViewHeard`), and the way from an established verification to it is open. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
 What it supposes of the outside is written as definitions, so that it can be read and judged:
 
 * `Whole.Sent`: which texts the tool sends for an entry of the artifact. Not covered: the first job that writes to a dataset that does not exist, which the tool wraps in a block that creates the dataset.

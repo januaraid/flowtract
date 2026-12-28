@@ -779,7 +779,7 @@ theorem reads_declared {version : String} {t : Json} {v} {name : String} (h : Ta
 theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
     (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
     {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") :
-    ∃ main, ofTable version t found asked missing suffix = .jobs (if modern v then job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job (if missing then home? t else none) (texts t "preOps") main (texts t "postOps")) ∧
+    ∃ main, changing t name suffix columns = some main ∧ ofTable version t found asked missing suffix = .jobs (if modern v then job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps") else job (if missing then home? t else none) (texts t "preOps") main (texts t "postOps")) ∧
       RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) := by
   have hn1 := name_same h.names h.target h.named
   obtain ⟨hen, hj⟩ := kind_typed hk (en := "INCREMENTAL") (by simp)
@@ -801,7 +801,7 @@ theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Tak
       · rfl
   suffices hmain : ∃ main, changing t name suffix columns = some main ∧ RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements ⟨name, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q) by
     obtain ⟨main, h1, h2⟩ := hmain
-    refine ⟨main, ?_, by rw [hr]; exact h2⟩
+    refine ⟨main, h1, ?_, by rw [hr]; exact h2⟩
     unfold ofTable
     rw [ite_eq_right (by simp [h.running]), ite_eq_right (compiled_mode hj), h.target, h.version]
     dsimp only

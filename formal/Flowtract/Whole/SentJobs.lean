@@ -171,12 +171,12 @@ theorem update_jobs {version : String} {t : Json} {v} {name : String} (h : Taken
     {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") :
     (tableNode t).jobs ((tableNode t).destination columns) .incremental =
         some [scriptText (sent (texts t "incrementalPreOps") ++ d.statements ((tableNode t).destination columns) q ++ sent (texts t "incrementalPostOps"))] ∧
-      ∃ main, ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (sent (texts t "incrementalPreOps")) main (sent (texts t "incrementalPostOps"))) ∧
+      ∃ main, changing t name suffix columns = some main ∧ ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (sent (texts t "incrementalPreOps")) main (sent (texts t "incrementalPostOps"))) ∧
         RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements { (tableNode t).destination columns with temp := "`staging_table_temp_" ++ suffix ++ "`" } q) := by
   constructor
   · exact update_written hk columns hd hq
-  · obtain ⟨main, a1, a2⟩ := update_agrees h missing suffix hk hu hs hd hq h0
-    refine ⟨main, ?_, a2⟩
+  · obtain ⟨main, a0, a1, a2⟩ := update_agrees h missing suffix hk hu hs hd hq h0
+    refine ⟨main, a0, ?_, a2⟩
     have e1 := job_sent (dataset := if missing then home? t else none) (main := main) ((blank_alike h.values).2 "incrementalPreOps" (by decide)) ((blank_alike h.values).2 "incrementalPostOps" (by decide))
     have e2 := job_sent (dataset := if missing then home? t else none) (main := main) ((blank_alike h.values).2 "preOps" (by decide)) ((blank_alike h.values).2 "postOps" (by decide))
     rw [a1, e1, e2]
