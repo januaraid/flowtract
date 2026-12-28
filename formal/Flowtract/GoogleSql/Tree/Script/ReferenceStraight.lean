@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.ReferenceAltered
 import Flowtract.GoogleSql.Tree.Script.ReferenceMany
 import Flowtract.GoogleSql.Tree.Script.ReferenceRows
 import Flowtract.GoogleSql.Tree.Script.ReferenceHold
@@ -94,6 +95,10 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
+  | alter {Γ : Scene} {as : List α} {name : String} {before : List HeldColumn} {acts : List Alteration} {cs' : List Command} {I : Meaning → Meaning → State → Prop} : rd name → wr name →
+      (∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) → Γ.saved = none → (∀ m, ¬ W.refuses m (.altered name acts)) →
+      (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Altered (m.meaning N) (S N) name before acts m.tables) → CoversBy S W.there I (fun M N st => Altered M (S N) name before acts st) cs' →
+      (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.alter name before acts) (as.foldr .stmt .done) Γ
   | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Given N m u l e (some r)) →
       VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = [n] → b.cols.map (·.type) = [u] → Computes b [e'] → (∀ k M, Can a k M → Takes M u l e e') → (n, u, l) ∈ Γ.vars → P n = true →
       u.sql?.isSome = true → Ty.steady u = true → Matched W S P rd wr Can R Γ (.set n e) (.stmt a .done) Γ
@@ -208,6 +213,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | guarded _ hN hh hg hr h1 => exact .guarded (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h1 hh (unread_fails hC hg hr)
   | dead hp hf hr => exact fun _ _ s _ => ⟨fun _ ht => absurd ht (hp _ _ _), fun _ _ _ => unread_fails hC hf hr s⟩
   | tables hu hu' hb hW hc hi hr => exact .leaf hS hu (sim_many same hP hW hc hi hr hu' hb)
+  | alter hu hu' hw hs hq hW hc hi hr => exact .leaf hS ⟨hu, hu'⟩ (sim_altered same hP hs hq hW hc hi hr hw)
   | set hu hW hv hs hbt hbc hb hT hn hP' hq hy => exact .leaf hS hu (sim_sets same hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy))
   | fields hu hW hv hs hbt hbc hT hd hn hP' hq => exact .leaf hS hu (sim_fields same hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩)
   | declare hu hg hc hd hn hP' hq hy => exact .leaf hS hu (sim_declares same hP hg hc hd hn hP' hq (steady_ok hy))

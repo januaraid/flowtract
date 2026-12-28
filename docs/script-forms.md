@@ -9,7 +9,7 @@
 | 形 | 状態 | 条件か、足りないもの |
 |---|---|---|
 | SELECT、INSERT、UPDATE、DELETE、MERGE、TRUNCATE | 渡された変換について済 | 1 つの文として読んだもの。キーや既定の値の検査が付いて、いくつもの文になるものは、条件を仮定して済 |
-| CREATE、DROP、ALTER など | 渡された変換について済 | 1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER は、未証明 |
+| CREATE、DROP、ALTER など | 渡された変換について済 | 1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER も、列の型のどれにも値の意味があるなら、条件を仮定して済 |
 | ASSERT など | 渡された変換について済 |  |
 | IF、ELSEIF、CASE WHEN の条件 | 渡された変換について済 |  |
 | RAISE | 渡された変換について済 | 伝える文言は、区別しない |
@@ -31,7 +31,7 @@
 | その終わり | 条件を仮定して済 |  |
 | 外の手続きの CALL（契約による） | 未証明 | 契約の効果を、書かれた処理と比べる定理が無い |
 | CREATE OR REPLACE PROCEDURE | 条件を仮定して済 |  |
-| BEGIN TRANSACTION と COMMIT | 条件を仮定して済 | DROP を含むものは、未証明 |
+| BEGIN TRANSACTION と COMMIT | 条件を仮定して済 | 中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る） |
 | BEGIN TRANSACTION と ROLLBACK | 条件を仮定して済 | 同上 |
 | SET @@time_zone = e | 条件を仮定して済 | 定数だけ。計算した時間帯は、未証明 |
 | 最後の RETURN | 条件を仮定して済 | 呼び出した手続きの中のものは、断る |
@@ -119,7 +119,7 @@
 | 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |
 | `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、式ごとの条件（`VarTypes.Sees`）で、渡された変換について示すことは残る。部品に `Tree.item_rewritten`、`item_inner` |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
-| `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 定義 | 読んだ側は、内容を作り直す `CREATE OR REPLACE TABLE` にする。`ALTER` そのものの意味が要る。部品に `remake_rows` |
+| `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 済\* | 書かれた文の意味は `Altered`（ReferenceAlter.lean）。読んだ文（内容を作り直す `CREATE OR REPLACE TABLE`、変わらなければ無し）がそのすることをすることは `altered_read`、読み取りとの結び付きは `alterOf_replaced`、葉は `sim_altered`。条件: 前後のどの列の型にも値の意味があること、`W.refuses` でないこと、トランザクションの外であること |
 | `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。既定の値などを後の文が使うことは、読んだ木の側にある |
 | `GRANT` | `access false` | 済\* | 同上。トランザクションの中は、読み取りが断る |
 | 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 葉 | 契約の効果の一部。部品に `item_refilled` |

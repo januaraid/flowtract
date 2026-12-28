@@ -89,7 +89,7 @@ def ScriptForm.state : ScriptForm → FormState
 /-- 意味: 形の説明と、状態に付く条件か、足りないもの。 -/
 def ScriptForm.words : ScriptForm → String × String
   | .change => ("SELECT、INSERT、UPDATE、DELETE、MERGE、TRUNCATE", "1 つの文として読んだもの。キーや既定の値の検査が付いて、いくつもの文になるものは、条件を仮定して済")
-  | .ddl => ("CREATE、DROP、ALTER など", "1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER は、未証明")
+  | .ddl => ("CREATE、DROP、ALTER など", "1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER も、列の型のどれにも値の意味があるなら、条件を仮定して済")
   | .plain => ("ASSERT など", "")
   | .condition => ("IF、ELSEIF、CASE WHEN の条件", "")
   | .raise => ("RAISE", "伝える文言は、区別しない")

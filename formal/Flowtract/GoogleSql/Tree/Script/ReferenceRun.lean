@@ -301,6 +301,10 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     split
     · exact ⟨_, rfl⟩
     · exact made_some ..
+  | .alter n before as, m => by
+    obtain ⟨o, ho⟩ := during_some (W := W) (m := m) (Q := fun m M => answered (told (Altered (m.meaning M) (W.before m.tables M) n before as m.tables)) fun r o => o = wrote m r) fun m M =>
+      answered_some (told_some _) fun _ => ⟨_, rfl⟩
+    exact ⟨o, .inr ho⟩
   | .passed .., _ => ⟨_, .inr rfl⟩
   | .declare ns t l v, m => by
     simp only [Code.Step]
@@ -450,7 +454,7 @@ theorem Within.returns {own : Bool} {m : Memory} {l : List (String × String)} (
 
 theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m, Within (B p m) (B' p m)) : ∀ (p : Code) (m : Memory), Within (p.Step W B m) (p.Step W B' m)
   | .skip, _ | .function .., _ | .raise _, _ | .leave, _ | .next, _ | .return, _ | .procedure .., _ | .commit, _ | .tables _, _ | .declare .., _ | .set .., _
-  | .fields .., _ | .outside .., _ | .start, _ | .rollback, _ | .zone _, _ | .passed .., _ => .refl
+  | .fields .., _ | .outside .., _ | .start, _ | .rollback, _ | .zone _, _ | .alter .., _ | .passed .., _ => .refl
   | .seq p q, m => .andThen (step_within hb p m) (step_within hb q)
   | .ifs _ p q, m => .choice (step_within hb p) (step_within hb q)
   | .hold _ _ p, m => .during fun _ _ => .answered fun
@@ -569,6 +573,10 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     · nofun
     · exact ended_made
   | .commit, _, m => by simp only [Ended, Code.Step]; split <;> nofun
+  | .alter .., _, _ => by
+    rintro (⟨_, e⟩ | h)
+    · cases e
+    · exact ended_during (fun _ _ => ended_answered fun r => by cases r <;> nofun) h
   | .passed .., _, _ => by rintro (⟨_, e⟩ | e) <;> cases e
   | .tables _, _, _ => by
     rintro (⟨_, _, e⟩ | ⟨_, h⟩)

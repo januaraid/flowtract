@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.ReferenceAlter
 import Flowtract.GoogleSql.Tree.Script.Asks
 import Flowtract.GoogleSql.Tree.Mentions
 
@@ -39,6 +40,7 @@ the pages do not contradict.
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
 | transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
 | SET @@time_zone | the default zone of the statements behind it, also behind an EXECUTE IMMEDIATE whose text sets it ("If @@time_zone has been set earlier in the multi-statement query, the chosen time zone will apply to all date/time expressions"); it has to be the name of a zone | [SV]; observed on 2026-12-28 |
+| ALTER TABLE that adds, drops, renames or converts columns | `Altered` in ReferenceAlter.lean, with its own table of rules | [DDL] |
 | ASSERT | FALSE and NULL fail | [DBG]; `Command.Ev` |
 
 **Where the pages are silent**, each of these is permitted by a definition:
@@ -80,7 +82,7 @@ and `Scan.Fits` for all other parts (`Expr.outcome`, `Stmt.outcome`), and `defin
 
 **Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
 `@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE;
-ALTER of columns, which the reader turns into a CREATE; which definition the body of an older function calls after OR REPLACE of the function it names (`Memory.meaning`); bodies of stored procedures and functions
+which definition the body of an older function calls after OR REPLACE of the function it names (`Memory.meaning`); bodies of stored procedures and functions
 (`unknown`, or the meaning of the function in `World.meaning`); sessions, so that every script starts anew; the size limits of variables and the nesting limit of blocks; quota, rights, cancellation and conflicts with other transactions.
 -/
 
@@ -126,6 +128,7 @@ this name (`Fn.variable?`).
 * `outside` — スクリプトの外の処理。`tables` と `vars` は、契約が、書くと述べるテーブルと変数
 * `start`、`commit`、`rollback` — トランザクション
 * `zone` — `SET @@time_zone = e`
+* `alter` — 列を加えるか、消すか、名前か型を変える `ALTER TABLE`。`before` は、文の前の列
 * `passed` — 行も列も変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象 -/
 inductive Code where
   | skip
@@ -155,6 +158,7 @@ inductive Code where
   | commit
   | rollback
   | zone (e : Expr)
+  | alter (name : String) (before : List HeldColumn) (actions : List Alteration)
   | passed (what name : String)
 
 /-- **A statement as it is written**, not one the reader makes. `Command` serves both, so that a `Code` could hold what no script says: a statement under a flag, an assignment to variables that are kept as tables,
@@ -171,7 +175,7 @@ def Code.Written : Code → Prop
   | .tables cs => ∀ c ∈ cs, c.Written
   | .seq p q | .ifs _ p q | .guarded p q => p.Written ∧ q.Written
   | .hold _ _ p | .block p | .whilst _ p | .repeats p _ | .loop p | .each _ _ p | .procedure _ _ _ p => p.Written
-  | .skip | .function .. | .declare .. | .set .. | .fields .. | .raise _ | .leave | .next | .return | .call .. | .execute .. | .outside .. | .start | .commit | .rollback | .zone _ | .passed .. => True
+  | .skip | .function .. | .declare .. | .set .. | .fields .. | .raise _ | .leave | .next | .return | .call .. | .execute .. | .outside .. | .start | .commit | .rollback | .zone _ | .alter .. | .passed .. => True
 
 /-! ## The state of a run -/
 
@@ -298,10 +302,12 @@ inductive Read where
 意味: 成功するかどうかを、スクリプトの外のことも決める文。
 
 * `function`、`procedure` — 関数か手続きを作ること。BigQuery は、作るときに本体を調べる
+* `altered` — 列を変える文
 * `passed` — 行も列も変えない文 -/
 inductive Judged where
   | function (name : String) (d : FunDef)
   | procedure (name : String) (p : Procedure)
+  | altered (name : String) (actions : List Alteration)
   | passed (what name : String)
 
 /-- 意味: スクリプトの周り。
@@ -811,6 +817,8 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .start, m => Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
+  | .alter n before as, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.altered n as)) ∧ o = .failed m) ∨
+      W.During m (fun m M => answered (told (Altered (m.meaning M) (W.before m.tables M) n before as m.tables)) fun r o => o = wrote m r) o
   | .passed what name, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.passed what name)) ∧ o = .failed m) ∨ o = .on m
   | .zone e, m => W.During m fun m M => answered (told (W.Eval M m e)) fun r o => match r with
       | .ok v => (W.isZone v ∧ o = .on { m with zone := v }) ∨ (¬ W.isZone v ∧ o = .failed m)

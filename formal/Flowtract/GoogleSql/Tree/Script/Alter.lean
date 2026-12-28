@@ -130,6 +130,8 @@ theorem onColumn_same {γ : Type} {q : Option Bool} {n : String} {cs ds : List A
     (hf : ∀ c d, f c = .ok d → g d = g c) (h : onColumn q n cs f = .ok ds) : ds.map g = cs.map g := by
   unfold onColumn at h
   split at h
+  · cases h
+  split at h
   · refine mapV_same (fun c d hd => ?_) h
     split at hd
     · exact hf _ _ hd

@@ -204,12 +204,12 @@ External obligations (not established by Lean):
   written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
   precision of the column around a default value of CREATE TABLE is the one the analyzer adds (`Expr.asWritten`, seen for every form that was tried). The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
-  documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
+  documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does (`GoogleSql.Tree.Reference.Altered` states the statement, and `altered_read` proves that what is read does it, failures over its columns included),
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
   and the expiration of partitions, and the partitioning and the clustering that the statement does not write. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
   (a few observations for LIKE, COPY and CLONE, fields and elements included; the documents say it of LIKE and COPY only). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
   pipeline makes with one of the others (the demand of a partition filter is a premise about the new table instead: `Translate.taken_filter`), or whose partitioning or clustering, followed over any number of copies, does not fit the statements (`Translate.takenFault?`).
-  That a statement succeeds, and that a source outside the pipeline has none of them, is confirmed outside.
+  That LIKE, COPY and CLONE succeed, what the columns do not decide of an ALTER (permission, keys, policies), and that a source outside the pipeline has none of them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial

@@ -79,6 +79,7 @@ def Code.Uses (rd wr : String → Prop) : Code → Prop
   | .skip | .leave | .next | .return | .start | .commit | .rollback | .raise _ | .function .. | .procedure .. | .passed .. => True
   | .seq p q | .guarded p q => p.Uses rd wr ∧ q.Uses rd wr
   | .tables cs => ∀ c ∈ cs, c.Meets (.within rd) ∧ ∀ n ∈ c.writes ++ c.dropped, wr n
+  | .alter n _ _ => rd n ∧ wr n
   | .declare _ _ _ v => ∀ e ∈ v, e.Meets (.within rd)
   | .set _ e | .fields _ e | .zone e => e.Meets (.within rd)
   | .ifs c p q => c.Meets (.within rd) ∧ p.Uses rd wr ∧ q.Uses rd wr
@@ -290,6 +291,21 @@ theorem choice (hS : W.Still rd wr S) {e : Expr} (he : e.Meets (.within rd)) (hm
 
 end Carried
 
+theorem altered_same {m : Memory} {M : Meaning} (hS : W.Still rd wr S) (hs : Reference.Wrote wr m.tables) {name : String} {before : List HeldColumn} {as : List Alteration} (hn : rd name) (M' : Meaning) :
+    Altered M' (W.before m.tables M) name before as m.tables = Altered M' (S M) name before as m.tables := by
+  have h := fun r => propext (tables_same hS hs M name r hn)
+  unfold Altered
+  simp only [h]
+
+theorem altered_wrote {M : Meaning} {T : Tables} {st t : State} {name : String} {before : List HeldColumn} {as : List Alteration} (hs : Reference.Wrote wr st) (hn : wr name)
+    (h : Altered M T name before as st (.ok t)) : Reference.Wrote wr t := by
+  rcases h with ⟨_, _, h⟩ | ⟨_, h⟩ | ⟨_, _, ⟨_, h⟩ | ⟨_, _, _, _, ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, h⟩⟩⟩ <;> cases h
+  · exact hs
+  · intro k hk
+    by_cases e : k = name
+    · exact e ▸ hn
+    · exact hs k fun h => hk (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 e]; exact h)
+
 theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p, p.Uses rd wr → ∀ m, m.Wrote wr → Carried wr (B p m) (B' p m)) :
     ∀ (p : Code), p.Uses rd wr → ∀ m, m.Wrote wr → Carried wr (p.Step W B m) (p.Step (W.frozen S) B' m)
   | .skip, _, _, hm | .raise _, _, _, hm | .leave, _, _, hm | .next, _, _, hm | .return, _, _, hm => by rintro _ rfl; exact ⟨rfl, hm⟩
@@ -375,6 +391,14 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     split at ho
     · cases ho; exact hm
     · obtain ⟨t, _, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
+  | .alter n before as, h, m, hm => by
+    refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hm fun m hm M => ?_)
+    rw [altered_same hS hm.1 h.1]
+    refine .answered fun r hr => .self fun o ho => ?_
+    subst ho
+    cases r with
+    | ok t => exact ⟨altered_wrote hm.1 h.2 hr, hm.2⟩
+    | error e => exact hm
   | .passed .., _, m, hm => .self fun o ho => by rcases ho with ⟨_, rfl⟩ | rfl <;> exact hm
   | .commit, _, m, hm => .self fun o ho => by
     simp only [Code.Step] at ho

@@ -2527,9 +2527,11 @@ def ScopeTable.altered (t : ScopeTable) : List AlteredColumn :=
   t.cols.zipIdx.map fun (c, i) => ⟨c.1, c.2, (t.limits[i]?).getD {}, t.initial i, .kept i⟩
 
 /-- 意味: 名前が `n` の列だけを `f` で変える。名前は、大文字と小文字を区別しない。無ければ、`quiet`（IF EXISTS）なら何もせず、そうでなければ
-断る。 -/
+断る。A から Z のほかの文字の大文字と小文字だけが違う列があれば、同じ列かどうかを公式文書は述べないので、断る。 -/
 def onColumn (quiet : Option Bool) (n : String) (cs : List AlteredColumn) (f : AlteredColumn → V AlteredColumn) : V (List AlteredColumn) :=
-  if cs.any fun c => sameName c.name n then mapV (fun c => if sameName c.name n then f c else .ok c) cs
+  if cs.any fun c => sameColumn c.name n && !sameName c.name n then
+    notCovered "ALTER TABLE" ("the column " ++ n ++ ", which differs from a column of the table in the case of letters other than A to Z") "the name as the table has it"
+  else if cs.any fun c => sameName c.name n then mapV (fun c => if sameName c.name n then f c else .ok c) cs
   else if quiet.getD false then .ok cs
   else notCovered "ALTER TABLE" ("the column " ++ n ++ ", which the table does not have") "a column of the table"
 
@@ -2668,20 +2670,31 @@ def RawAction.onColumn? (a : RawAction) : Option (String × List Char) :=
     | .columnOptions _ n _ | .drop _ n | .rename _ n _ | .retype _ n .. | .dropRequired _ n | .setDefault _ n _ | .dropDefault _ n => some n).map fun n =>
       (if a.givesDefault then "a default value" else if columnActionTag a = "" then actionTag a else columnActionTag a, LetterCase.letterKey n)
 
-/-- The documents repeat ADD COLUMN, DROP COLUMN, RENAME COLUMN and ALTER COLUMN in one statement and let RENAME COLUMN stand beside no other action. BigQuery refuses at every
+/-- 意味: 操作が、列を足すものであること。 -/
+def RawAction.isAdd : RawAction → Bool
+  | .add .. => true
+  | _ => false
+
+/-- 意味: 操作が、列を消すものであること。 -/
+def RawAction.isDrop : RawAction → Bool
+  | .drop .. => true
+  | _ => false
+
+/-- The documents repeat ADD COLUMN, DROP COLUMN and RENAME COLUMN in one statement and let RENAME COLUMN stand beside no other action. They show no statement with ADD, DROP and SET DATA TYPE beside
+each other and none with two SET DATA TYPE, so whether it succeeds is not known, and it is refused. BigQuery refuses at every
 run a statement with an action of `RawAction.reshapes` and one of `RawAction.annotates` ("does not support mixing"), and one with two SET OPTIONS of the table ("supports only one
 SET OPTIONS action"), and one with an action on a key and SET OPTIONS (all observed 2026-12-26). Several actions on keys are accepted (documented for ADD, observed for DROP with ADD).
 SET OPTIONS of the table or an action on a key beside an action on a column is refused too, and so are two SET DEFAULT for one column ("only one ... for each column"; observed 2026-12-26).
 That the same holds for every other action given twice for one column is not observed; it is refused here.
 
-意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すか、消すか、型を変えるものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。同じ列への同じ操作は、2 度書けない。 -/
+意味: 1 つの ALTER に並べてよい操作であること。1 つだけか、すべてが RENAME COLUMN か、すべてが列を足すものか、すべてが列を消すものか、すべてが列の設定、NOT NULL、既定の値だけを変えるものか、すべてがキーの宣言を加えるか消すもの。同じ列への同じ操作は、2 度書けない。 -/
 def combined (actions : List RawAction) : Bool :=
-  decide (actions.filterMap (·.onColumn?)).Nodup && (decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (fun a => a.reshapes && !a.isRename) || actions.all (·.annotates) || actions.all (·.keys))
+  decide (actions.filterMap (·.onColumn?)).Nodup && (decide (actions.length ≤ 1) || actions.all (·.isRename) || actions.all (·.isAdd) || actions.all (·.isDrop) || actions.all (·.annotates) || actions.all (·.keys))
 
 /-- 意味: 並べてよくない操作を並べた ALTER について、断るときに言うことと、代わりの書き方。 -/
 def uncombined : String × String :=
   ("actions that BigQuery does not accept in one statement, or of which that is not known",
-    "one action, or only RENAME COLUMN, or only ADD COLUMN, DROP COLUMN and SET DATA TYPE, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints, and none of them twice for one column; the others in a statement of their own")
+    "one action, or only RENAME COLUMN, or only ADD COLUMN, or only DROP COLUMN, or only ALTER COLUMN with SET OPTIONS, DROP NOT NULL, SET DEFAULT and DROP DEFAULT, or only ADD and DROP of keys and constraints, and none of them twice for one column; the others in a statement of their own")
 
 /-- 意味: 設定だけを変える操作なら、その設定。 -/
 def RawAction.only? : RawAction → Option (List RawOption)
