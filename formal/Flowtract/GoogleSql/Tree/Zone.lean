@@ -62,6 +62,11 @@ def stampAsks : List Ask :=
 意味: TIMESTAMP を定数で書くか変換する文で、タイムゾーンの書かれていないところが見つからないときに、既定のタイムゾーンについて、外部で確認する前提の文。 -/
 def stampPremise : String := Ask.full stampAsks
 
+/-- The stronger and the weaker sentence. What reacts to a statement whose value may depend on the default time zone reacts to both.
+
+意味: 既定のタイムゾーンが UTC であることを、外部で確認する前提の文。 -/
+def zonePremises : List String := [zonePremise, stampPremise]
+
 /-- 意味: `datetimePremise` が、外部で確認するよう求めること。 -/
 def datetimeAsks : List Ask :=
   [

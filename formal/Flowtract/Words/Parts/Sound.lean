@@ -130,6 +130,7 @@ reading_names Flowtract.Translate.step_made_first : "sha" => "ハッシュ関数
 
 /-! ## When a premise about the environment or about the rows of a function is printed (`Tree.Zone`, `Tree.NeverFails`) -/
 
+reading_phrase soZonePremises : "既定のタイムゾーンが UTC であるという前提の 2 つの文" := Tree.zonePremises
 reading_phrase soWritesStamp (sql : String) (m : Proto.Msg) : "SQL：{sql}か、その答え{m}に、TIMESTAMP の定数、TIMESTAMP のある型の変換、TIMESTAMP の語のどれかがあるかどうか" := Tree.writesStamp sql m
 reading_phrase soAggFails (f : Tree.Fn) : "集約関数{f}が、数や長さの大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.aggFails f
 reading_phrase soPlaceFails (f : Tree.Fn) (n : Nat) : "位置で決まる窓関数{f}が、引数{n}個の呼び出しで、行番号の大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.placeFails f n
