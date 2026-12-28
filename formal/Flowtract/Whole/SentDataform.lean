@@ -220,6 +220,9 @@ structure Look where
   /-- 意味: 代入の列の並び（`dataform_columns_merge`、ES 515-520）。 -/
   sets : List String
 
+/-- 意味: 文の挙げる列の並びと、代入の列の並びが、どちらも、新しい行の列の名前を並べ替えたものであること（ES 508-520。どちらの並びにも、ORDER BY は無い）。 -/
+def Look.Listed (k : Look) : Prop := k.listed.Perm (k.new.map (·.1)) ∧ k.sets.Perm (k.new.map (·.1))
+
 /-- 意味: 新しい行にだけある列（ES 385-389）。名前は、大文字と小文字を区別する。 -/
 def Look.added (k : Look) : List (String × String) := k.new.filter fun c => !k.there.contains c.1
 
@@ -266,6 +269,14 @@ def comparing (t : Json) (name probe staging : String) (k : Look) : Option (List
       | none => (probing t probe ++ ["DROP TABLE IF EXISTS " ++ probe], true)
       | some alters => (probing t probe ++ staged staging (updating t) (alters ++ [change]), false)
   else none
+
+/-- What the author wrote stands around the block, in the same script: the comparison finds what the statements before it left.
+
+意味: 列を先に比べる更新のジョブが行う文の並び（ES 564-582、113-131）。`before` と `after` は、作者の前後の文、`ran` は、比べる部分の行うもの（`comparing` の 1 つ）。エラーで止まれば、後の文は行わない。
+
+例: 前の文が 1 つ、後の文が無ければ、前の文、空のテーブルを作る文、の順に始まる。 -/
+def aroundCompared (before after : List String) (ran : List String × Bool) : List String :=
+  before.filter (!empty ·) ++ ran.1 ++ if ran.2 then [] else after.filter (!empty ·)
 
 /-! ## An entry of `tables` -/
 

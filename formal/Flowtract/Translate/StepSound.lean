@@ -800,7 +800,7 @@ theorem Script.Ends.columns {w : Script} {desk : String → Desk} {ns s own t ty
       ∀ c ∈ cs, ∀ m, c.makes? = some m → m.1 = t ∨ m.1 = w.before.target → GoogleSql.Tree.sameColumns types own.cols m.2 = true := by
   obtain ⟨cs, ms, hj, -, -, hk, -⟩ := h
   simp only [Script.keepsColumns, ho, hs, Bool.and_eq_true, List.any_eq_true, List.all_eq_true] at hk
-  obtain ⟨⟨c, hc, h1⟩, h2⟩ := hk
+  obtain ⟨⟨⟨c, hc, h1⟩, h2⟩, -⟩ := hk
   refine ⟨cs, hj, ⟨c, hc, ?_⟩, fun c hc m hm hn => ?_⟩
   · cases hm : c.makes? with
     | none => rw [hm] at h1; simp at h1

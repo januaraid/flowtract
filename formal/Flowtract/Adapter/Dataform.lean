@@ -1649,9 +1649,9 @@ def placedTexts (a : Json) : List String :=
   ["query", "incrementalQuery"].filterMap a.getStr? ++ (writtenTexts a).map (·.2) ++ ((bigqueryOf a).getStr? "partitionBy").toList ++ textsOf (bigqueryOf a) "clusterBy"
 
 /-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or changes nothing but what it makes itself.**
-The last are a table, a view and an assertion of which every text that the tool puts into its own statement is part of that one statement, and a property graph. Where such a text has a `;`, what follows is a statement of its own and is searched (`severalAmong`).
+The last are a table, a view, an assertion and a property graph of which every text that the tool puts into its own statement is part of that one statement. Where such a text has a `;`, what follows is a statement of its own and is searched (`severalAmong`).
 
-意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。テーブル、ビュー、アサーションの問い合わせなどは、2 つ以上の文に分かれるときだけ持つ（`placedTexts`、`severalAmong`）。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。テーブル、ビュー、アサーションの問い合わせなどと、プロパティグラフの本体（`graphBody`）は、2 つ以上の文に分かれるときだけ持つ（`placedTexts`、`severalAmong`）。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
 何を実行するかが、ここからはすべては分からない。無効なものと、自分のもののほかに何も書かないアサーションとプロパティグラフは、含まない。 -/
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
@@ -1662,6 +1662,7 @@ def writers (j : Json) : List Writer :=
     (((running (entries j "assertions")).map fun a =>
       let unseen := !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1
       { name := nameOf a, texts := severalAmong (placedTexts a), hidden := unseen, unseen := if unseen then [unseenWhy a] else [] : Writer }).filter fun w => w.hidden || w.texts != []) ++
+    (((running (entries j "propertyGraphs")).map fun a => { name := nameOf a, texts := severalAmong (a.getStr? "graphBody").toList, hidden := false : Writer }).filter (·.texts != [])) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
@@ -1669,7 +1670,7 @@ def writers (j : Json) : List Writer :=
 
 意味: 成果物のアクションの順序。無効でないアクションのそれぞれについて、`dependencyTargets` に書かれた依存先と、それ自身の名前の組。 -/
 def order (j : Json) : List (String × String) :=
-  ["tables", "operations", "assertions", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
+  ["tables", "operations", "assertions", "propertyGraphs", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
 
 /-- 題名: 無効でないテーブル、ビュー、アサーションの問い合わせが 2 つ以上の文に分かれるなら、その問い合わせは、要素の送る SQL として調べられる
 
@@ -1683,13 +1684,16 @@ theorem several_searched {j a : Json} {s q : String} (hs : s = "tables" ∨ s = 
     simp only [severalAmong, List.mem_filter] at h ⊢
     exact ⟨by simp [placedTexts, hq], h.2⟩
   rcases hs with rfl | rfl
-  · exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨a, ha, rfl⟩))), rfl, List.mem_append_right _ h1⟩
-  · refine ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_map.2 ⟨a, ha, rfl⟩, ?_⟩)), rfl, h1⟩
+  · exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨a, ha, rfl⟩)))), rfl, List.mem_append_right _ h1⟩
+  · refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_map.2 ⟨a, ha, rfl⟩, ?_⟩))), rfl, h1⟩
     have : severalAmong (placedTexts a) ≠ [] := List.ne_nil_of_mem h1
     simp [this]
 
 /-- What stands behind a `;` in the query of an assertion is searched. -/
 example : (writers (.obj [("assertions", .arr [.obj [("query", .str "select 1; delete from x where true")], .obj [("query", .str "select ';'")]])])).map (·.texts) = [["select 1; delete from x where true"]] := by decide +kernel
+
+/-- The tool writes the body of a property graph as it stands behind the name of the graph. -/
+example : (writers (.obj [("propertyGraphs", .arr [.obj [("graphBody", .str "NODE TABLES (a); delete from x where true")], .obj [("graphBody", .str "NODE TABLES (a)")]])])).map (·.texts) = [["NODE TABLES (a); delete from x where true"]] := by decide +kernel
 
 /-- An assertion with a query of one statement runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel

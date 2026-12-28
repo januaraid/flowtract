@@ -97,6 +97,17 @@ theorem without_columnNames (s : Scope) (m n : String) : (s.without m).columnNam
   · subst h; simp
   · rw [ite_eq_right (Ne.symm h), ite_eq_right h]
 
+/-- 意味: 列の比べ方 `sameColumns` を通った 2 つの並びは、同じ名前の列を持つ。 -/
+theorem named_alike {types : Bool} {a b : List (String × Ty)} (h : sameColumns types a b = true) (c : String) : c ∈ a.map (·.1) ↔ c ∈ b.map (·.1) := by
+  unfold sameColumns at h
+  rw [Bool.and_eq_true] at h
+  have one : ∀ {a b : List (String × Ty)}, columnsWithin types a b = true → c ∈ a.map (·.1) → c ∈ b.map (·.1) := by
+    intro a b h hc
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨d, hd, e, -⟩ := columnsWithin_iff.1 h x hx
+    exact List.mem_map.2 ⟨d, hd, e.symm⟩
+  exact ⟨one h.1, one h.2⟩
+
 /-! ## The statements -/
 
 /-- 意味: 文の並び `r.1` の後の、テーブル `n` の列の名前が、`r.2` に見えるものであること。`s` は、文の前に見えるもの。 -/

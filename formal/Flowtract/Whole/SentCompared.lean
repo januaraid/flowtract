@@ -9,7 +9,8 @@ With `onSchemaChange` other than IGNORE Dataform compares the columns of the tab
 **What is proved.** If the table and the new rows have columns of the same names, no setting stops the script and none changes the columns (`decided_quiet`); the script then makes and drops the empty table and runs exactly the statements Flowtract writes, but for the listed
 spellings, the name of the staging table and the order of the columns (`compared_agrees`, `compared_jobs`).
 
-**Where the rest stands.** That the names are the same is what the product checks (`Script.keepsColumns`, by `sameColumns`; `named_alike`) for the table the creation makes, and the stated premise on the existing table carries it to the warehouse. The extra table changes nothing for
+**Where the rest stands.** That the names are the same is what the product checks, at the place where the tool looks: before the staging table is made, behind the statements of the author that stand before the update (`Script.keepsColumns`, `Translate.namedAt`). `Translate.Script.Ends.compared` proves it of
+every script that was read; a script in which a condition decides about the columns, or in which the table is not there at this place, is refused. The premise on the existing table carries it to the warehouse. The lists of the columns come in no stated order: `compared_sets`. The extra table changes nothing for
 later statements that do not name it: `beside_name`. Another name for the staging table: `staging_name`. Another order of the columns: `insert_order`, `merge_order`.
 
 **Outside**: that `INFORMATION_SCHEMA.COLUMNS` lists the columns of a table, and that `EXECUTE IMMEDIATE` runs the text it computes. The names and conditions stand in that text in quotation marks: without a carriage return they come out as they were
@@ -18,7 +19,7 @@ later statements that do not name it: `beside_name`. Another name for the stagin
 
 namespace Flowtract.Whole.Cli
 
-open Adapter (Json RawNode DataformUpdate Destination scriptText)
+open Adapter (Json RawNode DataformUpdate Destination scriptText blankText)
 open Adapter.Dataform (tableNode kindOf sent)
 open GoogleSql.Tree (sameColumns columnsWithin_iff)
 
@@ -73,17 +74,6 @@ theorem dynamicText_value {cs : List Char} (h : '\r' ∉ cs) : GoogleSql.Lex.une
 
 /-! ## The columns -/
 
-/-- 意味: 列の比べ方 `sameColumns` を通った 2 つの並びは、同じ名前の列を持つ。 -/
-theorem named_alike {types : Bool} {a b : List (String × GoogleSql.Tree.Ty)} (h : sameColumns types a b = true) (c : String) : c ∈ a.map (·.1) ↔ c ∈ b.map (·.1) := by
-  unfold sameColumns at h
-  rw [Bool.and_eq_true] at h
-  have one : ∀ {a b : List (String × GoogleSql.Tree.Ty)}, GoogleSql.Tree.columnsWithin types a b = true → c ∈ a.map (·.1) → c ∈ b.map (·.1) := by
-    intro a b h hc
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
-    obtain ⟨d, hd, e, -⟩ := columnsWithin_iff.1 h x hx
-    exact List.mem_map.2 ⟨d, hd, e.symm⟩
-  exact ⟨one h.1, one h.2⟩
-
 /-- 題名: 対象のテーブルと新しい行の列の名前が同じなら、どの設定でも、更新は止まらず、列も変えない
 
 変数:
@@ -136,16 +126,74 @@ theorem compared_agrees {version : String} {t : Json} {v} {name : String} (h : T
     simp only [g1, g3, or_false, ite_true, ite_false]
     exact staged_respelt _ _ (.cons (inserting_respelt hsep name k.listed (.given staging)) .nil)
 
-/-- 題名: 列を先に比べる更新でも、変換の元になるジョブは、作者の前後の文の間に、比べた後に行う文（`compared_agrees`）を置いたものである
+/-- 題名: 代入の列が、挙げる列と違う順に並んでも、列を先に比べる更新が行う文は、同じ順のときのものと、MERGE の代入の並びのほかは、1 文字も違わない
+
+MERGE の代入の並びの違いは、読み取る文を変えない（`GoogleSql.Tree.merge_order`）。
 
 変数:
 * `t` — `tables` の、増分テーブルの要素
-* `columns` — 文の挙げる列
+* `name` — テーブルの、引用符で囲んだ名前
+* `probe`、`staging` — 空のテーブルと、途中のテーブルの、引用符で囲んだ名前
+* `k` — スクリプトが見つけるもの
+* `main` — 同じ順のときに、空のテーブルを消した後に行う文 -/
+theorem compared_sets {t : Json} {name probe staging : String} {k : Look} (hk : ∀ c, c ∈ k.there ↔ c ∈ k.new.map (·.1)) (hl : k.Listed) {main : List String} (h : comparing t name probe staging { k with sets := k.listed } = some [(probing t probe ++ main, false)]) :
+    k.sets.Perm k.listed ∧ ∃ main', comparing t name probe staging k = some [(probing t probe ++ main', false)] ∧
+      (main' = main ∨ ∃ a b, main = a ++ merging t name k.listed staging ", " :: b ∧ main' = a ++ merging t name k.listed staging ", " k.sets :: b) := by
+  refine ⟨hl.2.trans hl.1.symm, ?_⟩
+  unfold comparing at h ⊢
+  split at h
+  · rename_i hs
+    rw [ite_eq_left hs]
+    rw [decided_quiet hs name (k := { k with sets := k.listed }) hk] at h
+    rw [decided_quiet hs name hk]
+    unfold fromStaging at h ⊢
+    dsimp only at h ⊢
+    split at h
+    · rename_i g1
+      rw [ite_eq_left g1]
+      split at h
+      · cases h
+      · rename_i g2
+        rw [ite_eq_right g2]
+        exact ⟨main, h, .inl rfl⟩
+    · rename_i g1
+      rw [ite_eq_right g1]
+      split at h
+      · rename_i g2
+        rw [ite_eq_left g2]
+        by_cases g3 : texts t "uniqueKey" = []
+        · simp only [ite_eq_left g3] at h ⊢
+          exact ⟨main, h, .inl rfl⟩
+        · simp only [ite_eq_right g3, Option.map_some, List.map_cons, List.map_nil, Option.some.injEq, List.cons.injEq, Prod.mk.injEq, and_true, List.append_cancel_left_eq, List.nil_append] at h ⊢
+          subst h
+          exact ⟨_, rfl, .inr ⟨[_], [_], rfl, rfl⟩⟩
+      · cases h
+  · cases h
+
+/-- 題名: 列を先に比べる更新のジョブは、作者の前の文、空のテーブルを作って消す文、Flowtract の書く更新の文、作者の後の文の順である。Flowtract のジョブは、空のテーブルの 2 つの文のほかは、同じ順に同じものを置く
+
+変数:
+* `version`、`v` — 文書の版と、その 3 つの数
+* `t` — `tables` の、増分テーブルの要素
+* `name` — テーブルの、引用符で囲んだ名前
+* `probe`、`staging` — 空のテーブルと、途中のテーブルの、引用符で囲んだ名前
+* `k` — スクリプトが見つけるもの。代入の列は、挙げる列と同じ順（違う順は `compared_sets`）
 * `d` — 読み取った更新の宣言
 * `q` — 更新のクエリ -/
-theorem compared_jobs {t : Json} (hk : kindOf t = .incremental) (columns : List String) {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) :
-    (tableNode t).jobs ((tableNode t).destination columns) .incremental =
-      some [scriptText (sent (texts t "incrementalPreOps") ++ d.statements ((tableNode t).destination columns) q ++ sent (texts t "incrementalPostOps"))] :=
-  update_written hk columns hd hq
+theorem compared_jobs {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) (hk : kindOf t = .incremental) (hs : text t "onSchemaChange" ∈ ["FAIL", "EXTEND", "SYNCHRONIZE"]) {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d)
+    {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") (probe staging : String) {k : Look} (hn : ∀ c, c ∈ k.there ↔ c ∈ k.new.map (·.1)) (ho : k.sets = k.listed) :
+    (tableNode t).jobs ((tableNode t).destination k.listed) .incremental =
+        some [scriptText (sent (texts t "incrementalPreOps") ++ d.statements ((tableNode t).destination k.listed) q ++ sent (texts t "incrementalPostOps"))] ∧
+      ∃ main, (comparing t name probe staging k).map (·.map (aroundCompared (texts t "incrementalPreOps") (texts t "incrementalPostOps"))) =
+          some [sent (texts t "incrementalPreOps") ++ (probing t probe ++ main) ++ sent (texts t "incrementalPostOps")] ∧
+        RespeltAll (updateAuthors t name staging k.listed true) main (d.statements ⟨name, staging, k.listed, none⟩ q) := by
+  refine ⟨update_written hk k.listed hd hq, ?_⟩
+  obtain ⟨main, h1, h2⟩ := compared_agrees h hs hd hq h0 probe staging hn ho
+  refine ⟨main, ?_, h2⟩
+  have e1 := (blank_alike h.values).2 "incrementalPreOps" (by decide)
+  have e2 := (blank_alike h.values).2 "incrementalPostOps" (by decide)
+  have key : ∀ {l : List String}, (∀ s ∈ l, empty s = blankText s) → l.filter (!empty ·) = sent l := fun h => List.filter_congr fun s hs => by rw [h s hs]
+  rw [h1]
+  simp only [Option.map_some, List.map_cons, List.map_nil, aroundCompared, Bool.false_eq_true, ite_false, key e1, key e2]
 
 end Flowtract.Whole.Cli

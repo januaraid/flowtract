@@ -19,6 +19,7 @@ import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.Tree.Script.Columns
 import Flowtract.GoogleSql.Tree.Script.CopyLaid
 import Flowtract.GoogleSql.Tree.Script.Shown
 import Flowtract.GoogleSql.PartitionBy
@@ -842,14 +843,29 @@ structure Script where
 def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
   w.dynamic.any fun t => c.leaks t (w.before.varTable Adapter.dataformPassed)
 
+/-- 意味: 条件が真のときだけ行う文 `c` が、テーブル `n` を作るか、列を変えるか、消すこと。その後の列は、1 つに決まらない。 -/
+def _root_.Flowtract.GoogleSql.Tree.Command.perhapsShapes (n : String) : GoogleSql.Tree.Command → Bool
+  | .gated _ c => c.makes?.any (·.1 == n) || c.dropped.contains n || c.perhapsShapes n
+  | _ => false
+
+/-- **Where the tool compares, the table has the columns the comparison needs.** The tool looks at the columns after the statements of the author that come before, in the same script.
+
+意味: 文の並びの、テーブル `t` を作るどの文の前でも、テーブル `n` が在り、列の名前が、順序のほかは `names` と同じで、列の名前は、条件によらずに決まること。`now` は、最初の文の前の、`n` の列の名前。
+
+例: 前の文が列 `z` を足し、`names` に `z` が無ければ、偽。足してから消せば、真。 -/
+def namedAt (n t : String) (names : List String) : Option (List String) → List GoogleSql.Tree.Command → Bool
+  | _, [] => true
+  | now, c :: cs => !c.perhapsShapes n && (!(c.makes?.any (·.1 == t)) || now.any fun l => l.all names.contains && names.all l.contains) && namedAt n t names (c.columns n now) cs
+
 /-- With a schema change setting other than IGNORE a difference of the columns stops the update or changes the table, at every run.
 
-意味: ツールが列を比べるとき、途中のテーブルを作る文が在り、途中のテーブルか対象を作る文がどれも、作成の後のテーブルと同じ列を作ること。 -/
+意味: ツールが列を比べるとき、途中のテーブルを作る文が在り、途中のテーブルか対象を作る文がどれも、作成の後のテーブルと同じ列を作ること。途中のテーブルを作る文の前で、対象が在り、作成の後と同じ名前の列を持つこと（`namedAt`）。 -/
 def Script.keepsColumns (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
   match w.own, w.staged with
   | some own, some (t, types) =>
     (cs.any fun c => c.makes?.any fun m => m.1 == t) &&
-      cs.all fun c => c.makes?.all fun m => !(m.1 == t || m.1 == w.before.target) || GoogleSql.Tree.sameColumns types own.cols m.2
+      (cs.all fun c => c.makes?.all fun m => !(m.1 == t || m.1 == w.before.target) || GoogleSql.Tree.sameColumns types own.cols m.2) &&
+      namedAt w.before.target t (own.cols.map (·.1)) (w.before.columnNames w.before.target) cs
   | _, _ => true
 
 /-- **The columns that are in the text are those the tool reads.** dbt asks for the columns of the table after the pre-hooks.
@@ -907,7 +923,7 @@ def Script.columnsText (w : Script) (cs : List GoogleSql.Tree.Command) : String 
   let made := (cs.filterMap (·.makes?)).filter fun m => w.staged.any (·.1 == m.1) || m.1 == w.before.target
   "the columns of the query that creates the table (" ++ names ((w.own.map (·.cols)).getD []) ++
     ") are not those of the query that updates it (" ++ "; ".intercalate (made.map fun m => names m.2) ++
-    "): names are compared with letter case, and for dbt the types too. With this schema change setting every such run fails or changes the columns of the table; give both queries the same columns, or set onSchemaChange to IGNORE (dbt: on_schema_change to ignore)"
+    "), or a statement before it leaves the table without its columns, or without the table, where the tool compares: names are compared with letter case, and for dbt the types too. With this schema change setting every such run fails or changes the columns of the table; give both queries the same columns, or set onSchemaChange to IGNORE (dbt: on_schema_change to ignore)"
 
 /-- The message for columns that the tool does not read as they are written here. -/
 def Script.readText (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : String :=

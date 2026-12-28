@@ -4342,20 +4342,20 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
     unseen }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードと、関数（ツールの作る文が定義する名前と、本体の SQL を持つ。`Writer.defines`）も含む。テストと、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、
-実行するものの分からない要素として含む。分析は実行されず、テストの文は、自分のもののほかに何も書かない。 -/
+実行するものの分からない要素として含む。分析は実行されない。テストは、`sql_header` があるか、コードが 2 つ以上の文に分かれるときだけ含む（結果をビューとして残すテストのコードを、dbt は、括弧に入れずに自分の文へ書き入れる）。ほかのテストの文は、自分のもののほかに何も書かない。 -/
 def writers (ms : List Json) (r : Option Json := none) : List Writer :=
   ms.flatMap fun m =>
     let ctx := contextOf m r
     ((entries m "nodes" ++ entries m "functions").filter fun kv => match kv.2.getStr? "resource_type" with
       | some "analysis" => false
-      | some "test" => runsWhileRendered kv.2
+      | some "test" => runsWhileRendered kv.2 || (writerOf ctx kv.2).texts != []
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
         let routine := kv.2.getStr? "resource_type" == some "function"
         let body := if kv.2.getStr? "language" == some "sql" then (kv.2.getStr? "compiled_code").toList else []
         let bare := routine && kv.2.getStr? "language" == some "sql" && body.isEmpty
         let w := if routine then { w with name := idOf kv.2, defines := [functionPath kv.2], bodies := body, hidden := w.hidden || bare, unseen := w.unseen ++ if bare then ["have a body that the artifact does not show"] else [] } else w
-        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
+        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || ((routine || kv.2.getStr? "resource_type" == some "test") && !runsWhileRendered kv.2)
         { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
 /-- 意味: マニフェスト 1 つの述べる順序。`nodes` の要素のそれぞれについて、`depends_on.nodes` に書かれた依存先と、それ自身の名前の組。一時的なモデルも、待たれる要素として含む。シードは、`dbt run` が動かさないので、含まない。 -/
