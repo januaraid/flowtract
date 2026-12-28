@@ -4,10 +4,9 @@ import Flowtract.GoogleSql.Tree.Script.Shared
 /-!
 # Flowtract.GoogleSql.Tree.Script.Plan — where the losses of a list of statements are written, and what is checked of them
 
-* `withLoss` (`Script/Lossy.lean`) writes the losses of the one table of a script. `planOf` writes those of every table an operation makes, in one pass: each table has one expiration, and a declared
-  table that a statement has written is, from then on, the one the script made, with the columns it has there.
-* `scriptFits` and `planFits` are what the conversion checks of the statements that were read. `Script/Enough.lean` shows that, where they are true, nothing is left out, wherever rows go
-  (`Script.Free`).
+* `planOf` writes the losses of every table a script or an operation makes or changes, in one pass: each table has one expiration, and a declared table that a statement of an operation has written
+  is, from then on, the one the operation made, with the columns it has there.
+* `planFits` is what the conversion checks of the statements that were read. `Script/Enough.lean` shows that, where it is true, nothing is left out, wherever rows go (`Script.Free`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -77,40 +76,77 @@ def unseen (n : String) : List Command → Bool
   | [] => true
   | c :: cs => c.only (· != n) && (c.touches n || unseen n cs)
 
-/-! ## A script: one table -/
+/-! ## The losses of several tables -/
 
-/-- 意味: 文の並びのどれもが、書き加えるものが足りるために要る形をしていること。`ws` は、ほかの者も書くテーブル、`es` は、読むだけのテーブルの消えうる行、`e` と `n` は、スクリプトのテーブルの期限と名前。
-書き加えた後の文と、後に行が消えるテーブルが、直せる形をしていること（`sound`）と、`es` のテーブルを、ほかの者も書くもののほかは、書きも消しもしないことを含む。 -/
-def scriptFits (ws : List String) (es : List Fading) (e : Schema.Expiry) (n : String) (E : String → Option Bool) : Known → List Command → Bool
-  | _, [] => true
-  | k, c :: cs => c.placeable ws (if e = .never then [] else [n]) es E k && (c.lossyAll [((k.table n).bind (Target.fading e)).toList ++ es]).sound && (goes e (c.leaves n (k.table n))).all (·.1.sound) &&
-      es.all (fun f => ws.contains f.table || !noCopy ws f.table || !c.touches f.table) && scriptFits ws es e n E (k.after ws c) cs
+/-- 意味: 文の前に分かっていること `k` のとき、文の走査に書き加える、消えうる行。`names` のうち、在ると分かっているテーブルのものと、`outs` のうち、まだどの文も書いていないテーブルのもの。 -/
+def addedIn (names : List String) (age : String → Schema.Expiry) (outs : List Fading) (k : Known) : List Fading :=
+  names.flatMap (fun n => ((k.table n).bind (Target.fading (age n))).toList) ++ outs.filter fun f => !k.used f.table
 
-/-! ## An operation: several tables -/
+/-- 意味: 文 `c` の後に書き加える、`names` のテーブルから消えうる行。1 つの SQL の文の一部である計算（`Command.isBeside`）の後には、書き加えない。 -/
+def addedAfter (names : List String) (age : String → Schema.Expiry) (k : Known) (c : Command) : List (Target × Fading) :=
+  if c.isBeside then [] else names.flatMap fun n => goes (age n) (c.leaves n (k.table n))
+
+/-- 意味: 最初の文の前に書き加える、消えうる行。`table` は、`names` のうち、最初の文の前に在ると分かっているテーブル。 -/
+def addedFirst (names : List String) (age : String → Schema.Expiry) (table : String → Option Target) : List (Target × Fading) := names.flatMap fun n => goes (age n) (table n)
+
+/-- 意味: 最初の文の前に、テーブル `table` が在ると分かっていること。それは、スクリプトが初めから変えるものとして扱う。`E` は、スクリプトの前にテーブルが在るかどうか。 -/
+def Known.first (table : String → Option Target) (E : String → Option Bool) : Known := ⟨table, fun n => (table n).isSome, E⟩
+
+/-- 意味: ほかの者も書くテーブル `ws` と、その写し。スクリプトがそれを書いても、後の文は、外に在る内容を読む。 -/
+def aside (ws : List String) : List String := ws ++ ws.map copyName
 
 /-- **The losses of every table, statement by statement.**
 
-意味: 文の並びのそれぞれに書き加えるもの。`names` は、期限のあるかもしれないテーブル、`age` は、その期限、`outs` は、文が読むだけのテーブルの消えうる行。文の走査には、文の前に在ると分かっている `names` のテーブルの消えうる行と、
-`outs` のうち、まだどの文も書いていないテーブルのものを、文の後には、在ると分かっている `names` のテーブルの消えうる行を書き加える。1 つの SQL の文の一部である計算（`Command.isBeside`）の後には、書き加えない。 -/
-def planOf (names : List String) (age : String → Schema.Expiry) (outs : List Fading) : Known → List Command → List Frame
+意味: 文の並びのそれぞれに書き加えるもの。`names` は、スクリプトの作るか変えるテーブルのうち、期限のあるかもしれないもの、`age` は、その期限、`outs` は、文が読むだけのテーブルの消えうる行。文の走査には `addedIn` の行を、
+文の後には `addedAfter` の行を書き加える。`ws` は、書かれても、後の文が外に在る内容を読むテーブル（`aside`）。 -/
+def planOf (ws names : List String) (age : String → Schema.Expiry) (outs : List Fading) : Known → List Command → List Frame
   | _, [] => []
-  | k, c :: cs => ⟨c, [names.flatMap (fun n => ((k.table n).bind (Target.fading (age n))).toList) ++ outs.filter fun f => !k.used f.table],
-      if c.isBeside then [] else names.flatMap fun n => goes (age n) (c.leaves n (k.table n))⟩ :: planOf names age outs (k.after [] c) cs
+  | k, c :: cs => ⟨c, [addedIn names age outs k], addedAfter names age k c⟩ :: planOf ws names age outs (k.after ws c) cs
 
-/-- 意味: 書き加えたものが足りるために、文の並びに要ることのすべて。文のどれもが `Command.placeable` のとおりで、書き加えた後も、直せる形をしていること。`E` は、スクリプトの前にテーブルが在るかどうか。 -/
-def planFits (names : List String) (outs : List Fading) (E : String → Option Bool) : Known → List Frame → Bool
+/-- **The list that is written for a script.** Statements that change a table that others write too work on a copy; the rows that can go are gone before the first statement, in every scan and after every statement.
+
+意味: 読んだ文 `cs` に、ほかの者も書くテーブル `ws` の写しと、行が期限で消えることを書き加えた並び。`k` は、最初の文の前に分かっていること。 -/
+def plannedOf (ws names : List String) (age : String → Schema.Expiry) (outs : List Fading) (k : Known) (cs : List Command) : List Command :=
+  (addedFirst names age k.table).map (fun x => x.1.loseRows x.2) ++ (planOf (aside ws) names age outs k (onCopies ws [] cs)).flatMap Frame.written
+
+/-- 意味: 書き加えたものが足りるために、読んだ文の並びに要ることのすべて。文のどれもが `Command.placeable` のとおりで、書き加えた後の文と、後に行が消えるテーブルが、直せる形をしていること（`sound`）。
+`ws` は、ほかの者も書くテーブル、`E` は、スクリプトの前にテーブルが在るかどうか。 -/
+def planFits (ws names : List String) (age : String → Schema.Expiry) (outs : List Fading) (E : String → Option Bool) : Known → List Command → Bool
   | _, [] => true
-  | k, f :: fs => f.read.placeable [] names outs E k && (f.read.lossyAll f.within).sound && f.after.all (·.1.sound) && planFits names outs E (k.after [] f.read) fs
+  | k, c :: cs => c.placeable ws names outs E k && (c.lossyAll [addedIn names age outs k]).sound && (addedAfter names age k c).all (·.1.sound) && planFits ws names age outs E (k.after ws c) cs
 
-theorem planOf_read {names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ (cs : List Command) (k : Known), (planOf names age outs k cs).map (·.read) = cs
+theorem planOf_read {ws names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ (cs : List Command) (k : Known), (planOf ws names age outs k cs).map (·.read) = cs
   | [], _ => rfl
   | c :: cs, k => by rw [planOf, List.map_cons, planOf_read cs]
 
 /-- 題名: 期限で行が消えるテーブルが無ければ、何も書き加えない -/
-theorem planOf_none {age : String → Schema.Expiry} : ∀ (cs : List Command) (k : Known), (planOf [] age [] k cs).flatMap Frame.written = cs
+theorem planOf_none {ws : List String} {age : String → Schema.Expiry} : ∀ (cs : List Command) (k : Known), (planOf ws [] age [] k cs).flatMap Frame.written = cs
   | [], _ => rfl
   | c :: cs, k => by
     rw [planOf, List.flatMap_cons, planOf_none cs]
-    simp [Frame.written, Command.lossyAll, Command.lossy_nil]
+    simp [Frame.written, Command.lossyAll, addedIn, addedAfter, Command.lossy_nil]
+
+/-- 題名: どのテーブルの行も期限で消えないなら、文の並びは、読んだもののままである -/
+theorem plannedOf_never {names : List String} {age : String → Schema.Expiry} (h : ∀ n ∈ names, age n = .never) (k : Known) (cs : List Command) : plannedOf [] names age [] k cs = cs := by
+  have no : ∀ t : Option Target, ∀ n ∈ names, t.bind (Target.fading (age n)) = none := fun t n hn => by rw [h n hn]; cases t <;> rfl
+  have no' : ∀ t : Option Target, ∀ n ∈ names, goes (age n) t = [] := fun t n hn => by rw [h n hn]; cases t <;> rfl
+  have go : ∀ (cs : List Command) (k : Known), (planOf (aside []) names age [] k cs).flatMap Frame.written = cs := by
+    intro cs
+    induction cs with
+    | nil => exact fun _ => rfl
+    | cons c cs ih =>
+      intro k
+      have e1 : addedIn names age [] k = [] := by
+        rw [addedIn, List.filter_nil, List.append_nil]
+        exact List.flatMap_eq_nil_iff.2 fun n hn => by rw [no _ n hn]; rfl
+      have e2 : addedAfter names age k c = [] := by
+        unfold addedAfter
+        split
+        · rfl
+        · exact List.flatMap_eq_nil_iff.2 fun n hn => no' _ n hn
+      rw [planOf, List.flatMap_cons, ih, e1, e2]
+      simp [Frame.written, Command.lossyAll, Command.lossy_nil]
+  have e : addedFirst names age k.table = [] := List.flatMap_eq_nil_iff.2 fun n hn => no' _ n hn
+  rw [plannedOf, e, go, onCopies_none, List.map_nil, List.nil_append, List.nil_append]
 
 end Flowtract.GoogleSql.Tree

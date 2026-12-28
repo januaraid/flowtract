@@ -480,7 +480,7 @@ structure Given (i : StepInput) (d : Delivered) (raw : RawNode) (n : CoreNode) (
   aging : Aging i tables
   read : ∀ t ∈ n.reads, t ∈ tables.map (·.table)
   named : ∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps ∧ t ≠ raw.name
-  loose : ∀ w ∈ looseOf raw tables, w ∉ d.steady
+  loose : ∀ w ∈ raw.shared, w ∉ d.steady
 
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る（`Origin`、`Sends`）。渡したテーブルについては、`Given` が言える。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=

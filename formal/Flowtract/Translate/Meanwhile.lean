@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.Opens
+import Flowtract.GoogleSql.Tree.Script.Outside
 import Flowtract.GoogleSql.Tree.Script.OneQuery
 import Flowtract.Translate.Losses
 
@@ -98,30 +98,34 @@ def Conforms (t : Schema.Table) (C : Except GoogleSql.Core.Err (List GoogleSql.T
 def Declared (tables : List Schema.Table) (S : String → GoogleSql.Tree.Tables) (m : String) : Prop :=
   ∃ t ∈ tables, t.table = m ∧ t.expires.loses = true ∧ ∀ k, Conforms t (S k m)
 
-/-- **Which tables lose rows while a script of a node runs**: its own by the setting of the node, those it is given by their declarations.
+/-- **Which tables lose rows while a script of a node runs**: its own by the setting of the node, every other one by its declaration. Which of them the statements read or write is not looked at.
 
-意味: スクリプト `w` の間に、行が期限で消えうるテーブル。スクリプトのテーブルは、設定の期限で、宣言された依存先は、宣言の期限で行を失う。ほかの要素も書くものと、期限つきで宣言された、文が書くものは、
+意味: スクリプト `w` の間に、行が期限で消えうるテーブル。スクリプトのテーブルは、設定の期限で、宣言された依存先は、宣言の期限で行を失う。プロジェクトのほかの要素も書くもの（`w.shared`）は、
 ほかの者が、文と文の間でどう変えてもよい。`S` は、文ごとの、外に在る内容。 -/
 def Script.wear (w : Script) (t : Desk) (S : String → GoogleSql.Tree.Tables) : Wear where
-  age m := if m = w.before.target then w.expires else .never
+  age := w.age t
   out := fadingIn t.tables
-  shared := w.loose t
+  shared := w.shared
   given := Declared t.tables S
 
-/-- **What is known of the table of a script before its first statement.**
+/-- **What is known of the tables of a script before its first statement.**
 
-意味: スクリプトのテーブルについて、最初の文の前に分かっていること。在るとして読むなら、在ると分かっている。そうでなくて、行が期限で消えうるなら、無いと分かっているか、読んだ文 `cs` のどれも、作るより前には、
+意味: スクリプトの作るか変えるテーブルについて、最初の文の前に分かっていること。在るとして読むなら、在ると分かっている。対象が、在るとして読まれず、行が期限で消えうるなら、無いと分かっているか、読んだ文 `cs` のどれも、作るより前には、
 それを読まない。 -/
-def Script.tells (w : Script) (cs : List GoogleSql.Tree.Command) : Prop :=
-  (w.there.isSome = true → w.start.has.lookup w.before.target = some true) ∧
+def Script.tells (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : Prop :=
+  (∀ n, (w.table t cs n).isSome = true → w.start.has.lookup n = some true) ∧
     (w.there = none → w.expires ≠ .never → w.start.has.lookup w.before.target = some false ∨ GoogleSql.Tree.unseen w.before.target cs = true)
 
-/-- 意味: 操作 `n` の文 `cs` の間に、行が期限で消えうるテーブル。文が書くか期限を設定するテーブルは、`operationAge` の期限で、宣言された依存先は、宣言の期限で行を失う。 -/
-def operationWear (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (cs : List GoogleSql.Tree.Command) (S : String → GoogleSql.Tree.Tables) : Wear where
-  age x := if x ∈ cs.flatMap (·.writes) ++ fading then operationAge ages n fading x else .never
+/-- 意味: 操作 `n` の文の間に、行が期限で消えうるテーブル。操作の作るか変えるテーブルは、`operationAge` の期限で、宣言された依存先は、宣言の期限で行を失う。 -/
+def operationWear (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (S : String → GoogleSql.Tree.Tables) : Wear where
+  age := operationAge ages n fading
   out := fadingIn tables
   shared := []
   given := Declared tables S
+
+/-- 意味: `operationWear` から、操作のどの文も書かないテーブルの期限を除いたもの。書き加えの定理は、これについて述べる。 -/
+def operationWearing (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (cs : List GoogleSql.Tree.Command) (S : String → GoogleSql.Tree.Tables) : Wear :=
+  ⟨fun x => if x ∈ operationNames ages n fading cs then operationAge ages n fading x else .never, fadingIn tables, [], Declared tables S⟩
 
 theorem fadingIn_some {tables : List Schema.Table} {n : String} {f : GoogleSql.Tree.Fading} (h : fadingIn tables n = some f) : f.table = n ∧ f ∈ expiring tables :=
   ⟨by simpa using List.find?_some h, List.mem_of_find?_eq_some h⟩
@@ -216,6 +220,10 @@ theorem Queried.permitted {D : GoogleSql.Tree.Decls} (hD : GoogleSql.Tree.Aging.
 
 /-! ## What a node does -/
 
+/-- 意味: 最初の文の前に行が消えうるテーブルのそれぞれに、その時点の名前 `k` があり、文のどれの名前でもなく（`Spare`）、テーブルごとに違うこと。`there` は、最初の文の前に在るテーブル、`age` は、その期限。 -/
+def FirstGaps (there : String → Option GoogleSql.Tree.Target) (age : String → Schema.Expiry) (ms : List String) (xs : List GoogleSql.Tree.Timed) (k : String → String) : Prop :=
+  ∀ n, (there n).bind (·.fading (age n)) ≠ none → Spare ms xs (k n) ∧ ∀ m, (there m).bind (·.fading (age m)) ≠ none → k n = k m → n = m
+
 /-- **What a node does when its statements are run as they were read.** Nothing Flowtract added is in it, and nothing in it says where Flowtract expects rows to go.
 
 意味: 場合 `b` に、ノード `n` が送る文を直した並びが `w` のとき（`Sends`）、`q` が、書き加える前の、読んだとおりの文の実行であること。走査のそれぞれが、消えうる行のいくつかを欠いてよく、最初の文の前と、文のそれぞれの後に、在るテーブルのどれからも、
@@ -234,19 +242,19 @@ inductive Meanwhile (desk : String → Desk) (ages tables : List Schema.Table) (
       (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩]) fun _ => .query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩]
   | script {w cs ms s xs k} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s →
       GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (source.nodes n.name b, ms) →
-      NamesOf ms (w.all s cs) xs → Grouped xs → (w.there.bind (·.fading w.expires) ≠ none → Spare ms xs k) → w.tells (w.all s cs) →
+      NamesOf ms (w.all s cs) xs → Grouped xs → FirstGaps (w.table (desk w.path) (w.all s cs)) (w.age (desk w.path)) ms xs k → w.tells (desk w.path) (w.all s cs) →
       Meanwhile desk ages tables moved n source b D (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms)
-        fun E => .script w.start [(w.before.target, w.final)] fun S r => ∃ st C, Opens E.at S w.expires w.before.target w.there k st C ∧
+        fun E => .script w.start [(w.before.target, w.final)] fun S r => ∃ st C, Opens E.at S (w.age (desk w.path)) (w.table (desk w.path) (w.all s cs)) k st C ∧
           GoogleSql.Tree.Script.Free D E.at (w.start.has.lookup ·) S (w.wear (desk w.path) S) st C xs r
   | operation {texts cs s ws ns ms t xs} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) → NamesOf ms (cs ++ s.lastChecks (n.lateOn ws)) xs → (∀ x ∈ xs, x.changes = none ∧ x.also = []) →
-      (∀ x, (∃ S, (operationWear ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S).age x ≠ .never) → (startOf n moved tables).names.has.lookup x ≠ some true ∧
+      (∀ x ∈ (cs ++ s.lastChecks (n.lateOn ws)).flatMap (·.writes) ++ s.fading, operationAge ages n s.fading x ≠ .never → (startOf n moved tables).names.has.lookup x ≠ some true ∧
         ((startOf n moved tables).names.has.lookup x = some false ∨ (fadingIn tables x).isSome = true ∨ GoogleSql.Tree.unseen x (cs ++ s.lastChecks (n.lateOn ws)) = true)) →
       Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
         fun E => .script (startOf n moved tables).names (t.kept (operationOuts n ws)) fun S r =>
-          GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S (operationWear ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S) [] (fun _ => none) xs r
+          GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S (operationWear ages n tables s.fading S) [] (fun _ => none) xs r
 
 /-- 意味: どの時点でもよい、1 つの環境。外部の処理は、どれもエラーを返す。 -/
 def someWorld : GoogleSql.Core.World := ⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩
@@ -261,9 +269,9 @@ theorem Chosen.calls {w : Script} (h : Chosen desk tables moved n b w) : GoogleS
 
 /-- 意味: `Script.copiesApart` が確かめること。 -/
 theorem copiesApart_iff {w : Script} {t : Desk} {cs : List GoogleSql.Tree.Command} : w.copiesApart t cs = true ↔
-    ((∀ n ∈ w.before.target :: t.tables.map (·.table), n ≠ GoogleSql.Core.workName ∧ GoogleSql.Tree.noCopy (w.loose t) n = true) ∧ w.before.target ∉ w.loose t) ∧
-      (GoogleSql.Tree.noCopy (w.loose t) GoogleSql.Core.workName = true ∧ GoogleSql.Core.workName ∉ w.loose t) ∧ (∀ v ∈ w.loose t, GoogleSql.Tree.noCopy (w.loose t) v = true) ∧
-      ∀ c ∈ cs, c.leavesCopies (w.loose t) = true := by
+    ((∀ n ∈ w.before.target :: t.tables.map (·.table), n ≠ GoogleSql.Core.workName ∧ GoogleSql.Tree.noCopy (w.loose t cs) n = true) ∧ w.before.target ∉ w.loose t cs) ∧
+      (GoogleSql.Tree.noCopy (w.loose t cs) GoogleSql.Core.workName = true ∧ GoogleSql.Core.workName ∉ w.loose t cs) ∧ (∀ v ∈ w.loose t cs, GoogleSql.Tree.noCopy (w.loose t cs) v = true) ∧
+      ∀ c ∈ cs, c.leavesCopies (w.loose t cs) = true := by
   simp only [Script.copiesApart, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, and_assoc]
 
 theorem expiringCopies_mem {shared : List String} {tables : List Schema.Table} {f : GoogleSql.Tree.Fading} (h : f ∈ expiring tables) : f ∈ expiringCopies shared tables := by
@@ -275,16 +283,23 @@ theorem together_nodup {cs : List GoogleSql.Tree.Command} {ms : List String} (h 
   simp only [GoogleSql.Tree.Script.together, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.2
 
-/-- **A script, as it was read, does nothing that the delivered list does not permit.** -/
-theorem script_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Script} {cs ms s} (h1 : Chosen desk tables moved n b w) (h2 : Jobs (desk w.path) 0 w.before w.texts cs s)
-    (h3 : GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (source.nodes n.name b, ms))
-    (h4 : GoogleSql.Tree.Script.together (w.commands (desk w.path) s cs) ms = true) (h5 : w.copiesApart (desk w.path) (w.all s cs) = true) (h6 : w.placed (desk w.path) (w.all s cs) = true) :
-    ∃ q, Meanwhile desk ages tables moved n source b D (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms) q ∧
-      ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms) := by
+/-- 意味: `Script.placed` と `Script.copiesApart` が確かめることを、書き加えの定理の使う形にしたもの。`cs` は、読んだ文のすべて。 -/
+structure Settled (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : Prop where
+  work : ∀ f ∈ expiringCopies (w.loose t cs) t.tables, f.table ≠ GoogleSql.Core.workName
+  named : ∀ m, fadingIn t.tables m ≠ none → m ∈ t.tables.map (·.table)
+  one : ∀ f ∈ expiringCopies (w.loose t cs) t.tables, GoogleSql.Tree.noCopy (w.loose t cs) f.table = true → fadingIn t.tables f.table = some f
+  apart : ∀ n ∈ w.names t cs, GoogleSql.Tree.noCopy (w.loose t cs) n = true ∧ n ∉ w.loose t cs ∧ n ≠ GoogleSql.Core.workName
+  there : ∀ n u, w.table t cs n = some u → n ∈ w.names t cs ∧ (w.start.has.lookup n = some true)
+  mirrors : ∀ v ∈ w.loose t cs, GoogleSql.Tree.Mirrors [expiringCopies (w.loose t cs) t.tables] v
+  away : ∀ m, fadingIn t.tables m ≠ none → GoogleSql.Tree.noCopy (w.loose t cs) m = true
+
+variable {w : Script} {t : Desk} {al : List GoogleSql.Tree.Command}
+
+theorem Script.settled (h5 : w.copiesApart t al = true) (h6 : w.placed t al = true) : Settled w t al := by
   obtain ⟨⟨a1, a2⟩, ⟨a3, a4⟩, a5, a6⟩ := copiesApart_iff.1 h5
   simp only [Script.placed, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h6
-  obtain ⟨⟨⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, p5⟩, p6⟩, p7⟩ := h6
-  have hwork : ∀ f ∈ expiringCopies (w.loose (desk w.path)) (desk w.path).tables, f.table ≠ GoogleSql.Core.workName := fun f hf => by
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, q1⟩, q2⟩, p5⟩, p6⟩, p7⟩ := h6
+  have hwork : ∀ f ∈ expiringCopies (w.loose t al) t.tables, f.table ≠ GoogleSql.Core.workName := fun f hf => by
     obtain ⟨t, ht, e⟩ := List.mem_filterMap.1 hf
     rw [(fading_named e "").1]
     rcases List.mem_append.1 ht with ht | ht
@@ -292,35 +307,182 @@ theorem script_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Script} {cs ms 
     · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
       have := List.all_eq_true.1 a3 u.table (by simpa using (List.mem_filter.1 hu).2)
       exact fun e => by simp only [bne_iff_ne] at this; exact this e.symm
-  have hnames : ∀ m, fadingIn (desk w.path).tables m ≠ none → m ∈ (desk w.path).tables.map (·.table) := fun m hm => by
+  have hnames : ∀ m, fadingIn t.tables m ≠ none → m ∈ t.tables.map (·.table) := fun m hm => by
     obtain ⟨f, hf⟩ := Option.ne_none_iff_exists'.1 hm
     obtain ⟨e, h⟩ := fadingIn_some hf
     obtain ⟨t, ht, e1⟩ := List.mem_filterMap.1 h
     exact List.mem_map.2 ⟨t, ht, (fading_named e1 "").1.symm.trans e⟩
-  have one : ∀ f ∈ expiringCopies (w.loose (desk w.path)) (desk w.path).tables, GoogleSql.Tree.noCopy (w.loose (desk w.path)) f.table = true → fadingIn (desk w.path).tables f.table = some f := fun f hf hc => by
+  have one : ∀ f ∈ expiringCopies (w.loose t al) t.tables, GoogleSql.Tree.noCopy (w.loose t al) f.table = true → fadingIn t.tables f.table = some f := fun f hf hc => by
     rcases p5 f hf with h | h
     · rw [hc] at h; cases h
     · exact h
-  obtain ⟨xs, k, x1, x2, x3, x4⟩ := GoogleSql.Tree.script_free (fun _ => someWorld) (scriptNodes_length h3) (together_nodup h4) h1.calls
-    (fun v hv => expiringCopies_mirrors (fun t ht => (a1 _ (.tail _ (List.mem_map_of_mem ht))).2) a5 hv) hwork (a1 _ (.head _)).1 a2 (a1 _ (.head _)).2
-    (fun c hc => GoogleSql.Tree.Command.plain_of (a6 c hc) (GoogleSql.Tree.nodes_targets h3 c hc)) a3 (fun v hv e => a4 (e ▸ hv)) a5 p1 (List.all_eq_true.2 p2)
-    (fun t ht => by simpa [ht] using p3) (fun h he => by simpa [h, he] using p4)
-  refine ⟨_, .script h1 h2 h3 x1 x2 x3 ⟨fun h => ?_, fun h he => by simpa [h, he] using p7⟩, fun E => ⟨rfl, rfl, fun S r ⟨st, C, o1, o2⟩ => ?_⟩⟩
-  · rcases p3 with p | p
-    · rw [p] at h; cases h
-    · exact p
-  · obtain ⟨st1, c1, c2⟩ := x4 D E.at S (w.wear (desk w.path) S) hD rfl
-      { own := ite_eq_left rfl
-        other := fun m hm => ite_eq_right hm
+  -- the declared tables that the script changes
+  have mine : ∀ n ∈ w.changing t al, n ∈ t.tables.map (·.table) ∧ n ∉ w.loose t al := fun n hn => by
+    obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 h1
+    obtain ⟨hu, h3⟩ := List.mem_filter.1 hu
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h3
+    refine ⟨List.mem_map_of_mem hu, fun h => (List.mem_append.1 h).elim h3.1.2 fun h => ?_⟩
+    have := (List.mem_filter.1 h).2
+    rw [h2] at this; cases this
+  have apart : ∀ n ∈ w.names t al, GoogleSql.Tree.noCopy (w.loose t al) n = true ∧ n ∉ w.loose t al ∧ n ≠ GoogleSql.Core.workName := fun n hn => by
+    rcases List.mem_cons.1 hn with rfl | hn
+    · exact ⟨(a1 _ (.head _)).2, a2, (a1 _ (.head _)).1⟩
+    · obtain ⟨h1, h2⟩ := mine n hn
+      exact ⟨(a1 _ (.tail _ h1)).2, h2, (a1 _ (.tail _ h1)).1⟩
+  have there : ∀ n u, w.table t al n = some u → n ∈ w.names t al ∧ (w.start.has.lookup n = some true) := fun n u hu => by
+    unfold Script.table at hu
+    split at hu
+    · rename_i e; subst e
+      exact ⟨.head _, by simpa [hu] using p3⟩
+    · split at hu
+      · rename_i h
+        have h := List.contains_iff_mem.1 h
+        exact ⟨.tail _ h, (q1 n h).1.2⟩
+      · cases hu
+  exact ⟨hwork, hnames, one, apart, there, fun v hv => expiringCopies_mirrors (fun t ht => (a1 _ (.tail _ (List.mem_map_of_mem ht))).2) a5 hv, fun m hm => (a1 _ (.tail _ (hnames m hm))).2⟩
+
+theorem Script.table_calls (h1 : GoogleSql.Tree.Calls w.before.target w.there) : ∀ n, GoogleSql.Tree.Calls n (w.table t al n) := by
+  intro n u hu
+  unfold Script.table at hu
+  split at hu
+  · rename_i e; exact (h1 u hu).trans e.symm
+  · split at hu
+    · obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.1 hu; rfl
+    · cases hu
+
+/-- A declared table that expires, of which the additions know nothing before the script, is not one that the script has from the start. -/
+theorem fadingIn_age {tables : List Schema.Table} {n : String} (h : fadingIn tables n ≠ none) : ageIn tables n ≠ .never := by
+  obtain ⟨f, hf⟩ := Option.ne_none_iff_exists'.1 h
+  obtain ⟨e1, hf⟩ := fadingIn_some hf
+  obtain ⟨v, hv, hf⟩ := List.mem_filterMap.1 hf
+  have hl : v.expires.loses = true := by
+    cases hl : v.expires.loses with
+    | true => rfl
+    | false =>
+      have : v.expires = .never := by simpa [Schema.Expiry.loses] using hl
+      unfold fadingOf at hf; rw [this] at hf; cases hf
+  unfold ageIn
+  cases hx : tables.find? fun x => x.table == n && x.expires.loses with
+  | none => exact absurd (List.find?_eq_none.1 hx v hv) (by simp [hl, ← e1, (fading_named hf "").1])
+  | some x =>
+    have := List.find?_some hx
+    have := (Bool.and_eq_true_iff.1 this).2
+    simpa [Schema.Expiry.loses] using this
+
+/-- 意味: `Script.wear` から、どの文も行を変えないテーブルの期限を除き、そのテーブルを `w.loose` に数えたもの。書き加えの定理は、これについて述べる。 -/
+def Script.wearing (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) (S : String → GoogleSql.Tree.Tables) : Wear :=
+  ⟨fun n => if n ∈ w.names t cs then w.age t n else .never, fadingIn t.tables, w.loose t cs, Declared t.tables S⟩
+
+/-- **What the declarations say of a table that the script does not change makes no difference to its runs.**
+
+題名: 宣言と設定だけで決めた消えうる行のもとでの実行は、どれも、書き加える所を決めるときに見るテーブルだけの行が消えうるとした実行である
+
+変数:
+* `w`、`t` — スクリプトと、依存先
+* `al` — 読んだ文のすべて。`xs`: それに時点の名前を付けたもの -/
+theorem Script.wear_run {W : String → GoogleSql.Core.World} {S : String → GoogleSql.Tree.Tables} {k : String → String} {st C xs r}
+    (hin : ∀ n u, w.table t al n = some u → n ∈ w.names t al)
+    (p1 : GoogleSql.Tree.planFits (w.loose t al) (w.names t al) (w.age t) (expiringCopies (w.loose t al) t.tables) (w.start.has.lookup ·) (.first (w.table t al) (w.start.has.lookup ·)) al = true)
+    (x1 : xs.map (·.read) = al) (x2 : Grouped xs) (o1 : Opens W S (w.age t) (w.table t al) k st C) (o2 : GoogleSql.Tree.Script.Free D W (w.start.has.lookup ·) S (w.wear t S) st C xs r) :
+    GoogleSql.Tree.Script.Free D W (w.start.has.lookup ·) S (w.wearing t al S) st C xs r := by
+  have placeable : ∀ c ∈ al, ∃ k, c.placeable (w.loose t al) (w.names t al) (expiringCopies (w.loose t al) t.tables) (w.start.has.lookup ·) k = true := GoogleSql.Tree.planFits_all p1
+  have creates_touch : ∀ {c : GoogleSql.Tree.Command} {u}, c.target? = some u → c.creates = none := fun {c u} h => by cases c <;> first | rfl | cases h
+  have alter : ∀ c ∈ al, ∀ u, c.target? = some u → u.name ∈ w.loose t al → u.name ∈ w.shared := fun c hc u hu hl => by
+    rcases List.mem_append.1 hl with h | h
+    · exact h
+    · refine absurd (List.any_eq_true.2 ⟨c, hc, ?_⟩) (by simpa using (List.mem_filter.1 h).2)
+      simp [alters, creates_touch hu, GoogleSql.Tree.Command.touches, (GoogleSql.Tree.Command.target_writes hu).1]
+  have changes : ∀ x ∈ xs, ∀ u, x.changes = some u → u.name ∈ w.loose t al → u.name ∈ w.shared := fun x hx u hu => by
+    obtain ⟨m, hm, e⟩ := x2.changes hx hu
+    exact alter m.read (x1 ▸ List.mem_map_of_mem hm) u e
+  have aged : ∀ n, w.age t n ≠ .never → n ≠ w.before.target → ∃ u ∈ t.tables, u.table = n ∧ u.expires.loses = true := fun n h hn => by
+    rw [Script.age, ite_eq_right hn] at h
+    unfold ageIn at h
+    cases hf : t.tables.find? fun x => x.table == n && x.expires.loses with
+    | none => rw [hf] at h; exact absurd rfl h
+    | some u =>
+      have := List.find?_some hf
+      simp only [Bool.and_eq_true, beq_iff_eq] at this
+      exact ⟨u, List.mem_of_find?_eq_some hf, this⟩
+  refine GoogleSql.Tree.Script.Free.under (A := w.wear t S) (B := w.wearing t al S) (still := fun n => n ∉ w.names t al ∧ w.age t n ≠ .never) rfl (fun _ h => h) (fun v hv => List.mem_append_left _ hv) (fun n hn => ?_) (fun x hx => ?_) (fun n hn => ?_) ?_
+  · show (if n ∈ w.names t al then w.age t n else .never) = w.age t n
+    by_cases h : n ∈ w.names t al
+    · exact ite_eq_left h
+    · rw [ite_eq_right h]; exact (Classical.byContradiction fun e => hn ⟨h, fun e' => e e'.symm⟩)
+  · have hc : x.read ∈ al := x1 ▸ List.mem_map_of_mem hx
+    refine ⟨fun n ⟨h1, h2⟩ => ?_, alter _ hc, changes x hx⟩
+    cases htc : x.read.touches n with
+    | false => exact .inl htc
+    | true =>
+      obtain ⟨u, hu, rfl, hl⟩ := aged n h2 fun e => h1 (e ▸ .head _)
+      have hloose : u.table ∈ w.loose t al := by
+        by_cases hs : u.table ∈ w.shared
+        · exact List.mem_append_left _ hs
+        · have hag : u.table ∈ w.aging t al := List.mem_map_of_mem (List.mem_filter.2 ⟨hu, by
+            simp only [hl, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+            exact ⟨hs, List.any_eq_true.2 ⟨_, hc, htc⟩⟩⟩)
+          refine List.mem_append_right _ (List.mem_filter.2 ⟨hag, ?_⟩)
+          cases ha : al.any (alters u.table) with
+          | false => rfl
+          | true => exact absurd (.tail _ (List.mem_filter.2 ⟨hag, ha⟩)) h1
+      obtain ⟨f, hf⟩ : ∃ f, fadingOf u = some f := by
+        cases hf : fadingOf u with
+        | none => rw [GoogleSql.Tree.Fading.of_some hf] at hl; cases hl
+        | some f => exact ⟨f, rfl⟩
+      have hfn := (fading_named hf "").1
+      obtain ⟨k, hp⟩ := placeable _ hc
+      simp only [GoogleSql.Tree.Command.placeable, Bool.and_eq_true] at hp
+      have := List.all_eq_true.1 hp.2 f (expiringCopies_mem (List.mem_filterMap.2 ⟨u, hu, hf⟩))
+      simp only [hfn, List.contains_iff_mem.2 hloose, htc, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at this
+      rcases this with ⟨v, h3, h4⟩ | ⟨y, h3, ⟨h4, h5⟩, h6⟩
+      · exact .inr (.inl ⟨v, h3, h4, h4 ▸ alter _ hc v h3 (h4 ▸ hloose)⟩)
+      · obtain ⟨y1, y2, y3⟩ := y
+        dsimp only at h4 h5
+        subst h4 h5
+        exact .inr (.inr ⟨y3, h3, h6⟩)
+  · rcases o1 n with ⟨-, h, -⟩ | ⟨u, _, _, _, h, -⟩
+    · exact h
+    · exact absurd (hin n u h) hn.1
+  · exact o2
+/-- **A script, as it was read, does nothing that the delivered list does not permit.** -/
+theorem script_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Script} {cs ms s} (h1 : Chosen desk tables moved n b w) (h2 : Jobs (desk w.path) 0 w.before w.texts cs s)
+    (h3 : GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (source.nodes n.name b, ms))
+    (h4 : GoogleSql.Tree.Script.together (w.commands (desk w.path) s cs) ms = true) (h5 : w.copiesApart (desk w.path) (w.all s cs) = true) (h6 : w.placed (desk w.path) (w.all s cs) = true) :
+    ∃ q, Meanwhile desk ages tables moved n source b D (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms) q ∧
+      ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms) := by
+  have hs := Script.settled h5 h6
+  have calls := Script.table_calls (t := desk w.path) (al := w.all s cs) h1.calls
+  obtain ⟨⟨a1, a2⟩, ⟨a3, a4⟩, a5, a6⟩ := copiesApart_iff.1 h5
+  simp only [Script.placed, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h6
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, q1⟩, q2⟩, p5⟩, p6⟩, p7⟩ := h6
+  obtain ⟨xs, k, x1, x2, x3, x4⟩ := GoogleSql.Tree.script_free (fun _ => someWorld) (scriptNodes_length h3) (together_nodup h4) calls
+    hs.mirrors hs.work hs.apart
+    (fun c hc => GoogleSql.Tree.Command.plain_of (a6 c hc) (GoogleSql.Tree.nodes_targets (pre := (GoogleSql.Tree.addedFirst _ _ _).map _) h3 c hc)) a3 (fun v hv e => a4 (e ▸ hv)) a5 p1 (List.all_eq_true.2 p2) (of_decide_eq_true q2)
+    (fun n hn => let ⟨u, hu⟩ := Option.ne_none_iff_exists'.1 hn; (hs.there n u hu).1) (fun n u hu => (hs.there n u hu).2) (fun n hn h he => by
+      rcases List.mem_cons.1 hn with rfl | hn
+      · have h : w.there = none := by simpa [Script.table] using h
+        have he : w.expires ≠ .never := by simpa [Script.age] using he
+        simpa [h, he] using p4
+      · have := (q1 n hn).1.1
+        rw [h] at this; cases this)
+  refine ⟨_, .script h1 h2 h3 x1 x2 x3 ⟨fun n h => let ⟨u, hu⟩ := Option.isSome_iff_exists.1 h; (hs.there n u hu).2, fun h he => by simpa [h, he] using p7⟩, fun E => ⟨rfl, rfl, fun S r ⟨st, C, o1, o2⟩ => ?_⟩⟩
+  obtain ⟨st1, c1, c2⟩ := x4 D E.at S (w.wearing (desk w.path) (w.all s cs) S) hD
+    { lists := {
+        age := fun n h => Classical.byContradiction fun e => h (ite_eq_right e)
         out := fun m f hf => let ⟨e, h⟩ := fadingIn_some hf; ⟨e, expiringCopies_mem h⟩
-        only := one
-        name := (a1 _ (.head _)).2
-        names := fun m hm => (a1 _ (.tail _ (hnames m hm))).2
-        work := ⟨(a1 _ (.head _)).1, hwork⟩ } p6
-      { named := fun m f hf => (fadingIn_some hf).1
-        shared := fun m hm => ite_eq_right (fun e : m = w.before.target => a2 (e ▸ hm))
-        given := fun k m f l hg hf hl => hg.full hf (fun g hg e => e ▸ one g (expiringCopies_mem hg) (e ▸ (a1 _ (.tail _ (hnames m (by rw [show fadingIn _ m = some f from hf]; nofun)))).2)) hl } o1 o2
-    exact ⟨st1, c1, fun o ho => by cases List.mem_singleton.1 ho; exact c2 _ (a1 _ (.head _)).2⟩
+        only := hs.one }
+      shared := rfl
+      ages := fun n h => ite_eq_left h
+      apart := hs.apart
+      away := hs.away
+      work := hs.work } (fun n h1 h2 => by
+        rw [Script.age, ite_eq_right fun e => h1 (by subst e; exact p6)]; exact fadingIn_age h1)
+    { named := fun m f hf => (fadingIn_some hf).1
+      shared := fun m hm => ite_eq_right (fun e => (hs.apart m e).2.1 hm)
+      given := fun k m f l hg hf hl => hg.full hf (fun g hg e => e ▸ hs.one g (expiringCopies_mem hg) (e ▸ hs.away m (by rw [show fadingIn _ m = some f from hf]; nofun))) hl }
+    o1 (Script.wear_run (fun n u h => (hs.there n u h).1) p1 x1.reads x2 o1 o2)
+  exact ⟨st1, c1, fun o ho => by cases List.mem_singleton.1 ho; exact c2 _ (a1 _ (.head _)).2⟩
 
 theorem tables_length {others : List (String × String)} {start : GoogleSql.Tree.Names} {target : String} {cs : List GoogleSql.Tree.Command} {ns ms s}
     (h : GoogleSql.Tree.Script.tables others start target cs = .ok (ns, ms, s)) : ms.length = cs.length := by
@@ -342,19 +504,28 @@ theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns
   obtain ⟨⟨p1, p2⟩, p3⟩ := h6
   have mem : ∀ x, x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) ↔ x ∈ (cs ++ s.lastChecks (n.lateOn ws)).flatMap (·.writes) ++ s.fading ∧ (operationAge ages n s.fading x).loses = true := fun x => by
     rw [operationNames, List.mem_filter, List.mem_eraseDups]
-  have aged : ∀ S x, (operationWear ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S).age x ≠ .never → x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) := fun S x hx => by
-    simp only [operationWear] at hx
-    split at hx
-    · rename_i h; exact (mem x).2 ⟨h, by simpa [Schema.Expiry.loses] using hx⟩
-    · exact absurd rfl hx
-  obtain ⟨xs, x1, x2, x3⟩ := GoogleSql.Tree.plan_free (fun _ => someWorld) (tables_length h5) (together_nodup (GoogleSql.Tree.tables_together h5)) p1 ⟨fun x hx => (p2 x hx).1.1, fun f hf => (p3 f hf).1⟩ fun x hx => (p2 x hx).1.2
-  refine ⟨_, .operation h1 h2 h3 h4 h5 h7 x1 x2 fun x ⟨S, hx⟩ => ?_, fun E => ⟨rfl, rfl, fun S r hr => ?_⟩⟩
-  · obtain ⟨⟨-, a⟩, b⟩ := p2 x (aged S x hx); exact ⟨a, or_assoc.1 b⟩
-  · obtain ⟨st, c1, c2⟩ := x3 D E.at S _ hD rfl
-      { age := aged S
-        out := fun m f hf => fadingIn_some hf
-        only := fun f hf _ => (p3 f hf).2 }
-      (fun x hx => ite_eq_left ((mem x).1 hx).1)
+  have loses : ∀ x, operationAge ages n s.fading x ≠ .never → (operationAge ages n s.fading x).loses = true := fun x hx => by simpa [Schema.Expiry.loses] using hx
+  obtain ⟨xs, x1, x2, x3⟩ := GoogleSql.Tree.plan_free (fun _ => someWorld) (tables_length h5) (together_nodup (GoogleSql.Tree.tables_together h5)) p1 fun x hx => (p2 x hx).1.2
+  refine ⟨_, .operation h1 h2 h3 h4 h5 h7 x1 x2 fun x hx hl => ?_, fun E => ⟨rfl, rfl, fun S r hr => ?_⟩⟩
+  · obtain ⟨⟨-, a⟩, b⟩ := p2 x ((mem x).2 ⟨hx, loses x hl⟩); exact ⟨a, or_assoc.1 b⟩
+  · let A := operationWearing ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S
+    have hr : GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S A [] (fun _ => none) xs r :=
+      GoogleSql.Tree.Script.Free.unwritten (A := operationWear ages n tables s.fading S) (B := operationWearing ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S) (still := fun x => x ∉ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) ∧ operationAge ages n s.fading x ≠ .never) rfl (fun _ h => h) rfl (fun x hx => by
+        show (if x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) then operationAge ages n s.fading x else .never) = operationAge ages n s.fading x
+        by_cases h : x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws))
+        · exact ite_eq_left h
+        · rw [ite_eq_right h]; exact Classical.byContradiction fun e => hx ⟨h, fun e' => e e'.symm⟩)
+        (fun y hy x ⟨h1, h2⟩ h => h1 ((mem x).2 ⟨List.mem_append_left _ (List.mem_flatMap.2 ⟨y.read, x1.reads ▸ List.mem_map_of_mem hy, h⟩), loses x h2⟩)) (fun _ _ => rfl) hr
+    obtain ⟨st, c1, c2⟩ := x3 D E.at S A hD
+      { lists := {
+          age := fun x h => Classical.byContradiction fun e => h (ite_eq_right e)
+          out := fun m f hf => fadingIn_some hf
+          only := fun f hf _ => (p3 f hf).2 }
+        shared := rfl
+        ages := fun x h => ite_eq_left h
+        apart := fun x hx => ⟨rfl, nofun, (p2 x hx).1.1⟩
+        away := fun _ _ => rfl
+        work := fun f hf => (p3 f hf).1 }
       { named := fun m f hf => (fadingIn_some hf).1
         shared := fun m hm => by cases hm
         given := fun k m f l hg hf hl => hg.full hf (fun g hg e => e ▸ (p3 g hg).2) hl } hr

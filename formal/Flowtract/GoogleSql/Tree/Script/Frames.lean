@@ -5,9 +5,8 @@ import Flowtract.GoogleSql.Tree.Script.Fades
 
 `Script.worn_ev` is about statements to which losses were added at given places. Here it is shown which places these are.
 
-* `withLoss_frames`: what `withLoss` writes is a list of such additions (`Frame`).
 * `Frame.timed`: whatever moments the written statements have, they are the moments of a run in which rows go (`Script.Worn`).
-* `Command.leaves_tracks`: `withLoss` knows the table whenever the script has made it or changed it, with the columns it has.
+* `Command.leaves_tracks`: `planOf` knows the table whenever the script has made it or changed it, with the columns it has.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -16,33 +15,6 @@ open Core (Value Err SqlType Each World)
 
 /-- 意味: `Block` から、時点を除いたもの。 -/
 def Block.frame (b : Block) : Frame := ⟨b.read, b.within, b.after.map fun x => (x.table, x.fading)⟩
-
-/-! ## What `withLoss` writes -/
-
-theorem goes_written (e : Schema.Expiry) (now : Option Target) : (goes e now).map (fun x => x.1.loseRows x.2) = lossNow e now := by
-  cases now with
-  | none => rfl
-  | some t => simp only [goes, lossNow, Option.bind_some]; cases t.fading e <;> rfl
-
-/-- 意味: 読んだ文 `cs` に、`withLoss` が書き加えるもの。 -/
-def framesOf (es : List Fading) (e : Schema.Expiry) (n : String) : Option Target → List Command → List Frame
-  | _, [] => []
-  | now, c :: cs => ⟨c, [(now.bind (Target.fading e)).toList ++ es], if c.isBeside then [] else goes e (c.leaves n now)⟩ :: framesOf es e n (c.leaves n now) cs
-
-theorem framesOf_read {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) (now : Option Target), (framesOf es e n now cs).map (·.read) = cs
-  | [], _ => rfl
-  | c :: cs, now => by rw [framesOf, List.map_cons, framesOf_read cs]
-
-theorem withLoss_frames {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) (now : Option Target),
-    (framesOf es e n now cs).flatMap Frame.written = withLoss es e n now cs
-  | [], _ => rfl
-  | c :: cs, now => by
-    rw [framesOf, List.flatMap_cons, withLoss_frames cs, withLoss, Frame.written]
-    simp only [List.cons_append]
-    congr 2
-    split
-    · rfl
-    · exact goes_written ..
 
 /-- 意味: 行が消える前のテーブル `n` が `now` のとき、`x` の行が消えた後の `n`。 -/
 def goesOn (n : String) (now : Option Target) (x : Target × Fading) : Option Target := if x.1.name = n then some x.1 else now
@@ -130,7 +102,7 @@ end
 
 /-! ## Nothing is left out -/
 
-/-- 意味: `withLoss` が知っているテーブルの名前が、`n` であること。 -/
+/-- 意味: `planOf` が知っているテーブルの名前が、`n` であること。 -/
 def Calls (n : String) (now : Option Target) : Prop := ∀ t, now = some t → t.name = n
 
 theorem Calls.leaves {n : String} {now : Option Target} (h : Calls n now) (c : Command) : Calls n (c.leaves n now) := by
@@ -164,7 +136,7 @@ theorem Calls.foldl {n : String} : ∀ (xs : List (Target × Fading)) {now : Opt
   | [], _, h => h
   | x :: xs, _, h => Calls.foldl xs (h.goesOn x)
 
-/-- **What `withLoss` knows of a table is what the script did to it.**
+/-- **What `planOf` knows of a table is what the script did to it.**
 
 意味: スクリプトの文がテーブル `n` に行を残していれば（状態 `st`）、`now` は、そのテーブルを、残した行の列の型で知っている。文が `n` を消していれば、`now` は「なし」。`now` がテーブルを知っているなら、`n` は確かに在る。 -/
 structure Tracks (E : String → Option Bool) (n : String) (now : Option Target) (st : State) : Prop where
@@ -220,7 +192,7 @@ theorem Command.leaves_apart {c : Command} (hw : n ∉ c.writes) (hd : n ∉ c.d
   | drop m q => simp only [Command.leaves]; exact ite_eq_right fun h => hd (by simp [Command.dropped, h])
   | _ => rfl
 
-/-- 題名: 文 1 つの後も、`withLoss` は、スクリプトが残したテーブルを、その列の型で知っている
+/-- 題名: 文 1 つの後も、`planOf` は、スクリプトが残したテーブルを、その列の型で知っている
 
 変数の名前と、テーブル `n` の名前は違うとする（`ha`）。`IF NOT EXISTS` の付いた CREATE TABLE では、テーブルが在るかどうかが分かっているとする（`hk`）。変換は、分からないものを断る。
 

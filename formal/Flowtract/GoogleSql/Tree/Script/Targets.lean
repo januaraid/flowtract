@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.Lossy
+import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Shared
 import Flowtract.GoogleSql.Tree.Script.Equiv
 
@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.Equiv
 # Flowtract.GoogleSql.Tree.Script.Targets — the tables whose rows the statements change are ones the translation can write
 
 The translation refuses a statement whose table has two columns of one number, or a column without values (`Command.sound`). It looks at the list that is
-written. Here: what it found there holds for the statements that were read as well, because neither a copy (`onCopies`) nor a loss (`withLoss`) changes the
+written. Here: what it found there holds for the statements that were read as well, because neither a copy (`onCopies`) nor a loss (`planOf`) changes the
 columns of such a table.
 -/
 
@@ -48,14 +48,19 @@ theorem steps_targets {may : List String} {others : List (String × String)} {ta
 /-- 意味: 文 `c` が行を変える対象があれば、名前のほかはそれと同じ対象を持つ文が、並び `ds` に在ること。 -/
 def Command.KeptIn (c : Command) (ds : List Command) : Prop := ∀ u, c.target? = some u → ∃ d ∈ ds, ∃ m, d.target? = some { u with name := m }
 
-theorem withLoss_target {es : List Fading} {e : Schema.Expiry} {n : String} {d : Command} : ∀ {cs : List Command} {now : Option Target}, d ∈ cs →
-    ∃ d' ∈ withLoss es e n now cs, d'.target? = d.target?
-  | c :: cs, now, h => by
-    rw [withLoss]
+theorem Command.lossyAll_target (ess : List (List Fading)) : ∀ c : Command, (c.lossyAll ess).target? = c.target? := by
+  induction ess with
+  | nil => exact fun _ => rfl
+  | cons es ess ih => exact fun c => (ih (c.lossy es)).trans (Command.lossy_target es c)
+
+theorem planOf_target {ws names : List String} {age : String → Schema.Expiry} {outs : List Fading} {d : Command} : ∀ {cs : List Command} {k : Known}, d ∈ cs →
+    ∃ d' ∈ (planOf ws names age outs k cs).flatMap Frame.written, d'.target? = d.target?
+  | c :: cs, k, h => by
+    rw [planOf, List.flatMap_cons]
     rcases List.mem_cons.1 h with rfl | h
-    · exact ⟨_, .head _, Command.lossy_target _ _⟩
-    · obtain ⟨d', h1, h2⟩ := withLoss_target (now := c.leaves n now) h
-      exact ⟨d', .tail _ (List.mem_append_right _ h1), h2⟩
+    · exact ⟨_, .head _, Command.lossyAll_target _ _⟩
+    · obtain ⟨d', h1, h2⟩ := planOf_target (k := k.after ws c) h
+      exact ⟨d', List.mem_append_right _ h1, h2⟩
 
 theorem onCopies_target {ws : List String} {c : Command} : ∀ {cs part : List Command}, c ∈ part ++ cs → c.KeptIn (onCopies ws part cs)
   | [], part, h => fun u hu => ⟨c, by simpa [onCopies] using h, u.name, hu⟩
@@ -88,16 +93,16 @@ theorem Target.Sound.named {t : Target} {m : String} (h : ({ t with name := m } 
 
 変数:
 * `ws` — ほかの者も書くテーブル
-* `es`、`e`、`n`、`now` — 書き加えた、期限で行が消えること
+* `vs`、`names`、`age`、`outs`、`k` — 書き加えた、期限で行が消えること（`planOf`）
 * `pre` — 最初の文の前に書き加えたもの
 * `cs` — 読んだ文 -/
-theorem nodes_targets {helpers : List String} {start : Names} {target final : String} {ws : List String} {es : List Fading} {e : Schema.Expiry} {n : String} {now : Option Target}
-    {pre cs : List Command} {ns : List Node} {ms : List String} (h : Script.nodes helpers start target final (pre ++ withLoss es e n now (onCopies ws [] cs)) = .ok (ns, ms)) :
+theorem nodes_targets {helpers : List String} {start : Names} {target final : String} {ws vs names : List String} {age : String → Schema.Expiry} {outs : List Fading} {k : Known}
+    {pre cs : List Command} {ns : List Node} {ms : List String} (h : Script.nodes helpers start target final (pre ++ (planOf vs names age outs k (onCopies ws [] cs)).flatMap Frame.written) = .ok (ns, ms)) :
     ∀ c ∈ cs, ∀ u, c.target? = some u → u.Sound := by
   intro c hc u hu
   obtain ⟨s', h1, -⟩ := nodes_spec h
   obtain ⟨d, h2, m, h3⟩ := onCopies_target (ws := ws) (part := []) (cs := cs) hc u hu
-  obtain ⟨d', h4, h5⟩ := withLoss_target (es := es) (e := e) (n := n) (now := now) h2
+  obtain ⟨d', h4, h5⟩ := planOf_target (ws := vs) (names := names) (age := age) (outs := outs) (k := k) h2
   exact (steps_targets h1 d' (List.mem_append_right _ h4) _ (h5.trans h3)).named
 
 end Flowtract.GoogleSql.Tree
