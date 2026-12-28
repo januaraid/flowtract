@@ -193,7 +193,7 @@ def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n
 /-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
 def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
 
-private theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
+theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
   have gen : ∀ (es : List (String × String)) (m : Std.HashMap String (List String)),
       x ∈ (es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) m).getD k [] ↔ x ∈ m.getD k [] ∨ (k, x) ∈ es := by
     intro es

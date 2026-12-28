@@ -25,7 +25,7 @@ variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} 
 /-- 意味: 時刻 `c` までに、読んだ `f` が、状態 `m` に対応する状態から、`m'` に対応する状態で終わりうるか、失敗しうること。`K` は前の、`K'` は後の、状態の性質。`g` が偽なら、失敗しうる。 -/
 def Goes (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (Can : List Nat × Reading α → Nat → Meaning → Prop) (c : Nat) (K K' : State → Prop) (m m' : Memory) (g : Prop)
     (f : Flow (List Nat × Reading α)) : Prop := ∀ s j, j ≤ c → Like W S P wr Γ m s → K s →
-  (g ∧ ∃ t i, i ≤ c ∧ (readsAny Can (places α) W.there S).Ends f (s, j) (.on (t, i)) ∧ Like W S P wr Γ m' t ∧ K' t) ∨ ∃ u, (readsAny Can (places α) W.there S).Ends f (s, j) (.fail u)
+  (g ∧ ∃ t i, i ≤ c ∧ (readsAny Can (W.Off P) (places α) W.there S).Ends f (s, j) (.on (t, i)) ∧ Like W S P wr Γ m' t ∧ K' t) ∨ ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends f (s, j) (.fail u)
 
 variable {K K' K1 : State → Prop} {m m' m1 : Memory} {g g' : Prop} {f f' : Flow (List Nat × Reading α)}
 
@@ -56,10 +56,10 @@ theorem comes_some {β : Type} [Inhabited β] {A : Except Err (List (List Value)
 
 variable {A : Except Err (List (List Value)) → Prop} {a : List Nat × Reading α} {M : Meaning} {s t : State} {j : Nat}
 
-theorem step_on (hM : Can a c M) (hj : j ≤ c) (h : Original.Step M a.2.vars W.there (S M) s a.2.stmt (.ok t)) : (readsAny Can (places α) W.there S).Ends (.stmt a .done) (s, j) (.on (t, c)) :=
+theorem step_on (hM : Can a c M) (hj : j ≤ c) (h : Original.Step M a.2.vars W.there (S M) s a.2.stmt (.ok t)) : (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.on (t, c)) :=
   ends_any (s := (s, j)) (o := .on t) hM hj (ends_stmt.2 h)
 
-theorem step_fail {e : Err} (hM : Can a c M) (hj : j ≤ c) (h : Original.Step M a.2.vars W.there (S M) s a.2.stmt (.error e)) : ∃ u, (readsAny Can (places α) W.there S).Ends (.stmt a .done) (s, j) (.fail u) :=
+theorem step_fail {e : Err} (hM : Can a c M) (hj : j ≤ c) (h : Original.Step M a.2.vars W.there (S M) s a.2.stmt (.error e)) : ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.fail u) :=
   ⟨(s, c), ends_any (s := (s, j)) (o := .fail s) hM hj (ends_stmt.2 ⟨rfl, .inl ⟨e, h⟩⟩)⟩
 
 /-! ## What the statements read -/
@@ -151,7 +151,7 @@ theorem goes_gets (hM : Can a c M) {hs : List (String × Ty)} {vs : List Value} 
   obtain ⟨c1, c2, c3⟩ := h1.computes hu
   have hl : b.cols.length = 1 := by simpa using congrArg List.length c2
   have hbu : ∀ x ∈ b.cols, x.type = u := fun x hm => by simpa using (c2 ▸ List.mem_map_of_mem (f := fun x : Col => x.type) hm : x.type ∈ [u])
-  have fails : ∀ {e}, Expr.Ev (M.reading (s.values a.2.vars)) (.mk (s.tables (S M)) []) .empty .empty (.subquery u "SCALAR" [] none q) (.error e) → ∃ u, (readsAny Can (places α) W.there S).Ends (.stmt a .done) (s, j) (.fail u) := fun {e} h => by
+  have fails : ∀ {e}, Expr.Ev (M.reading (s.values a.2.vars)) (.mk (s.tables (S M)) []) .empty .empty (.subquery u "SCALAR" [] none q) (.error e) → ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.fail u) := fun {e} h => by
     obtain ⟨y, h5⟩ := (c3 _ _).2 (fun e' he => by cases List.mem_singleton.1 he; exact ⟨_, h⟩) e (.err List.mem_cons_self h)
     exact step_fail (e := y) hM hj (by rw [hb]; exact .setErr h5)
   rcases hc with ⟨hg, t, h5, h6⟩ | ⟨e, h6⟩ | ⟨t, h6, h7⟩
@@ -231,7 +231,7 @@ theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} 
       cases e
       have hM := hM a List.mem_cons_self
       have fails : ∀ {e}, Tree.Put _ (Stmt.Ev (M.reading (s.values a.2.vars)) (s.tables (S M)) _) (.error e) → _ := fun {e} h =>
-        step_fail (W := W) (e := e) hM hj (by rw [h3]; exact .other (.fail (by simp [Command.runs]) (.createErr h)))
+        step_fail (P := P) (W := W) (e := e) hM hj (by rw [h3]; exact .other (.fail (by simp [Command.runs]) (.createErr h)))
       rcases cases' with ⟨t, us, rows, hg, h6, h7, h8, h9⟩ | ⟨e, h6⟩ | ⟨t, rows, h6, h7, h8⟩
       · have hR := hK s hk _ h6
         have h10 := (h5 M _ (s.tables (S M)) vs (hR.knows h2)).1 t rows us hR.2 h7 h8
@@ -247,11 +247,11 @@ theorem goes_writes {hs : List (String × Ty)} {vs : List Value} {src : Source} 
       subst h5
       have hM1 := hM a List.mem_cons_self
       have hM2 := hM b (List.mem_cons_of_mem _ List.mem_cons_self)
-      have e1 : (readsAny Can (places α) W.there S).Ends (.stmt a .done) (s, j) (.on ((t.name, some []) :: s, c)) :=
+      have e1 : (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.on ((t.name, some []) :: s, c)) :=
         step_on hM1 hj (by rw [h3]; exact .other (.run (by simp [Command.runs]) (.dml ⟨.ok [], .truncate, rfl⟩)))
       have past : ∀ {r}, A r → Ready S M hs vs src r ((t.name, some []) :: s) := fun {r} hr => (hK s hk r hr).same (fun x hx => lookup_past fun e => h9' (e ▸ List.mem_map_of_mem hx)) fun n hn => lookup_past fun e => h9 (e ▸ hn)
       have fails : ∀ {e}, Dml.Put (M.reading (State.values b.2.vars ((t.name, some []) :: s))) (.mk (State.tables (S M) ((t.name, some []) :: s)) []) t (.insert [(q, cs.map fun c => .col c false)]) (.error e) →
-          ∃ u, (readsAny Can (places α) W.there S).Ends ([a, b].foldr .stmt .done) (s, j) (.fail u) := fun {e} h => by
+          ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends ([a, b].foldr .stmt .done) (s, j) (.fail u) := fun {e} h => by
         obtain ⟨u, h⟩ := step_fail (W := W) (S := S) (Can := Can) (a := b) (M := M) (s := (t.name, some []) :: s) (e := e) hM2 (Nat.le_refl c) (by rw [h4]; exact .other (.fail (by simp [Command.runs]) (.dmlErr h)))
         exact ⟨u, (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, e1, h⟩)⟩
       rcases cases' with ⟨r, us, rows, hg, k1, k2, k3, k4⟩ | ⟨e, k1⟩ | ⟨r, rows, k1, k2, k3⟩

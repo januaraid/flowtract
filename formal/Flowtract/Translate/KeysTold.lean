@@ -129,7 +129,7 @@ theorem left_known {done : List Done} (h : keyFault? done = none) {d : Done} (hd
 /-! ## What it means that a node asks a key -/
 
 theorem Jobs.known {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s'.known = s.known :=
-  (List.mem_singleton.1 (h.carry (p := fun s => [s.known]) (fun h => by rw [GoogleSql.Tree.item_knows h]; exact fun _ h => h) (fun _ => rfl) (List.mem_singleton.2 rfl))).symm
+  (List.mem_singleton.1 (h.carry (p := fun s => [s.known]) (fun h => by rw [(GoogleSql.Tree.item_knows h).1]; exact fun _ h => h) (fun _ => rfl) (List.mem_singleton.2 rfl))).symm
 
 theorem Sent.known {desk : String → Desk} {n : RawNode} {tables : List Schema.Table} {path before texts} (h : Sent desk (aroundTables n tables) n path before texts) : before.known = n.knownFirst := by
   cases h <;> rfl
@@ -199,7 +199,8 @@ theorem kept_at {desk : String → Desk} {e : Done} {tables : List Schema.Table}
       · exact lateOn_mem hl (.inr h5)
       · exact lateOn_mem hl (.inr h5)
     exact k2 t k hl u hu hcol (late_seen hs hl' hu hcol) h1 h2
-  · have h4 : k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys := by
+  · have h4 : k ∈ s.mayHave u := by
+      refine List.mem_append_left _ ?_
       rw [hj.known, ht.known, hut]
       exact List.contains_iff_mem.1 h3
     exact k1 u hum k h4 (by simp [GoogleSql.Tree.Scope.pending, hg]) (left_seen hg hs u hum k h4) h1 h2

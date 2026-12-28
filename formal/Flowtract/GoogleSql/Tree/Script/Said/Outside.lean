@@ -310,16 +310,17 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   obtain ⟨below, -, e⟩ := run_below W n
   rw [e] at ho
   change W.Outside m name args ts ns o at ho
-  have hms : m.saved = none := hm.1.saved.trans hg
-  rcases ho with ⟨h, -⟩ | ⟨k, N, hk1, hN, ho⟩
-  · rw [hms] at h; cases h
+  rcases ho with ⟨h, -⟩ | ⟨m', N, ha', hN, ho⟩
+  · rw [hm.1.choose_spec.2.saved.trans hg] at h; cases h
+  obtain ⟨st, hl0, hm1, hpast, -⟩ := hm.even ha'
+  refine Meets.lag (s0 := (st, m'.clock)) ?_ hl0
+  have hms : m'.saved = none := hm1.saved.trans hg
+  obtain ⟨k, hk1⟩ : ∃ k, k = m'.now := ⟨_, rfl⟩
+  have hc : m'.clock = k := by unfold Memory.clock; rw [hms]; exact hk1.symm
   have hN : N = W.meaning k k none := by
-    have e : (m.at k).saved = none := hms
-    unfold World.At at hN; rw [e] at hN
-    rw [hN]; exact congrArg _ (hm.1.zone.trans hz)
-  have hj : σ.2 ≤ k := by
-    have := hm.2.1; unfold Memory.clock at this; rw [hms] at this; exact Nat.le_trans this hk1
-  have hm1 : Like W S P wr Γ (m.at k) σ.1 := hm.1.at k
+    unfold World.At at hN; rw [hms] at hN
+    rw [hN, hk1]; exact congrArg _ (hm1.zone.trans hz)
+  have hj : m'.clock ≤ k := Nat.le_of_eq hc
   have can : ∀ {a : List Nat × Reading α}, a.2.on = true → Can a k N := fun h => hN ▸ hC _ k k h
   obtain ⟨us, hus, hh, hval⟩ := args_hands (W := W.frozen S) (fun _ => rfl) hP hL hr.length hr.args
   have hxs : ∀ a ∈ xs, a.2.on = true := fun a ha => by
@@ -329,7 +330,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   rcases ho with ⟨r, ⟨rs, h1, h2⟩, h3⟩ | ⟨-, rfl⟩
   rotate_left
   · exact Meets.quiet nofun nofun
-  have h1' : Each (fun e r => told ((W.frozen S).Eval N (m.at k) e) r) args rs := Each.mono_mem (fun e he r h => by rwa [eval_same hS hm1.wrote (hu e he)] at h) h1
+  have h1' : Each (fun e r => told ((W.frozen S).Eval N m' e) r) args rs := Each.mono_mem (fun e he r h => by rwa [eval_same hS hm1.wrote (hu e he)] at h) h1
   have h4 := hval h1'
   have h5 : none ∉ rs := fun hn => by
     obtain ⟨i, hi, h6⟩ := List.mem_iff_getElem.1 hn
@@ -343,8 +344,8 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   have hus1 : us.map (·.table) = hs.map (·.1) := by rw [← hus, List.map_map]; rfl
   unfold served
   rw [foldr_append]
-  have ends := hands_ends (W := W.frozen S) (s := σ.1) hh (fun a ha => can (hxs a ha)) (by rw [hus1]; exact hr.names) (fun n hn => by rw [hus1] at hn; obtain ⟨h, h6, rfl⟩ := List.mem_map.1 hn; exact hr.fresh h h6) (Like.frozen.1 hm1) hj h4 h5
-  have early : ∀ {f}, (∃ u, (readsAny Can (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) σ (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) σ o := fun {f} ⟨u, h⟩ =>
+  have ends := hands_ends (W := W.frozen S) (s := st) hh (fun a ha => can (hxs a ha)) (by rw [hus1]; exact hr.names) (fun n hn => by rw [hus1] at hn; obtain ⟨h, h6, rfl⟩ := List.mem_map.1 hn; exact hr.fresh h h6) (Like.frozen.1 hm1) hj h4 h5
+  have early : ∀ {f}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) (st, m'.clock) (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) o := fun {f} ⟨u, h⟩ =>
     .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
   rcases ends with ⟨vs, ⟨s1, i⟩, rfl, hl, h6, h7, h8, h9, h10⟩ | h6
   rotate_left
@@ -365,8 +366,8 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     | cons u us ih =>
       match vs, hl with
       | v :: vs, hl => exact ⟨h9 (u, v) List.mem_cons_self, ih vs (by simpa using hl) fun x hx => h9 x (List.mem_cons_of_mem _ hx)⟩
-  have moves : ∀ a ∈ C.asked, ∀ r, a.Answers N (m.tables.tables (W.before m.tables N)) vs r → Given? S N s1 vs a r := fun a ha r h =>
-    Source.Answers.moves (a := .asked a) (fun n hn r h => h8.tables.tables hP N ((tables_same hS hm.1.wrote.1 N n r (hr.reads a ha n hn).1).1 h)) h
+  have moves : ∀ a ∈ C.asked, ∀ r, a.Answers N (m'.tables.tables (W.before m'.tables N)) vs r → Given? S N s1 vs a r := fun a ha r h =>
+    Source.Answers.moves (a := .asked a) (fun n hn r h => h8.tables.tables hP N ((tables_same hS hm1.wrote.1 N n r (hr.reads a ha n hn).1).1 h)) h
   have low : ∀ a ∈ C.asked, ∀ n ∈ (Source.asked a).names, P n = false := fun a ha n hn => (hr.reads a ha n hn).2
   have hC1 : (∀ x ∈ qs, x.asked ∈ C.asked) ∧ (∀ x ∈ gs, x.asked ∈ C.asked) ∧ ∀ j ∈ js, j.asked ∈ C.asked := by
     rw [hr.claims]; unfold Claims.asked
@@ -376,17 +377,17 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   -- the statements for the contracts, for any choice of what is permitted
   have go : ∀ (lq : List (Quiet α × Except Err (List (List Value)))) (lg : List (Get α × Value × Prop)) (lj : List (Job α × Fate)), lq.map (·.1) = qs → lg.map (·.1) = gs → lj.map (·.1) = js →
       (∀ x ∈ lq, Given? S N s1 vs x.1.asked x.2) → (∀ x ∈ lg, Comes (Given? S N s1 vs x.1.asked) (Only x.1.index) x.2.1 x.2.2) → (∀ x ∈ lj, x.2.Of (Given? S N s1 vs x.1.asked) x.1 ∧ x.2.Even x.1) →
-      Goes W S P wr Γ Can k (Steadfast P hs s1) (fun _ => True) (m.at k) (((m.at k).put (lg.map fun x => (x.1.name, x.2.1))).wrote lj) ((∀ x ∈ lq, ∃ t, x.2 = .ok t) ∧ (∀ x ∈ lg, x.2.2) ∧ ∀ x ∈ lj, x.2.Fine x.1)
+      Goes W S P wr Γ Can k (Steadfast P hs s1) (fun _ => True) m' ((m'.put (lg.map fun x => (x.1.name, x.2.1))).wrote lj) ((∀ x ∈ lq, ∃ t, x.2 = .ok t) ∧ (∀ x ∈ lg, x.2.2) ∧ ∀ x ∈ lj, x.2.Fine x.1)
         ((qs.map (·.place) ++ (gs.map (·.place) ++ (js.flatMap (·.first) ++ js.flatMap (·.writes)))).foldr .stmt .done) := by
     intro lq lg lj eq eg ej h1 h2 h3
     have mq : ∀ x ∈ lq, x.1 ∈ qs := fun x hx => eq ▸ List.mem_map_of_mem hx
     have mg : ∀ x ∈ lg, x.1 ∈ gs := fun x hx => eg ▸ List.mem_map_of_mem hx
     have mj : ∀ x ∈ lj, x.1 ∈ js := fun x hx => ej ▸ List.mem_map_of_mem hx
-    have a1 := goes_quiets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := m.at k) (hN ▸ hJ k k none) hvs (l := lq) fun x hx =>
+    have a1 := goes_quiets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := m') (hN ▸ hJ k k none) hvs (l := lq) fun x hx =>
       ⟨hr.quiets _ (mq x hx), can (hr.quiets _ (mq x hx)).1, low _ (hC1.1 _ (mq x hx)), h1 x hx⟩
-    have a2 := goes_all_gets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) hr.fresh hvs (l := lg) (m := m.at k) fun x hx =>
+    have a2 := goes_all_gets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) hr.fresh hvs (l := lg) (m := m') fun x hx =>
       ⟨hr.gets _ (mg x hx), can (hr.gets _ (mg x hx)).on, low _ (hC1.2.1 _ (mg x hx)), h2 x hx⟩
-    have a3 := goes_firsts (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := (m.at k).put (lg.map fun x => (x.1.name, x.2.1))) hvs (l := lj) (K := Steadfast P hs s1)
+    have a3 := goes_firsts (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := m'.put (lg.map fun x => (x.1.name, x.2.1))) hvs (l := lj) (K := Steadfast P hs s1)
       (fun x hx => ⟨(hr.jobs _ (mj x hx)).1, fun a ha => can ((hr.jobs _ (mj x hx)).2 a (List.mem_append_left _ ha)), low _ (hC1.2.2 _ (mj x hx)), (h3 x hx).1⟩) (by rw [ej]; exact hr.temps) (fun _ h => h)
       (fun t t' he h => ⟨fun x hx => (he _).trans (h.1 x hx), fun n hn => (he n).trans (h.2 n hn)⟩) fun t n hn w h => by
         rw [ej] at hn
@@ -400,7 +401,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
       obtain ⟨u, h11, rfl⟩ := List.mem_map.1 hh'
       obtain ⟨_, _, h12⟩ := Each.of_mem hh u h11
       exact h12.own
-    have a4 := goes_tables (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (M := N) hvs hP' (l := lj) (m := (m.at k).put (lg.map fun x => (x.1.name, x.2.1)))
+    have a4 := goes_tables (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (M := N) hvs hP' (l := lj) (m := m'.put (lg.map fun x => (x.1.name, x.2.1)))
       (fun x hx => ⟨(hr.jobs _ (mj x hx)).1, fun a ha => can ((hr.jobs _ (mj x hx)).2 a (List.mem_append_right _ ha)), (h3 x hx).2⟩) (by rw [ej]; exact hr.apart) fun x hx => (h3 x hx).1
     have e1 : lq.map (·.1.place) = qs.map (·.place) := by rw [← eq, List.map_map]; rfl
     have e2 : lg.map (·.1.place) = gs.map (·.place) := by rw [← eg, List.map_map]; rfl
@@ -428,12 +429,12 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     rcases a4 t3 i3 z1 z3 st with ⟨g4, t4, i4, y1, y2, y3, y4⟩ | ⟨u, y1⟩
     · exact .inl ⟨⟨g1, g2, fun x hx => ⟨g4 x hx, g3 x hx⟩⟩, t4, i4, y1, Walk.ends_append.2 (.inr ⟨_, q2, Walk.ends_append.2 (.inr ⟨_, w2, Walk.ends_append.2 (.inr ⟨_, z2, y2⟩)⟩)⟩), y3, y4⟩
     · exact .inr ⟨u, Walk.ends_append.2 (.inr ⟨_, q2, Walk.ends_append.2 (.inr ⟨_, w2, Walk.ends_append.2 (.inr ⟨_, z2, y1⟩)⟩)⟩)⟩
-  have join : ∀ {f x}, (readsAny Can (places α) W.there S).Ends f (s1, i) x → (readsAny Can (places α) W.there S).Ends ((xs.foldr Flow.stmt Flow.done).append f) σ x := fun h => Walk.ends_append.2 (.inr ⟨_, h6, h⟩)
+  have join : ∀ {f x}, (readsAny Can (W.Off P) (places α) W.there S).Ends f (s1, i) x → (readsAny Can (W.Off P) (places α) W.there S).Ends ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) x := fun h => Walk.ends_append.2 (.inr ⟨_, h6, h⟩)
   have stay : Steadfast P hs s1 s1 := ⟨fun _ _ => rfl, fun _ _ => rfl⟩
   rcases h3 with ⟨x, hx, h3⟩ | ⟨-, rfl⟩
   rotate_left
   · exact Meets.quiet nofun nofun
-  have hful := hk m.tables k vs x hm.1.wrote.1 (by rw [← hN]; exact hx)
+  have hful := hk m'.tables k vs x hm1.wrote.1 (by rw [← hN]; exact hx)
   rw [← hN] at hful
   cases x with
   | error e =>
@@ -477,8 +478,8 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     obtain ⟨lq, eq, hq⟩ := tagged (l := qs) (R := fun x r => Given? S N s1 vs x.asked r) fun x hx => by
       obtain ⟨t, h⟩ := h11 _ (List.mem_map_of_mem hx)
       exact ⟨_, moves _ (hC1.1 x hx) _ h⟩
-    have h12' : Each (fun (g : Get α) w => ∃ t, g.asked.Answers N (m.tables.tables (W.before m.tables N)) vs (.ok t) ∧ Only g.index t w) gs x.2 := Each.map_left.2 h12
-    have h13' : Each (fun (j : Job α) d => ∃ e t, d = some e ∧ j.asked.Answers N (m.tables.tables (W.before m.tables N)) vs (.ok t) ∧ Becomes j.pos j.types t e) js x.1 := Each.map_left.2 h13
+    have h12' : Each (fun (g : Get α) w => ∃ t, g.asked.Answers N (m'.tables.tables (W.before m'.tables N)) vs (.ok t) ∧ Only g.index t w) gs x.2 := Each.map_left.2 h12
+    have h13' : Each (fun (j : Job α) d => ∃ e t, d = some e ∧ j.asked.Answers N (m'.tables.tables (W.before m'.tables N)) vs (.ok t) ∧ Becomes j.pos j.types t e) js x.1 := Each.map_left.2 h13
     obtain ⟨lg, eg, ev, hg'⟩ := tagged_each (f := fun y : Value × Prop => y.1) (R' := fun (x : Get α) y => Comes (Given? S N s1 vs x.asked) (Only x.index) y.1 y.2) h12' fun x hx w ⟨t, h14, h15⟩ =>
       ⟨(w, True), .inl ⟨trivial, t, moves _ (hC1.2.1 x hx) _ h14, h15⟩, rfl⟩
     obtain ⟨lj, ej, ec, hj'⟩ := tagged_each (f := fun f : Fate => some f.content) (R' := fun (x : Job α) f => f.Of (Given? S N s1 vs x.asked) x ∧ f.Even x) h13' fun x hx d ⟨e, t, h14, h15, h16⟩ => by
@@ -492,15 +493,14 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     · exact Meets.quiet nofun nofun
     obtain rfl := held_itself hm1 hr.gets (by rw [← ev, ← eg]; simp) (hr.targets.2 ▸ h17)
     subst h3
-    refine ⟨fun t' ht' => .inl ⟨(t, i'), join h15, ?_, ?_⟩, nofun⟩
+    refine ⟨fun t' ht' => .inl ⟨(t, i'), join h15, Like.level (s := (t, i')) ?_ ?_⟩, nofun⟩
     · cases ht'
       have e1 : ns.zip x.2 = lg.map fun x => (x.1.name, x.2.1) := by rw [hr.targets.2, ← eg, ← ev, List.map_map, List.zip_map']; rfl
       have e2 : ts.zip x.1 = lj.map fun x => (x.1.table, some x.2.content) := by rw [hr.targets.1, ← ej, ← ec, List.map_map, List.zip_map']; rfl
       rw [e1, e2]
       rw [wrote_eq] at h16
-      exact h16.same (st := (lj.map fun x => (x.1.table, some x.2.content)) ++ (m.at k).tables) fun n => (lookup_back (by rw [List.map_map]; have := hr.tables; rw [← ej, List.map_map] at this; exact this)).symm
+      exact h16.same (st := (lj.map fun x => (x.1.table, some x.2.content)) ++ m'.tables) fun n => (lookup_back (by rw [List.map_map]; have := hr.tables; rw [← ej, List.map_map] at this; exact this)).symm
     · cases ht'
-      have e : (m.at k).clock = k := by unfold Memory.clock; rw [show (m.at k).saved = none from hms]; rfl
-      exact ⟨Nat.le_trans h14 (Nat.le_of_eq e.symm), Nat.le_of_eq e⟩
+      exact ⟨Nat.le_trans h14 (Nat.le_of_eq hc.symm), Nat.le_of_eq (hc.trans hk1)⟩
 
 end Flowtract.GoogleSql.Tree.Reference
