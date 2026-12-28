@@ -62,11 +62,11 @@
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
 | 空の並び、文の並び | `Prog.done`、`append` | 済 | |
-| `BEGIN … END` | `Shape.close` | 済 | |
-| `BEGIN … EXCEPTION WHEN ERROR` で、ハンドラーが必ず失敗するもの | `Prog.guarded` | 済 | |
+| `BEGIN … END` | `Shape.close` | 済 | 葉は `block_matched`（`Said/Blocks.lean`） |
+| `BEGIN … EXCEPTION WHEN ERROR` で、ハンドラーが必ず失敗するもの | `Prog.guarded` | 済 | 葉は `guarded_matched`。読んだハンドラーの条件は `Shut`（検査は `shutB`）で、読み取りの作るどのハンドラーも満たす（`read_shut`）。書かれたハンドラーが普通に終わらないことは、形から `raises_fails` が示す |
 | 普通に終わりうるハンドラー | `Flow.flat` が断る | 断る | 受け付けていないので、証明するものは無い |
 | `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済 | |
-| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済 | 条件は、`x` を入れた変数と `v` の比較 |
+| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済 | 条件は、`x` を入れた変数と `v` の比較。葉は `hold_matched` と `choice_matched`、`x` を読んだ文の条件は `Keeps`（検査は `keepsB`） |
 | `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済 | |
 | `RETURN`（最後に実行する文だけ） | `Shape.leave` | 済\* | 一番外側だけ（`Code.trail`）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる |
