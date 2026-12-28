@@ -31,9 +31,6 @@ def Saved.held (s : Saved) : Target := { s.target with name := s.kept }
 /-- 意味: 控えた行を、テーブルに戻す文。 -/
 def Saved.back (s : Saved) : Command := s.held.copy s.target.name s.temp
 
-/-- 意味: `n` が、変数の値を持つテーブルの名前であること。`@` で始まる。条件の値も、このようなテーブルに持つ。 -/
-def ofVariable (n : String) : Bool := n.toList.head? == some '@'
-
 /-- 意味: 元に戻すテーブルの並びとして使えること。名前と控えの名前はどれも違い、どの列の型にも値の意味がある。 -/
 structure Saved.Fine (ss : List Saved) : Prop where
   names : (ss.map (·.target.name)).Nodup

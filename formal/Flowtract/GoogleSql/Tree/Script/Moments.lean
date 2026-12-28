@@ -101,12 +101,6 @@ theorem statementOf_mark {a m : String} (h : m.toList.head? = some '#') : statem
     | cons c k => cases h; rfl
   | cons c l ih => rw [List.cons_append, List.takeWhile_cons, List.takeWhile_cons, ih]
 
-/-- 意味: 文が値を入れる変数の名前。SET でなければ「なし」。 -/
-def Command.sets : Command → Option (List String)
-  | .set ns _ => some ns
-  | .gated _ c => c.sets
-  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ | .query .. => none
-
 theorem Command.rename_sets (σ : String → String) (c : Command) : (c.rename σ).sets = c.sets.map (·.map σ) := by
   induction c with
   | gated f c ih => exact ih
@@ -146,6 +140,57 @@ theorem Command.nodes_named {vers : List String} {h : String} {c : Command} (hc 
       split
       · exact statementOf_mark rfl
       · split <;> exact statementOf_mark rfl
+
+/-- No statement becomes a view. -/
+theorem Command.nodes_tables {vers : List String} {h : String} (c : Command) : ∀ x ∈ (c.nodes vers h).1, x.isView = false := by
+  induction c with
+  | gated f c ih =>
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+    exact ih y hy
+  | set ns q =>
+    intro x hx
+    have several : x ∈ (⟨h, false, q, none⟩ : Node) :: (vers.zip q.output).zipIdx.map (nth h) → x.isView = false := fun hx => by
+      rcases List.mem_cons.1 hx with rfl | hx
+      · rfl
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hx; rfl
+    match ns, hx with
+    | [], hx => exact several hx
+    | [_], hx => cases List.mem_singleton.1 hx; rfl
+    | _ :: _ :: _, hx => exact several hx
+  | _ => exact fun x hx => (Command.nodes_named rfl x hx).1
+
+theorem steps_tables {may : List String} {others : List (String × String)} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {ns : List Node} {ms : List String},
+    Script.steps may others target final i s cs = .ok (ns, ms, s') → ∀ x ∈ ns, x.isView = false
+  | [], _, _, _, _, _, h => by cases h; nofun
+  | c :: cs, i, s, s', ns, ms, h => by
+    simp only [Script.steps, bind, Except.bind] at h
+    split at h
+    · cases h
+    rename_i v h1
+    split at h
+    · cases h
+    rename_i v' h2
+    cases h
+    refine fun x hx => (List.mem_append.1 hx).elim (fun hx => ?_) (steps_tables h2 x)
+    have one : ∀ {may s version h c v}, Command.write may s version h c = .ok v → ∀ x ∈ v.1, x.isView = false := by
+      intro may s version h c v h1
+      unfold Command.write at h1
+      simp only [bind, Except.bind, noScript, refuse] at h1
+      repeat' split at h1
+      all_goals first | (cases h1; done) | skip
+      cases h1
+      exact Command.nodes_tables _
+    unfold Command.step at h1
+    repeat' split at h1
+    all_goals first | (cases h1; done) | (cases h1; cases hx; done) | exact one h1 x hx
+
+/-- The nodes of a script are tables, no views. -/
+theorem Turned.no_view {T : Tables} {names : List String} {ns : List Node} {w : Work} (h : Turned T names ns w) (hw : w.outs?.isSome = true) : ∀ x ∈ ns, x.isView = false := by
+  cases h with
+  | query => cases hw
+  | script h _ => obtain ⟨_, h1, -⟩ := nodes_spec h; exact steps_tables h1
+  | tables h _ _ => exact steps_tables (tables_spec h).1
 
 /-- 意味: ノード `ns` のうち、名前が書かれた同じ文のものであるノードは、同じ内容を見つけること。 -/
 def OneMoment (H : String → Tables) (ns : List Node) : Prop := ∀ x ∈ ns, ∀ y ∈ ns, statementOf x.name = statementOf y.name → H x.name = H y.name
@@ -414,6 +459,28 @@ def Work.variables : Work → List String
   | .query _ => []
   | .script start _ cs _ => (cs.flatMap fun c => c.sets.getD []).map start.now
 
+/-- The names under which a script that was translated reads its variables are names of variables. -/
+theorem Turned.variables {T : Tables} {names : List String} {ns : List Node} {w : Work} (h : Turned T names ns w) : ∀ n ∈ w.variables, ofVariable n = true := by
+  have key : ∀ {start : Names} {cs : List Command}, Script.variablesApart start cs = true → ∀ n ∈ (cs.flatMap fun c => c.sets.getD []).map start.now, ofVariable n = true := by
+    intro start cs h n hn
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨c, hc, hm⟩ := List.mem_flatMap.1 hm
+    exact List.all_eq_true.1 (List.all_eq_true.1 h c hc) m hm
+  cases h with
+  | query => nofun
+  | script h _ =>
+    unfold Script.nodes at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    split at h
+    · cases h
+    · rename_i h1; exact key (by simpa using h1)
+  | tables h _ _ =>
+    unfold Script.tables at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    split at h
+    · cases h
+    · rename_i h1; exact key (by simpa using h1)
+
 theorem Left.of_same {st st' : State} : ∀ {outs : List (String × String)} {new : List (String × Item)}, (∀ o ∈ outs, st'.lookup o.1 = st.lookup o.1) → Left st outs new → Left st' outs new
   | [], [], _, _ => trivial
   | _ :: _, _ :: _, h, ⟨⟨rows, h1, h2⟩, h3⟩ => ⟨⟨rows, h1, (h _ (.head _)).trans h2⟩, Left.of_same (fun o ho => h o (.tail _ ho)) h3⟩
@@ -430,7 +497,7 @@ variable {hidden : String → Bool}
 
 theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) {ps : List Part} {its' : List (String × Item)} {res}
     (h : Parts.EvAt H M its' ps res) : ∀ {xs : List NodeWork} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) ps xs →
-    (∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ xs, OneMoment H x.nodes) → (∀ x ∈ xs, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
+    (∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ xs, x.work.outs?.isSome = true → OneMoment H x.nodes) → (∀ x ∈ xs, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
     (xs.flatMap (·.names)).Nodup → (∀ x ∈ xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ xs.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
     (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') →
     (∀ i', res = .ok i' → ∃ i, Nodes.EvAt H M its (xs.flatMap (·.nodes)) (.ok i) ∧ ∀ k, SameReads (H k) (!hidden ·) i i') ∧
@@ -527,7 +594,7 @@ theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
         obtain ⟨i1, h5, h6⟩ := (Turned.at (its := its') hP (fun k => (hX k).turned) (fun n hn => List.lookup_eq_none_iff.2 fun p hp => bne_iff_ne.2 fun e =>
             ((List.mem_append.1 hn).elim (fun h => (hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ h)).2)
               (fun h => (hb _ (.head _) n (List.mem_append_left _ h)).2.2)) (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp))
-          (h1 _ (.head _)) (fun c hc ns e n hn => by
+          (h1 _ (.head _) rfl) (fun c hc ns e n hn => by
             have hm : start.now n ∈ (Work.script start outs cs ms).variables := List.mem_map_of_mem (List.mem_flatMap.2 ⟨c, hc, by rw [e]; exact hn⟩)
             exact Steady.outside (hb _ (.head _) _ (List.mem_append_right _ hm)).2.2 (hv _ (.head _) _ hm))).1 _ h3
         obtain ⟨e, rfl, h7, h8, h9, h10⟩ := (back hX hf ha h5).1 _ rfl
@@ -568,7 +635,7 @@ theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
         obtain ⟨e2, h5⟩ := (Turned.at (its := its') hP (fun k => (hX k).turned) (fun n hn => List.lookup_eq_none_iff.2 fun p hp => bne_iff_ne.2 fun e =>
             ((List.mem_append.1 hn).elim (fun h => (hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ h)).2)
               (fun h => (hb _ (.head _) n (List.mem_append_left _ h)).2.2)) (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp))
-          (h1 _ (.head _)) (fun c hc ns e n hn => by
+          (h1 _ (.head _) rfl) (fun c hc ns e n hn => by
             have hm : start.now n ∈ (Work.script start outs cs ms).variables := List.mem_map_of_mem (List.mem_flatMap.2 ⟨c, hc, by rw [e]; exact hn⟩)
             exact Steady.outside (hb _ (.head _) _ (List.mem_append_right _ hm)).2.2 (hv _ (.head _) _ hm))).2 _ _ h3
         rw [List.flatMap_cons]
@@ -588,7 +655,7 @@ theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
 * `xs` — ノードごとの、送る文と、それを直したノード
 * `target` — 対象の名前 -/
 theorem parts_nodes (hP : ∀ n, Helpers (M n)) {ps : List Part} {xs : List NodeWork} (he : Core.Each (fun p x => p.Within M x.work) ps xs)
-    (hx : ∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) (h1 : ∀ x ∈ xs, OneMoment H x.nodes)
+    (hx : ∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) (h1 : ∀ x ∈ xs, x.work.outs?.isSome = true → OneMoment H x.nodes)
     (hv : ∀ x ∈ xs, ∀ n ∈ x.work.variables, n ∉ xs.flatMap (·.names) ∧ ∀ k k' r, H k n r ↔ H k' n r) (hn : (xs.flatMap (·.names)).Nodup)
     (hb : ∀ x ∈ xs, ∀ n ∈ x.beside, n ∉ xs.flatMap (·.names)) {target : String} (ht : hidden target = false) (hw : hidden Core.workName = false) :
     (∀ rows, Parts.LeavesAt H M ps target (.ok rows) → Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.ok rows)) ∧

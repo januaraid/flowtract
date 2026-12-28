@@ -164,25 +164,23 @@ theorem withMoment_append {M : String → Meaning} {a b : List Command} : ∀ {m
 変数:
 * `D` — 解析木の宣言
 * `W` — 名前ごとの、実行の間に決まる値。時点を含む
-* `S` — 名前ごとの、スクリプトの外の内容
 * `fs` — 読んだ文と、書き加えるもの
 * `ms` — 書き加えた後の文のそれぞれの名前 -/
 theorem Frame.timed : ∀ {fs : List Frame} {ms : List String}, ms.length = (fs.flatMap Frame.written).length →
-    ∃ bs : List Block, bs.map Block.frame = fs ∧ bs.flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
-  | [], ms, _ => ⟨[], rfl, by unfold withMoment; simp⟩
+    ∃ bs : List Block, bs.map Block.frame = fs ∧ ∀ S : String → Tables, bs.flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
+  | [], ms, _ => ⟨[], rfl, fun _ => by unfold withMoment; simp⟩
   | f :: fs, ms, h => by
     rw [List.flatMap_cons] at h ⊢
     obtain ⟨bs, h1, h2⟩ := Frame.timed (fs := fs) (ms := ms.drop f.written.length) (by simp at h ⊢; omega)
-    rw [withMoment_append h, ← h2]
     have h3 : (ms.take f.written.length).length = f.written.length := by simp at h ⊢; omega
     cases h4 : ms.take f.written.length with
     | nil => rw [h4] at h3; cases h3
     | cons m ms1 =>
       rw [h4] at h3
-      have h5 := timedLosses_written (D := D) (W := W) (S := S) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
-      refine ⟨⟨W m, m, f.read, f.within, timedLosses W ms1 f.after⟩ :: bs, by rw [List.map_cons, h1]; simp only [Block.frame, h5.2], ?_⟩
-      rw [List.flatMap_cons, Block.written]
-      simp only [h5.1]
+      have h5 := fun S => timedLosses_written (D := D) (W := W) (S := S) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
+      refine ⟨⟨W m, m, f.read, f.within, timedLosses W ms1 f.after⟩ :: bs, by rw [List.map_cons, h1]; simp only [Block.frame, (h5 fun _ _ _ => True).2], fun S => ?_⟩
+      rw [withMoment_append h, ← h2 S, h4, List.flatMap_cons, Block.written]
+      simp only [(h5 S).1]
       rfl
 end
 

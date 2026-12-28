@@ -20,6 +20,9 @@ namespace Flowtract.GoogleSql.Tree
 /-- 意味: テーブル `w` の行を変える文 1 つが、代わりに変える写しの名前。 -/
 def copyName (w : String) : String := w ++ ":copy"
 
+/-- 意味: `ws` のどのテーブルの写しの名前でもないこと。 -/
+def noCopy (ws : List String) (n : String) : Bool := ws.all fun w => n != copyName w
+
 /-- 意味: 文が行を変えるテーブル。条件の付いた文では、条件が成り立つときに変えるもの。 -/
 def Command.target? : Command → Option Target
   | .dml t _ => some t
@@ -41,6 +44,10 @@ def onCopies (ws : List String) (part : List Command) : List Command → List Co
     else match c.target?.filter fun t => ws.contains t.name with
       | some t => .create (copyName t.name) .replace true t.all :: ((part ++ [c]).map (·.rename (toCopy t.name)) ++ onCopies ws [] cs)
       | none => part ++ c :: onCopies ws [] cs
+
+/-- 意味: 文が、`ws` のどのテーブルの写しの名前も、読みも、書きも、作りも、消しもせず、行を変える対象の列が、別々の番号と、値の意味を持つ型であること。 -/
+def Command.leavesCopies (ws : List String) (c : Command) : Bool :=
+  c.only (noCopy ws) && c.writes.all (noCopy ws) && (c.creates.all fun x => noCopy ws x.1) && c.dropped.all (noCopy ws) && c.target?.all Target.sound
 
 /-- 題名: ほかの者も書くテーブルが無ければ、文の並びは変わらない
 

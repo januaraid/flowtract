@@ -346,6 +346,18 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
     let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 
+/-- 意味: `n` が、変数の値を持つテーブルの名前であること。`@` で始まる。条件の値も、このようなテーブルに持つ。 -/
+def ofVariable (n : String) : Bool := n.toList.head? == some '@'
+
+/-- 意味: 文が値を入れる変数の名前。SET でなければ「なし」。 -/
+def Command.sets : Command → Option (List String)
+  | .set ns _ => some ns
+  | .gated _ c => c.sets
+  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ | .query .. => none
+
+/-- 意味: スクリプトの前に読む名前が `start` のとき、文の並び `cs` が値を入れる変数の、スクリプトの前の内容を読む名前が、どれも変数の名前（`ofVariable`）であること。そうでなければ、変数とテーブルを取り違えうる。 -/
+def Script.variablesApart (start : Names) (cs : List Command) : Bool := cs.all fun c => (c.sets.getD []).all fun n => ofVariable (start.now n)
+
 /-- **A script, as nodes.**
 
 意味: スクリプトを、パイプラインのノードにしたもの。
@@ -358,6 +370,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
 
 ノードと、文ごとの、式を計算するノードの名前を返す。 -/
 def Script.nodes (helpers : List String) (start : Names) (target final : String) (cs : List Command) : V (List Node × List String) := do
+  if !Script.variablesApart start cs then noScript "name" "a variable whose table has a name without @" "one name for every table and variable"
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2 && c.2 != final) &&
       (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty) then noScript "name" "a table twice" "one name for every table"
   let (ns, ms, s) ← Script.steps (target :: helpers) [] target final 0 start cs
@@ -411,6 +424,7 @@ def Names.kept (s : Names) (outs : List (String × String)) : List (String × St
 
 ノード、文ごとの、式を計算するノードの名前、スクリプトの後に分かっていることを返す。後に残るテーブルは `Names.kept` で分かる。 -/
 def Script.tables (others : List (String × String)) (start : Names) (target : String) (cs : List Command) : V (List Node × List String × Names) := do
+  if !Script.variablesApart start cs then noScript "name" "a variable whose table has a name without @" "one name for every table and variable"
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2) &&
       (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty &&
       ((target, target) :: others).all fun o => (start.cur.lookup o.1).isNone) then noScript "name" "a table twice" "one name for every table"

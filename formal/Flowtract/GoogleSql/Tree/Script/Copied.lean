@@ -211,9 +211,6 @@ inductive Script.Among (D : Decls) (E : String → Option Bool) (S : String → 
 
 /-! ## What is written for it -/
 
-/-- 意味: `ws` のどのテーブルの写しの名前でもないこと。 -/
-def noCopy (ws : List String) (n : String) : Bool := ws.all fun w => n != copyName w
-
 /-- 意味: 文が、写しの名前を、読みも、書きも、消しもしないこと。後に消える行も、写しのものでないこと。 -/
 structure Block.Plain (ws : List String) (b : Block) : Prop where
   reads : b.read.only (noCopy ws) = true
