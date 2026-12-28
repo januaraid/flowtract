@@ -57,7 +57,7 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
   ほかの要素が、そのテーブルに宣言するキーの確認（`Scope.lastChecks`）が、終わりに続く。 -/
 inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
-  | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s, none⟩])
+  | query {v s} : (queryOnly n = true ∨ n.kind.computed = true) → source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s, none⟩])
   | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) s cs).length →
       GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (source.nodes n.name b, ms) →
@@ -373,7 +373,8 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, hap, hpl⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
-    | query | view => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | query hq => rw [← hS]; exact ⟨_, .query (.inl hq) rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | view _ hk => rw [← hS]; exact ⟨_, .query (.inr hk) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | script | update | operation | keeps => cases hS
   | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>

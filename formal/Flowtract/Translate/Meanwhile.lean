@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Opens
+import Flowtract.GoogleSql.Tree.Script.OneQuery
 import Flowtract.Translate.Losses
 
 /-!
@@ -137,18 +138,98 @@ theorem Declared.full {tables : List Schema.Table} {S : String → GoogleSql.Tre
     cases hf.symm.trans this
     exact expiring_full (t := t) (by simp [expiring, hg]) a b
 
+/-! ## A node of one query -/
+
+/-- **What a query, as it was read, leaves in the table of its node.**
+
+意味: ノード `n` の問い合わせ `s` を、環境 `w` で、読んだとおりに実行して、ノードのテーブルに残る行か、エラーとして、`r` が許されること。走査のそれぞれと、書き込んだ行は、消えうる行のいくつかを欠いてよい（`GoogleSql.Tree.Stmt.Asked`）。どのテーブルの
+行がいつ消えうるかは、依存先の宣言 `tables` と、ノードの設定だけで決まる。`T` は、見つけるテーブルの内容で、実行の前の状態を持つノード `moved` は、その後の内容を読む。期限つきのテーブルの内容は、宣言のとおりか（`Conforms`）、
+分割の列に日付か時刻を持つ行であるとする。 -/
+def Queried (D : GoogleSql.Tree.Decls) (w : GoogleSql.Core.World) (tables : List Schema.Table) (moved : List String) (n : RawNode) (s : GoogleSql.Tree.Stmt) (T : GoogleSql.Tree.Tables)
+    (r : Except GoogleSql.Core.Err (List (List GoogleSql.Core.Value))) : Prop :=
+  (∀ t ∈ tables, ∀ f, fadingOf t = some f → Conforms t (T (now moved t.table)) ∨ ∀ l, T (now moved t.table) (.ok l) → f.Full l) ∧
+    s.Asked (GoogleSql.Tree.meaning D w n.name) w.env.now (fadingIn tables) n.expires (fun m => T (now moved m)) r
+
+theorem after_working (n : String) : GoogleSql.Core.after n ≠ GoogleSql.Core.workName := fun e => by
+  have h := congrArg (fun s : String => s.toList.reverse.head?) e
+  simp [GoogleSql.Core.after, GoogleSql.Core.workName] at h
+
+/-- What Flowtract adds to a query does not depend on how its result is handed on. -/
+theorem reading_read {moved : List String} {q : GoogleSql.Core.Rel} {n : RawNode} {tables : List Schema.Table} {s : GoogleSql.Tree.Stmt} :
+    reading moved q (losing n tables s.read) = (reading moved q (losing n tables s)).read := by
+  have h : losing n tables s.read = (losing n tables s).read := by
+    simp only [losing, GoogleSql.Tree.Stmt.lossy_eq]
+    unfold GoogleSql.Tree.Stmt.loseRows
+    dsimp only [GoogleSql.Tree.Stmt.rename, GoogleSql.Tree.Stmt.read]
+    split <;> rfl
+  have hr : (losing n tables s).read.scan = (losing n tables s).scan := rfl
+  rw [h]
+  cases hc : q.tables.any moved.contains || !(losing n tables s).scan.only (fun n => now moved n == n) with
+  | true => rw [reading, reading, hr, ite_eq_left hc, ite_eq_left hc]; rfl
+  | false => rw [reading, reading, hr, ite_eq_right (by rw [hc]; decide), ite_eq_right (by rw [hc]; decide)]
+
+theorem now_working (moved : List String) : now moved GoogleSql.Core.workName = GoogleSql.Core.workName := by simp [now]
+
+/-- 題名: 読んだとおりの問い合わせがノードのテーブルに残すものは、書き加えた問い合わせに許される
+
+変数:
+* `D` — 解析木の宣言。`w`: 環境
+* `tables` — 依存先のテーブル。`hw`: どれも、再帰の作業テーブルの名前を持たない
+* `s` — 読んだ問い合わせ文。`out`: 出力の列は、どれも走査の結果の列である
+* `q` — 書き加えた文の実行計画
+* `r` — テーブルに残る行か、エラー -/
+theorem Queried.permitted {D : GoogleSql.Tree.Decls} (hD : GoogleSql.Tree.Aging.Free D) {w : GoogleSql.Core.World} {tables : List Schema.Table} {moved : List String} {n : RawNode}
+    {s : GoogleSql.Tree.Stmt} (hw : ∀ t ∈ tables, t.table ≠ GoogleSql.Core.workName) (out : ∀ c ∈ s.output, c.2.id ∈ s.scan.head.ids) (q : GoogleSql.Core.Rel) {T : GoogleSql.Tree.Tables} {r}
+    (h : Queried D w tables moved n s T r) : GoogleSql.Tree.Written T (GoogleSql.Tree.meaning D w n.name) [] (reading moved q (losing n tables s)) r := by
+  obtain ⟨h1, h2⟩ := h
+  have none_ : (expiring tables).find? (·.table = GoogleSql.Core.workName) = none := by
+    cases hf : (expiring tables).find? (·.table = GoogleSql.Core.workName) with
+    | none => rfl
+    | some f =>
+      obtain ⟨t, ht, e⟩ := List.mem_filterMap.1 (List.mem_of_find?_eq_some hf)
+      exact absurd ((fading_named e "").1.symm.trans (by simpa using List.find?_some hf)) (hw t ht)
+  obtain ⟨res, h3, h4⟩ := GoogleSql.Tree.Stmt.asked_ev hD (es := expiring tables) (fun _ => rfl) none_ (fun m f l hf hl => by
+    obtain ⟨e, hm⟩ := fadingIn_some hf
+    obtain ⟨t, ht, e1⟩ := List.mem_filterMap.1 hm
+    have e2 : t.table = m := (fading_named e1 "").1.symm.trans e
+    subst e2
+    rcases h1 t ht f e1 with h | h
+    · obtain ⟨U, rows, rfl, a, b⟩ := h l hl
+      exact expiring_full (t := t) (by simp [expiring, e1]) a b
+    · exact h l hl) out h2
+  change GoogleSql.Tree.Stmt.Ev _ _ (losing n tables s) res at h3
+  change r = res >>= (losing n tables s).written at h4
+  generalize losing n tables s = s at h3 h4
+  unfold reading
+  split
+  · refine ⟨res, h3.joined (T' := T) (σ := now moved) (p := fun _ => true) ⟨fun _ _ _ => .rfl, rfl, now_working moved⟩ (fun m _ e => by
+      unfold now at e
+      split at e
+      · exact absurd e (after_working m)
+      · exact e) (GoogleSql.Tree.Scan.only_true _), h4⟩
+  · rename_i h
+    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at h
+    refine ⟨res, ?_, h4⟩
+    have := h3.joined (σ := id) (T' := T) ⟨fun m hm r => by rw [show now moved m = m by simpa using hm]; rfl, by simp [now_working], rfl⟩ (fun _ _ e => e) h.2
+    rw [show s.rename (GoogleSql.Tree.Swap.names id) = s by rw [GoogleSql.Tree.Stmt.rename, GoogleSql.Tree.Scan.rename_id]] at this
+    exact this
+
 /-! ## What a node does -/
 
 /-- **What a node does when its statements are run as they were read.** Nothing Flowtract added is in it, and nothing in it says where Flowtract expects rows to go.
 
 意味: 場合 `b` に、ノード `n` が送る文を直した並びが `w` のとき（`Sends`）、`q` が、書き加える前の、読んだとおりの文の実行であること。走査のそれぞれが、消えうる行のいくつかを欠いてよく、最初の文の前と、文のそれぞれの後に、在るテーブルのどれからも、
 消えうる行が消えてよく、ほかの者も書くテーブルは、文と文の間でどう変わってもよい（`GoogleSql.Tree.Script.Free`）。どのテーブルの行がいつ消えうるかは、宣言と設定だけで決まる（`Script.wear`、`operationWear`）。`D` は解析木の宣言、`q` に渡すのは、文の名前ごとの、行う時点と、外部の処理の答えである。
-* `query`、`cached` — 問い合わせは、渡された木のとおり。
+* `asks` — 1 つの問い合わせのノード。問い合わせ `s` は、コンパイル済み SQL から作った要求への答えを読んだものである。テーブルか、読んだ時点の結果を写し取った論理ビューのとき。
+* `query`、`cached` — ほかの文が読むビューと、マテリアライズドビュー。渡された木のとおり。論理ビューの、読んだとおりの問い合わせの結果は、どれもその木に許される（`Origin.view_permitted`）。
 * `script` — スクリプト。読んだ文は `w.all s cs`、`xs` は、そのそれぞれに時点の名前を付けたもの、`k` は、最初の文の前に行が消える時点の名前である。渡された木 `source` は、同じ文から来て、名前 `ms` を付けたものである。
 * `operation` — 操作。読んだ文と、宣言されたキーの確認についてのもの。 -/
 inductive Meanwhile (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch)
     (D : GoogleSql.Tree.Decls) : Work → (RunWorld → Doing) → Prop
-  | query {v s} : source = .single v s → Meanwhile desk ages tables moved n source b D (.query [⟨n.name, v, s, none⟩]) fun _ => .query [⟨n.name, v, s, none⟩]
+  | asks {sql stmt s r} : queryOnly n = true → Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt →
+      (n.kind.computed = false ∧ s = stmt ∨ n.kind = .view ∧ s = stmt.read) → source = .single false r →
+      Meanwhile desk ages tables moved n source b D (.query [⟨n.name, false, r, none⟩]) fun E => .asks n.name (Queried D (E.at n.name) tables moved n s)
+  | query {v s} : n.kind.computed = true → (queryOnly n = true → n.kind = .view → v = true) → source = .single v s → Meanwhile desk ages tables moved n source b D (.query [⟨n.name, v, s, none⟩]) fun _ => .query [⟨n.name, v, s, none⟩]
   | cached {s} : source = .cached s → Meanwhile desk ages tables moved n source b D
       (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩]) fun _ => .query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩]
   | script {w cs ms s xs k} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s →
@@ -279,6 +360,61 @@ theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns
         given := fun k m f l hg hf hl => hg.full hf (fun g hg e => e ▸ (p3 g hg).2) hl } hr
     exact ⟨st, c1, fun o _ => c2 _⟩
 
+theorem answered_named {ds : Proto.Descriptors} {rs : List Response} {cs : List ContractDecl} {env : GoogleSql.Tree.Env} {node sql : String} {stmt : GoogleSql.Tree.Stmt}
+    (h : Answers ds rs cs env tables node sql stmt) : ∀ t ∈ tables, t.table ≠ GoogleSql.Core.workName :=
+  let ⟨_, _, _, _, _, h, _⟩ := h; request_named h
+
+/-- The tree of a node of one query permits what the query, as it was read, may leave. -/
+theorem Origin.asked (hD : GoogleSql.Tree.Aging.Free D) {snap : Bool} {sql : String} (ho : Origin snap desk ages tables moved n sql source) {v s} (hq : queryOnly n = true ∨ n.kind.computed = true) (h : source = .single v s) :
+    ∃ q, Meanwhile desk ages tables moved n source b D (.query [⟨n.name, v, s, none⟩]) q ∧ ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.query [⟨n.name, v, s, none⟩]) := by
+  have ask : ∀ {stmt : GoogleSql.Tree.Stmt} {q}, Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt →
+      (∀ c ∈ stmt.output, c.2.id ∈ stmt.scan.head.ids) → ∀ E : RunWorld, (Doing.asks n.name (Queried D (E.at n.name) tables moved n stmt)).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m)
+        (.query [⟨n.name, false, reading moved q (losing n tables stmt), none⟩]) := fun ha hc E =>
+    ⟨_, rfl, fun T r hr => hr.permitted hD (answered_named ha) hc _⟩
+  cases ho with
+  | @query stmt q hq ha hc =>
+    cases hk : n.kind.computed with
+    | false =>
+      have e : stageOf snap n.kind (reading moved q (losing n tables stmt)) = .single false (reading moved q (losing n tables stmt)) := by
+        cases snap <;> (cases h1 : n.kind <;> first | rfl | (rw [h1] at hk; cases hk))
+      rw [e] at h; cases h
+      exact ⟨_, .asks hq ha (.inl ⟨hk, rfl⟩) e, ask ha hc⟩
+    | true =>
+      by_cases hs : snap = true ∧ n.kind = .view
+      · obtain ⟨rfl, hv⟩ := hs
+        have e : stageOf true n.kind (reading moved q (losing n tables stmt)) = .single false (reading moved q (losing n tables stmt.read)) := by
+          rw [hv, reading_read]; rfl
+        rw [e] at h; cases h
+        exact ⟨_, .asks hq ha (.inr ⟨hv, rfl⟩) e, fun E => ⟨_, rfl, fun T r hr => hr.permitted (s := stmt.read) hD (answered_named ha) hc _⟩⟩
+      · refine ⟨_, .query hk (fun _ hv => ?_) h, fun _ => rfl⟩
+        cases snap with
+        | true => exact absurd ⟨rfl, hv⟩ hs
+        | false => rw [hv] at h; cases h; rfl
+  | view h1 h2 => exact ⟨_, .query h2 (fun h => absurd (h1.symm.trans h) nofun) h, fun _ => rfl⟩
+  | only h1 h2 => exact hq.elim (fun hq => absurd (h1.symm.trans hq) nofun) fun hq => absurd (h2.symm.trans hq) nofun
+  | script | update | operation | keeps => cases h
+
+/-- **What a reader of a logical view sees while rows go anywhere, the delivered tree of the view permits.** A reader evaluates the query of the view, so the rows are missing in its scans.
+
+題名: 論理ビューの、読んだとおりの問い合わせの結果は、どの走査が消えうる行を欠いても、変換が渡した木に許される
+
+変数:
+* `ho` — 渡された木の出どころ
+* `w` — 環境
+* `T` — 見つけるテーブルの内容
+* `r` — 読む文が受け取る行か、エラー -/
+theorem Origin.view_permitted (hD : GoogleSql.Tree.Aging.Free D) {sql : String} (ho : Origin false desk ages tables moved n sql source) (hq : queryOnly n = true) (hk : n.kind = .view) :
+    ∃ stmt s, source = .single true s ∧ Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt ∧
+      ∀ w T r, Queried D w tables moved n stmt.read T r → GoogleSql.Tree.Written T (GoogleSql.Tree.meaning D w n.name) [] s.read r := by
+  cases ho with
+  | @query stmt q _ ha hc =>
+    refine ⟨stmt, _, by rw [hk]; rfl, ha, fun w T r hr => ?_⟩
+    rw [← reading_read]
+    exact hr.permitted (s := stmt.read) hD (answered_named ha) hc _
+  | view h1 => exact absurd (h1.symm.trans hq) nofun
+  | script h1 | only h1 | operation h1 | keeps h1 => exact absurd (h1.symm.trans hq) nofun
+  | update h1 => simp [queryOnly, h1] at hq
+
 /-- **Whatever a node sends, it has a run as it was read, and each of these is one of what was delivered.**
 
 題名: ノードの送るどの文の並びにも、読んだとおりの実行の述べ方があり、そのどの実行も、書き加えた並びに許される
@@ -287,10 +423,10 @@ theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns
 * `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
 * `w` — 書き加えた並び
 * `q` — 読んだとおりの文の実行。時点の名前は、`q` が、どの時点についても同じものを使う -/
-theorem Sends.meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Work} (h : Sends desk ages tables moved n source b w) :
+theorem Sends.meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Work} {snap : Bool} {sql : String} (ho : Origin snap desk ages tables moved n sql source) (h : Sends desk ages tables moved n source b w) :
     ∃ q, Meanwhile desk ages tables moved n source b D w q ∧ ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) w := by
   cases h with
-  | query h => exact ⟨_, .query h, fun _ => rfl⟩
+  | query hq h => exact ho.asked hD hq h
   | cached h => exact ⟨_, .cached h, fun _ => rfl⟩
   | script a b _ c d e f => exact script_meanwhile hD a b c d e f
   | operation a b c d e f g => exact operation_meanwhile hD a b c d e f g
@@ -347,7 +483,7 @@ theorem step_meanwhile (h : step sha i = .done format toFile d) {cs : List Contr
         (∀ rows, Leaves (.ok rows) → d.EvAt cs p E H (.ok rows)) ∧ ∀ e, Leaves (.error e) → ∃ e, d.EvAt cs p E H (.error e) := by
   obtain ⟨rep, ds, ws, xs, hrep, hds, hws, e1, hnodes, e3, e5, e6, e4⟩ := step_pieces h hc p
   obtain ⟨ps, h1, h2⟩ := each_pick (Q := fun n w q => AsRead i d rep ds cs p n q ∧ ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) w)
-    (fun ⟨raw, a, b, sql, tables, moved, snap, e, f, g, hs⟩ => let ⟨q, hq, hw⟩ := hs.meanwhile (ages_free (cs := cs) rfl); ⟨q, ⟨raw, a, b, sql, tables, moved, snap, _, e, f, g, hq⟩, hw⟩) hws
+    (fun ⟨raw, a, b, sql, tables, moved, snap, e, f, g, hs⟩ => let ⟨q, hq, hw⟩ := hs.meanwhile (ages_free (cs := cs) rfl) g; ⟨q, ⟨raw, a, b, sql, tables, moved, snap, _, e, f, g, hq⟩, hw⟩) hws
   refine ⟨rep, ds, ps, hrep, hds, each_imp (fun ⟨_, h, _⟩ => h) h1, fun E all U H hH hf => ?_⟩
   have hx := fun x hx k => e4 all U (H k) (hH.fits k) (hf k) x hx
   have named : ∀ n, GoogleSql.Tree.ofVariable n = true → n ∉ d.trees.names ∧ n ∉ d.inputs.map (·.table) := by

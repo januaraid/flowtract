@@ -424,10 +424,12 @@ theorem nodesAt_same {p : String → Bool} (hw : p Core.workName = true) {ns : L
 
 意味: パイプラインの 1 つのノードがすること。
 * `query` — 問い合わせの並び。
+* `asks` — テーブル `name` を作る、1 つの問い合わせ。`run T r` は、見つけるテーブルの内容が `T` のとき、テーブルに残る行か、エラーとして、`r` が許されること。
 * `script` — スクリプト。`start` は、その前に分かっている名前、`outs` は、残るテーブルの、文の中での名前と、後のノードがその内容を読む名前の組。`run S r` は、文の名前ごとの、外の内容が
   `S` のとき、後の状態とエラー `r` が許されること。書かれた文の実行でも、直した文の実行（`Script.EvAt`）でもよい。 -/
 inductive Doing where
   | query (ns : List Node)
+  | asks (name : String) (run : Tables → Except Err (List (List Value)) → Prop)
   | script (start : Names) (outs : List (String × String)) (run : (String → Tables) → State × Option Err → Prop)
 
 /-- **A run of queries and scripts in which every statement finds the outside as it is at its moment.** `H n` is what the statement `n` finds.
@@ -437,6 +439,9 @@ inductive Doings.EvAt (H : String → Tables) (M : String → Meaning) : List (S
   | nil {its : List (String × Item)} : Doings.EvAt H M its [] (.ok its)
   | query {its : List (String × Item)} {ns its' rest res} : Nodes.EvAt H M its ns (.ok its') → Doings.EvAt H M its' rest res → Doings.EvAt H M its (.query ns :: rest) res
   | queryErr {its : List (String × Item)} {ns rest e} : Nodes.EvAt H M its ns (.error e) → Doings.EvAt H M its (.query ns :: rest) (.error e)
+  | asks {its : List (String × Item)} {name run rows rest res} : run (seen (H name) (M name) its) (.ok rows) → Doings.EvAt H M ((name, .table rows) :: its) rest res →
+      Doings.EvAt H M its (.asks name run :: rest) res
+  | asksErr {its : List (String × Item)} {name run rest e} : run (seen (H name) (M name) its) (.error e) → Doings.EvAt H M its (.asks name run :: rest) (.error e)
   | script {its : List (String × Item)} {start : Names} {outs run} {st : State} {new rest res} : run (fun m => before (H m) its start (M m)) (st, none) → Left st outs new →
       Doings.EvAt H M (new ++ its) rest res → Doings.EvAt H M its (.script start outs run :: rest) res
   | scriptErr {its : List (String × Item)} {start : Names} {outs run} {st : State} {e rest} : run (fun m => before (H m) its start (M m)) (st, some e) →
@@ -450,6 +455,7 @@ inductive Doings.LeavesAt (H : String → Tables) (M : String → Meaning) (ps :
 /-- 意味: `w` の文の実行が、`q` のどの実行も含むこと。スクリプトの後に残るどのテーブルも、同じ行を持つ。 -/
 def Doing.Within (M : String → Meaning) : Doing → Work → Prop
   | .query ns, .query ns' => ns = ns'
+  | .asks name run, .query ns => ∃ s, ns = [⟨name, false, s, none⟩] ∧ ∀ T r, run T r → Written T (M name) [] s r
   | .script start outs run, .script start' outs' cs ms => start = start' ∧ outs = outs' ∧ ∀ S r, run S r →
       ∃ st, Script.EvAt (start.has.lookup ·) [] (withMoment S M ms cs) (st, r.2) ∧ ∀ o ∈ outs, st.lookup o.1 = r.1.lookup o.1
   | _, _ => False
@@ -541,6 +547,39 @@ theorem doings_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName
     exact (hX "").made y hy
   have weaken : ∀ {names : List String} {a b : List (String × Item)}, (∀ k, SameReads (H k) (fun n => !hidden n || names.contains n) a b) → ∀ k, SameReads (H k) (!hidden ·) a b :=
     fun h k n hm => h k n (by simp only [hm, Bool.true_or])
+  -- queries, however their run is described
+  have asked : ∀ {its' i1 : List (String × Item)} {ns : List Node} {rest : List Doing} {res : Except Err (List (String × Item))}, Nodes.EvAt H M its' ns (.ok i1) → (∀ {xs : List NodeWork} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) rest xs →
+      (∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ xs, x.work.outs?.isSome = true → OneMoment H x.nodes) → (∀ x ∈ xs, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
+      (xs.flatMap (·.names)).Nodup → (∀ x ∈ xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ xs.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ i1.map (·.1)) →
+      (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ i1.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its i1) →
+      (∀ i', res = .ok i' → ∃ i, Nodes.EvAt H M its (xs.flatMap (·.nodes)) (.ok i) ∧ ∀ k, SameReads (H k) (!hidden ·) i i') ∧
+      (∀ e, res = .error e → ∃ e, Nodes.EvAt H M its (xs.flatMap (·.nodes)) (.error e))) →
+      ∀ {xs : List NodeWork} {names beside : List String} {ns0 : List Node} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) rest xs →
+      let ys := (⟨names, beside, ns0, .query ns⟩ : NodeWork) :: xs
+      (∀ x ∈ ys, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ ys, x.work.outs?.isSome = true → OneMoment H x.nodes) → (∀ x ∈ ys, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
+      (ys.flatMap (·.names)).Nodup → (∀ x ∈ ys, ∀ n ∈ x.beside ++ x.work.variables, n ∉ ys.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
+      (∀ n ∈ ys.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') →
+      (∀ i', res = .ok i' → ∃ i, Nodes.EvAt H M its (ys.flatMap (·.nodes)) (.ok i) ∧ ∀ k, SameReads (H k) (!hidden ·) i i') ∧
+      (∀ e, res = .error e → ∃ e, Nodes.EvAt H M its (ys.flatMap (·.nodes)) (.error e)) := by
+    intro its' i1 ns rest0 res h2 ih xs names beside ns0 its he ys hx h1 hv hn hb hf ha
+    have hT : Turned (H "") (names ++ beside) ns0 (.query _) := (hx _ (.head _) "").turned
+    cases hT
+    obtain ⟨e, rfl, h3, h4, h5, h6⟩ := (back (hx _ (.head _)) hf ha h2).1 _ rfl
+    obtain ⟨r1, r2, r3⟩ := rest hn hb hf ⟨e, rfl, h6⟩ ⟨e, rfl, h6⟩
+    obtain ⟨a, b⟩ := ih he (fun y hy => hx y (.tail _ hy)) (fun y hy => h1 y (.tail _ hy)) (fun y hy => hv y (.tail _ hy)) r1 r2 r3 (weaken h4)
+    rw [List.flatMap_cons]
+    exact ⟨fun i' e => let ⟨i, h7, h8⟩ := a i' e; ⟨i, nodesAt_append h3 h7, h8⟩, fun e he => let ⟨e, h7⟩ := b e he; ⟨e, nodesAt_append h3 h7⟩⟩
+  have askedErr : ∀ {its' : List (String × Item)} {ns : List Node} {e : Err}, Nodes.EvAt H M its' ns (.error e) → ∀ {xs : List NodeWork} {names beside : List String} {ns0 : List Node} {its : List (String × Item)},
+      let ys := (⟨names, beside, ns0, .query ns⟩ : NodeWork) :: xs
+      (∀ x ∈ ys, ∀ k, x.Apart (H k) hidden) → (∀ n ∈ ys.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') →
+      ∃ e, Nodes.EvAt H M its (ys.flatMap (·.nodes)) (.error e) := by
+    intro its' ns e h2 xs names beside ns0 its ys hx hf ha
+    have hT : Turned (H "") (names ++ beside) ns0 (.query _) := (hx _ (.head _) "").turned
+    cases hT
+    rw [List.flatMap_cons]
+    exact ⟨_, nodesAt_fail ((back (hx _ (.head _)) hf ha h2).2 _ rfl)⟩
+  -- the statement of a run said by its rows, on the tables it finds
+  have ran : ∀ {its : List (String × Item)} {name : String} {s : Stmt} {r : Except Err (List (List Value))}, Written (seen (H name) (M name) its) (M name) [] s r → Ran (H name) (M name) its none s r := fun h => h
   induction h with
   | nil =>
     intro xs its he hx h1 hv hn hb hf ha
@@ -555,15 +594,7 @@ theorem doings_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName
       obtain ⟨names, beside, ns, w⟩ := x
       cases w with
       | script => exact he.1.elim
-      | query ns' =>
-        obtain rfl := he.1
-        have hT : Turned (H "") (names ++ beside) ns (.query _) := (hx _ (.head _) "").turned
-        cases hT
-        obtain ⟨e, rfl, h3, h4, h5, h6⟩ := (back (hx _ (.head _)) hf ha h2).1 _ rfl
-        obtain ⟨r1, r2, r3⟩ := rest hn hb hf ⟨e, rfl, h6⟩ ⟨e, rfl, h6⟩
-        obtain ⟨a, b⟩ := ih he.2 (fun y hy => hx y (.tail _ hy)) (fun y hy => h1 y (.tail _ hy)) (fun y hy => hv y (.tail _ hy)) r1 r2 r3 (weaken h4)
-        rw [List.flatMap_cons]
-        exact ⟨fun i' e => let ⟨i, h7, h8⟩ := a i' e; ⟨i, nodesAt_append h3 h7, h8⟩, fun e he => let ⟨e, h7⟩ := b e he; ⟨e, nodesAt_append h3 h7⟩⟩
+      | query ns' => obtain rfl := he.1; exact asked h2 ih he.2 hx h1 hv hn hb hf ha
   | queryErr h2 =>
     intro xs its he hx h1 hv hn hb hf ha
     cases xs with
@@ -572,12 +603,25 @@ theorem doings_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName
       obtain ⟨names, beside, ns, w⟩ := x
       cases w with
       | script => exact he.1.elim
-      | query ns' =>
-        obtain rfl := he.1
-        have hT : Turned (H "") (names ++ beside) ns (.query _) := (hx _ (.head _) "").turned
-        cases hT
-        rw [List.flatMap_cons]
-        exact ⟨fun _ e => (by cases e), fun _ _ => ⟨_, nodesAt_fail ((back (hx _ (.head _)) hf ha h2).2 _ rfl)⟩⟩
+      | query ns' => obtain rfl := he.1; exact ⟨fun _ e => (by cases e), fun _ _ => askedErr h2 hx hf ha⟩
+  | asks h2 _ ih =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | script => exact he.1.elim
+      | query ns' => obtain ⟨⟨s, rfl, h3⟩, he⟩ := he; exact asked (.table (ran (h3 _ _ h2)) .nil) ih he hx h1 hv hn hb hf ha
+  | asksErr h2 =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | script => exact he.1.elim
+      | query ns' => obtain ⟨⟨s, rfl, h3⟩, he⟩ := he; exact ⟨fun _ e => (by cases e), fun _ _ => askedErr (.fail (ran (h3 _ _ h2))) hx hf ha⟩
   | @script its' start outs run st new _ _ h2 hl _ ih =>
     intro xs its he hx h1 hv hn hb hf ha
     cases xs with

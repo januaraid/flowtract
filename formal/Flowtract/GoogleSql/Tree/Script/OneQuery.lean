@@ -135,9 +135,9 @@ theorem written_timed : ∀ {xs ys : List Value} {ts : List Core.SqlType} {i : N
       | succ i => exact written_timed (xs := xs) (i := i) h4 h1 h2
     · cases h
 
-theorem mapM_same {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
+theorem mapM_alike {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
   | [], _ => rfl
-  | a :: l, h => by rw [List.mapM_cons, List.mapM_cons, h a (.head _), mapM_same fun b hb => h b (.tail _ hb)]
+  | a :: l, h => by rw [List.mapM_cons, List.mapM_cons, h a (.head _), mapM_alike fun b hb => h b (.tail _ hb)]
 
 /-- The value of a row at the place of an output column is the value of the column. -/
 theorem at_place {r : Asn} {v : List Value} : ∀ {cs : List (String × Col)} {i : Nat} {c : Col}, r.vals (cs.map (·.2.id)) = some v → (cs.map (·.2))[i]? = some c → v[i]? = r c.id := by
@@ -212,7 +212,7 @@ theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table 
               refine ⟨?_, ih kv b2.2⟩
               have h5 : a.vals (s.output.map (·.2.id)) = some v := b2.1
               refine Eq.trans ?_ h5
-              refine mapM_same fun i hi => ?_
+              refine mapM_alike fun i hi => ?_
               obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hi
               exact ite_eq_left (out c hc)
       have hd := hd f rows hf rfl
