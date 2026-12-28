@@ -87,14 +87,11 @@ def Columned : Option (Option Thing) → Option Columns → Prop
 
 * `code` — テーブルについての文と、手続きの言語の文
 * `view` — 名前 `name` のビューを、問い合わせ `q` として作り直す文
-* `drop` — 名前 `name` の、ビュー（`view` が真のとき）かテーブルを、あれば消す文
-* `delete` — 文ではなく、BigQuery の API を呼んで、名前 `name` の下にあるものを、種類を問わずに消すこと。無ければ、何もしない。dbt が、モデルの名前にあるものを消すときの方法である
-  （dbt-bigquery 1.12.5、`dbt/adapters/bigquery/impl.py` 274-284 行、`delete_table(…, not_found_ok=True)`） -/
+* `drop` — 名前 `name` の、ビュー（`view` が真のとき）かテーブルを、あれば消す文 -/
 inductive Act where
   | code (c : Code)
   | view (name : String) (q : Stmt)
   | drop (view : Bool) (name : String)
-  | delete (name : String)
 
 /-- 意味: 名前の下にあるものの種類。`other` は、マテリアライズドビュー、外部テーブル、スナップショットなど。 -/
 inductive Object where
@@ -143,19 +140,30 @@ def actsOf (ls : List Line) : Option (List Act) := (ls.mapM Line.acts).map List.
 * `done` — もう何も送らず、ノードは普通に終わる
 * `stop` — もう何も送らず、ツールは、ノードが失敗したものとする
 * `look` — いま倉庫に尋ね、見えたものに応じて続ける
-* `job` — ジョブを 1 つ送り、普通に終わったら続ける。終わらなければ、そこで止まる -/
+* `job` — ジョブを 1 つ送り、普通に終わったら続ける。終わらなければ、そこで止まる
+* `delete` — ジョブを送らず、BigQuery の API を呼んで、名前 `name` の下にあるものを、種類を問わずに消し、消せたら続ける。何も無ければ、何もせずに続ける。送る文字列は無いので、ジョブの行（`Line`）ではない。dbt が、モデルの名前にあるものを消すときの方法である
+  （dbt-bigquery 1.12.5、`dbt/adapters/bigquery/impl.py` 274-284 行、`delete_table(…, not_found_ok=True)`） -/
 inductive Sending where
   | done
   | stop
   | look (next : Sight → Sending)
   | job (ls : List Line) (next : Sending)
+  | delete (name : String) (next : Sending)
 
-/-- 意味: 途中で何が見えたかによって送りうる、ジョブの並びの 1 つ。どのジョブも普通に終わるとしたもの。 -/
+/-- 意味: 途中で何が見えたかによって送りうる、ジョブの並びの 1 つ。どのジョブも普通に終わるとしたもの。API で消すこと（`delete`）は、ジョブでないので、ここには現れない（`Sending.Deletes`）。 -/
 inductive Sending.Path : Sending → List (List Line) → Prop
   | done : Path .done []
   | stop : Path .stop []
   | look {f x js} : Path (f x) js → Path (.look f) js
   | job {ls p js} : Path p js → Path (.job ls p) (ls :: js)
+  | delete {n p js} : Path p js → Path (.delete n p) js
+
+/-- 意味: 途中で何が見えたかによって、名前 `n` の下にあるものを、API で消しうること。 -/
+inductive Sending.Deletes (n : String) : Sending → Prop
+  | here {p} : Deletes n (.delete n p)
+  | later {m p} : Deletes n p → Deletes n (.delete m p)
+  | look {f x} : Deletes n (f x) → Deletes n (.look f)
+  | job {ls p} : Deletes n p → Deletes n (.job ls p)
 
 /-- 意味: ツールが実行するノード。`after` は、先に終わっているべきノード。`fades` は、そのテーブルかその行が、期限によって消えると、プロジェクトが宣言していること。`sends` は、実行の前に見たものごとの、送るもの。 -/
 structure Node where
@@ -269,7 +277,7 @@ def Seen (W : World) (base : String → Code → Prop) (as : List Act) (x : Stri
 /-- 意味: ジョブの働きが、名前 `n` のテーブルかビューを変えること。 -/
 def Act.writes (W : World) (known : String → Code → Prop) : Act → String → Prop
   | .code c, n => Writes W known c n
-  | .view x _, n | .drop _ x, n | .delete x, n => x = n
+  | .view x _, n | .drop _ x, n => x = n
 
 /-- 意味: スクリプトの一部 `c` を、状態 `m` から `m'` まで行ったとき、書いたテーブルの列が、`K` から `K'` になっていてよいこと。まだ書いていないテーブルの列は、その間のどれかの番号で見つけたものとする。`found` は、番号ごとの、見つけるもの。 -/
 def Carries (W : World) (known : String → Code → Prop) (found : Nat → Store) (m m' : Memory) (K K' : String → Option Columns) (c : Code) : Prop :=
@@ -328,9 +336,6 @@ inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Sto
       Job s k clock finds f j a w K m (.drop v n :: cs) r S
   | other {a w K C m v n cs i} : m.now ≤ i → ¬ (((written C m.tables).over w).over (finds i)) (.table n) = some none →
       ¬ (if v then (((written C m.tables).over w).over (finds i)).isView n else (((written C m.tables).over w).over (finds i)).isTable n) → Job s k clock finds f j a w K m (.drop v n :: cs) none .none
-  | delete {a w K C m m' n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
-      Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) none) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
-      Job s k clock finds f j a w K m (.delete n :: cs) r S
   | open {a w K m x cs} : m.saved.isSome = true → (∀ c, x ≠ .code c) → Job s k clock finds f j a w K m (x :: cs) none .none
 
 /-- **What the tool does for a node, from its `j`-th job on**, over what the jobs before have left (`w`), from the number `t` on.
@@ -338,6 +343,7 @@ inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Sto
 意味: ノードのためにすることを、`j` 番目のジョブから、順に行った結果。前のジョブが普通に終わらなければ、後のことはしない。
 
 * `look` — 尋ねるのは、前のジョブが終わった後の、ある番号 `i` の時点である。見えたものは、そのときの倉庫と合う。次のジョブは、それより後に始まる
+* `deleted`、`refused` — API で消すのは、前のことが終わった後の、ある番号 `i` の時点である。消せれば、その名前には何も無い。権限が無いなど、消せないこともあり、そのときは、そこで止まる。どちらになるかは、ここでは決めない
 * `mute` — 意味を言えない文字列のあるジョブは、普通に終わらず、その中のどの文がいつ行われたかも決まらない -/
 inductive Jobs (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) : Nat → Store → Nat → Sending → Option (Store × Nat) → Marks → Prop
   | nil {j w t} : Jobs s k clock finds j w t .done (some (w, t)) .none
@@ -347,6 +353,8 @@ inductive Jobs (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → St
       Jobs s k clock finds (j + 1) w' t' next r S' → Jobs s k clock finds j w t (.job ls next) r (S.and S')
   | stops {j w t m ls as next S} : actsOf ls = some as → Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) j 0 w (fun _ => none) m as none S → Jobs s k clock finds j w t (.job ls next) none S
   | mute {j w t ls next S} : actsOf ls = none → (∀ x i, S x i → x.job = j ∧ t ≤ i) → Jobs s k clock finds j w t (.job ls next) none S
+  | deleted {j w t i n next r S} : t ≤ i → Jobs s k clock finds j (w.put (.table n) none) i next r S → Jobs s k clock finds j w t (.delete n next) r S
+  | refused {j w t n next} : Jobs s k clock finds j w t (.delete n next) none .none
 
 /-! ## A run -/
 
@@ -381,15 +389,15 @@ def Record.Left (r : Record) (u : Nat) (x : Key) (m : String) (e : Nat) (h : Opt
 def Record.Last (r : Record) (start : Store) (u : Nat) (x : Key) (h : Option (Option Thing)) : Prop :=
   (∃ m e t, r.Left u x m e t ∧ (∀ m' e' t', r.Left u x m' e' t' → e' ≤ e) ∧ h = some t) ∨ ((∀ m e t, ¬ r.Left u x m e t) ∧ h = start x)
 
-/-- 意味: 送るものが、どの場合も、テーブルについての文 1 つか、ビューを作る文 1 つか、それより少ないこと。このノードは、終わるまで、何も残さない。 -/
-def Sending.Single (p : Sending) : Prop := ∀ js, p.Path js → js = [] ∨ ∃ ls, js = [ls] ∧ (actsOf ls = some [] ∨ (∃ c : Command, actsOf ls = some [.code (.tables [c])]) ∨ ∃ n q, actsOf ls = some [.view n q])
+/-- 意味: 送るものが、どの場合も、テーブルについての文 1 つか、ビューを作る文 1 つか、それより少なく、API では何も消さないこと。このノードは、終わるまで、何も残さない。 -/
+def Sending.Single (p : Sending) : Prop := (∀ t, ¬ p.Deletes t) ∧ ∀ js, p.Path js → js = [] ∨ ∃ ls, js = [ls] ∧ (actsOf ls = some [] ∨ (∃ c : Command, actsOf ls = some [.code (.tables [c])]) ∨ ∃ n q, actsOf ls = some [.view n q])
 
 /-- 意味: 決まった形の、テーブルやビューを消す文でないこと。 -/
 def Act.more : Act → Bool
-  | .drop .. | .delete _ => false
+  | .drop .. => false
   | .code _ | .view .. => true
 
-/-- 意味: 送るものの働きが、どの場合も、消す文のほかには、`a` 1 つだけであること。 -/
+/-- 意味: 送るものの働きが、どの場合も、消す文のほかには、`a` 1 つだけであること。API で消すことについては、何も言わない。 -/
 def Sending.Only (p : Sending) (a : Act) : Prop := ∀ js, p.Path js → ∃ as, actsOf js.flatten = some as ∧ as.filter Act.more = [a]
 
 /-- 意味: 送るもののどれかに、働き `a` があること。 -/
@@ -408,10 +416,10 @@ def Site.Faded (s : Site) (u : Nat) (x : Key) (h h' : Option (Option Thing)) : P
 /-- 意味: 時刻 `u` に、名前 `x` に在るのが `h` であってよいこと。最後に書いたノードが残したものか、始まりの内容で、期限によって消えてよい行は、消えていてもよい。 -/
 def Record.Holds (s : Site) (r : Record) (u : Nat) (x : Key) (h : Option (Option Thing)) : Prop := ∃ h0, r.Last s.start u x h0 ∧ s.Faded u x h0 h
 
-/-- 意味: 時刻 `u` に、`k` のほかのノードが途中で、名前 `x` に、その途中の内容を残していてもよいこと。送る文が 1 つのノードは、終わるまで何も残さない。意味を言えない文字列を送るノードは、どの名前にも書きうる。 -/
+/-- 意味: 時刻 `u` に、`k` のほかのノードが途中で、名前 `x` に、その途中の内容を残していてもよいこと。送る文が 1 つのノードは、終わるまで何も残さない。意味を言えない文字列を送るノードは、どの名前にも書きうる。API で消しうる名前には、何も無くなっていてもよい。 -/
 def Record.Midway (s : Site) (look : Look) (ns : List Node) (r : Record) (k : String) (u : Nat) (x : Key) : Prop :=
   ∃ n ∈ ns, n.name ≠ k ∧ ∃ c, r n.name = some c ∧ c.Open u ∧ ¬ (n.sends look).Single ∧
-    ∃ js, (n.sends look).Path js ∧ ∀ as, actsOf js.flatten = some as → ∀ t, x = .table t → ∃ a ∈ as, ∃ i w, a.writes (s.around n.name c.clock c.finds w) (Seen (s.around n.name c.clock c.finds w) (c.finds i).bodies as) t
+    ((∃ t, x = .table t ∧ (n.sends look).Deletes t) ∨ ∃ js, (n.sends look).Path js ∧ ∀ as, actsOf js.flatten = some as → ∀ t, x = .table t → ∃ a ∈ as, ∃ i w, a.writes (s.around n.name c.clock c.finds w) (Seen (s.around n.name c.clock c.finds w) (c.finds i).bodies as) t)
 
 /-- **What a node finds at a moment.**
 
