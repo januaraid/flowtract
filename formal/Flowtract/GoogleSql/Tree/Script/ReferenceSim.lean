@@ -396,9 +396,10 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
 変数:
 * `R` — 読んだ部分
 * `E` — テーブルが前からあるか
-* `S` — 前の内容 -/
-theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : R.Does E S (reads R E S) :=
-  ⟨fun _ _ _ _ h => h, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
+* `S` — 前の内容
+* `G` — 文の後に消えていてよい行。`reads` では、何も消えない -/
+theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : R.Does E S G (reads R E S) :=
+  ⟨fun _ _ _ _ h => ⟨_, h, .refl⟩, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)

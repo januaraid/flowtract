@@ -90,7 +90,7 @@ theorem verified_written (i : Input) (L : Project)
 BigQuery は、スクリプト自身か前のノードの書いた行が、文と文の間に期限で消える実行を許す。検証の目標は、そのような実行を既に含む（`step_meanwhile`）。残るのは、書かれたスクリプトの意味 `Code.Run` にそれを許し、目標まで定理でつなぐことである。段は次のとおりで、下から順に進める。
 
 1. 読んだ文の並び（`Script.Skips`）の文のそれぞれの後に、行の損失（`Command.Fades`）を許し、検証の対象の並びがそれを含むことを示す（済。`Script.read_written`、`script_read`、`Conveys.runs`）。どの行が消えていてよいかは、書き加えた DELETE が消してよいことで述べる（`MayGo`）。
-2. 変数と分岐のある並び（`Original.Ev`、`Parts.Does`、`written_permits`、`JobsRead`）に、同じ損失を足す。変数のテーブルからは、行は消えない。
-3. ノードまで（`turned_lines`、`KeepsLines`）。前のノードと、スクリプトの前からある対象の行が消えることは、時点ごとの内容の違いとして述べ、走査ごとに欠けてよい行（`Finds`）と、最初の文の前の DELETE に含める。
+2. 変数と分岐のある並び（`Original.Ev`、`Parts.Does`、`written_permits`、`JobsRead`）に、同じ損失を足す。変数のテーブルからは、行は消えない（済。`Original.Wears`、`Original.Wears.skips`）。
+3. ノードまで（`turned_lines`、`KeepsLines`、`step_branches_run`、`verified_branches`）。スクリプトの書いたテーブルについては済（`Lapsing`、`LossPlaces`。消えうるテーブルは `Lapses` が述べる）。前のノードと、スクリプトの前からある対象の行が消えることは、時点ごとの内容の違いとして述べ、走査ごとに欠けてよい行（`Finds`）と、最初の文の前の DELETE に含める。
 4. 参照の意味。`World.During` の前に、その時刻までに消えていてよい行の損失を置く。どの行が消えていてよいかは `World` の新しい欄で、宣言した期限との対応は、示す前提である。葉の証明は、損失の前後で `Like` が保たれることを 1 度使う。
 5. 時刻。書き加えた DELETE の時点は、次に実行する文の時点とする（`Rising` を保つ）。

@@ -36,8 +36,8 @@ reading_noun diFed : "渡る値の出どころ" note "テーブルの列の値�
 reading_phrase diFedAt (i : Nat) : "位置{i}の列の値そのもの" := Tree.Fed.at i
 reading_phrase diTakenFrom (t : Schema.Table) (c : Translate.InputColumn) : "契約の入力の列{c}が、テーブル{t}から受け取る値の出どころ（無ければ値なし）" := Translate.takenFrom t c
 reading_phrase diColumnPlace (t : Schema.Table) (c : String) : "テーブル{t}の宣言での、列{c}の位置（ちょうど 1 つに決まらなければ値なし）" := Translate.columnPlace t c
-reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
-    "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
+reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (G : Tree.Meaning → Tree.Perish) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
+    "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}、文の後に消えていてよい行：{G}）" := Translate.AlongBranches E S G rs o
 reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "処理{s}は、{n}の送る 1 つの問い合わせだけから来る（SQL：{sql}、見えるテーブル：{ts}、後の内容へ替えた名前：{moved}、読み方：{desk}、写し取ったビューか：{snap}）" := Translate.OneQuery snap desk ts moved n sql s
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
@@ -74,8 +74,14 @@ reading_phrase dcMoments (d : Translate.Delivered) (con : List GoogleSql.Core.Co
     "時点ごとのテーブルの内容{T}が、契約{con}の下で、変換{d}の{raw}の文の見つけうるものであり、文から見えるテーブルが{tables}、パイプラインの文ごとの内容が{H}、テーブルの有無が{p}であること"
   note "どの時点の内容も宣言のとおりで、前後の文が書くほかのテーブルは、そのノードの文の間、ほかの者に変えられない。読むだけの入力は、時点ごとに違ってよい。" := Translate.Delivered.Moments d con p raw tables H T
 reading_phrase dcOnePerStatement {β : Type} (cs : List GoogleSql.Tree.Command) (T : Nat → β) : "{cs}のどれもが、書かれた文の 1 つであるか、{T}がどの時点でも同じであること" := Translate.OnePerStatement cs T
+reading_phrase dcLossPlaces (ages : List Schema.Table) (raw : Adapter.RawNode) (fades : List String) (update : Bool) (cmds all : List Tree.Command) (known : Prop) (L : String → Prop) (ks : List Nat) :
+    "{ks}が、読んだ文{cmds}の、並び{all}の中の番号であり、{L}が、行が期限で消えうるテーブルであること（ノード：{raw}、期限つきの宣言：{ages}、文が期限を与えるテーブル：{fades}、前の内容を持ち越すか：{update}、写しで働かないこと：{known}）"
+  note "番号は、文ごとに 1 つあり、順に増える。写しで働かないなら、文が書き、設定か文か宣言が期限を与えるテーブルは、どれも消えうるものに入る。ただし、前の内容を持ち越すノードと、操作でないノードでは、自分のテーブルだけを言う。" := Translate.LossPlaces ages raw fades update cmds all known L ks
+reading_phrase dcLapsing (L : String → Prop) (ks : List Nat) (names : List String) (all : List Tree.Command) (W : String → GoogleSql.Core.World) (M : String → Tree.Meaning) (G : Tree.Meaning → Tree.Perish) :
+    "{G}が文の後に許す行は、期限を過ぎて消えうるものである（消えうるテーブル：{L}、文の番号：{ks}、名前：{names}、並び：{all}、世界：{W}、意味：{M}）"
+  note "変数の値は、消えない。並びが次の文までにそのテーブルの行を消す所があれば、その時点で期限を過ぎたと言える行に限る。" := Translate.Lapsing L ks names all W M G
 reading_names Flowtract.Translate.step_branches_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Verify.verified_branches : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
-reading_names Flowtract.GoogleSql.Tree.Parts.exactly_does : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容"
+reading_names Flowtract.GoogleSql.Tree.Parts.exactly_does : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "G" => "消えていてよい行"
 
 end Flowtract.Words
