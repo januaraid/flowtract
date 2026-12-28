@@ -117,7 +117,8 @@ def ZoneGround.holds (k : Nat) : ZoneGround → Bool
   | .given n => decide (n ≤ k)
   | _ => true
 
-/-- `TIMESTAMP_BUCKET` counts from 1950-01-01 00:00:00 in the default time zone if no origin is given (observed; `reference_impl/function.cc`).
+/-- `TIMESTAMP_BUCKET` counts from 1950-01-01 00:00:00 in the default time zone if no origin is given. The documentation gives this default ("If this argument isn't set, `1950-01-01 00:00:00` is used by default")
+and names no time zone for it; that it is the default time zone was observed and is so in `reference_impl/function.cc`.
 
 意味: 起点を省くと、既定のタイムゾーンでの 1950-01-01 の始まりから区切る関数。 -/
 def bucketName : String := "GoogleSQL:timestamp_bucket"
@@ -162,7 +163,7 @@ def zoneForms : List (String × Nat) :=
   [("GoogleSQL:current_date", 1), ("GoogleSQL:current_datetime", 1), ("GoogleSQL:current_time", 1), ("GoogleSQL:date", 2),
     ("GoogleSQL:datetime", 2), ("GoogleSQL:time", 2), ("GoogleSQL:timestamp", 2), ("GoogleSQL:string", 2),
     ("GoogleSQL:$extract_date", 2), ("GoogleSQL:$extract_time", 2), ("GoogleSQL:$extract_datetime", 2), ("GoogleSQL:$extract", 3),
-    ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
+    ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:date_trunc", 3), ("GoogleSQL:datetime_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
     ("GoogleSQL:parse_timestamp", 3), (zonedText, 2)]
 
 /-- An argument that a call leaves out stays in the signature of the answer, with the number of occurrences 0: `DATE(ts)` has a second
@@ -382,5 +383,9 @@ example : ["CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS TIMESTAMP)", "CAST(CAST('
     ["CAST(TIMESTAMP '2024-01-31 00:00:00' AS TIMESTAMP)", "CAST(CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS DATE) AS TIMESTAMP)",
       "CAST(CAST('2024-01-31 00:00:00+00' AS TIMESTAMP) AS DATETIME)", "CAST([TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01'] AS ARRAY<TIMESTAMP>)"].all
       (textDepends true) := by decide +kernel
+
+/-! `DATE_TRUNC` and `DATETIME_TRUNC` take a time zone behind a TIMESTAMP only; of a DATE or a DATETIME there is no TIMESTAMP in the signature, so nothing depends on the default. -/
+
+example : ["date_trunc", "datetime_trunc", "timestamp_trunc"].all (fun n => zoneForms.lookup ("GoogleSQL:" ++ n) == some 3) = true := by decide +kernel
 
 end Flowtract.GoogleSql.Tree
