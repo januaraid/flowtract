@@ -365,12 +365,13 @@ theorem Keeps.write (h : Keeps T its0 start s st its) {c : Command} {version : S
 /-! ## One statement -/
 
 /-- 意味: 文 1 つの翻訳が合っていること。ノードを実行した後の内容は、文の後の状態に合い、どちらの結果にも相手があり、エラーになりうる
-のは、文がエラーになりうるときである。 -/
-structure StepOk (T : Tables) (M : String → Meaning) (its0 : List (String × Item)) (start s' : Names) (st : State) (its : List (String × Item)) (c : Command)
+のは、文がエラーになりうるときである。後の内容は、`T` のほかのどんな外の内容 `T'` についても、翻訳が知っていることに合う。文ごとに外の内容が違ってよい実行（`Script.steps_at`）が使う。 -/
+structure StepOk (T : Tables) (M : String → Meaning) (its0 : List (String × Item)) (start s s' : Names) (st : State) (its : List (String × Item)) (c : Command)
     (ns : List Node) (m : String) : Prop where
   back : ∀ its', Nodes.Ev T M its ns (.ok its') →
     ∃ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') ∧ Keeps T its0 start s' st' its'
-  forth : ∀ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') → ∃ its', Nodes.Ev T M its ns (.ok its') ∧ Keeps T its0 start s' st' its'
+  forth : ∀ st', Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.ok st') →
+    ∃ its', Nodes.Ev T M its ns (.ok its') ∧ ∀ T', Keeps T' its0 start s st its → Keeps T' its0 start s' st' its'
   err : (∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ e, Step.Ev (M m) (start.has.lookup ·) (before T its0 start (M m)) st c (.error e)
 
 theorem write_spec {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
@@ -399,7 +400,7 @@ theorem runs_iff {c : Command} {E : String → Option Bool} (hd : ∀ n q, c ≠
 
 theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
     (hw : c.write may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) (hd : ∀ n q, c ≠ .drop n q)
-    (hc : ∀ n md p, c.creates = some (n, md, p) → md = .replace ∨ s.there n p = some false) : StepOk T M its0 start s' st its c ns m := by
+    (hc : ∀ n md p, c.creates = some (n, md, p) → md = .replace ∨ s.there n p = some false) : StepOk T M its0 start s s' st its c ns m := by
   obtain ⟨rfl, rfl, rfl, w1, w2, ⟨w3, wr, wn⟩, w4, w5, w6, w7⟩ := write_spec hw
   let vers := c.writes.map version
   let c' := c.rename s.now
@@ -467,20 +468,20 @@ theorem write_step (hP : ∀ n, Helpers (M n)) {may : List String} {version : St
     (by rw [Command.rename_writes]; exact List.length_map ..) w4
     (Command.rename_only (p := s.reads new) (fun n hn => by have := (hr hn).1; simpa [new, c', vers] using this) w3) (by have := (hr wr).1; rwa [wn] at this) hflag hkt hdml
   have hrun : c.runs (start.has.lookup ·) st := (runs_iff hd).2 fun n md p h1 => (hc n md p h1).imp id fun h2 h3 => (by rw [hk.there, h2] at h3; cases h3)
-  have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra →
-      Keeps T its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by
-    intro rs extra h1 hx
+  have keep : ∀ {rs extra}, Command.Ev (M m) (seen T (M m) its) c' (.ok rs) → Extra new vers rs extra → ∀ {T'}, Keeps T' its0 start s st its →
+      Keeps T' its0 start (s.after c vers new) (c.writes.zip (rs.map some) ++ st) (extra ++ its) := by
+    intro rs extra h1 hx T' hk
     obtain ⟨ks, k1, k2, k3, k4⟩ := command_typed w2 h1 (names := c.writes) Command.rename_writes.symm
     exact hk.write k1 (k2.trans Command.rename_types) k3 k4 hx w6 w7 w5
   constructor
   · intro its' h1
     obtain ⟨rs, extra, h2, rfl, h3⟩ := hcar.back _ h1
-    exact ⟨_, .run hrun (hev.2 h2), keep h2 h3⟩
+    exact ⟨_, .run hrun (hev.2 h2), keep h2 h3 hk⟩
   · intro st' h1
     cases h1 with
     | run _ h2 =>
       obtain ⟨extra, h3, h4⟩ := hcar.forth _ (hev.1 h2)
-      exact ⟨_, h3, keep (hev.1 h2) h4⟩
+      exact ⟨_, h3, fun _ => keep (hev.1 h2) h4⟩
     | keep h2 h3 =>
       rcases hc _ _ _ h2 with h4 | h4
       · cases h4
@@ -516,7 +517,7 @@ theorem Keeps.drop (h : Keeps T its0 start s st its) (n : String) : Keeps T its0
     · rw [hne hk] at h1 ⊢; exact h.has k c h1
 
 theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : String → String} {h : String} {c : Command} {ns : List Node} {m : String}
-    (hs : c.step may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) : StepOk T M its0 start s' st its c ns m := by
+    (hs : c.step may s version h = .ok (ns, m, s')) (hk : Keeps T its0 start s st its) : StepOk T M its0 start s s' st its c ns m := by
   by_cases hdr : ∃ n q, c = .drop n q
   · obtain ⟨n, q, rfl⟩ := hdr
     simp only [Command.step] at hs
@@ -530,7 +531,7 @@ theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : Strin
         · cases nodes_nil.1 h3
           exact ⟨_, .drop (h2.imp id fun h4 h5 => by rw [h4] at h5; cases h5), hk.drop n⟩
         · cases h3 with
-          | drop => exact ⟨_, .nil, hk.drop n⟩
+          | drop => exact ⟨_, .nil, fun _ hk => hk.drop n⟩
           | run h4 => exact h4.elim
           | keep h4 => cases h4
         · refine ⟨fun ⟨e, h3⟩ => (by cases h3), fun ⟨e, h3⟩ => ?_⟩
@@ -569,7 +570,7 @@ theorem step_ok (hP : ∀ n, Helpers (M n)) {may : List String} {version : Strin
             exact ⟨st, .keep h1 (by rw [hk.there, hth]; decide), hk⟩
           · cases h5 with
             | run h6 => exact absurd h6 h4
-            | keep => exact ⟨its, .nil, hk⟩
+            | keep => exact ⟨its, .nil, fun _ hk => hk⟩
             | drop => exact absurd rfl (hd _ _)
           · refine ⟨fun ⟨e, h5⟩ => (by cases h5), fun ⟨e, h5⟩ => ?_⟩
             cases h5 with
@@ -613,6 +614,7 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
     · cases h3 with
       | next h4 h5 =>
         obtain ⟨i1, h6, h7⟩ := f1 _ h4
+        have h7 := h7 T hk
         obtain ⟨i2, h8, h9⟩ := (steps_ok hP h2 h7).2.1 _ h5
         exact ⟨i2, nodes_append.2 (.inl ⟨i1, h6, h8⟩), h9⟩
     · constructor
@@ -627,6 +629,7 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
         cases h3 with
         | next h4 h5 =>
           obtain ⟨i1, h6, h7⟩ := f1 _ h4
+          have h7 := h7 T hk
           obtain ⟨e2, h8⟩ := (steps_ok hP h2 h7).2.2.2 ⟨_, _, h5⟩
           exact ⟨e2, nodes_append.2 (.inl ⟨i1, h6, h8⟩)⟩
         | stop h4 =>

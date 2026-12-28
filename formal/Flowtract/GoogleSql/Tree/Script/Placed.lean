@@ -192,10 +192,10 @@ end
 
 意味: 読んだ文のどれについても、(1) その前にテーブル `n` が在るなら（`now`）、その消えうる行が、走査で欠けていてもよいとされ、(2) その文が次の文の一部でなく、その後に `n` が在るなら、その消えうる行が消えることが、
 書き加えてあること。 -/
-def Follows (e : Schema.Expiry) (n : String) : Option Target → List Frame → Prop
+def Trails (e : Schema.Expiry) (n : String) : Option Target → List Frame → Prop
   | _, [] => True
   | now, f :: fs => (∀ g, now.bind (Target.fading e) = some g → g ∈ f.within.flatten) ∧
-      (f.read.isBeside = false → ∀ x ∈ goes e (f.read.leaves n now), x ∈ f.after) ∧ Follows e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
+      (f.read.isBeside = false → ∀ x ∈ goes e (f.read.leaves n now), x ∈ f.after) ∧ Trails e n (f.after.foldl (goesOn n) (f.read.leaves n now)) fs
 
 /-- 意味: `withLoss` が知っているテーブルの名前が、`n` であること。 -/
 def Calls (n : String) (now : Option Target) : Prop := ∀ t, now = some t → t.name = n
@@ -278,7 +278,7 @@ theorem between_mem {n : String} {e : Schema.Expiry} {y : Target × Fading} : �
 * `n` — テーブルの名前
 * `cs` — 読んだ文
 * `now` — 最初の文の前のテーブル -/
-theorem framesOf_follows {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) {now : Option Target}, Calls n now → Follows e n now (framesOf es e n now cs)
+theorem framesOf_follows {es : List Fading} {e : Schema.Expiry} {n : String} : ∀ (cs : List Command) {now : Option Target}, Calls n now → Trails e n now (framesOf es e n now cs)
   | [], _, _ => trivial
   | c :: cs, now, h => by
     refine ⟨fun g hg => by simp [hg], fun hb x hx => by simpa [hb] using hx, ?_⟩
@@ -289,7 +289,7 @@ theorem framesOf_follows {es : List Fading} {e : Schema.Expiry} {n : String} : �
     simp only [this]
     exact framesOf_follows cs (h.leaves c)
 
-theorem again_follows {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) {now : Option Target}, Calls n now → Follows e n now (again e n now fs)
+theorem again_follows {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) {now : Option Target}, Calls n now → Trails e n now (again e n now fs)
   | [], _, _ => trivial
   | f :: fs, now, h => by
     refine ⟨fun g hg => by simp [hg], fun hb x hx => by simp only [hb]; exact List.mem_append_left _ hx, ?_⟩
@@ -306,8 +306,8 @@ theorem again_follows {e : Schema.Expiry} {n : String} : ∀ (fs : List Frame) {
 * `e`、`n` — さらに書き加える期限と、テーブルの名前
 * `e'`、`m` — すでに書き加えた期限と、テーブルの名前
 * `fs` — 読んだ文と、すでに書き加えたもの -/
-theorem again_keeps {e e' : Schema.Expiry} {n m : String} (hm : n ≠ m) : ∀ (fs : List Frame) {now now' : Option Target}, Calls n now → Follows e' m now' fs →
-    Follows e' m now' (again e n now fs)
+theorem again_keeps {e e' : Schema.Expiry} {n m : String} (hm : n ≠ m) : ∀ (fs : List Frame) {now now' : Option Target}, Calls n now → Trails e' m now' fs →
+    Trails e' m now' (again e n now fs)
   | [], _, _, _, _ => trivial
   | f :: fs, now, now', h, ⟨h1, h2, h3⟩ => by
     refine ⟨fun g hg => ?_, fun hb x hx => List.mem_append_right _ (between_mem _ (h2 hb x hx)), ?_⟩
@@ -506,7 +506,7 @@ theorem Losses.tracks {xs : List Loss} (h : Losses D S st xs st1) : ∀ {now : O
 `b` は、実行のどこかで行う文、`st1` はその前の状態、`st2` はその文の直後の状態。結論の 1 つ目は、`b` の前に行があるときの、`b` の走査について、2 つ目は、`b` の後に行があるときの、`b` の直後についてである。
 次の文の一部である計算（`Command.isBeside`）の直後には書き加えない。1 つの文だからである。
 
-述べていないこと: スクリプトがまだ作っても変えてもいないテーブルについて。最初の文の前から在ると分かっているテーブル（`now`）には、`Follows` が、最初の文から書き加えることを言う。
+述べていないこと: スクリプトがまだ作っても変えてもいないテーブルについて。最初の文の前から在ると分かっているテーブル（`now`）には、`Trails` が、最初の文から書き加えることを言う。
 
 変数:
 * `D` — 解析木の宣言。`hD`: 比較や時刻の計算の名前で、外部の処理を宣言していない
@@ -520,7 +520,7 @@ theorem Losses.tracks {xs : List Loss} (h : Losses D S st xs st1) : ∀ {now : O
 * `ha` — `n` は変数の名前でない
 * `hk` — `IF NOT EXISTS` の付いた CREATE TABLE では、テーブルが在るかどうかが分かっている -/
 theorem placed_complete (hD : Aging.Free D) {b : Block} {rest : List Block} {st2 : State} : ∀ {bs : List Block} {st : State} {now : Option Target},
-    Calls n now → Follows e n now ((bs ++ b :: rest).map Block.frame) → Tracks E n now st →
+    Calls n now → Trails e n now ((bs ++ b :: rest).map Block.frame) → Tracks E n now st →
     (hc : ∀ x ∈ bs ++ [b], (x.read.lossyAll x.within).sound = true) → (ha : ∀ x ∈ bs ++ [b], x.read.assigns n = false) →
     (hk : ∀ pre x post s, bs ++ [b] = pre ++ x :: post → Script.Worn D E S st pre (s, none) → ∀ p, x.read.creates = some (n, .keep, p) → s.has E n p ≠ none) →
     Script.Worn D E S st bs (st1, none) → Step.Worn D E S st1 b (.ok st2) →
