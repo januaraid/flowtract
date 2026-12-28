@@ -37,16 +37,16 @@ use std::time::Instant;
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::bounded::{self, Ended, DEFAULT_LIMITS};
+use crate::bounded::{self, Ended, Limits};
 use crate::Outcome;
 
 /// Runs the translator in a mode, with the document on its standard input; the parsed answer, or the end.
-fn ask(translator: &Path, mode: &str, op: &str, input: Value) -> Result<Value, Outcome> {
+fn ask(translator: &Path, mode: &str, op: &str, limits: &Limits, input: Value) -> Result<Value, Outcome> {
     let failed = |m: String| Outcome::Failed(format!("flowtract-translate {} {}", mode, m));
     let cmd = bounded::command(translator, &[mode]);
-    match bounded::run_lean(cmd, input.text().into_bytes(), Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+    match bounded::run_lean(cmd, input.text().into_bytes(), Some(&limits.bounds(Instant::now()))) {
         Err(e) => Err(failed(e.to_string())),
-        Ok(Ended::Stopped(by)) => Err(DEFAULT_LIMITS.interrupted(by, "nothing was written")),
+        Ok(Ended::Stopped(by)) => Err(limits.interrupted(by, "nothing was written")),
         Ok(Ended::Exited { status, stdout, stderr, .. }) => {
             let said = String::from_utf8_lossy(&stderr).trim().to_string();
             match status.code() {
@@ -202,7 +202,7 @@ fn place(project: &Path, from: &Path, p: &Place) -> std::io::Result<()> {
 fn place_in(project: &Path, from: &Path, p: &Place, part: &Path) -> std::io::Result<()> {
     let into = project.join(&p.into);
     // fails when it is there: then it is of another run, and is left alone
-    fs::create_dir(part)?;
+    fs::create_dir(part).map_err(|e| std::io::Error::new(e.kind(), format!("{}: {}", part.display(), e)))?;
     let undo = |e: std::io::Error| {
         let _ = fs::remove_dir_all(part);
         Err(e)
@@ -284,9 +284,10 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
         Ok(o) => o,
         Err(o) => return o,
     };
+    let limits = crate::read::limits_of(&options);
     let opts = options_value(&options);
     let first = Value::Obj(vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Null), ("found".into(), Value::Null)]);
-    let need = match ask(translator, "--init", "init", first) {
+    let need = match ask(translator, "--init", "init", &limits, first) {
         Ok(v) => v,
         Err(o) => return o,
     };
@@ -311,7 +312,7 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
     };
     let second = |found: Value| {
         let input = vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Arr(existing.clone())), ("found".into(), found)];
-        ask(translator, "--init", "init", Value::Obj(input))
+        ask(translator, "--init", "init", &limits, Value::Obj(input))
     };
     let answer = match second(found_there).map(|v| answer_of(&v)) {
         Ok(Some(a)) => a,
@@ -381,6 +382,7 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
         Ok(o) => o,
         Err(o) => return o,
     };
+    let limits = crate::read::limits_of(&options);
     let project = PathBuf::from(option(&options, "project").unwrap_or(""));
     let has_project = option(&options, "project").is_some();
     let (lakefile, toolchain) = (project.join("lakefile.toml"), project.join("lean-toolchain"));
@@ -407,7 +409,7 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
             ("toolchain".into(), opt_value(&chain)),
             ("found".into(), found),
         ]);
-        ask(translator, "--upgrade", "upgrade", input)
+        ask(translator, "--upgrade", "upgrade", &limits, input)
     };
     let first = match asked(Value::Null) {
         Ok(v) => v,

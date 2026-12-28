@@ -182,7 +182,7 @@ reading_phrase contentNodes (c : Adapter.Content) : "{c}のノード一覧" := c
 reading_noun counterexampleData : "反例のデータ"
   note "宣言された外部入力テーブルそれぞれの内容、実行日、仮定した外部の処理の答え、実行の結末、原因、作成者の覚え書き。" := Verify.Counterexample
 reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := List SqlType
-reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。" := Effects.Grant
+reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容と、プロジェクトのマニフェストが挙げるパッケージのディレクトリからなる。" := Effects.Grant
 reading_phrase specDigestOf (s : SpecIdentity) : "{s}の仕様の本文の識別値" := s.specDigest
 reading_phrase evidenceGoal (e : ProofEvidence) : "{e}が証明したと申告する証明目標" := e.goal
 reading_phrase invocationOperation (v : Cli.Invocation) : "{v}の選んだ操作" := v.operation

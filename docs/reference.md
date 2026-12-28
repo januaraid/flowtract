@@ -1132,7 +1132,7 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   that is inside or contains a place they read, replace an earlier catalog only with
   `--overwrite yes`, change no file that is not in the record of that catalog, and open
   no network connection; they fetch nothing.
-- **Resource limits.** `read`, `assess`, `translate`, `docs`, `verify`, `check`, `instruct` (and `setup`, for the time only) accept `--time-limit <seconds>`
+- **Resource limits.** `read`, `assess`, `translate`, `docs`, `verify`, `check`, `instruct`, `describe`, `init`, `upgrade` and `setup` accept `--time-limit <seconds>`
   (default 3,600; one deadline for the whole run, at which a started program is killed
   and the work of `flowtract` itself is abandoned) and `--memory-limit <megabytes>`
   (default 8,192; for each program the command starts). `docs-site` has no limit. The

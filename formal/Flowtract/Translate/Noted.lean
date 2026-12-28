@@ -794,10 +794,12 @@ theorem scriptStep_free {ds : Descriptors} {rs : List Response} {cs : List Contr
 /-! ## The whole run -/
 
 /-- 意味: 読み終えたノード `d` が、SQL `sql` のノード `raw` を読んだものであること。
-* 問い合わせだけを送るノードでは、`sql` からテーブルを作る文（`RawNode.wholeText`）への答え `m` があり、その問い合わせについて実行環境に確かめることと、プログラムが作るテーブルについての文を、記録に持つ
+* 問い合わせだけを送るノードでは、`sql` からテーブルを作る文（`RawNode.wholeText`）への答え `m` があり、その問い合わせについて実行環境に確かめることと、プログラムが作るテーブルについての文と、契約と、計算のたびに変わりうる値についての文を、記録に持つ。呼び出しの名前と引数の型のために断る理由は無い
 * ほかのノードでは、送るどのスクリプトも読み終えてあり、その最後に見えるものを持つ（`AllNoted`） -/
 def ReadAs (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (raw : RawNode) (sql : String) (d : Done) : Prop :=
-  (queryOnly raw = true → ∃ tables r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes (raw.wholeText sql) (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧ externalNotes raw ⊆ d.notes) ∧
+  (queryOnly raw = true → ∃ tables r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes (raw.wholeText sql) (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧ externalNotes raw ⊆ d.notes ∧
+      env.claims (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
+      ∃ blind, GoogleSql.Tree.nameReasons env.spelling (raw.wholeText sql) (GoogleSql.Tree.stated blind (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m)) = []) ∧
     (queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (aroundTables raw tables) raw d)
 
 /-- 意味: スクリプトを送るノード `raw` では、読んだテーブル `tables` と、プロジェクトのテーブルの名前 `names` が、ツールと Flowtract の使う名前と重ならず（`namesFree`）、送るどのスクリプトも、
@@ -810,10 +812,20 @@ def Free (names : List String) (ds : Descriptors) (rs : List Response) (cs : Lis
 def Carried (names : List String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (x : Mentioned) (d : Done) : Prop :=
   d.raw = x.node ∧ ReadAs ds rs cs env x.node x.sql d ∧ Free names ds rs cs env x.node d ∧ d.Said
 
+theorem understood_names {D : GoogleSql.Tree.Decls} {node sql : String} {whole : Msg} {x} (h : understood D node sql whole = .ok x) :
+    GoogleSql.Tree.nameReasons D.env.spelling sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)) = [] := by
+  unfold understood at h
+  dsimp only at h
+  split at h
+  · exact absurd h stopReasons_ne
+  · rename_i hs
+    exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 hs).1).2).1
+
 theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : queryStep sha ds rs f D moved tables x = .ok (.done d cols ex)) :
     ofStatements d.source = false ∧ ∃ tables r m, request ds tables f.contracts x.node.name x.sent = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes x.sent (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
-      externalNotes x.node ⊆ d.notes := by
+      externalNotes x.node ⊆ d.notes ∧ D.env.claims (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
+      ∃ blind, GoogleSql.Tree.nameReasons D.env.spelling x.sent (GoogleSql.Tree.stated blind x.sent false (GoogleSql.Tree.createdQuery m)) = [] := by
   unfold queryStep at h
   split at h
   · cases h
@@ -824,11 +836,13 @@ theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D :
     · rename_i m payload hans
       split at h
       · cases h
-      · dsimp only at h
+      · rename_i hu
+        dsimp only at h
         split at h
         · cases h
         · cases h
-          refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht⟩
+          refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht,
+            fun _ ht => List.mem_append_left _ (List.mem_append_right _ ht), D.blind, understood_names hu⟩
           generalize x.node.kind = k
           cases k <;> rfl
 
@@ -905,7 +919,8 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 
 /-- 意味: `done` が、変換 `d` を渡した実行の、読み終えたノードの並びであること。閉包のノードのどれもが、成果物のノードの SQL を読んだもので、その記録は渡された前提に載っている。
 
-* `fits` — ノードどうしを比べる検査を、変換した処理の並び `cs` とともに通っている。渡されたノードの処理は、`cs` のものである
+* `fits` — ノードどうしを比べる検査を、変換した処理の並び `cs` とともに通っている。渡されたノードの処理は、`cs` のもの、木は、`done` のものである。マテリアライズドビュー
+  のための検査（`cachedFault?`）も通っている
 * `taken` — LIKE、COPY、CLONE の、パイプラインの外の元についての前提が、渡された前提に載っている
 * `opened` — 入力テーブルがパーティションの条件を求めないことについての前提が、渡された前提に載っている
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
@@ -914,7 +929,8 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない
 * `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
+  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
+    cachedFault? (f.static.sources.map (·.table)) done cs = none ∧ d.trees = done.map (fun e => (e.raw.name, e.source)) ∧ d.inputs ⊆ f.static.sources
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
@@ -996,7 +1012,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried f.around.names ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
-                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ hx)))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
+                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames,
+                          (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ hx)))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
                           fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn

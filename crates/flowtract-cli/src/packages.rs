@@ -151,12 +151,13 @@ enum Wrong {
 
 const PLACED: &str = "only compiled modules are there (flowtract init and upgrade place them); its source is not fetched yet";
 
-/// Whether `dir` is a directory with nothing in it but a directory `.lake`.
+/// Whether `dir` is the directory of the formal package, with nothing in it but a directory `.lake`. Of another package
+/// nobody knows where such a remainder comes from.
 fn only_compiled(dir: &Path) -> bool {
     let own = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
     let Ok(entries) = fs::read_dir(dir) else { return false };
     let names: Vec<_> = entries.map(|e| e.ok().map(|e| e.file_name())).collect();
-    own(dir) && own(&dir.join(".lake")) && names == [Some(OsString::from(".lake"))]
+    dir.file_name() == Some(crate::area::FORMAL_PACKAGE.as_ref()) && own(dir) && own(&dir.join(".lake")) && names == [Some(OsString::from(".lake"))]
 }
 
 /// Every package of `pinned` that is not a repository of its own at its revision, and what to do: the place of the
@@ -252,6 +253,7 @@ pub(crate) fn is_directory_name(name: &str) -> bool {
 fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
     let placed = found.iter().any(|(_, w)| matches!(w, Wrong::Placed));
     let run = match what {
+        Lake::Modules if placed => "run `lake update flowtract-formal` in the project once, and then `lake build` for the modules flowtract.toml names under [verify]",
         _ if placed => "run `lake update flowtract-formal` in the project once",
         Lake::Build => "run `lake build` in the project once",
         Lake::Modules => "run `lake build` in the project for the modules flowtract.toml names under [verify]",
@@ -439,7 +441,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         assert!(why(&one).contains("no directory .git"));
         fs::create_dir_all(dir.join(".lake/build")).unwrap();
-        assert_eq!(why(&one), "placed");
+        assert!(why(&one).contains("no directory .git"));
+        fs::create_dir_all(root.join("flowtract-formal/.lake/build")).unwrap();
+        assert!(matches!(fault(&root.join("flowtract-formal"), &one), Some(Wrong::Placed)));
         fs::write(dir.join("lakefile.toml"), "").unwrap();
         assert!(why(&one).contains("no directory .git"));
         fs::write(&git, "gitdir: ../elsewhere\n").unwrap();

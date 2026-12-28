@@ -180,15 +180,26 @@ def initNeed (r : Release) (root : String) : List String :=
 
 A release carries the compiled modules of the formal package that a verification reads, in the compressed form of Lake
 (one `.ltar` and one build record per module, `lib/package` beside `bin`). `init` and `upgrade` place them where Lake keeps
-what it compiled for the package. **Placing accepts nothing**: Lake uses a module only if its record names the hash of the
-present source, options, toolchain and imports, and compiles it from the source otherwise — so another revision of the
-package, a module without its file and a file without its record cost time and nothing else. A packed file that was damaged
-after it was placed either ends the build with an error or is unpacked to other bytes (neither `leantar` nor Lake compares them with
-the record); what was unpacked and is loaded, the comparison of the verifier refuses. Both end with 3 until
+what it compiled for the package. **Placing accepts nothing**: on what it relies of Lake and leantar, with the grounds, is
+`placingRests` — another revision of the package, a module without its file and a file without its record cost time and nothing else. A packed file that was damaged
+after it was placed either ends the build with an error or is unpacked to other bytes; what was unpacked and is loaded, the comparison of the verifier refuses. Both end with 3 until
 the directory is removed (the shell compares the copy with the digest in VERSION when it places it). And every run compares what it loaded with the modules the tool was built with, computes the semantics
-digest from it and checks the proofs again, as for modules the user compiled (`TrustBoundary`).
+digest from it and checks the proofs again, as for modules the user compiled (`TrustBoundary`). -/
 
-The package need not be fetched yet: Lake makes the repository in the directory that is there, and leaves `.lake` alone. -/
+/-- **What placing relies on in the behaviour of Lake and leantar**, each with its grounds. After another toolchain is taken
+up they are read again, and `Studied.Product.version` is changed (the `#guard` below).
+
+意味: モジュールを置くことが当てにする、Lake と leantar のふるまいと、その根拠。 -/
+def placingRests : List (Grounded String) :=
+  let lean (f : String) : Ground := .source f Studied.Product.lean.text
+  [{ rule := "Lake uses a compiled module only if its record names the hash of the present source, options, toolchain and imports, and compiles the module from its source otherwise.",
+     grounds := [lean "Lake/Build/Module.lean", lean "Lake/Build/Common.lean"] },
+   { rule := "Where the directory of a package is there without a repository, Lake makes the repository in it and leaves `.lake` alone.",
+     grounds := [lean "Lake/Load/Materialize.lean (materializeGitRepo)"] },
+   { rule := "A damaged packed file can be unpacked without an error; neither leantar nor Lake then compares the bytes with the record.",
+     grounds := [.seen "one packed file with one bit changed, at 80 places: 22 of them were unpacked with exit code 0"] }]
+
+#guard Provision.toolchain == "leanprover/lean4:v" ++ Studied.Product.lean.version
 
 /-- The directory of the formal package in a project. -/
 def packageDir : String := ".lake/packages/" ++ packageName
