@@ -45,9 +45,9 @@ theorem Sources.readsB_sound (hV : Typed τ V) {n : Nat} : ∀ {as bs}, Sources.
 
 /-- 意味: MERGE の句の、変数の検査。 -/
 def Clause.readsB (τ : VarTypes) (n : Nat) (N : HeldCols) (a b : Clause) : Bool :=
-  decide (a.side = b.side) && Expr.readsB τ n (N.at a.side) false a.cond b.cond && match a.act, b.act with
+  decide (a.side = b.side) && Expr.readsB τ n N.silent false a.cond b.cond && match a.act, b.act with
     | none, none => true
-    | some as, some bs => Exprs.readsB τ n (N.at a.side) false as bs
+    | some as, some bs => Exprs.readsB τ n N.silent false as bs
     | _, _ => false
 
 theorem Clause.readsB_sound (hV : Typed τ V) {n : Nat} {N : HeldCols} {a b : Clause} (h : Clause.readsB τ n N a b = true) : Clause.Reads V N a b := by
@@ -149,10 +149,10 @@ def Dml.readsB (τ : VarTypes) (n : Nat) (t : Target) : Dml → Dml → Bool
   | .merge s on cs, .merge j on' ds =>
     let N := (j.peeled τ).1
     Scan.readsB τ n s (j.peeled τ).2 && widensB N s.head j.head && t.clear N && Expr.readsB τ n N false on on' && Clauses.readsB τ n N cs ds
-  | .update c ss, .merge j d [⟨.both, e, some es⟩] =>
+  | .update c ss, .merge j e [⟨.both, d, some es⟩] =>
     let N := (j.peeled τ).1
     aloneB τ t j && isAlways e && Expr.readsB τ n N false c d && Row.readsB τ n N (t.cols.zip ss) es && decide (ss.length = t.cols.length)
-  | .delete c, .merge j d [⟨.both, e, none⟩] => aloneB τ t j && isAlways e && Expr.readsB τ n (j.peeled τ).1 false c d
+  | .delete c, .merge j e [⟨.both, d, none⟩] => aloneB τ t j && isAlways e && Expr.readsB τ n (j.peeled τ).1 false c d
   | _, _ => false
 
 theorem Dml.readsB_sound (hV : Typed τ V) {n : Nat} {t : Target} {a b : Dml} (h : Dml.readsB τ n t a b = true) : Dml.Reads V t a b := by

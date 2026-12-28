@@ -142,6 +142,18 @@ def withQuery (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
   .subquery t "SCALAR" ((Expr.freeAll ids (vars.map (·.2)) ++ result.free ids).eraseDups) none
     (.project ⟨[res], false, []⟩ [(res, result.inward (cols.map (·.id)))] s)
 
+/-- 意味: 式 `a` が、変数の番号 `ids` の列を、もう計算した変数 `done` としてだけ読むこと。まだ計算していない変数の番号の列も、外側の問い合わせの、変数と同じ番号の列も、読まない。 -/
+def Expr.readsDone (ids done : List ColId) (a : Expr) : Bool := (a.free []).all fun c => if done.contains c.1.id then !c.2 else !ids.contains c.1.id
+
+/-- 意味: `WITH` の変数の式と結果の式の、どれもが、前の変数だけを、変数として読むこと。 -/
+def readsInOrder (ids : List ColId) : (done : List ColId) → List (Col × Expr) → Expr → Bool
+  | done, [], e => e.readsDone ids done
+  | done, w :: vs, e => w.2.readsDone ids done && readsInOrder ids (done ++ [w.1.id]) vs e
+
+/-- 意味: `WITH` の変数の番号が互いに違い、その番号の列を読む所が、どれも、その変数を読む所であること。 -/
+def ownNumbers (vars : List (Col × Expr)) (result : Expr) : Bool :=
+  decide (vars.map (·.1.id)).Nodup && readsInOrder (vars.map (·.1.id)) [] vars result
+
 /-- 意味: `WITH(a AS …, …, result)` の意味を持つ式。変数を式に置き換えられれば、置き換えたもの。そうでなければ、副問い合わせ。 -/
 def withBody (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
   match if result.type = t then Expr.direct vars result else none with

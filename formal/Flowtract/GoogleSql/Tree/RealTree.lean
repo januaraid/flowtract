@@ -115,7 +115,8 @@ theorem Expr.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.K
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
   | .withExpr t vs a b, _, _, h => by
-    simp only [Expr.conv] at h
+    simp only [Expr.conv, bind_ok] at h
+    obtain ⟨_, -, h⟩ := h
     intro ρ ρ1 r hh hr tail
     obtain ⟨res, h1, h2⟩ := Expr.real hk hG hx hO b h ρ ρ1 r hh hr tail
     exact ⟨res, h1, .withExpr h2⟩

@@ -38,8 +38,7 @@ private theorem uuid_of {a b c d e f g : Char} (ha : isHexLower a = true) (hb : 
 /-- 題名: バッチの始まりを決める 7 桁の 16 進の数は、16 の 7 乗より小さいどの数にもなりうる
 
 **No start of a batch is left out.** For every such number there is a value GENERATE_UUID may return whose first seven digits are that number.
-This speaks about the text of the UUID. That the declaration (`Adapter.windowDeclarations`) reads these digits as this number and makes the start from it is seen in its
-text and is no theorem here.
+This speaks about the text of the UUID. What the declarations that were read make of these digits, and that every time span is reached, is `step_spans` (`Translate/Spans.lean`).
 
 変数:
 * `n` — 0001-01-01 からの時間数。例: 17739864

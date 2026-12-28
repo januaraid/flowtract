@@ -123,7 +123,7 @@ reading_noun ctFlow (α : Type) : "{α}を文とする、分岐とハンドラ�
 reading_noun ctOp (α : Type) : "フラグの付いた{α}" note "分岐の無い並びの文 1 つ。フラグが立っていなければ、何もしない。" := Tree.Control.Op α
 reading_noun ctFlags : "フラグの値" note "番号ごとに、立っているかどうか。" := Tree.Control.Flags
 reading_noun ctOut (σ : Type) : "状態が{σ}である実行の終わり方" := Tree.Control.Out σ
-reading_noun ctWorld (α σ : Type) : "{α}と条件が状態{σ}にすること" note "文ごとの、ありうる結果と、条件ごとの、ありうる値。どちらも必ず 1 つはある。" := Tree.Control.World α σ
+reading_noun ctWorld (α σ : Type) : "{α}と条件が状態{σ}にすること" note "文ごとの、ありうる結果と、条件ごとの、ありうる値。結果の無い状態があってもよい。" := Tree.Control.World α σ
 reading_phrase ctOn {σ : Type} (s : σ) : "状態{s}での成功" := Tree.Control.Out.on s
 reading_phrase ctFail {σ : Type} (s : σ) : "状態{s}での失敗" := Tree.Control.Out.fail s
 reading_phrase ctEnds {α σ : Type} (W : Tree.Control.World α σ) (p : Tree.Control.Flow α) (s : σ) (o : Tree.Control.Out σ) :
@@ -151,7 +151,7 @@ reading_phrase sxCutItems (d : List Tree.Served) (w : Tree.JobTexts) (sql : Stri
 reading_phrase sxLengthOf (v : Value) : "値{v}に対する LENGTH の結果"
   note "NULL なら NULL、STRING なら文字数、BYTES ならバイト数（INT64 の範囲を超えればエラー）、ほかの型の値なら型の誤りのエラー。" := Tree.lengthOf v
 reading_phrase sxHelpers (M : Tree.Meaning) : "{M}では、スクリプトの翻訳が書き加える関数が、GoogleSQL の意味を持つ"
-  note "ROW_NUMBER、IS NULL、LENGTH、整数の大小の比較が GoogleSQL のとおりの結果を返すことと、IS NULL、LENGTH、大小の比較、IF、値を比べる形の CASE が外部の処理の呼び出しでないこと。" := Tree.Helpers M
+  note "ROW_NUMBER、IS NULL、LENGTH、整数の大小の比較が GoogleSQL のとおりの結果を返すことと、IS NULL、LENGTH、大小の比較、IF、値を比べる形の CASE が外部の処理の呼び出しでないこと、関数の呼び出しの一部だけが失敗する動きが無いこと。" := Tree.Helpers M
 
 /-! ## Script.Local — the columns an expression reads -/
 

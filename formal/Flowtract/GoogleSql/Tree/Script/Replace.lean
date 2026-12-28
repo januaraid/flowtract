@@ -504,4 +504,40 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
       · obtain ⟨y, hy, -⟩ := map_ok.1 hx
         exact altered_split hy h1 ha
 
+/-- **A statement that changes columns is read only with the sentence that says what has to be confirmed.** What makes it fail and is decided outside is a premise of the answer (`alterNote`); `Reference.World.Alterable` speaks of these sentences.
+
+題名: テーブルの列を変える ALTER を読んだら、その文が成功することを外で確認する前提の文が、記録にある
+
+変数:
+* `s` — 文の前に見えるもの
+* `r` — 読んだ文と、その後に見えるもの
+* `name` — ALTER のテーブル。例: 対象のテーブル
+* `actions` — 操作。例: `ADD COLUMN note STRING` -/
+theorem alter_told {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
+    (h : s.alterOf place name quiet actions = .ok r) (hc : r.1 ≠ []) : ∃ what cast known, alterNote what name cast known ∈ r.2.notes := by
+  unfold Scope.alterOf at h
+  cases ht : s.table? name with
+  | none =>
+    simp only [ht] at h
+    split at h
+    · cases h; exact absurd rfl hc
+    · cases h
+  | some t =>
+    simp only [ht] at h
+    obtain ⟨keys, -, h⟩ := bind_ok.1 h
+    split at h
+    · cases h
+    obtain ⟨⟨cs, seen⟩, -, h⟩ := bind_ok.1 h
+    dsimp only at h
+    split at h
+    · cases h
+    injection h with h
+    subst h
+    dsimp only at hc ⊢
+    split at hc
+    · exact absurd rfl hc
+    · rename_i hs
+      rw [ite_eq_right hs]
+      exact ⟨_, _, _, List.mem_append_right _ List.mem_cons_self⟩
+
 end Flowtract.GoogleSql.Tree

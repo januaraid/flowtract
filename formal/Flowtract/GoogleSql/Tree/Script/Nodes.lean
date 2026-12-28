@@ -298,10 +298,12 @@ def Script.numbers : Nat → List Command → List Nat
 /-- 意味: 並びの最後が、次の文の一部である計算でないこと。書かれた文 1 つの `Command` の並びは、そうである。 -/
 def Script.closed (cs : List Command) : Bool := cs.getLast?.all (!·.isBeside)
 
-/-- 意味: 文の式を計算するノードの名前 `ms` のうち、`statementOf` が同じものは、書かれた同じ文のもので、同じ名前は 2 度無いこと。 -/
+/-- The names are distinct because `Script.steps` puts the number of the statement into those that are no table's last version, and `Command.write` takes only unused ones; the check says so once for all.
+
+意味: 文の式を計算するノードの名前 `ms` が、どれも違い、`statementOf` が同じものは、書かれた同じ文のものであること。 -/
 def Script.together (cs : List Command) (ms : List String) : Bool :=
   let l := (ms.map statementOf).zip (Script.numbers 0 cs)
-  (l.all fun a => l.all fun b => a.1 != b.1 || a.2 == b.2) && decide ms.Nodup
+  decide ms.Nodup && l.all fun a => l.all fun b => a.1 != b.1 || a.2 == b.2
 
 /-- 題名: 書かれた文の番号は、並びの途中で文が終わるなら、その前と後で違う
 
