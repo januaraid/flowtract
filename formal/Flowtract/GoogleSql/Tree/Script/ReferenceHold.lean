@@ -56,32 +56,33 @@ theorem hold_declares {n : String} {e : Expr} {p : Code} {k : Nat} {m : Memory} 
   obtain ⟨below, hr⟩ := run_step W k
   rw [hr] at h ⊢
   -- the declaration
-  have decl : ∀ x, (Code.declare [n] none .keep (some e)).Step W below m x ↔ ∃ ss j, ss.length = 1 ∧ Rises m.now ss j ∧ answered (W.Declared m [n] ss none .keep (some e)) (fun r o => match r with
-        | .ok vs => o = .on ((m.at j).declare e.type .keep ([n].zip vs))
-        | .error _ => o = .failed (m.at j)) x := fun x => by
+  have decl : ∀ x, (Code.declare [n] none .keep (some e)).Step W below m x ↔ ∃ ms j, ms.length = 1 ∧ W.Passing m ms j ∧ answered (W.Declared [n] ms none .keep (some e)) (fun r o => match r with
+        | .ok vs => o = .on (j.declare e.type .keep ([n].zip vs))
+        | .error _ => o = .failed j) x := fun x => by
     simp only [Code.Step, IsLimit, Bool.true_eq_false, ↓reduceIte, List.any_cons, hn, Option.isSome_none, List.any_nil, Bool.or_false, Bool.false_eq_true, List.nodup_cons, List.not_mem_nil, not_false_eq_true,
       List.nodup_nil, and_self, not_true_eq_false, or_self]
     exact Iff.rfl
-  have given : ∀ {j M r}, W.At (m.at j) M → W.Given M (m.at j) e.type .keep e r → W.Declared m [n] [j] none .keep (some e) (r.map (·.map fun v => [v])) := fun {j M r} hM h1 => by
+  have given : ∀ {j M r}, W.At j M → W.Given M j e.type .keep e r → W.Declared [n] [j] none .keep (some e) (r.map (·.map fun v => [v])) := fun {j M r} hM h1 => by
     refine ⟨[r], ⟨⟨M, hM, h1⟩, trivial⟩, ?_⟩
     match r with
     | none => exact .inr (.inr ⟨List.mem_cons_self, rfl⟩)
     | some (.ok v) => exact .inl ⟨[v], rfl, rfl⟩
     | some (.error x) => exact .inr (.inl ⟨x, List.mem_cons_self, rfl⟩)
   -- a value is computed, and kept as it is or as a table would keep it
-  have kept : ∀ {j M v y}, told (W.Eval M (m.at j) e) (some (.ok v)) → Stored e.type v y → W.Given M (m.at j) e.type .keep e (some y) := fun {j M v y} h1 h2 =>
+  have kept : ∀ {j M v y}, told (W.Eval M j e) (some (.ok v)) → Stored e.type v y → W.Given M j e.type .keep e (some y) := fun {j M v y} h1 h2 =>
     ⟨some (.ok v), h1, some (.ok v), by rw [coercion_own]; rfl, y, by simp only [Kept, fitted, Core.strict1]; cases v <;> exact h2, rfl⟩
   obtain ⟨j, M, hj, hM, ⟨r, h1, h2⟩ | ⟨h1, rfl⟩⟩ := h
+  all_goals have len : j.vars = m.vars := by obtain ⟨_, _, _, _, rfl⟩ := hj; rfl
   · match r, h1, h2 with
     | .ok v, h1, .inl ⟨w, h5, x, h3, h4⟩ =>
       subst h4
-      exact ⟨x, .inl ⟨_, (decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (kept h1 h5), rfl⟩⟩, h3⟩, rfl⟩
+      exact ⟨x, .inl ⟨_, (decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (kept h1 h5), rfl⟩⟩, h3⟩, by rw [len]⟩
     | .ok v, h1, .inr ⟨x, h5, h3⟩ =>
       subst h3
-      exact ⟨.failed (m.at j), .inr ⟨(decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (kept h1 h5), rfl⟩⟩, trivial⟩, by simp [Outcome.map, Memory.within, Memory.at]⟩
+      exact ⟨.failed j, .inr ⟨(decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (kept h1 h5), rfl⟩⟩, trivial⟩, by show Outcome.failed j = .failed { j with vars := j.vars.drop _ }; simp [← len]⟩
     | .error x, h1, h2 =>
       subst h2
-      exact ⟨.failed (m.at j), .inr ⟨(decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (r := some (.error x)) ⟨_, h1, rfl⟩, rfl⟩⟩, trivial⟩, by simp [Outcome.map, Memory.within, Memory.at]⟩
+      exact ⟨.failed j, .inr ⟨(decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inl ⟨_, given hM (r := some (.error x)) ⟨_, h1, rfl⟩, rfl⟩⟩, trivial⟩, by show Outcome.failed j = .failed { j with vars := j.vars.drop _ }; simp [← len]⟩
   · exact ⟨.unknown, .inr ⟨(decl _).2 ⟨[j], j, rfl, ⟨hj, rfl⟩, .inr ⟨given hM (r := none) ⟨_, h1, rfl⟩, rfl⟩⟩, trivial⟩, rfl⟩
 
 /-- 題名: CASE の値を持つ変数を宣言してから中を行うブロックのすることを許すものは、CASE のすることを許す
@@ -108,10 +109,10 @@ theorem Sim.hold {n : String} {e : Expr} {p : Code} {f : Flow α} (hn : ∀ m s,
 * `X` — 読んだもののすること
 * `e` — 書かれた式
 * `z` — 時間帯 -/
-theorem Sim.zone {e : Expr} {z : Value} (he : ∀ N m r, W.Eval N m e r → r = .ok z) (hz : W.isZone z) (hl : ∀ m s k, L m s → m.now ≤ k → L' { m.at k with zone := z } s) :
+theorem Sim.zone {e : Expr} {z : Value} (he : ∀ N m r, W.Eval N m e r → r = .ok z) (hz : W.isZone z) (hl : ∀ m s, L m s → L' { m with zone := z } s) (ha : ∀ m m' s, L m s → W.Ages m m' → L m' s) :
     Sim W L L' X (.zone e) .done := by
   intro n m s hm
-  have key : ∀ o, (Code.zone e).Run W n m o → o = .unknown ∨ ∃ k, m.now ≤ k ∧ o = .on { m.at k with zone := z } := fun o ho => by
+  have key : ∀ o, (Code.zone e).Run W n m o → o = .unknown ∨ ∃ k, W.Ages m k ∧ o = .on { k with zone := z } := fun o ho => by
     obtain ⟨below, hr⟩ := run_step W n
     rw [hr] at ho
     obtain ⟨k, M, hk, _, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩ := ho
@@ -120,7 +121,7 @@ theorem Sim.zone {e : Expr} {z : Value} (he : ∀ N m r, W.Eval N m e r → r = 
     · exact .inl h2
   refine ⟨fun t ht => ?_, fun o ho h => ?_⟩
   · rcases key _ ht with e | ⟨k, hk, e⟩ <;> cases e
-    exact .inl ⟨s, rfl, hl m s k hm hk⟩
+    exact .inl ⟨s, rfl, hl _ s (ha m k s hm hk)⟩
   · rcases key _ ho with rfl | ⟨k, _, rfl⟩ <;> exact h.elim
 
 end Flowtract.GoogleSql.Tree.Reference

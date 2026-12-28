@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.Reference
+import Flowtract.GoogleSql.Tree.Script.ReferenceAges
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceRun — every written script has a run, and runs can be put together
@@ -64,7 +64,7 @@ theorem at_some (W : World) (m : Memory) : ∃ M, W.At m M := ⟨_, rfl⟩
 theorem during_some {m : Memory} {Q : Memory → Meaning → Outcome → Prop} (h : ∀ m M, ∃ o, Q m M o) : ∃ o, W.During m Q o := by
   obtain ⟨M, hM⟩ := at_some W (m.at m.now)
   obtain ⟨o, ho⟩ := h _ M
-  exact ⟨o, _, M, Nat.le_refl _, hM, ho⟩
+  exact ⟨o, _, M, .at (Nat.le_refl _), hM, ho⟩
 
 /-! ### The values -/
 
@@ -99,11 +99,11 @@ theorem fields_some (M : Meaning) (m : Memory) (ns : List String) (e : Expr) : �
   case some.some vs xs => obtain ⟨r, h⟩ := convert_some M (fieldKinds e) vs xs; exact ⟨r, .inr h⟩
   all_goals exact ⟨_, .inr rfl⟩
 
-theorem rises_self (n : Nat) : ∀ k : Nat, Rises n (List.replicate k n) n
+theorem passing_self (m : Memory) : ∀ k : Nat, W.Passing m (List.replicate k m) m
   | 0 => rfl
-  | k + 1 => ⟨Nat.le_refl _, rises_self n k⟩
+  | k + 1 => ⟨.refl, passing_self m k⟩
 
-theorem declared_some (m : Memory) (ns : List String) (ss : List Nat) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared m ns ss t l v r :=
+theorem declared_some (ns : List String) (ms : List Memory) (t : Option Ty) (l : Core.Conv) (v : Option Expr) : ∃ r, W.Declared ns ms t l v r :=
   all_some (fun _ => match v with
     | none => ⟨_, _, .inl rfl, rfl⟩
     | some _ => (at_some W _).elim fun M hM => (given_some ..).elim fun r h => ⟨r, M, hM, h⟩) _
@@ -204,10 +204,6 @@ theorem made_some (checked : Prop) (known : Option Bool) (mode : CreateMode) (m 
     | some b => cases b with
       | true => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
       | false => exact ⟨_, .inr (.inr ⟨nofun, rfl⟩)⟩
-
-theorem each_self {α : Type} {F : α → α → Prop} (h : ∀ a, F a a) : ∀ l : List α, Each F l l
-  | [] => trivial
-  | a :: l => ⟨h a, each_self h l⟩
 
 theorem touched_self (ns : List String) (m : Memory) : Touched ns m m := ⟨m.vars, rfl, each_self (fun _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩) _⟩
 
@@ -312,12 +308,12 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     · exact ⟨_, rfl⟩
     split
     · exact ⟨_, rfl⟩
-    · obtain ⟨o, h⟩ := answered_some (declared_some (W := W) m ns (List.replicate ns.length m.now) t l v) (Q := fun r o => match r with
-        | .ok vs => o = .on ((m.at m.now).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
-        | .error _ => o = .failed (m.at m.now)) fun
+    · obtain ⟨o, h⟩ := answered_some (declared_some (W := W) ns (List.replicate ns.length m) t l v) (Q := fun r o => match r with
+        | .ok vs => o = .on (m.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
+        | .error _ => o = .failed m) fun
         | .ok _ => ⟨_, rfl⟩
         | .error _ => ⟨_, rfl⟩
-      exact ⟨o, _, _, List.length_replicate, rises_self _ _, h⟩
+      exact ⟨o, _, _, List.length_replicate, passing_self _ _, h⟩
   | .set n e, m => by
     simp only [Code.Step]
     split
@@ -400,6 +396,7 @@ theorem ends_or_forever (W : World) (p : Code) (m : Memory) : (∃ r, p.Ends W m
     obtain ⟨o, ho⟩ := run_some W n p m
     cases o with
     | going => exact absurd ho h
+    | on m | failed m | returned m => exact .inl ⟨_, n, _, ho, m.settled, .refl, rfl⟩
     | _ => exact .inl ⟨_, n, _, ho, rfl⟩
 
 /-! ## Following a script deeper -/

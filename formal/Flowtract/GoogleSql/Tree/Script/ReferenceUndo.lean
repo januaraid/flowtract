@@ -18,7 +18,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## Copies of tables -/
@@ -102,8 +102,8 @@ theorem rows_begun {t : Target} (hm : Like W S P wr Γ m s) (hP : P t.name = fal
 * `s` — 始まりの状態 -/
 theorem keeps_end {β : Type} {src : β → Target} {dst : β → String} {temp : β → Bool} {Q : β → List (List Value) → Prop} (hC : ∀ a k, ∃ M, Can a k M) : ∀ {ss : List β} {as : List α} {s : State × Nat},
     Each (fun a x => R.stmt a = .other ((src x).copy (dst x) (temp x))) as ss → (ss.map dst).Nodup → (∀ x ∈ ss, ∀ y ∈ ss, dst x ≠ (src y).name) → (∀ x ∈ ss, Fails S s.1 (src x) ∨ ∃ K, Q x K ∧ Gets S s.1 (src x) K) →
-    (∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.on u) ∧ u.2 = s.2 ∧ (∀ x ∈ ss, ∃ K, Q x K ∧ u.1.lookup (dst x) = some (some K)) ∧ ∀ n, n ∉ ss.map dst → u.1.lookup n = s.1.lookup n) ∨
-      ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail u)
+    (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) s (.on u) ∧ u.2 = s.2 ∧ (∀ x ∈ ss, ∃ K, Q x K ∧ u.1.lookup (dst x) = some (some K)) ∧ ∀ n, n ∉ ss.map dst → u.1.lookup n = s.1.lookup n) ∨
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) s (.fail u)
   | [], [], s, _, _, _, _ => .inl ⟨s, rfl, rfl, nofun, fun _ _ => rfl⟩
   | x :: ss, a :: as, s, ⟨h1, h2⟩, hd, ha, h => by
     obtain ⟨M, hM⟩ := hC a s.2
@@ -113,7 +113,7 @@ theorem keeps_end {β : Type} {src : β → Target} {dst : β → String} {temp 
       refine .inr ⟨_, (Walk.ends_append (f := .stmt a .done)).2 (.inl ⟨_, rfl, ends_any (o := .fail s.1) hM (Nat.le_refl _) (ends_stmt.2 ⟨rfl, .inl ⟨y, ?_⟩⟩)⟩)⟩
       show Original.Step _ _ _ _ _ (R.stmt a) _
       rw [h1]; exact .other (.fail (.inl rfl) (.createErr (by rw [all_types]; exact h3)))
-    · have h4 : (readsAny Can R W.there S).Ends (.stmt a .done) s (.on ((dst x, some K) :: s.1, s.2)) := by
+    · have h4 : (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.on ((dst x, some K) :: s.1, s.2)) := by
         refine ends_any (o := .on _) hM (Nat.le_refl _) (ends_stmt.2 ?_)
         show Original.Step _ _ _ _ _ (R.stmt a) _
         rw [h1]; exact .other (Step.Ev.run (rs := [K]) (.inl rfl) (.create (by rw [all_types]; exact h3 M _)))
@@ -147,10 +147,10 @@ theorem run_begun {p : Code} {n : Nat} {o : Outcome} (hs : m.saved = none) (h : 
     exact absurd h2 (by unfold Outcome.stops; nofun)
 
 /-- The state behind BEGIN is one in which the statements inside begin. -/
-theorem Level.begun {s : State × Nat} (h : Level W S P wr Γ m s) {k : Nat} (hk : m.now ≤ k) :
+theorem Level.begun (hL : W.Lasting) {s : State × Nat} (h : Like W S P wr Γ m s.1) (hs : m.Past s.2) {k : Nat} (hk : m.now ≤ k) :
     Level W S P wr { Γ with saved := (m.begun k).saved } (m.begun k) s :=
-  ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, rfl, h.1.zone, ⟨h.1.wrote.1, fun _ e => by cases e; exact h.1.wrote.1⟩, h.1.holds⟩,
-    Nat.le_trans h.2.1 (Nat.le_trans h.2.2 hk), Nat.le_refl _⟩
+  Like.level ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, rfl, h.zone, ⟨h.wrote.1, fun _ e => by cases e; exact h.wrote.1⟩, h.holds⟩
+    ⟨Nat.le_trans hs.1 (Nat.le_trans hs.2 hk), Nat.le_refl _⟩ (.inr hL)
 
 /-- 題名: `COMMIT` で終わるトランザクションは、中の文を順に読んだものが、許すか、失敗しうる
 
@@ -164,18 +164,20 @@ theorem Level.begun {s : State × Nat} (h : Level W S P wr Γ m s) {k : Nat} (hk
 * `Can` — 場所ごとの、選べる意味
 * `p` — 中の文
 * `f` — その、読んだもの -/
-theorem sim_committed {Γ' : Scene} {p : Code} {f : Flow α} (hs : Γ.saved = none)
-    (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can R W.there S) p f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none }) (readsAny Can R W.there S) (.seq .start (.seq p .commit)) f := .of fun n m s hm o ho => by
-  obtain ⟨k, hk, ho⟩ := run_begun (hm.1.saved.trans hs) ho
-  have hb := hm.begun hk
+theorem sim_committed (hL : W.Lasting) {Γ' : Scene} {p : Code} {f : Flow α} (hs : Γ.saved = none)
+    (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can (W.Off P) R W.there S) p f) :
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none }) (readsAny Can (W.Off P) R W.there S) (.seq .start (.seq p .commit)) f := .of fun n m s hm o ho => by
+  have hm1 := hm.lasting hL
+  obtain ⟨k, hk, ho⟩ := run_begun (hm1.saved.trans hs) ho
+  have hb := Level.begun hL hm1 hm.2.1 hk
   rcases run_seq.1 ho with ⟨t, h1, h2⟩ | ⟨h1, h2⟩
   · have h2 : o = if t.saved.isSome then .on { t with saved := none } else .failed t := by cases n <;> exact h2
     rcases ((hp _).meets hb h1).1 t rfl with ⟨u, h3, h4⟩ | h3
-    · rw [h4.1.saved] at h2
+    · have h5 := h4.lasting hL
+      rw [h5.saved] at h2
       subst h2
-      exact ⟨fun _ e => by cases e; exact .inl ⟨u, h3, ⟨h4.1.tables, h4.1.clean, h4.1.scope, h4.1.names, h4.1.vars, h4.1.funs, h4.1.rest, rfl, h4.1.zone, ⟨h4.1.wrote.1, nofun⟩, h4.1.holds⟩,
-        Nat.le_trans h4.2.1 h4.2.2, Nat.le_refl _⟩, fun h => h.elim⟩
+      exact ⟨fun _ e => by cases e; exact .inl ⟨u, h3, Like.level ⟨h5.tables, h5.clean, h5.scope, h5.names, h5.vars, h5.funs, h5.rest, rfl, h5.zone, ⟨h5.wrote.1, nofun⟩, h5.holds⟩
+        ⟨Nat.le_trans h4.2.1.1 h4.2.1.2, Nat.le_refl _⟩ (.inl rfl)⟩, fun h => h.elim⟩
     · exact .fail h3
   · exact ⟨fun t e => by subst e; exact h2.elim, fun h => ((hp _).meets hb h1).2 h⟩
 
@@ -211,36 +213,36 @@ def Skirts (R : Parts α) (n : String) : Flow α → Prop
 * `f` — 読んだスクリプト
 * `s` — 始まりの状態
 * `u` — 終わりの状態 -/
-theorem ends_skirts {E : String → Option Bool} {n : String} : ∀ {f : Flow α} {s u : State × Nat}, Skirts R n f → (readsAny Can R E S).Ends f s (.on u) → u.1.lookup n = s.1.lookup n
+theorem ends_skirts {E : String → Option Bool} {n : String} {g : Nat → String → List Value → Prop} (hg : ∀ k r, ¬ g k n r) : ∀ {f : Flow α} {s u : State × Nat}, Skirts R n f → (readsAny Can g R E S).Ends f s (.on u) → u.1.lookup n = s.1.lookup n
   | .done, _, _, _, h => by cases h; rfl
   | .raise .., _, _, _, h => by cases h
   | .stmt a r, s, u, hn, h => by
-    rcases h with ⟨t, e, _⟩ | ⟨t, ⟨k, M, x, _, _, h1, e⟩, h2⟩
+    rcases h with ⟨t, e, _⟩ | ⟨t, ⟨k, M, st, x, _, _, hw, h1, e⟩, h2⟩
     · cases e
     · cases x <;> cases e
-      exact (ends_skirts hn.2 h2).trans (step_spares hn.1 h1)
+      exact (ends_skirts hg hn.2 h2).trans ((step_spares hn.1 h1).trans (hw.same (hg k)))
   | .ifs c _ _ yes no r, s, u, hn, h => by
-    have test : ∀ {b t}, (readsAny Can R E S).test c s b t → t.1 = s.1 := by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl
+    have test : ∀ {b t}, (readsAny Can g R E S).test c s b t → t.1.lookup n = s.1.lookup n := by rintro _ _ ⟨k, _, _, _, _, hw, _, rfl⟩; exact hw.same (hg k)
     rcases h with ⟨t, e, _⟩ | ⟨t, h1, h2⟩
     · cases e
-    · refine (ends_skirts hn.2.2 h2).trans ?_
+    · refine (ends_skirts hg hn.2.2 h2).trans ?_
       rcases h1 with ⟨t, _, e⟩ | ⟨t, h1, h3⟩ | ⟨t, h1, h3⟩
       · cases e
       · rcases hn.1 with hf | hn
         · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
-        · rw [ends_skirts hn h3, test h1]
+        · rw [ends_skirts hg hn h3, test h1]
       · rcases hn.2.1 with hf | hn
         · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
-        · rw [ends_skirts hn h3, test h1]
+        · rw [ends_skirts hg hn h3, test h1]
   | .guarded b _ g r, s, u, hn, h => by
     rcases h with ⟨t, e, _⟩ | ⟨t, h1, h2⟩
     · cases e
-    · refine (ends_skirts hn.2.2 h2).trans ?_
+    · refine (ends_skirts hg hn.2.2 h2).trans ?_
       rcases h1 with ⟨t, h1, e⟩ | ⟨t, h1, h3⟩
-      · cases e; exact ends_skirts hn.1 h1
+      · cases e; exact ends_skirts hg hn.1 h1
       · rcases hn.2.1 with hf | ⟨hb, hn⟩
         · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
-        · exact (ends_skirts hn h3).trans (ends_keeps hb h1)
+        · exact (ends_skirts hg hn h3).trans (ends_keeps hg hb h1)
 
 /-- **What the reader adds to a transaction that ends with ROLLBACK.** `ss`: the tables that are put back.
 
@@ -271,16 +273,17 @@ structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (R :
 * `bs` — 行を戻す文の場所
 * `p` — 中の文
 * `f` — その、読んだもの -/
-theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} (hs : Γ.saved = none) (hu : Undoes W S P R Γ ss as bs f)
+theorem sim_undone (hL : W.Lasting) (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} (hs : Γ.saved = none) (hu : Undoes W S P R Γ ss as bs f)
     (hc : Γ.callers = []) (hc' : Γ'.callers = []) (hf : Γ'.funs = Γ.funs) (hz : Γ'.zone = Γ.zone)
-    (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can R W.there S) p f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none, holds := Γ.holds }) (readsAny Can R W.there S) (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) :=
+    (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can (W.Off P) R W.there S) p f) :
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none, holds := Γ.holds }) (readsAny Can (W.Off P) R W.there S) (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) :=
     .of fun n m s hm o ho => by
-  obtain ⟨k, hk, ho⟩ := run_begun (hm.1.saved.trans hs) ho
+  have hm0 := hm.lasting hL
+  obtain ⟨k, hk, ho⟩ := run_begun (hm0.saved.trans hs) ho
   -- the rows are kept
   rcases keeps_end (W := W) (S := S) (R := R) (src := fun x : Tree.Saved => x.target) (dst := fun x => x.kept) (temp := fun _ => true) (Q := fun x K => (∀ r ∈ K, r.length = x.target.cols.length ∧ Core.Row.write r x.target.types = some r) ∧
       (s.1.lookup x.target.name = some (some K) ∨ (s.1.lookup x.target.name = none ∧ W.there x.target.name = some true ∧ ∀ M r, S M x.target.name r ↔ r = .ok (K.map store)))) hC (s := s) hu.saves hu.fine.kepts hu.fine.apart
-      (fun x hx => (rows_begun hm.1 (hu.held x hx).2.2 (hu.written x hx) (hu.before x hx)).imp id fun ⟨K, h1, h2⟩ => ⟨K, ⟨h1, h2⟩, fun M N => put_all (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => by
+      (fun x hx => (rows_begun hm0 (hu.held x hx).2.2 (hu.written x hx) (hu.before x hx)).imp id fun ⟨K, h1, h2⟩ => ⟨K, ⟨h1, h2⟩, fun M N => put_all (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => by
         unfold State.tables
         rcases h2 with h2 | ⟨h2, _, h3⟩ <;> rw [h2]
         exact h3 M r) h1⟩) with ⟨u, h1, h2, h3, h4⟩ | ⟨u, h1⟩
@@ -288,14 +291,14 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h1⟩)⟩
   have own : ∀ x ∈ m.vars, x.name ∉ ss.map (·.kept) := fun x hx h => by
     obtain ⟨y, hy, e⟩ := List.mem_map.1 h
-    exact (hu.held y hy).2.1 (e ▸ hm.1.scope ▸ List.mem_map.2 ⟨_, List.mem_map_of_mem hx, rfl⟩)
-  have hm1 : Level W S P wr Γ m u := by
-    refine ⟨hm.1.turn (fun n hn => h4 n fun h => ?_) (fun x hx => ?_), h2 ▸ hm.2⟩
+    exact (hu.held y hy).2.1 (e ▸ hm0.scope ▸ List.mem_map.2 ⟨_, List.mem_map_of_mem hx, rfl⟩)
+  have hm1 : Like W S P wr Γ m u.1 := by
+    refine hm0.turn (fun n hn => h4 n fun h => ?_) (fun x hx => ?_)
     · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
       rw [(hu.held y hy).1] at hn; cases hn
-    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (hm.1.scope ▸ hx)
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (hm0.scope ▸ hx)
       exact h4 _ (own y hy)
-  have hb := hm1.begun hk
+  have hb := Level.begun hL hm1 (h2 ▸ hm.2.1) hk
   refine Meets.append (L1 := fun t v => t = m ∧ v = u) (t := m) ⟨fun t e => by cases e; exact .inl ⟨u, h1, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
   rcases run_seq.1 ho with ⟨t, h5, h6⟩ | ⟨h5, h6⟩
@@ -306,6 +309,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
   rcases ((hp _).meets hb h5).1 t rfl with ⟨w, h7, h8⟩ | ⟨w, h7⟩
   rotate_left
   · exact .fail ⟨w, Walk.ends_append.2 (.inl ⟨w, rfl, h7⟩)⟩
+  have h8' := h8.lasting hL
   -- the rows are put back
   rcases keeps_end (W := W) (S := S) (R := R) (src := fun x : Tree.Saved => x.held) (dst := fun x => x.target.name) (temp := fun x => x.temp) (Q := fun x K =>
       s.1.lookup x.target.name = some (some K) ∨ (s.1.lookup x.target.name = none ∧ W.there x.target.name = some true ∧ ∀ M r, S M x.target.name r ↔ r = .ok (K.map store))) hC (s := w) hu.backs hu.fine.names
@@ -314,28 +318,28 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
         obtain ⟨K, ⟨h9, h10⟩, h11⟩ := h3 x hx
         refine .inr ⟨K, h10, fun M N => put_all (t := x.held) (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => ?_) h9⟩
         unfold State.tables
-        rw [show w.1.lookup x.held.name = some (some K) from (ends_skirts (hu.kept x hx) h7).trans h11]) with ⟨z, h9, h10, h11, h12⟩ | ⟨z, h9⟩
+        rw [show w.1.lookup x.held.name = some (some K) from (ends_skirts (World.Off.own (hu.held x hx).1) (hu.kept x hx) h7).trans h11]) with ⟨z, h9, h10, h11, h12⟩ | ⟨z, h9⟩
   rotate_left
   · exact .fail ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩)⟩
   have h6 : RolledBack t o := by cases n <;> exact h6
   unfold RolledBack at h6
-  rw [h8.1.saved] at h6
+  rw [h8'.saved] at h6
   obtain ⟨vs, cs, fs, zo, e1, e2, e3, e4, rfl⟩ := h6
-  have c1 : m.callers = [] := (congrArg (·.2.2) hm.1.rest).trans hc
-  have c2 : t.callers = [] := (congrArg (·.2.2) h8.1.rest).trans hc'
-  have e3 : fs = t.funs := e3.elim id fun h => h.trans (hm.1.funs.trans (hf.symm.trans h8.1.funs.symm))
-  have e4 : zo = t.zone := e4.elim id fun h => h.trans (hm.1.zone.trans (hz.symm.trans h8.1.zone.symm))
+  have c1 : m.callers = [] := (congrArg (·.2.2) hm0.rest).trans hc
+  have c2 : t.callers = [] := (congrArg (·.2.2) h8'.rest).trans hc'
+  have e3 : fs = t.funs := e3.elim id fun h => h.trans (hm0.funs.trans (hf.symm.trans h8'.funs.symm))
+  have e4 : zo = t.zone := e4.elim id fun h => h.trans (hm0.zone.trans (hz.symm.trans h8'.zone.symm))
   have e2 : cs = t.callers := by rw [c2] at e2 ⊢; cases cs; rfl; exact e2.elim
   -- no variable has another value than at the beginning
-  have nd := h8.1.names
+  have nd := h8'.names
   have e1 : vs = t.vars := by
     have one : ∀ x ∈ t.vars, ∀ y, Undone (m.vars ++ m.callers.flatten) x y → y = x := fun x hx y ⟨a1, a2, a3, a4⟩ => by
       have : y.value = x.value := a4.elim id fun ⟨v, hv, b1, b2, b3⟩ => by
         rw [c1, List.flatten_nil, List.append_nil] at hv
-        have k1 : (v.name, v.type, v.limit) ∈ Γ.vars := hm.1.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) hv
-        have k2 := (hm.1.vars v hv).2
-        have k3 := (h8.1.vars x hx).2
-        rw [← b1, ends_skirts (hu.vars _ k1) h7, h4 _ (own v hv), k2, b2] at k3
+        have k1 : (v.name, v.type, v.limit) ∈ Γ.vars := hm0.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) hv
+        have k2 := (hm0.vars v hv).2
+        have k3 := (h8'.vars x hx).2
+        rw [← b1, ends_skirts (World.Off.own (hm0.vars v hv).1) (hu.vars _ k1) h7, h4 _ (own v hv), k2, b2] at k3
         simp only [Option.some.injEq, List.cons.injEq, and_true] at k3
         exact b3.trans (heldAs_inj k3)
       cases x; cases y; simp_all
@@ -345,15 +349,15 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
   cases e
   have out : ∀ x ∈ t.vars, x.name ∉ ss.map (·.target.name) := fun x hx h => by
     obtain ⟨y, hy, e⟩ := List.mem_map.1 h
-    have := (h8.1.vars x hx).1
+    have := (h8'.vars x hx).1
     rw [← e, (hu.held y hy).2.2] at this; cases this
-  refine .inl ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩), ⟨fun n => ?_, hm.1.clean, h8.1.scope, nd, fun x hx => ⟨(h8.1.vars x hx).1, (h12 _ (out x hx)).trans (h8.1.vars x hx).2⟩, h8.1.funs, h8.1.rest, rfl, h8.1.zone,
-    ⟨hm.1.wrote.1, nofun⟩, hm.1.holds⟩, h10 ▸ Nat.le_trans h8.2.1 h8.2.2, Nat.le_refl _⟩
+  refine .inl ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩), Like.level ⟨fun n => ?_, hm0.clean, h8'.scope, nd, fun x hx => ⟨(h8'.vars x hx).1, (h12 _ (out x hx)).trans (h8'.vars x hx).2⟩, h8'.funs, h8'.rest, rfl, h8'.zone,
+    ⟨hm0.wrote.1, nofun⟩, hm0.holds⟩ ⟨h10 ▸ Nat.le_trans h8.2.1.1 h8.2.1.2, Nat.le_refl _⟩ (.inl rfl)⟩
   show z.1.lookup n = m.tables.lookup n ∨ _
   by_cases hn : n ∈ ss.map (·.target.name)
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
     obtain ⟨K, h13, h14⟩ := h11 x hx
-    have h15 := hm.1.tables x.target.name
+    have h15 := hm0.tables x.target.name
     rw [h14]
     rcases h13 with h13 | ⟨h13, h16, h17⟩
     · rw [h13] at h15; exact h15
@@ -363,13 +367,13 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
       · rw [(hu.held x hx).2.2] at h15; cases h15
       · cases h15
   · cases hP : P n with
-    | true => exact .inr (.inl ⟨hm.1.clean n hP, rfl⟩)
+    | true => exact .inr (.inl ⟨hm0.clean n hP, rfl⟩)
     | false =>
       have h13 : n ∉ ss.map (·.kept) := fun h => by
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
         rw [(hu.held y hy).1] at hP; cases hP
-      rw [h12 n hn, ends_skirts (hu.still n hn hP) h7, h4 n h13]
-      have := hm.1.tables n
+      rw [h12 n hn, ends_skirts (fun _ _ h => World.Lasting.off hL h) (hu.still n hn hP) h7, h4 n h13]
+      have := hm0.tables n
       rw [hP] at this; exact this
 
 end Flowtract.GoogleSql.Tree.Reference

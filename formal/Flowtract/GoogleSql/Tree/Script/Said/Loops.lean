@@ -16,13 +16,13 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Γ Γ' : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ Γ' : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
 
 /-! ## Where a loop ends
 
 For the statement that leaves a loop (`Shape.leave`, `Control.Loop.out`) nothing is read: `ItemKind.passed` gives no command. So `.done` stands there. -/
 
-theorem done_rests (v : State × Nat) : (readsAny Can (places α) W.there S).Ends .done v (.on v) := rfl
+theorem done_rests (v : State × Nat) : (readsAny Can (W.Off P) (places α) W.there S).Ends .done v (.on v) := rfl
 
 /-- 題名: 読み飛ばす場所（繰り返しを抜ける所、ブロックの終わり）のために読む文は、無い
 
@@ -104,7 +104,7 @@ def loopOf (l : Turn α) : List (Turn α) → Flow α
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `e` — 書かれた条件
@@ -134,7 +134,7 @@ theorem whilst_matched {e : Expr} {p : Code} {l : Turn (List Nat × Reading α)}
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と、最後の回の前に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `e` — 書かれた条件
@@ -166,7 +166,7 @@ theorem repeats_matched {e : Expr} {p : Code} {l : Turn (List Nat × Reading α)
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と、最後の回の前に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `e` — 書かれた条件
@@ -291,7 +291,7 @@ theorem filled_ok {x : String} {fs : List (String × Ty)} {o : Original} {row : 
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `x` — 行の変数の名前
@@ -314,7 +314,7 @@ theorem each_matched {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {r
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 前に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `x` — 行の変数の名前

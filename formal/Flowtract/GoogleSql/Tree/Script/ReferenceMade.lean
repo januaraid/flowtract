@@ -18,7 +18,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value)
 open Control (Flow)
 
-variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ : Scene}
+variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ : Scene}
 
 /-- 意味: 前提の文 `t` が、`name` についての文 `what` が成功することを言うものであること。 -/
 def Asks (t what name : String) : Prop := (∃ effect, t = passedNote what name effect) ∨ t = fadeNote what name ∨ t = absentNote what name
@@ -41,13 +41,14 @@ def World.Alterable (W : World) (ts : List String) : Prop :=
 * `hs` — トランザクションの外にあること
 * `h` — 断られないこと -/
 theorem sim_passed {what name : String} (hs : Γ.saved = none) (h : ∀ m, ¬ W.refuses m (.passed what name)) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.passed what name) .done := by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.passed what name) .done := by
   intro n m s hm
+  have h0 := hm.1.choose_spec.2
   have key : ∀ o, (Code.passed what name).Run W n m o → o = .on m := fun o ho => by
     obtain ⟨below, hr⟩ := run_step W n
     rw [hr] at ho
     refine ho.resolve_left fun h1 => h1.1.elim (fun h2 => ?_) (h m)
-    rw [hm.1.saved, hs] at h2
+    rw [h0.saved, hs] at h2
     cases h2
   exact ⟨fun t ht => by cases key _ ht; exact .inl ⟨s, rfl, hm⟩, fun o ho h => by cases key _ ho; exact h.elim⟩
 
@@ -65,12 +66,13 @@ def Creates (Γ : Scene) (n : String) (mode : CreateMode) (temp : Bool) : Prop :
 * `h` — 本体の検査で断られないこと。一時的な関数の本体が、テーブルを読まず、組み込みの関数とスクリプトの作った関数だけを呼ぶなら、要らない -/
 theorem sim_function {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef} (hc : Creates Γ n mode temp)
     (h : (temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with funs := (n, d) :: Γ.funs }) (readsAny Can R W.there S) (.function n mode temp d) .done := by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with funs := (n, d) :: Γ.funs }) (readsAny Can (W.Off P) R W.there S) (.function n mode temp d) .done := by
   intro k m s hm
+  have h0 := hm.1.choose_spec.2
   have key : ∀ o, (Code.function n mode temp d).Run W k m o → o = .on { m with funs := (n, d) :: m.funs } := fun o ho => by
     obtain ⟨below, hr⟩ := run_step W k
     rw [hr] at ho
-    simp only [Code.Step, hm.1.saved, hm.1.funs] at ho
+    simp only [Code.Step, h0.saved, h0.funs] at ho
     rcases hc with ⟨rfl, rfl, h1⟩ | ⟨rfl, rfl, h1⟩
     · rw [ite_eq_right (fun h => by cases h.1), h1] at ho
       rcases ho with ⟨h2, _⟩ | ⟨h2, _⟩ | ⟨_, h2⟩
@@ -82,15 +84,14 @@ theorem sim_function {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef}
           · exact (h h4).elim
         · exact (h m h2.2).elim
       · exact (h2 rfl).elim
-      · rw [h2, hm.1.funs, hm.1.saved]
+      · rw [h2, h0.funs, h0.saved]
     · rw [ite_eq_right (fun h => by rw [h1] at h; cases h.2)] at ho
       rcases ho with ⟨h2, _⟩ | h2
       · exact (h.elim (fun h => by cases h.1) fun h => h m h2.2).elim
-      · rw [h2, hm.1.funs, hm.1.saved]
+      · rw [h2, h0.funs, h0.saved]
   exact ⟨fun t ht => by
     cases key _ ht
-    have h1 := hm.1
-    exact .inl ⟨s, rfl, ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, by rw [h1.funs], h1.rest, h1.saved, h1.zone, h1.wrote, h1.holds⟩, hm.2⟩, fun o ho h => by cases key _ ho; exact h.elim⟩
+    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, by rw [h1.funs], h1.rest, h1.saved, h1.zone, h1.wrote, h1.holds⟩⟩, fun o ho h => by cases key _ ho; exact h.elim⟩
 
 /-- 題名: `CREATE OR REPLACE PROCEDURE` は、読んだ側に何も無くてよく、後の文からは、その手続きを呼び出せる
 
@@ -99,20 +100,20 @@ theorem sim_function {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef}
 * `hs` — トランザクションの外にあること
 * `h` — 本体の検査で断られないこと -/
 theorem sim_procedure {n : String} {d : Procedure} (hs : Γ.saved = none) (h : ∀ m, ¬ W.refuses m (.procedure n d)) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := (n, d) :: Γ.procs }) (readsAny Can R W.there S) (.procedure n .replace d.params d.body) .done := by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := (n, d) :: Γ.procs }) (readsAny Can (W.Off P) R W.there S) (.procedure n .replace d.params d.body) .done := by
   intro k m s hm
+  have h0 := hm.1.choose_spec.2
   have key : ∀ o, (Code.procedure n .replace d.params d.body).Run W k m o → o = .on { m with procs := (n, d) :: m.procs } := fun o ho => by
     obtain ⟨below, hr⟩ := run_step W k
     rw [hr] at ho
-    simp only [Code.Step, hm.1.saved, hs] at ho
+    simp only [Code.Step, h0.saved, hs] at ho
     rcases ho with h1 | h1
     · exact (h m h1.1).elim
-    · rw [h1, hm.1.saved, hs]
+    · rw [h1, h0.saved, hs]
   exact ⟨fun t ht => by
     cases key _ ht
-    have h1 := hm.1
-    have h2 := h1.rest
-    exact .inl ⟨s, rfl, ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, h1.funs, by simp only [Prod.mk.injEq] at h2 ⊢; exact ⟨by rw [h2.1], h2.2⟩, h1.saved, h1.zone, h1.wrote, h1.holds⟩, hm.2⟩,
+    have h2 := h0.rest
+    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, h1.funs, by simp only [Prod.mk.injEq] at h2 ⊢; exact ⟨by rw [h2.1], h2.2⟩, h1.saved, h1.zone, h1.wrote, h1.holds⟩⟩,
     fun o ho h => by cases key _ ho; exact h.elim⟩
 
 end Flowtract.GoogleSql.Tree.Reference

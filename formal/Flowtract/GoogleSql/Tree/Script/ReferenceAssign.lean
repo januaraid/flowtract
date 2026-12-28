@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## The state after an assignment -/
@@ -189,42 +189,43 @@ theorem gives_ends {a : α} {b : Assign} (hs : R.stmt a = .set b) (hc : ∀ c �
 * `c` — 書かれた文
 * `Q` — 時刻と状態ごとの、書かれた値かエラー
 * `f` — 値を入れた後の状態 -/
-theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Nat → Memory → Except Err (List Value) → Prop} {f : Memory → List Value → Memory} (hs : R.stmt a = .set b)
+theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Memory → Except Err (List Value) → Prop} {f : Memory → List Value → Memory} (hs : R.stmt a = .set b)
     (hc : ∀ c ∈ b.cols, c.type.sql?.isSome = true ∧ Steady c.type)
-    (run : ∀ {m s}, Like W S P wr Γ m s → ∀ n o, ((∀ t, o ≠ .on t) ∧ ¬ o.halts) ∨ (c.Run W n m o → ∃ k, m.now ≤ k ∧ ∃ r, Q k m r ∧
-      ((∃ vs, r = .ok vs ∧ o = .on (f (m.at k) vs)) ∨ ∃ x t, r = .error x ∧ t.now = k ∧ o = .failed t)))
-    (gives : ∀ {m s}, Like W S P wr Γ m s → ∀ k r, Q k m r → ∃ M, Can a (m.at k).clock M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
-    (keep : ∀ {m s}, Like W S P wr Γ m s → ∀ k vs, vs.length = b.cols.length → Like W S P wr Γ' (f (m.at k) vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f (m.at k) vs).now = k ∧ (f (m.at k) vs).saved = m.saved) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) c (.stmt a .done) := by
-  rintro n m s ⟨h, hl⟩
-  have ends : ∀ k r, m.now ≤ k → Q k m r → (∃ vs, r = .ok vs ∧ vs.length = b.cols.length ∧
-      (readsAny Can R W.there S).Ends (.stmt a .done) s (.on (cells b.tables (b.cols.map (·.type)) vs ++ s.1, (m.at k).clock))) ∨ ∃ u, (readsAny Can R W.there S).Ends (.stmt a .done) s (.fail u) := by
-    intro k r hk hq
-    obtain ⟨M, hM, h1⟩ := gives h k r hq
+    (run : ∀ {m s}, Like W S P wr Γ m s → ∀ n o, ((∀ t, o ≠ .on t) ∧ ¬ o.halts) ∨ (c.Run W n m o → ∃ m', W.Ages m m' ∧ ∃ r, Q m' r ∧
+      ((∃ vs, r = .ok vs ∧ o = .on (f m' vs)) ∨ ∃ x t, r = .error x ∧ t.now = m'.now ∧ o = .failed t)))
+    (gives : ∀ {m s}, Like W S P wr Γ m s → ∀ r, Q m r → ∃ M, Can a m.clock M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
+    (keep : ∀ {m s}, Like W S P wr Γ m s → ∀ vs, vs.length = b.cols.length → Like W S P wr Γ' (f m vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f m vs).now = m.now ∧ (f m vs).saved = m.saved) :
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can (W.Off P) R W.there S) c (.stmt a .done) := by
+  rintro n m s hL
+  have h := hL.1.choose_spec.2
+  have ends : ∀ m' r, W.Ages m m' → Q m' r → (∃ vs, r = .ok vs ∧ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.on u) ∧ Level W S P wr Γ' (f m' vs) u) ∨
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.fail u) := by
+    intro m' r ha hq
+    obtain ⟨⟨st, hw, h⟩, hk, hc'⟩ := hL.ages ha
+    obtain ⟨M, hM, h1⟩ := gives h r hq
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) hs hc h1 with ⟨vs, h2, h3, h4⟩ | ⟨u, h4⟩
-    · exact .inl ⟨vs, h2, h3, ends_any hM (Memory.later hl hk).1 h4⟩
-    · exact .inr ⟨(u, (m.at k).clock), ends_any hM (Memory.later hl hk).1 h4⟩
+    · obtain ⟨h5, h6, h7⟩ := keep h vs h3
+      have e : (f m' vs).clock = m'.clock := by unfold Memory.clock; rw [h6, h7]
+      exact .inl ⟨vs, h2, _, ends_worn hM hk.1 hw h4, Like.level (s := (_, m'.clock)) h5 ⟨Nat.le_of_eq e.symm, by rw [e, h6]; exact hk.2⟩ (by rw [h7]; exact hc')⟩
+    · exact .inr ⟨(u, m'.clock), ends_worn hM hk.1 hw h4⟩
   constructor
   · intro t ht
     rcases run h n (.on t) with h1 | h1
     · exact absurd rfl (h1.1 t)
-    · obtain ⟨k, hk, r, hq, ⟨vs, rfl, e⟩ | ⟨_, _, _, _, e⟩⟩ := h1 ht
+    · obtain ⟨m', ha, r, hq, ⟨vs, rfl, e⟩ | ⟨_, _, _, _, e⟩⟩ := h1 ht
       · cases e
-        rcases ends k _ hk hq with ⟨_, e, h2, h3⟩ | h3
-        · cases e
-          obtain ⟨h4, h5, h6⟩ := keep h k vs h2
-          have e : (f (m.at k) vs).clock = (m.at k).clock := by unfold Memory.clock; rw [h5, h6]; rfl
-          exact .inl ⟨_, h3, h4, Nat.le_of_eq e.symm, by rw [e, h5]; exact (Memory.later hl hk).2⟩
-        · exact .inr h3
+        rcases ends m' _ ha hq with ⟨_, e, h2⟩ | h2
+        · cases e; exact .inl h2
+        · exact .inr h2
       · cases e
   · intro o ht ho
     rcases run h n o with h1 | h1
     · exact absurd ho h1.2
-    · obtain ⟨k, hk, r, hq, ⟨vs, rfl, e⟩ | ⟨x, _, rfl, _, _⟩⟩ := h1 ht
-      · subst e; exact ho.elim
-      · rcases ends k _ hk hq with ⟨_, e, _, _⟩ | h3
+    · obtain ⟨m', ha, r, hq, ⟨vs, rfl, rfl⟩ | ⟨_, _, rfl, _, rfl⟩⟩ := h1 ht
+      · exact ho.elim
+      · rcases ends m' _ ha hq with ⟨_, e, _⟩ | h2
         · cases e
-        · exact h3
+        · exact h2
 
 /-! ### From the expressions to the statement -/
 
@@ -291,21 +292,17 @@ theorem gives_refused {N : Meaning} {T : Tables} {b : Assign} {es : List Expr} (
 /-- 意味: DECLARE の値の式。DEFAULT が無ければ、NULL。 -/
 def startValue (t : Ty) (value : Option Expr) : Expr := value.getD (.lit t .null false 0)
 
-theorem Rises.le : ∀ {l : List Nat} {n k : Nat}, Rises n l k → n ≤ k
-  | [], _, _, h => Nat.le_of_eq h.symm
-  | _ :: _, _, _, h => Nat.le_trans h.1 h.2.le
-
 /-- A value that is declared is one of the DEFAULT, or NULL. -/
-theorem declared_given {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {k : Nat} {x : Option (Except Err Value)}
+theorem declared_given {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {m : Memory} {x : Option (Except Err Value)}
     (h : match value with
       | none => ∃ x', Stored (type.getD default) none x' ∧ x = some x'
-      | some e => ∃ M, W.At (m.at k) M ∧ W.Given M (m.at k) (type.getD e.type) l e x) (hc : type.or (value.map (·.type)) = some u) : ∃ N, W.At (m.at k) N ∧ W.Given N (m.at k) u l (startValue u value) x := by
+      | some e => ∃ M, W.At m M ∧ W.Given M m (type.getD e.type) l e x) (hc : type.or (value.map (·.type)) = some u) : ∃ N, W.At m N ∧ W.Given N m u l (startValue u value) x := by
   cases value with
   | none =>
     obtain ⟨z, h4, rfl⟩ := h
     have hty : type.getD default = u := by cases type <;> simp_all
     rw [hty] at h4
-    exact (at_some W (m.at k)).imp fun N hN => ⟨hN, some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
+    exact (at_some W m).imp fun N hN => ⟨hN, some (.ok none), .lit rfl, some (.ok none), rfl, z, h4, rfl⟩
   | some e =>
     have hty : type.getD e.type = u := by cases type <;> simpa using hc
     rw [← hty]; exact h
@@ -318,17 +315,17 @@ structure GivesOne (W : World) (Can : α → Nat → Meaning → Prop) (R : Part
   sees : VarTypes.Sees (R.vars a) Γ
   reads : ∃ b e', R.stmt a = .set b ∧ b.tables = [n] ∧ b.cols.map (·.type) = [u] ∧ Computes b [e'] ∧ ∀ k M, Can a k M → Takes M u l e e'
 
-/-- The statement gives its variable the value that the expression has at the time `j`, or it fails; whatever the variables that the scene does not name hold. -/
+/-- The statement gives its variable the value that the expression has at its time, or it fails; whatever the variables that the scene does not name hold. -/
 theorem GivesOne.ends {u : Ty} {l : Core.Conv} {e : Expr} {n : String} {a : α} (h : GivesOne W Can R Γ u l e n a) (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) (hq : u.sql?.isSome = true) (hy : Steady u)
-    {s : State × Nat} (hL : Like W S P wr Γ m s.1) {j : Nat} (hk : s.2 ≤ (m.at j).clock) {x : Except Err Value} (hx : ∃ N, W.At (m.at j) N ∧ W.Given N (m.at j) u l e (some x)) :
-    (∃ w, x = .ok w ∧ (readsAny Can R W.there S).Ends (.stmt a .done) s (.on (cells [n] [u] [w] ++ s.1, (m.at j).clock))) ∨ ∃ v, (readsAny Can R W.there S).Ends (.stmt a .done) s (.fail v) := by
+    {s : State × Nat} {st : State} (hw : s.1.Worn (W.Off P m.clock) st) (hL : Like W S P wr Γ m st) (hk : s.2 ≤ m.clock) {x : Except Err Value} (hx : ∃ N, W.At m N ∧ W.Given N m u l e (some x)) :
+    (∃ w, x = .ok w ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.on (cells [n] [u] [w] ++ st, m.clock))) ∨ ∃ v, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) s (.fail v) := by
   obtain ⟨N, hN, h1⟩ := hx
   obtain ⟨b, e', hs, hbt, hbc, hb, hT⟩ := h.reads
-  obtain ⟨M, hM, hW⟩ := h.timely (m.at j) N hL.zone hL.saved hL.funs hN
+  obtain ⟨M, hM, hW⟩ := h.timely m N hL.zone hL.saved hL.funs hN
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [u])
-  have key : Gives (M.reading (s.1.values (R.vars a))) (s.1.tables (S M)) b (x.map fun v => [v]) := by
-    rcases takes_ok (hL.at j) hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+  have key : Gives (M.reading (st.values (R.vars a))) (st.tables (S M)) b (x.map fun v => [v]) := by
+    rcases takes_ok hL hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
     · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
@@ -340,10 +337,10 @@ theorem GivesOne.ends {u : Ty} {l : Core.Conv} {e : Expr} {n : String} {a : α} 
     | .ok w, h2 =>
       cases h2
       refine .inl ⟨w, rfl, ?_⟩
-      have := ends_any (Can := Can) hM hk h4
+      have := ends_worn (Can := Can) (g := W.Off P) hM hk hw h4
       rw [hbt, hbc] at this
       exact this
-  · exact .inr ⟨_, ends_any hM hk h4⟩
+  · exact .inr ⟨_, ends_worn hM hk hw h4⟩
 
 /-- A new variable in its table, and the variable declared. -/
 theorem Like.declared (h : Like W S P wr Γ m s) {n : String} {u : Ty} {l : Core.Conv} (v : Value) (hn : n ∉ Γ.vars.map (·.1)) (hPn : P n = true) :
@@ -374,11 +371,11 @@ theorem Like.aside (h : Like W S P wr Γ m s) {n : String} (u : Ty) (v : Value) 
       have h3 : z.name ∉ [n] := fun hm => hn (by rw [← List.mem_singleton.1 hm, ← h.scope, List.map_map]; exact List.mem_map_of_mem (f := fun x : Var => x.name) hz)
       exact ⟨h1, by rw [lookup_app, cells, lookup_miss h3]; exact h2⟩ }
 
-theorem Rises.each : ∀ {l : List Nat} {n k : Nat}, Rises n l k → ∀ j ∈ l, n ≤ j ∧ j ≤ k
-  | _ :: _, _, _, h, j, hj => by
-    rcases List.mem_cons.1 hj with rfl | hj
-    · exact ⟨h.1, h.2.le⟩
-    · exact ⟨Nat.le_trans h.1 (h.2.each j hj).1, (h.2.each j hj).2⟩
+/-- What is known with some variables declared since is known without them. -/
+theorem Like.under {N : Scope} {D : List Var} (h : Like W S P wr { Γ with vars := N ++ Γ.vars } { m with vars := D ++ m.vars } s) (hN : N.length = D.length) : Like W S P wr Γ m s := by
+  have hs : D.map (fun x => (x.name, x.type, x.limit)) ++ m.vars.map (fun x => (x.name, x.type, x.limit)) = N ++ Γ.vars := by rw [← List.map_append]; exact h.scope
+  exact ⟨h.tables, h.clean, (List.append_inj hs (by rw [List.length_map, hN])).2,
+    (List.nodup_append.1 (show (N.map (·.1) ++ Γ.vars.map (·.1)).Nodup by rw [← List.map_append]; exact h.names)).2.1, fun x hx => h.vars x (List.mem_append_right _ hx), h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 題名: DECLARE は、変数の名前 1 つにつき、値を入れる文を 1 つ、名前の順に読むなら、変数がいくつあっても、値が時刻によっても、書かれた文のすることを許すか、失敗しうる。後では、その変数も見える
 
@@ -398,34 +395,35 @@ theorem Rises.each : ∀ {l : List Nat} {n k : Nat}, Rises n l k → ∀ j ∈ l
 theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {as : List α} {ns : List String} {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr}
     (hg : Each (GivesOne W Can R Γ u l (startValue u value)) ns as) (hc : type.or (value.map (·.type)) = some u) (hd : ns.Nodup) (hn : ∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) (hPn : ∀ n ∈ ns, P n = true)
     (hq : u.sql?.isSome = true) (hy : Steady u) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }) (readsAny Can R W.there S) (.declare ns type l value) (as.foldr .stmt .done) := by
-  rintro n m s ⟨h, hl⟩
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }) (readsAny Can (W.Off P) R W.there S) (.declare ns type l value) (as.foldr .stmt .done) := by
+  rintro n m s hL
+  have h := hL.1.choose_spec.2
   have hx : ∀ n ∈ ns, m.var? n = none := fun n hm => List.find?_eq_none.2 fun y hy1 => by
     have : y.name ∈ Γ.vars.map (·.1) := by rw [← h.scope, List.map_map]; exact List.mem_map_of_mem (f := fun x : Var => x.name) hy1
     simpa using fun e : y.name = n => hn n hm (e ▸ this)
-  have key : ∀ o, (Code.declare ns type l value).Run W n m o → o = .unknown ∨ ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss type l value) (fun r o => match r with
-      | .ok vs => o = .on ((m.at k).declare u l (ns.zip vs))
-      | .error _ => o = .failed (m.at k)) o := by
-    have key : ∀ below o, (Code.declare ns type l value).Step W below m o → o = .unknown ∨ ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss type l value) (fun r o => match r with
-        | .ok vs => o = .on ((m.at k).declare u l (ns.zip vs))
-        | .error _ => o = .failed (m.at k)) o := fun below o h1 => by
+  have key : ∀ o, (Code.declare ns type l value).Run W n m o → o = .unknown ∨ ∃ ms k, ms.length = ns.length ∧ W.Passing m ms k ∧ answered (W.Declared ns ms type l value) (fun r o => match r with
+      | .ok vs => o = .on (k.declare u l (ns.zip vs))
+      | .error _ => o = .failed k) o := by
+    have key : ∀ below o, (Code.declare ns type l value).Step W below m o → o = .unknown ∨ ∃ ms k, ms.length = ns.length ∧ W.Passing m ms k ∧ answered (W.Declared ns ms type l value) (fun r o => match r with
+        | .ok vs => o = .on (k.declare u l (ns.zip vs))
+        | .error _ => o = .failed k) o := fun below o h1 => by
       have hd' : ¬ (ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup) := by simpa [hd] using fun n hm => by simp [hx n hm]
       simp only [Code.Step] at h1
       split at h1
       · exact .inl h1
-      obtain ⟨ss, k, h2, h3, h4⟩ := h1
-      refine .inr ⟨ss, k, h2, h3, h4.imp_left fun ⟨r, h5, h6⟩ => ⟨r, h5, ?_⟩⟩
+      obtain ⟨ms, k, h2, h3, h4⟩ := h1
+      refine .inr ⟨ms, k, h2, h3, h4.imp_left fun ⟨r, h5, h6⟩ => ⟨r, h5, ?_⟩⟩
       rw [hc] at h6
       cases r <;> exact h6
     cases n <;> exact key _
   -- the first statement can fail where one of the values is an error
-  have fails : ∀ {ns : List String} {as : List α} {ss : List Nat} {xs : List (Option (Except Err Value))} {k : Nat} {x : Err}, Each (GivesOne W Can R Γ u l (startValue u value)) ns as → Rises m.now ss k →
-      Each (fun (a : String × Nat) r => match value with
+  have fails : ∀ {ns : List String} {as : List α} {ms : List Memory} {xs : List (Option (Except Err Value))} {k : Memory} {x : Err}, Each (GivesOne W Can R Γ u l (startValue u value)) ns as → W.Passing m ms k →
+      Each (fun (a : String × Memory) r => match value with
         | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
-        | some e => ∃ M, W.At (m.at a.2) M ∧ W.Given M (m.at a.2) (type.getD e.type) l e r) (ns.zip ss) xs → some (.error x) ∈ xs → ∃ v, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail v) := by
-    intro ns as ss xs k x h1 h2 h3 h4
-    obtain ⟨⟨n', j⟩, hj, h5⟩ : ∃ a ∈ ns.zip ss, ∃ N, W.At (m.at a.2) N ∧ W.Given N (m.at a.2) u l (startValue u value) (some (.error x)) := by
-      generalize ns.zip ss = zs at h3
+        | some e => ∃ M, W.At a.2 M ∧ W.Given M a.2 (type.getD e.type) l e r) (ns.zip ms) xs → some (.error x) ∈ xs → ∃ v, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) s (.fail v) := by
+    intro ns as ms xs k x h1 h2 h3 h4
+    obtain ⟨⟨n', j⟩, hj, h5⟩ : ∃ a ∈ ns.zip ms, ∃ N, W.At a.2 N ∧ W.Given N a.2 u l (startValue u value) (some (.error x)) := by
+      generalize ns.zip ms = zs at h3
       clear h1 h2
       induction zs generalizing xs with
       | nil => match xs, h3 with | [], _ => cases h4
@@ -438,43 +436,43 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
             exact ⟨a, List.mem_cons_of_mem _ h7, h8⟩
     match ns, as, h1, hj with
     | n :: ns, a :: as, ⟨h1, _⟩, hj =>
-      rcases h1.ends hS hP hq hy h (Memory.later hl (h2.each j (List.of_mem_zip hj).2).1).1 h5 with ⟨_, e, _⟩ | ⟨v, h6⟩
+      obtain ⟨⟨st, hw, h⟩, hk, _⟩ := hL.ages (h2.ages.1 j (List.of_mem_zip hj).2)
+      rcases h1.ends hS hP hq hy hw h hk.1 h5 with ⟨_, e, _⟩ | ⟨v, h6⟩
       · cases e
       · exact ⟨v, (Walk.ends_append (f := .stmt a .done)).2 (.inl ⟨v, rfl, h6⟩)⟩
-  -- the names one after the other: `m'` has the variables of the names before
-  have all : ∀ {ns : List String} {as : List α} {ss : List Nat} {vs : List Value} {i k : Nat} {Γ' : Scene} {m' : Memory} {t : State × Nat}, Each (GivesOne W Can R Γ u l (startValue u value)) ns as → ss.length = ns.length → Rises i ss k → m.now ≤ i →
-      ns.Nodup → (∀ n ∈ ns, P n = true ∧ n ∉ Γ.vars.map (·.1) ∧ n ∉ Γ'.vars.map (·.1)) →
-      Each (fun (a : String × Nat) r => match value with
+  -- the names one after the other: `D` are the variables of the names before
+  have all : ∀ {ns : List String} {as : List α} {ms : List Memory} {vs : List Value} {m k : Memory} {N : Scope} {D : List Var} {t : State × Nat}, Each (GivesOne W Can R Γ u l (startValue u value)) ns as →
+      ms.length = ns.length → W.Passing m ms k → ns.Nodup → (∀ n ∈ ns, P n = true ∧ n ∉ (N ++ Γ.vars).map (·.1)) →
+      Each (fun (a : String × Memory) r => match value with
         | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
-        | some e => ∃ M, W.At (m.at a.2) M ∧ W.Given M (m.at a.2) (type.getD e.type) l e r) (ns.zip ss) (vs.map fun v => some (.ok v)) →
-      Like W S P wr Γ m t.1 → t.2 ≤ (m.at i).clock → Like W S P wr Γ' m' t.1 →
-      (∃ t' : State × Nat, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) t (.on t') ∧ t'.2 ≤ (m.at k).clock ∧
-        Like W S P wr { Γ' with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ'.vars } (m'.declare u l (ns.zip vs)) t'.1) ∨ ∃ v, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) t (.fail v) := by
+        | some e => ∃ M, W.At a.2 M ∧ W.Given M a.2 (type.getD e.type) l e r) (ns.zip ms) (vs.map fun v => some (.ok v)) →
+      N.length = D.length → Level W S P wr { Γ with vars := N ++ Γ.vars } { m with vars := D ++ m.vars } t →
+      (∃ t', (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) t (.on t') ∧
+        Level W S P wr { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ (N ++ Γ.vars) } ({ k with vars := D ++ k.vars }.declare u l (ns.zip vs)) t') ∨
+          ∃ v, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) t (.fail v) := by
     intro ns
     induction ns with
     | nil =>
-      intro as ss vs i k Γ' m' t h1 h2 h3 hi _ _ _ _ h5 h6
-      match as, ss, h1, h2 with
-      | [], [], _, _ => cases h3; exact .inl ⟨t, rfl, h5, h6⟩
+      intro as ms vs m k N D t h1 h2 h3 _ _ _ _ h5
+      match as, ms, h1, h2 with
+      | [], [], _, _ => cases h3; exact .inl ⟨t, rfl, h5⟩
     | cons n ns ih =>
-      intro as ss vs i k Γ' m' t h1 h2 h3 hi hd hn h4 h5 h6 h7
-      match as, ss, vs, h1, h2, h4 with
-      | a :: as, j :: ss, v :: vs, ⟨h1, h1'⟩, h2, ⟨h4, h4'⟩ =>
-        have clocks : (m.at i).clock ≤ (m.at j).clock := by unfold Memory.clock Memory.at; cases m.saved with | none => exact h3.1 | some _ => exact Nat.le_refl _
-        rcases h1.ends hS hP hq hy h5 (Nat.le_trans h6 clocks) (declared_given h4 hc) with ⟨w, e, h8⟩ | ⟨v, h8⟩
+      intro as ms vs m k N D t h1 h2 h3 hd hn h4 hN h5
+      match as, ms, vs, h1, h2, h4 with
+      | a :: as, j :: ms, v :: vs, ⟨h1, h1'⟩, h2, ⟨h4, h4'⟩ =>
+        obtain ⟨⟨st, hw, h6⟩, hk, hcalm⟩ := h5.ages (h3.1.with (fun m => { m with vars := D ++ m.vars }) (fun _ => ⟨rfl, rfl⟩) fun _ _ _ => rfl)
+        rcases h1.ends hS hP hq hy (m := j) hw (h6.under hN) hk.1 (declared_given h4 hc) with ⟨w, e, h8⟩ | ⟨v, h8⟩
         · cases e
-          obtain ⟨hn1, hn2, hn3⟩ := hn n List.mem_cons_self
+          obtain ⟨hn1, hn2⟩ := hn n List.mem_cons_self
           obtain ⟨hd1, hd2⟩ := List.nodup_cons.1 hd
-          rcases ih (Γ' := { Γ' with vars := (n, u, l) :: Γ'.vars }) (m' := m'.declare u l [(n, v)]) (t := (cells [n] [u] [v] ++ t.1, (m.at j).clock)) h1' (by simpa using h2) h3.2 (Nat.le_trans hi h3.1) hd2
-            (fun x hx => ⟨(hn x (List.mem_cons_of_mem _ hx)).1, (hn x (List.mem_cons_of_mem _ hx)).2.1, fun hm => by
+          have h9 := (h6.declared (n := n) (u := u) (l := l) v hn2 hn1).level (s := (cells [n] [u] [v] ++ st, j.clock)) ⟨Nat.le_refl _, hk.2⟩ hcalm
+          rcases ih (N := (n, u, l) :: N) (D := ⟨n, u, l, v⟩ :: D) h1' (by simpa using h2) h3.2 hd2 (fun x hx => ⟨(hn x (List.mem_cons_of_mem _ hx)).1, fun hm => by
               rcases List.mem_cons.1 hm with e | hm
               · exact hd1 ((show x = n from e) ▸ hx)
-              · exact (hn x (List.mem_cons_of_mem _ hx)).2.2 hm⟩) h4' (h5.aside u v hn2 hn1) (Nat.le_refl _) (h7.declared v hn3 hn1) with ⟨t', h9, h10, h11⟩ | ⟨v', h9⟩
-          · refine .inl ⟨t', (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, h8, h9⟩), h10, ?_⟩
-            have e1 : (((n :: ns).map fun n => (n, u, l)).reverse ++ Γ'.vars) = (ns.map fun n => (n, u, l)).reverse ++ (n, u, l) :: Γ'.vars := by simp
-            have e2 : m'.declare u l ((n :: ns).zip (v :: vs)) = (m'.declare u l [(n, v)]).declare u l (ns.zip vs) := by simp [Memory.declare]
-            rw [e1, e2]; exact h11
-          · exact .inr ⟨v', (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, h8, h9⟩)⟩
+              · exact (hn x (List.mem_cons_of_mem _ hx)).2 hm⟩) h4' (by simp [hN]) h9 with ⟨t', h10, h11⟩ | ⟨v', h10⟩
+          · refine .inl ⟨t', (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, h8, h10⟩), ?_⟩
+            simpa [Memory.declare] using h11
+          · exact .inr ⟨v', (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, h8, h10⟩)⟩
         · exact .inr ⟨v, (Walk.ends_append (f := .stmt a .done)).2 (.inl ⟨v, rfl, h8⟩)⟩
   constructor
   · intro t ht
@@ -486,9 +484,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
         cases h5
         rcases h4 with ⟨vs', rfl, e⟩ | ⟨_, _, e⟩ | ⟨_, e⟩
         · cases e
-          rcases all hg h1 h2 (Nat.le_refl _) hd (fun n hm => ⟨hPn n hm, hn n hm, hn n hm⟩) h3 h (by exact hl.1) (h.at k) with ⟨t', h6, h7, h8⟩ | h6
-          · exact .inl ⟨t', h6, h8, h7, (Memory.later hl h2.le).2⟩
-          · exact .inr h6
+          exact all (N := []) (D := []) hg h1 h2 hd (fun n hm => ⟨hPn n hm, hn n hm⟩) h3 rfl hL
         · cases e
         · cases e
     · cases h5
@@ -560,11 +556,11 @@ theorem Like.found (h : Like W S P wr Γ m s) : ∀ {ns : List String} {us : Lis
 theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Given N m u l e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = [n]) (hbc : b.cols.map (·.type) = [u])
     (hb : Computes b [e']) (hT : ∀ k M, Can a k M → Takes M u l e e') (hn : (n, u, l) ∈ Γ.vars) (hPn : P n = true) (hq : u.sql?.isSome = true) (hy : Steady u) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.set n e) (.stmt a .done) := by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.set n e) (.stmt a .done) := by
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [u])
   have hh : Holds Γ.vars [n] [(u, l)] := ⟨hn, trivial⟩
-  refine sim_assign (Q := fun k m r => ∃ x, r = x.map (fun v => [v]) ∧ ∃ N, W.At (m.at k) N ∧ W.Given N (m.at k) u l e (some x)) (f := fun m vs => m.put ([n].zip vs)) hs
+  refine sim_assign (Q := fun m r => ∃ x, r = x.map (fun v => [v]) ∧ ∃ N, W.At m N ∧ W.Given N m u l e (some x)) (f := fun m vs => m.put ([n].zip vs)) hs
     (fun c hm => by rw [hbu c hm]; exact ⟨hq, hy⟩) ?_ ?_ ?_
   · intro m s h n' o
     by_cases ho : o = .unknown
@@ -584,21 +580,21 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
       · refine ⟨k, hk, _, ⟨r, rfl, N, hN, h3⟩, ?_⟩
         cases r with
         | ok v => exact .inl ⟨[v], rfl, h4⟩
-        | error x => obtain ⟨t, ⟨vs, rfl, _⟩, h4⟩ := h4; exact .inr ⟨x, _, rfl, rfl, h4⟩
+        | error x => obtain ⟨t, ⟨vs, rfl, _⟩, h4⟩ := h4; exact .inr ⟨x, { k with vars := vs }, rfl, rfl, h4⟩
       · exact absurd h4 ho
-  · rintro m s h k _ ⟨x, rfl, N, hN, h1⟩
-    obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
+  · rintro m s h _ ⟨x, rfl, N, hN, h1⟩
+    obtain ⟨M, hM, hW⟩ := hW m N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
-    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+    rcases takes_ok h hS hv hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
     · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
         refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _
         cases List.mem_singleton.1 he
         rcases h2 with ⟨x, h2⟩ | ⟨v, h2, _⟩ <;> exact ⟨_, h2⟩
-  · intro m s h k vs hl
+  · intro m s h vs hl
     rw [hbt]
-    exact ⟨(h.at k).puts (by simp) (hh.typed (by simpa using hbc)) (by simpa using hPn) hl, rfl, rfl⟩
+    exact ⟨h.puts (by simp) (hh.typed (by simpa using hbc)) (by simpa using hPn) hl, rfl, rfl⟩
 
 /-- **What the statement read for `SET (a, b) = e` has to do.** The written expression is computed once, and its fields are converted to the types of the variables.
 
@@ -627,8 +623,8 @@ def Splits (M : Meaning) (V : Values) (T : Tables) (us : List (Ty × Core.Conv))
 theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Fields N m ns e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = ns) (hbc : b.cols.map (·.type) = us.map (·.1))
     (hT : ∀ {m s} k M, Like W S P wr Γ m s → Can a k M → Splits M (s.values (R.vars a)) (s.tables (S M)) us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.fields ns e) (.stmt a .done) := by
-  refine sim_assign (Q := fun k m r => ∃ N, W.At (m.at k) N ∧ W.Fields N (m.at k) ns e (some r)) (f := fun m vs => m.put (ns.zip vs)) hs (fun c hm => ?_) ?_ ?_ ?_
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.fields ns e) (.stmt a .done) := by
+  refine sim_assign (Q := fun m r => ∃ N, W.At m N ∧ W.Fields N m ns e (some r)) (f := fun m vs => m.put (ns.zip vs)) hs (fun c hm => ?_) ?_ ?_ ?_
   · obtain ⟨u, h1, h2⟩ := List.mem_map.1 (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ us.map (·.1))
     rw [← h2]; exact hq u h1
   · intro m s h n' o
@@ -641,27 +637,27 @@ theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     · refine ⟨k, hk, r, ⟨N, hN, h3⟩, ?_⟩
       cases r with
       | ok vs => exact .inl ⟨vs, rfl, h4⟩
-      | error x => obtain ⟨t, ⟨vs, rfl, _⟩, h4⟩ := h4; exact .inr ⟨x, _, rfl, rfl, h4⟩
+      | error x => obtain ⟨t, ⟨vs, rfl, _⟩, h4⟩ := h4; exact .inr ⟨x, { k with vars := vs }, rfl, rfl, h4⟩
     · exact absurd h4 ho
-  · rintro m s h k r ⟨N, hN, h1⟩
-    obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
+  · rintro m s h r ⟨N, hN, h1⟩
+    obtain ⟨M, hM, hW⟩ := hW m N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
     obtain ⟨x, h2, h3⟩ := hW r h1
-    obtain ⟨h4, h5⟩ := hT _ M (h.at k) hM
+    obtain ⟨h4, h5⟩ := hT _ M h hM
     match x, h2, h3 with
     | none, _, h3 => cases h3
-    | some (.error x), h2, h3 => cases h3; exact h5 x ((h.at k).eval hS hv hP h2)
+    | some (.error x), h2, h3 => cases h3; exact h5 x (h.eval hS hv hP h2)
     | some (.ok v), h2, h3 =>
-      refine h4 v ((h.at k).eval hS hv hP h2) r ?_
+      refine h4 v (h.eval hS hv hP h2) r ?_
       rcases h3 with ⟨h6, h7⟩ | h3
       · cases h7; exact .inl ⟨h6, rfl⟩
-      · obtain ⟨xs, h6, h7⟩ := (h.at k).found hn
+      · obtain ⟨xs, h6, h7⟩ := h.found hn
         rw [h6, Each.length hn] at h3
         cases h8 : fieldValues us.length v with
         | none => rw [h8] at h3; cases h3
         | some vs => rw [h8] at h3; exact .inr ⟨vs, xs, rfl, h7, h3⟩
-  · intro m s h k vs hl
+  · intro m s h vs hl
     rw [hbt]
-    exact ⟨(h.at k).puts hd (hn.typed hbc) hPn hl, rfl, rfl⟩
+    exact ⟨h.puts hd (hn.typed hbc) hPn hl, rfl, rfl⟩
 
 end Flowtract.GoogleSql.Tree.Reference

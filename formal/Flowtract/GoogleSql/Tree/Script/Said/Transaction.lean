@@ -19,7 +19,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
 
 /-! ## COMMIT -/
 
@@ -30,16 +30,16 @@ variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} 
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 前に見えるもの
 * `Γ'` — 中の文の後に見えるもの
 * `R` — 読んだ部分
 * `Can` — 場所ごとの、選べる意味
 * `p` — 中の文
 * `f` — その、読んだもの -/
-theorem committed_matched {β : Type} {R : Parts β} {Can : β → Nat → Meaning → Prop} {Γ' : Scene} {p : Code} {f : Flow β} (hs : Γ.saved = none)
+theorem committed_matched {β : Type} {R : Parts β} {Can : β → Nat → Meaning → Prop} {Γ' : Scene} {p : Code} {f : Flow β} (hL : W.Lasting) (hs : Γ.saved = none)
     (h : ∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) : Matched W S P rd wr Can R Γ (.seq .start (.seq p .commit)) f { Γ' with saved := none } :=
-  .committed hs h
+  .committed hL hs h
 
 /-! ## A statement inside -/
 
@@ -52,7 +52,7 @@ theorem committed_matched {β : Type} {R : Parts β} {Can : β → Nat → Meani
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 見えるもの。開いているトランザクションも含む
 * `Can` — 場所ごとの、選べる意味
 * `a` — 場所と、読んだもの
@@ -111,14 +111,14 @@ theorem each_of_map {β γ δ : Type} {Q : γ → δ → Prop} {g : β → γ} :
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前。変数と控えのもの
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 前に見えるもの
 * `V`、`J` — 中の文の後に見える変数と、そこまでに書いたテーブルの内容の条件
 * `Can` — 場所ごとの、選べる意味
 * `ss` — 元に戻すテーブル
 * `as`、`f`、`bs` — 行を控える文と、中の文と、行を戻す文の場所
 * `p` — 中の文 -/
-theorem undone_matched {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
+theorem undone_matched {V : Scope} {ss : List Tree.Saved} {as bs : List (List Nat × Reading α)} {p : Code} {f : Flow (List Nat × Reading α)} (hL : W.Lasting) (h : Restored P Γ.vars ss (as.map (·.2)) (f.map (·.2)) (bs.map (·.2)))
     (hs : Γ.saved = none) (hc : Γ.callers = []) {J : AtPlace} (hw : ∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) (hb : ∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target)
     (hp : ∀ v, Matched W S P rd wr Can (places α) { Γ with saved := some v } p f { Γ with vars := V, saved := some v, holds := J }) :
     Matched W S P rd wr Can (places α) Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ with vars := V } := by
@@ -134,7 +134,7 @@ theorem undone_matched {V : Scope} {ss : List Tree.Saved} {as bs : List (List Na
       vars := fun x hx => changes_skirts (fun hq => hq.elim (fun hq => by
         obtain ⟨s, hs, e⟩ := List.mem_map.1 hq
         exact (h.own s hs).2.2.2 (e ▸ List.mem_map_of_mem hx)) fun hq => hq.2.1 (List.mem_map_of_mem hx)) f h.inside }
-  have := Matched.undone (rd := rd) (Can := Can) (Γ' := { Γ with vars := V, holds := J }) hs key hc hc rfl rfl hp
+  have := Matched.undone (rd := rd) (Can := Can) (Γ' := { Γ with vars := V, holds := J }) hL hs key hc hc rfl rfl hp
   rwa [← hs] at this
 
 /-! ## From the statements that were read -/

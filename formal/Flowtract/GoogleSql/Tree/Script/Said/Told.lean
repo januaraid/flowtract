@@ -77,7 +77,7 @@ def Lists (P : String → Bool) (Γ : Scene) (a : α) (xs : List (Reading α)) (
 
 意味: `code` が、構文木のスクリプト `p` を、場所ごとに読んだもの `r` の文と条件で書いたものであること。`Γ` と `Γ'` は、前と後に見えるもの。`Says` の形（`said`）のほかに、ブロック、必ず失敗するハンドラー、CASE x WHEN、
 いくつもの変数の SET、いくつもの文として読む文、関数、繰り返し、トランザクションを含む。繰り返しのどの回も、同じ書かれた条件と本体を読んだものである。 -/
-inductive Told (W : World) (S : Meaning → Tables) (P : String → Bool) (rd : String → Prop) (wr : Writes) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) : Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
+inductive Told (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (role : α → Role) (kind : α → PlaceKind) : Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
   | said {Γ Γ' c p r} : (∀ n x, Γ.holds n x) → Says W role P Γ c p r Γ' → Told W S P rd wr Any role kind Γ c p r Γ'
   | weaker {Γ Γ' c p r} {I : AtPlace} : (∀ n x, Γ.holds n x → I n x) → Told W S P rd wr Any role kind { Γ with holds := I } c p r Γ' → Told W S P rd wr Any role kind Γ c p r Γ'
   | holds {Γ Γ' c p r} {J : AtPlace} : Told W S P rd wr Any role kind Γ c p r Γ' →
@@ -106,7 +106,7 @@ inductive Told (W : World) (S : Meaning → Tables) (P : String → Bool) (rd : 
   | picked {Γ a x b ns e c cs us} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Picks b e c cs us → b.tables = ns → ns.Nodup → Holds Γ.vars ns (us.map fun u => (u, .keep)) → (∀ n ∈ ns, P n = true) →
       (∀ u ∈ us, Ty.steady u = true ∧ u.sql?.isSome = true) → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ¬ Expr.Ev (M.reading (s.values x.vars)) (.mk (s.tables (S M)) []) .empty .empty e (.ok none)) →
       Told W S P rd wr Any role kind Γ (.fields ns e) (.stmt a .done) (.stmt x .done) Γ
-  | checked {Γ a xs cs cs' ks ls} {I : Meaning → Meaning → State → Prop} : kind a = .plain → xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) →
+  | checked {Γ a xs cs cs' ks ls} {I : Meaning → Meaning → State → Prop} : kind a = .plain → xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) →
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) → Covers S W.there I cs cs' → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → I (m.meaning M) M m.tables) →
       (∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c) → (∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) → (∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) →
       Told W S P rd wr Any role kind Γ (.tables cs) (.stmt a .done) (xs.foldr .stmt .done) Γ
@@ -137,9 +137,9 @@ inductive Told (W : World) (S : Meaning → Tables) (P : String → Bool) (rd : 
   | unturned {Γ a x xs q b t c ls} : kind a = .unturned x → q.scan.Meets (.within rd) → q.rounds = some [] → (Ty.struct (Rows.query q b).fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Γ.saved = none →
       Lists P Γ a xs ls → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) → (∀ c ∈ ls, c.writes ++ c.dropped = []) →
       Told W S P rd wr Any role kind Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
-  | committed {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → Γ.saved = none → (∀ v, Told W S P rd wr Any role kind { Γ with saved := some v } c p r { Γ' with saved := some v }) →
+  | committed {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → W.Lasting → Γ.saved = none → (∀ v, Told W S P rd wr Any role kind { Γ with saved := some v } c p r { Γ' with saved := some v }) →
       Told W S P rd wr Any role kind Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
-  | undone {Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
+  | undone {Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → W.Lasting → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
       (∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) → (∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target) →
       (∀ v, Told W S P rd wr Any role kind { Γ with saved := some v } c p r { Γ with vars := V, saved := some v, holds := J }) →
       Told W S P rd wr Any role kind Γ (.seq .start (.seq c .rollback)) (.stmt a (p.append (.stmt b .done))) (Flow.append (xs.foldr .stmt .done) (Flow.append r (ys.foldr .stmt .done))) { Γ with vars := V }
@@ -253,7 +253,7 @@ theorem map_laps : ∀ {ts : List (Lap α)} {f : Flow (List Nat × Reading α)} 
 
 /-! ## The forms are matched with what was read -/
 
-variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Any : Nat → Meaning → Prop} {role : α → Role} {kind : α → PlaceKind}
+variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {role : α → Role} {kind : α → PlaceKind}
 
 /-- **For all these forms the reading is the written script.**
 
@@ -436,14 +436,14 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     refine unturned_matched h1 (fun N m r hN hr => ?_) h3 h4 h5 h6 hs (cans r2) (weigh hr hl) hks r1
     obtain ⟨K, k1, k2⟩ := listed_rounds (W := W.frozen S) (hG m N hN) h2 fun _ => Nat.zero_le _
     cases k1; exact k2 r hr
-  | committed _ _ hs _ ih => exact fun f hf hu => committed_matched hs fun v => ih v f hf hu
-  | undone _ _ hr hs hc hw hb _ ih =>
+  | committed _ _ hL hs _ ih => exact fun f hf hu => committed_matched hL hs fun v => ih v f hf hu
+  | undone _ _ hL hr hs hc hw hb _ ih =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf
     obtain ⟨as, rfl, rfl⟩ := map_run_done h1
     obtain ⟨f3, f4, rfl, rfl, h3⟩ := map_append h2
     obtain ⟨bs, rfl, rfl⟩ := map_run_done h3
     simp only [every_append, List.mem_append] at hu
-    exact undone_matched hr hs hc hw hb fun v => ih v _ rfl fun b hb => hu b (.inr (.inl hb))
+    exact undone_matched hL hr hs hc hw hb fun v => ih v _ rfl fun b hb => hu b (.inr (.inl hb))
 
 end Flowtract.GoogleSql.Tree.Reference

@@ -60,7 +60,7 @@ theorem idle_meets {t : Memory} (hg : ∀ v, X.Ends g v (.on v)) (h : L' t s) : 
 
 /-- **A condition**, whatever stands behind it. -/
 theorem choice_meets {e : Expr} {c a b : α} {Y N : Memory → Outcome → Prop} (hc : SimTest W L X e c) (hm : L m s) (ho : W.Choice m e Y N o)
-    (hy : ∀ k v, m.now ≤ k → L (m.at k) v → Y (m.at k) o → Meets L' X f v o) (hn : ∀ k v, m.now ≤ k → L (m.at k) v → N (m.at k) o → Meets L' X g v o) :
+    (hy : ∀ k v, W.Ages m k → L k v → Y k o → Meets L' X f v o) (hn : ∀ k v, W.Ages m k → L k v → N k o → Meets L' X g v o) :
     Meets L' X (.ifs c a b f g .done) s o := by
   have out : ∀ {o}, X.choice c (X.Ends f) (X.Ends g) s o → X.Ends (Flow.ifs c a b f g .done) s o := fun ho => on_pure.2 ho
   obtain ⟨k, M, hk, hM, ⟨b, h1, h2⟩ | ⟨_, h2⟩⟩ := ho
@@ -218,7 +218,7 @@ theorem loop_body {f1 : Flow α} {L0 : Memory → σ → Prop} {k : Nat} {Q : Me
         · match b', h7 with
           | some true, h7 => cases n <;> cases h7
           | some false, h7 =>
-            have : v = t.at j := by cases n <;> cases h7 <;> rfl
+            have : v = j := by cases n <;> cases h7 <;> rfl
             subst this
             obtain ⟨h9, h10⟩ := stay _ w x hw h4 ht
             exact ⟨fun t e => (h9 t e).imp (fun ⟨u, h6, h7⟩ => ⟨u, on_pure.2 (.inr (.inr ⟨w, h8, h6⟩)), h7⟩) fun ⟨u, h6⟩ => ⟨u, on_pure.2 (.inr (.inr ⟨w, h8, h6⟩))⟩,
@@ -231,9 +231,9 @@ theorem loop_body {f1 : Flow α} {L0 : Memory → σ → Prop} {k : Nat} {Q : Me
       · obtain ⟨w, hw, h8 | h8⟩ := hc t u hu j M hj hM b' h6
         · match b', h7 with
           | some true, h7 =>
-            have : x = .broke (t.at j) := by cases n <;> exact h7
+            have : x = .broke j := by cases n <;> exact h7
             subst this
-            have : o = .on ((t.at j).within k) := by
+            have : o = .on (j.within k) := by
               rcases ht with ⟨_, h | h, _⟩ | ⟨_, h, h9⟩ | ⟨h, h9⟩
               · cases h
               · cases h
@@ -243,7 +243,7 @@ theorem loop_body {f1 : Flow α} {L0 : Memory → σ → Prop} {k : Nat} {Q : Me
             obtain ⟨h9, _⟩ := out _ w hw
             exact ⟨fun t e => (h9 t e).imp (fun ⟨u, h6, h7⟩ => ⟨u, on_pure.2 (.inr (.inl ⟨w, h8, h6⟩)), h7⟩) fun ⟨u, h6⟩ => ⟨u, on_pure.2 (.inr (.inl ⟨w, h8, h6⟩))⟩, fun h => h.elim⟩
           | some false, h7 =>
-            have : x = .on (t.at j) := by cases n <;> exact h7
+            have : x = .on j := by cases n <;> exact h7
             subst this; exact h4.elim
           | none, _ => exact .fail ⟨w, on_pure.2 (.inl ⟨w, h8, rfl⟩)⟩
         · exact .fail ⟨w, on_pure.2 (.inl ⟨w, h8, rfl⟩)⟩

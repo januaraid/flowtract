@@ -45,6 +45,8 @@ def world (w : Nat → Core.World) : World where
   read _ _ := .refused
   outside _ _ _ _ := False
   refuses _ _ := False
+  gone _ _ _ := False
+theorem lasting {w : Nat → Core.World} : (world w).Lasting := fun _ _ _ h => h
 /-- 意味: `mart.t`。列は INT64 の `k` 1 つ。 -/
 def table : Target := ⟨"mart.t", [⟨1, "mart.t", "k", int⟩], []⟩
 /-- 意味: `mart.t` に書いた行が、その列に合うこと。 -/
@@ -76,9 +78,9 @@ theorem totals (k : Nat) : Totals (clock w k) := totals_meaning (D := decls) no_
 theorem flat_nil : Flat [] := fun f d h => by unfold definition at h; split at h <;> cases h
 
 /-- 意味: 変数 `V` だけが見え、テーブルについて `J` が成り立つこと。 -/
-def scene (V : List (String × Ty)) (J : AtPlace := fun _ _ => True) : Scene := { vars := (keeping V).vars, holds := J }
+def scene (V : List (String × Ty)) (J : AtPlace := .any) : Scene := { vars := (keeping V).vars, holds := J }
 /-- 意味: 例で使う、対応。読む名前には条件が無い。 -/
-abbrev Fits (w : Nat → Core.World) : Scene → Code → Flow (List Nat × Reading Nat) → Scene → Prop := Matched (world w) before held (fun _ => True) (fun _ _ => True) (can w) (places Nat)
+abbrev Fits (w : Nat → Core.World) : Scene → Code → Flow (List Nat × Reading Nat) → Scene → Prop := Matched (world w) before held (fun _ => True) (fun _ => True) (can w) (places Nat)
 
 theorem at_ok {Γ : Scene} {V : List (String × Ty)} {o : Original} {e : Expr} (hV : Γ.vars = (keeping V).vars) (hd : Γ.funs = []) (hn : ∀ x ∈ V, V.lookup x.1 = some x.2) : At (world w) Γ (can w) (at_ w V o e) :=
   ⟨rfl, .flat (fun x hx => by rw [hV] at hx; obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx; exact hn y hy) hd.symm (hd ▸ flat_nil), fun _ _ _ => rfl⟩
@@ -92,7 +94,7 @@ theorem put_fits {Γ : Scene} {V : List (String × Ty)} {n : String} {t : Ty} {l
     (hP : held n = true) : Fits w Γ (.set n (.lit t l false 0)) (.stmt (at_ w V (put n t (.lit t l false 0))) .done) Γ := by
   have ha := at_ok (w := w) (o := put n t (.lit t l false 0)) (e := .lit boolTy .null false 0) hV hd hn
   have hq : t.sql?.isSome = true := (lit_assigns (l := l) h).type
-  obtain ⟨⟨h1, h2, b, e', h3, h4, h5, h6, h7⟩, h8, h9, h10⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ _ => True) ha (fun k M hM => by cases hM; exact limiting k) (u := t) (l := .keep) (n := n)
+  obtain ⟨⟨h1, h2, b, e', h3, h4, h5, h6, h7⟩, h8, h9, h10⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ => True) ha (fun k M hM => by cases hM; exact limiting k) (u := t) (l := .keep) (n := n)
     ⟨_, lit_assigns h, .same rfl hq⟩ fun _ => ⟨trivial, nofun, fun b hb => by cases hb; exact ⟨⟨trivial, trivial⟩, trivial⟩⟩
   exact .set h8 h1 h2 h3 h4 h5 h6 h7 (by rw [hV]; exact List.mem_map_of_mem (f := fun y : String × Ty => (y.1, y.2, Core.Conv.keep)) hm) hP h9 h10
 
@@ -111,10 +113,10 @@ def Plain : List (String × Ty) → Prop
   | [] => True
   | (n, t) :: V => (t = int ∨ t = boolTy) ∧ held n = true ∧ n ∉ (keeping V).vars.map (·.1) ∧ (∀ x ∈ V, V.lookup x.1 = some x.2) ∧ Plain V
 
-theorem declares_fit : ∀ {V : List (String × Ty)}, Plain V → Fits w (.first []) (declares V) (opens w V) (scene V fun _ x => x = none)
+theorem declares_fit : ∀ {V : List (String × Ty)}, Plain V → Fits w (.first []) (declares V) (opens w V) (scene V .nothing)
   | [], _ => .skip
   | (n, t) :: V, ⟨h1, h2, h3, h4, h5⟩ => by
-    obtain ⟨g1, g2, g3, g4⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ _ => True) (Γ := scene V fun _ x => x = none) (at_ok (w := w) (o := put n t (.lit t .null false 0)) (e := .lit boolTy .null false 0) rfl rfl h4)
+    obtain ⟨g1, g2, g3, g4⟩ := gives_one (S := before) (rd := fun _ => True) (wr := fun _ => True) (Γ := scene V .nothing) (at_ok (w := w) (o := put n t (.lit t .null false 0)) (e := .lit boolTy .null false 0) rfl rfl h4)
       (fun k M hM => by cases hM; exact limiting k) (u := t) (l := .keep) (n := n) ⟨_, lit_assigns h1, .same rfl (lit_assigns (l := .null) h1).type⟩ fun _ => ⟨trivial, nofun, fun b hb => by cases hb; exact ⟨⟨trivial, trivial⟩, trivial⟩⟩
     exact .seq (declares_fit h5) (.declare (as := [at_ w V (put n t (.lit t .null false 0))]) (fun e he => by cases he; exact g2) ⟨g1, trivial⟩ rfl (by simp) (fun m hm => by cases List.mem_singleton.1 hm; exact h3)
       (fun m hm => by cases List.mem_singleton.1 hm; exact h2) g3 g4)
@@ -152,7 +154,7 @@ theorem stood : Stood (world w) before table := .inr ⟨[[some (.int 1)]], fun r
 /-- 題名: 1 つの文は、それを読んだ文に対応する -/
 theorem one_fits {Γ : Scene} {V : List (String × Ty)} {c : Command} (hV : Γ.vars = (keeping V).vars) (hd : Γ.funs = []) (hn : ∀ x ∈ V, V.lookup x.1 = some x.2) (hb : Γ.saved = none ∨ c.barred = some false)
     (hP : ∀ n ∈ c.writes ++ c.dropped, held n = false) (hm : c.Meets (.within fun _ => True)) (hh : c.Leaves Γ.holds.written) : Fits w Γ (.tables [c]) (.stmt (at_ w V (.other c)) .done) Γ :=
-  inside_matched (a := at_ w V (.other c)) rfl (at_ok hV hd hn).sees hb hP (fun _ => ⟨trivial, fun d hc => by cases hc; exact ⟨hm, leaves_any (fun _ _ => trivial) _⟩, nofun⟩) rfl (fun _ _ _ => rfl) hh
+  inside_matched (a := at_ w V (.other c)) rfl (at_ok hV hd hn).sees hb hP (fun _ => ⟨trivial, fun d hc => by cases hc; exact ⟨hm, fun _ _ => trivial⟩, nofun⟩) rfl (fun _ _ _ => rfl) hh
 
 theorem clear_fits {Γ : Scene} (hV : Γ.vars = (keeping xs).vars) (hd : Γ.funs = []) (hJ : Γ.holds = fits) : Fits w Γ (.tables [clear]) (.stmt (at_ w xs (.other clear)) .done) Γ :=
   one_fits hV hd (by decide) (.inr rfl) (by decide) ⟨trivial, trivial⟩ (hJ ▸ command_laid (t := table) ⟨rfl, rfl, rfl, trivial⟩ fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨rfl, rfl⟩)
@@ -163,18 +165,18 @@ theorem inside_fits (v : Saved) : Fits w { scene xs fits with saved := some v } 
 
 theorem rollback_part : ∃ f, Fits w (scene xs fits) (.seq .start (.seq (.tables [clear]) .rollback)) f (scene xs fits) :=
   ⟨_, undone_matched (V := (keeping xs).vars) (ss := [kept]) (as := [at_ w xs (.other kept.save)]) (bs := [at_ w xs (.other kept.back)]) (f := .stmt (at_ w xs (.other clear)) .done)
-    (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
+    lasting (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
     (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) fun _ => clear_fits rfl rfl rfl⟩
 
 /-- 題名: `ROLLBACK` で終わるトランザクションから始まる例は、`undone_matched` の前提をすべて満たす -/
 theorem rollback_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq .start (.seq (.tables [clear]) .rollback))) f (scene xs fits) := let ⟨_, h⟩ := rollback_part (w := w); ⟨_, from_first xs_plain fits_none h⟩
 
 /-- 題名: `COMMIT` で終わるトランザクションから始まる例は、`committed_matched` の前提をすべて満たす -/
-theorem commit_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq .start (.seq (.seq (.tables [clear]) (.set "x" (lit 1))) .commit))) f (scene xs fits) := ⟨_, from_first xs_plain fits_none (committed_matched rfl inside_fits)⟩
+theorem commit_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq .start (.seq (.seq (.tables [clear]) (.set "x" (lit 1))) .commit))) f (scene xs fits) := ⟨_, from_first xs_plain fits_none (committed_matched lasting rfl inside_fits)⟩
 
 /-! ### With a condition on what is read and written
 
-The examples above allow every name to be read and every content to be written. Here only `mart.t` may be read, and only rows that fit its column may be written into it, and into nothing else; `mart.t` is there before the script, and the
+The examples above allow every name to be read and every content to be written. Here only `mart.t` may be read, and nothing else may be written; that the rows fit its column is the condition at the place (`Scene.holds`); `mart.t` is there before the script, and the
 contents before it are as they were whatever the script writes (`World.Still`).
 
 ```sql
@@ -186,25 +188,22 @@ ROLLBACK TRANSACTION;
 
 /-- 意味: `INSERT INTO mart.t (k) VALUES (2)`。 -/
 def more : Command := .dml table (.insert [(.singleRow ⟨[], false, []⟩, [lit 2])])
-/-- 意味: 読んでよい名前。`mart.t` だけ。 -/
+/-- 意味: 読んでよく、書いてよい名前。`mart.t` だけ。 -/
 def only (n : String) : Prop := n = "mart.t"
-/-- 意味: 書いてよいもの。`mart.t` に、その列に合う行だけ。消すことはできない。 -/
-def onlyFitting : Writes := fun n x => n = "mart.t" ∧ ∃ K, x = some K ∧ table.Fits K
-
-theorem only_still : (world w).Still only onlyFitting before := fun _ _ _ _ _ _ _ => Iff.rfl
+theorem only_still : (world w).Still only only before := fun _ _ _ _ _ _ _ => Iff.rfl
 
 theorem more_writes : more.Writes table := ⟨rfl, rfl, rfl, fun s hs => by cases List.mem_singleton.1 hs; rfl⟩
 
 theorem bounded_step {c : Command} (v : Saved) (h : c.Writes table) (hb : c.barred = some false) (hP : ∀ n ∈ c.writes ++ c.dropped, held n = false) (hm : c.Meets (.within only)) :
-    Matched (world w) before held only onlyFitting (can w) (places Nat) { Scene.first [] with saved := some v, holds := fits } (.tables [c]) (.stmt (at_ w [] (.other c)) .done) { Scene.first [] with saved := some v, holds := fits } :=
+    Matched (world w) before held only only (can w) (places Nat) { Scene.first [] with saved := some v, holds := fits } (.tables [c]) (.stmt (at_ w [] (.other c)) .done) { Scene.first [] with saved := some v, holds := fits } :=
   inside_matched (a := at_ w [] (.other c)) rfl (at_ok (V := []) rfl rfl nofun).sees (.inr hb) hP
-    (fun _ => ⟨trivial, fun d hc => by cases hc; exact ⟨hm, command_leaves h fun K hK => ⟨rfl, K, rfl, hK⟩⟩, nofun⟩) rfl (fun _ _ _ => rfl)
+    (fun _ => ⟨trivial, fun d hc => by cases hc; exact ⟨hm, fun n hn => by rw [(writes_name h).1, (writes_name h).2.1] at hn; exact List.mem_singleton.1 hn⟩, nofun⟩) rfl (fun _ _ _ => rfl)
     (command_laid h fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨rfl, rfl⟩)
 
-/-- 題名: 読んでよいものを `mart.t` に、書いてよいものをその列に合う行に限っても、始まりから、取り消すトランザクションの例は対応する -/
-theorem bounded_fits : ∃ f, Matched (world w) before held only onlyFitting (can w) (places Nat) (.first []) (.seq .start (.seq (.seq (.tables [clear]) (.tables [more])) .rollback)) f (.first []) :=
+/-- 題名: 読んでよいものも書いてよいものも `mart.t` に限っても、始まりから、取り消すトランザクションの例は対応する -/
+theorem bounded_fits : ∃ f, Matched (world w) before held only only (can w) (places Nat) (.first []) (.seq .start (.seq (.seq (.tables [clear]) (.tables [more])) .rollback)) f (.first []) :=
   ⟨_, undone_matched (V := []) (ss := [kept]) (as := [at_ w [] (.other kept.save)]) (bs := [at_ w [] (.other kept.back)]) (f := (Flow.stmt (at_ w [] (.other clear)) .done).append (.stmt (at_ w [] (.other more)) .done))
-    (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, Flow.append, List.map]; decide +kernel)) rfl rfl nofun (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) fun v =>
+    lasting (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, Flow.append, List.map]; decide +kernel)) rfl rfl nofun (fun s hs _ => by cases List.mem_singleton.1 hs; exact stood) fun v =>
       .weaker (fun n x hx => (show x = none from hx) ▸ fits_none n) (.seq (bounded_step v ⟨rfl, rfl, rfl, trivial⟩ rfl (by decide) ⟨rfl, trivial⟩)
         (bounded_step v more_writes rfl (by decide) (by simp [more, table, lit, Command.Meets, Dml.Meets, Expr.Meets, Target.scan, Scan.Meets, Asks.within, only])))⟩
 
@@ -237,12 +236,12 @@ theorem none_leaves {k : String} (c : Command) : c.Leaves ((Laid []).except k).w
 
 /-- 題名: 列の違う `w` を 2 度作ってから、`w` の行を消すトランザクションを取り消す例は、`Matched.made` と `undone_matched` の前提をすべて満たす。`w` の行が合う列は、`BEGIN` での 2 つの列である -/
 theorem remade_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq (.tables [make1]) (.seq (.tables [make2]) (.seq .start (.seq (.tables [wipe]) .rollback))))) f (scene xs (Laid [(w2, true)])) :=
-  ⟨_, from_first xs_plain (J := fun _ _ => True) (fun _ => trivial) <| .seq (Γ1 := scene xs (Laid [(w1, true)]))
+  ⟨_, from_first xs_plain (J := .any) (fun _ => trivial) <| .seq (Γ1 := scene xs (Laid [(w1, true)]))
       (Matched.made (Γ' := scene xs ((Laid []).except "w")) (t := w1) (ts := []) ⟨rfl, nofun, rfl, rfl⟩ none_laid (one_fits (Γ := scene xs ((Laid []).except "w")) (V := xs) (c := make1) rfl rfl (by decide) (.inl rfl) (by decide) (by simp [make1, oneA, lit, Command.Meets, Scan.Meets, Computed.Meets, Expr.Meets]) (none_leaves _)))
     (.seq (Γ1 := scene xs (Laid [(w2, true)]))
       (Matched.made (Γ' := scene xs ((Laid []).except "w")) (t := w2) (ts := []) ⟨rfl, nofun, rfl, rfl⟩ none_laid (one_fits (Γ := scene xs ((Laid []).except "w")) (V := xs) (c := make2) rfl rfl (by decide) (.inl rfl) (by decide) (by simp [make2, oneAB, lit, Command.Meets, Scan.Meets, Computed.Meets, Expr.Meets]) (none_leaves _)))
       (undone_matched (V := (keeping xs).vars) (J := Laid [(w2, true)]) (ss := [kept2]) (as := [at_ w xs (.other kept2.save)]) (bs := [at_ w xs (.other kept2.back)]) (f := .stmt (at_ w xs (.other wipe)) .done)
-        (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
+        lasting (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
         (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs h => by cases List.mem_singleton.1 hs; exact absurd rfl ((h _ List.mem_cons_self rfl).1 rfl))
         fun v => one_fits rfl rfl (by decide) (.inr rfl) (by decide) (by simp [wipe, w2, truth, Command.Meets, Dml.Meets, Expr.Meets, Asks.within, Target.scan, Scan.Meets])
           (command_laid (t := w2) ⟨rfl, rfl, rfl, trivial⟩ fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨rfl, rfl⟩)))⟩
@@ -288,7 +287,7 @@ theorem grow_part {J : AtPlace} : ∃ f, Fits w (scene xs J) grow f (scene xs (L
   have hc := altered_read (S := before) (E := (world w).there) (t := seenT) (actions := [addC]) false (by decide +kernel) (by decide +kernel) (by decide +kernel) grown_read (by decide +kernel) (by decide +kernel)
   rw [hr] at hc
   refine ⟨_, Matched.altered (Γ := scene xs J) (Γ' := scene xs ((Laid []).except "mart.t")) (t := table2) (ts := []) (fun cs h => ?_) none_laid
-      (Matched.alter (Γ := scene xs ((Laid []).except "mart.t")) (as := [at_ w xs (.other (.create "mart.t" .replace false (seenT.remake grown)))]) (P := held) trivial (fun _ => trivial) (fun c h => ?_) rfl (fun _ h => h) (timely_all fun j k h a ha => ?_) hc (fun _ _ _ _ h => ?_) ⟨⟨?_, rfl, by decide⟩, trivial⟩)⟩
+      (Matched.alter (Γ := scene xs ((Laid []).except "mart.t")) (as := [at_ w xs (.other (.create "mart.t" .replace false (seenT.remake grown)))]) (P := held) trivial trivial (fun c h => ?_) rfl (fun _ h => h) (timely_all fun j k h a ha => ?_) hc (fun _ _ _ _ h => ?_) ⟨⟨?_, rfl, by decide⟩, trivial⟩)⟩
   · obtain ⟨ds, h1, h2⟩ := alters_read (by decide +kernel) (by decide +kernel) grown_read (by decide +kernel) h
     cases h1
     have hl : cs.length = 2 := (Core.Each.length h2).symm.trans (by decide +kernel)
@@ -296,7 +295,7 @@ theorem grow_part {J : AtPlace} : ∃ f, Fits w (scene xs J) grow f (scene xs (L
     · have := congrArg List.length h3
       simp [hl, starting, ScopeTable.before, seenT] at this
     · rw [← new_types h2]; decide +kernel
-  · cases List.mem_singleton.1 h; exact ⟨leaves_any (fun _ _ => trivial) _, none_leaves _⟩
+  · cases List.mem_singleton.1 h; exact ⟨fun _ _ => trivial, none_leaves _⟩
   · cases List.mem_singleton.1 ha; rfl
   · exact absurd h (by decide +kernel)
   · exact (at_ok (w := w) (o := .other clear) (e := truth true) (Γ := scene xs ((Laid []).except "mart.t")) rfl rfl (by decide)).sees
@@ -307,10 +306,10 @@ theorem raise1_part {Γ : Scene} (hV : Γ.vars = (keeping xs).vars) (hd : Γ.fun
 
 /-- 題名: 前から在る `mart.t` に列を加えてから、その列を変えるトランザクションを取り消す例は、`Matched.altered` と `undone_matched` の前提をすべて満たす。前からある行が、加えた後の列に合うことは、求めない -/
 theorem grown_fits : ∃ f, Fits w (.first []) (.seq (declares xs) (.seq grow (.seq .start (.seq (.tables [raise1]) .rollback)))) f (scene xs (Laid [(table2, true)])) :=
-  let ⟨_, h⟩ := grow_part (w := w) (J := fun _ _ => True)
+  let ⟨_, h⟩ := grow_part (w := w) (J := .any)
   ⟨_, from_first xs_plain (fun _ => trivial) (.seq h
     (undone_matched (V := (keeping xs).vars) (J := Laid [(table2, true)]) (ss := [kept3]) (as := [at_ w xs (.other kept3.save)]) (bs := [at_ w xs (.other kept3.back)]) (f := .stmt (at_ w xs (.other raise1)) .done)
-      (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
+      lasting (restoredB_ok (by simp only [restoredB, changesB, eachB, at_, Flow.map, List.map]; decide +kernel)) rfl rfl
       (fun s hs K h => by cases List.mem_singleton.1 hs; exact (h _ List.mem_cons_self rfl).2 K rfl) (fun s hs h => by cases List.mem_singleton.1 hs; exact absurd rfl ((h _ List.mem_cons_self rfl).1 rfl))
       fun v => raise1_part rfl rfl rfl))⟩
 
@@ -360,8 +359,8 @@ def same : Expr := .call ⟨"GoogleSQL:$equal", ⟨[], ⟨"", none, 0, none⟩, 
 theorem case_part : ∃ f, Fits w (scene xs) (.hold "$case" (lit 1) (.ifs same (.set "x" (lit 1)) (.set "x" (lit 2)))) f (scene xs) :=
   ⟨_, hold_matched (Γ := scene xs) (a := at_ w xs (put "$case" int (lit 1))) (e := lit 1) (N := []) (at_ok rfl rfl (by decide)) (fun k M hM => by cases hM; exact limiting k)
     (fun _ => ⟨trivial, nofun, fun b hb => by cases hb; exact ⟨⟨trivial, trivial⟩, trivial⟩⟩) ⟨⟨_, lit_assigns (.inl rfl), .same rfl (by decide +kernel)⟩, by decide, by decide⟩
-    (choice_matched (rd := fun _ => True) (wr := fun _ _ => True) (c := at_ w cs nothing same) (a := at_ w cs nothing) (b := at_ w cs nothing) (at_ok (V := cs) rfl rfl (by decide))
-      (fun _ => ⟨⟨trivial, ⟨trivial, trivial⟩, trivial, trivial⟩, fun c hc => by cases hc; exact ⟨trivial, nofun, fun _ _ _ _ _ h => nomatch h⟩, nofun⟩)
+    (choice_matched (rd := fun _ => True) (wr := fun _ => True) (c := at_ w cs nothing same) (a := at_ w cs nothing) (b := at_ w cs nothing) (at_ok (V := cs) rfl rfl (by decide))
+      (fun _ => ⟨⟨trivial, ⟨trivial, trivial⟩, trivial, trivial⟩, fun c hc => by cases hc; exact ⟨trivial, nofun⟩, nofun⟩)
       (put_fits (V := cs) rfl rfl (by decide) (.inl rfl) (by decide) (by decide)) (put_fits (V := cs) rfl rfl (by decide) (.inl rfl) (by decide) (by decide))) rfl⟩
 
 /-- 題名: 分岐と、必ず失敗するハンドラーの例は、`hold_matched`、`choice_matched`、`guarded_matched` の前提をすべて満たす -/
@@ -402,7 +401,7 @@ def picking : Assign := ⟨["x", "y"], targets, [.col ⟨6, "$query", "a", int�
 /-- 題名: `(1, 2)` を 2 つの変数に入れる例は、`fields_matched` の前提をすべて満たす -/
 theorem fields_fits : ∃ f, Fits w (.first []) (.seq (declares xys) (.fields ["x", "y"] both)) f (scene xys) := by
   have h : laysB apart = some lays := by rfl
-  exact ⟨_, from_first xys_plain (J := fun _ _ => True) (fun _ => trivial) <| fields_matched (a := at_ w xys (.set apart)) (ls := lays) (t := pair) (at_ok rfl rfl (by decide)) (fun k M hM => by cases hM; exact limiting k)
+  exact ⟨_, from_first xys_plain (J := .any) (fun _ => trivial) <| fields_matched (a := at_ w xys (.set apart)) (ls := lays) (t := pair) (at_ok rfl rfl (by decide)) (fun k M hM => by cases hM; exact limiting k)
     (fun _ => ⟨trivial, nofun, fun b hb => by cases hb; simp [apart, layered, lit, Scan.Meets, Computed.Meets, Expr.Meets]⟩) rfl (laysB_ok h).1 (laysB_ok h).2 rfl (by decide) ⟨by simp [scene, keeping, xys], by simp [scene, keeping, xys], trivial⟩ (by decide)
     fun k M _ _ y hy => by
       rcases List.mem_cons.1 hy with rfl | hy
@@ -412,7 +411,7 @@ theorem fields_fits : ∃ f, Fits w (.first []) (.seq (declares xys) (.fields ["
 /-- 題名: `(SELECT AS STRUCT 1, 2)` を 2 つの変数に入れる例は、`picked_matched` の前提をすべて満たす -/
 theorem picked_fits : ∃ f, Fits w (.first []) (.seq (declares xys) (.fields ["x", "y"] chosen)) f (scene xys) := by
   have h : picksB picking = some (chosen, whole, [⟨6, "$query", "a", int⟩, ⟨7, "$query", "b", int⟩]) := by rfl
-  exact ⟨_, from_first xys_plain (J := fun _ _ => True) (fun _ => trivial) <| picked_matched (a := at_ w xys (.set picking)) (at_ok rfl rfl (by decide))
+  exact ⟨_, from_first xys_plain (J := .any) (fun _ => trivial) <| picked_matched (a := at_ w xys (.set picking)) (at_ok rfl rfl (by decide))
     (fun _ => ⟨trivial, nofun, fun b hb => by cases hb; simp [picking, chosen, both, lit, Scan.Meets, Computed.Meets, Expr.Meets, Expr.Meets?, Exprs.Meets, Asks.within]⟩) rfl (picksB_ok h).1 rfl (by decide) ⟨by simp [scene, keeping, xys], by simp [scene, keeping, xys], trivial⟩
     (by decide) (by decide +kernel) fun _ _ _ _ => (picksB_ok h).2 _ _ _ _⟩
 
@@ -432,7 +431,7 @@ theorem grant_fits (what : String) : Fits w (.first []) (.seq (declares xs) (.pa
 def keyed : Tree.Scope :=
   { target := "mart.t", tables := [seenT], seen := [("mart.places", [("id", some int), ("place", none)])], known := [("mart.t", ⟨none, ["k"], none⟩), ("mart.t", ⟨some "fk", ["k"], some ("mart.places", ["id"])⟩)] }
 /-- 意味: `mart.t` に書いた行がその列に合い、`mart.places` には書いていないこと。 -/
-def apartly : AtPlace := fun n x => fits n x ∧ (n = "mart.places" → x = none)
+def apartly : AtPlace := ⟨fun n x => fits n x ∧ (n = "mart.places" → x = none), fun h h1 => ⟨fits.fewer h h1.1, fun e => nomatch h1.2 e⟩⟩
 
 theorem apartly_none (n : String) : apartly n none := ⟨fits_none n, fun _ => rfl⟩
 
@@ -485,8 +484,8 @@ theorem keys_part : ∃ f, Fits w (scene xs apartly) (.tables [more]) f (scene x
   have weigh : ∀ {M : Meaning} {T : Tables} {c : Command}, Weighs M T c → c.writes ++ c.dropped = [] := weighs_leaves
   have full : ∀ c ∈ asked, c.writes ++ c.dropped = [] := fun c hc => weigh (keyChecks_weigh (totals (w := w) 0) (keyed_full (M := clock w 0) (st := []) fun n => ⟨fun u hu _ => by cases List.mem_singleton.1 hu; exact ⟨nofun, fun _ e => by cases e⟩, fun _ => rfl⟩) c hc)
   refine ⟨_, checked_matched (I := fun M _ st => Totals M ∧ apartly.Met st) (as := (more :: asked).map fun c => at_ w xs (.other c)) (ks := []) (cs' := [more]) (ls := asked)
-    (fun c hc => by cases List.mem_singleton.1 hc; exact ⟨by simp [more, table, lit, Command.Meets, Dml.Meets, Expr.Meets, Target.scan, Scan.Meets, Asks.within], leaves_any (fun _ _ => trivial) _⟩)
-    (fun c hc => by cases List.mem_singleton.1 hc; exact ⟨leaves_any (fun _ _ => trivial) _, more_leaves⟩) (.inl rfl) (fun _ _ _ a ha => ?_) (.refl _) (fun k M hm hM => ?_) nofun (fun M N st t hi hd => ?_) full
+    (fun c hc => by cases List.mem_singleton.1 hc; exact ⟨by simp [more, table, lit, Command.Meets, Dml.Meets, Expr.Meets, Target.scan, Scan.Meets, Asks.within], fun _ _ => trivial⟩)
+    (fun c hc => by cases List.mem_singleton.1 hc; exact ⟨fun _ _ => trivial, more_leaves⟩) (.inl rfl) (fun _ _ _ a ha => ?_) (.refl _) (fun k M hm hM => ?_) nofun (fun M N st t hi hd => ?_) full
     (some rfl fun c hc n hn => ?_)⟩
   · obtain ⟨_, _, rfl⟩ := List.mem_map.1 ha; rfl
   · cases hM _ List.mem_cons_self; exact ⟨(totals k).meaning _, hm.holds⟩
