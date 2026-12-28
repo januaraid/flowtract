@@ -222,7 +222,13 @@ reading_phrase nwClash {ι : Type} [DecidableEq ι] (cs : List Tree.Clause) (js 
 reading_phrase nwLeaks (s own : String) (c : Tree.Command) : "{c}が、テーブル{s}を読む DML で、{own}のほかの変数も読むかどうか" := Tree.Command.leaks s own c
 reading_phrase nwLimitNotes (t : Tree.ScopeTable) : "前からあるテーブル{t}の列の制限について、外部で確認する前提の文の一覧" note "文が書いた制限より厳しい制限が無いこと。制限が無ければ空。" := t.limitNotes
 reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテーブルに持つときの型" note "配列は、欄が 1 つの STRUCT に入れる。NULL の配列を、空の配列と区別するため。" := Tree.heldIn t
-reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
+reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式"
+  note "値が NULL の配列なら、NULL のままか、空の配列になる。どちらになるかは、値を入れるたびに決まる。" := Tree.heldValue t e
+reading_phrase nwToss : "計算するたびに TRUE か FALSE のどちらにもなりうる条件（RAND() < 0.5）" := Tree.toss
+reading_phrase nwRests (t : Tree.Ty) (v w : Value) : "型{t}の変数に値{v}を入れたとき、変数が値{w}を持ちうる"
+  note "入れた値のままか、入れた値が NULL の配列なら、空の配列でもよい。" := Tree.Rests t v w
+reading_phrase nwRestAll (ts : List Tree.Ty) (vs us : List Value) : "型の並び{ts}の変数に、順に値{vs}を入れたとき、変数が、順に値{us}を持ちうる"
+  note "どの値も、入れた値のままか、入れた値が NULL の配列なら、空の配列でもよい。" := Tree.RestAll ts vs us
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
 reading_phrase nwWrittenNumber (m : Proto.Msg) : "式{m}が整数の定数なら、その値（ほかは値なし）" := Tree.writtenNumber? m

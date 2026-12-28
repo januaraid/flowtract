@@ -27,6 +27,7 @@ theorem item_names {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   unfold Script.Item.steps at hx
   unfold Script.Item.computes at hk
   split at hx <;> simp_all only [Bool.false_eq_true]
+  all_goals try cases hx; done
   all_goals
     obtain ⟨y, hy, -⟩ := bind_ok.1 hx
     first

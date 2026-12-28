@@ -183,6 +183,7 @@ import Flowtract.GoogleSql.Tree.Script.InForce
 import Flowtract.GoogleSql.Tree.Script.Touched
 import Flowtract.GoogleSql.Core.Builtin.Time.ZoneShown
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
 import Flowtract.GoogleSql.Core.DateFilter
@@ -221,6 +222,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
+import Flowtract.Adapter.HookTexts
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Adapter.Once
@@ -335,6 +337,7 @@ import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
 import Flowtract.Translate.Told
+import Flowtract.Translate.Hooks
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs

@@ -980,15 +980,6 @@ theorem setOf_keys {declared : Bool} {names : List String} {q : Stmt} {x : List 
   dsimp only
   split <;> rfl
 
-theorem holdZone_keys {q : Stmt} {x : List Original × Scope} (h : s.holdZone q = .ok x) : x.2.keys = s.keys := by
-  unfold Scope.holdZone at h
-  dsimp only at h
-  split at h
-  · split at h
-    · cases h
-    · cases h; exact unzoned_keys _
-  · cases h
-
 /-- A call of a function that a contract describes in place of its code, and the words of an ASSERT, change nothing of a statement that makes a table or a key. -/
 theorem coded_or {env : Env} {node : String} {r : RawStmt} : (r.coded env node = r) ∨ ((∃ f, r = .function f) ∧ ∃ f, r.coded env node = .function f) := by
   cases r with
@@ -1045,9 +1036,7 @@ theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command
   · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
     cases h; exact unzoned_keys _
   · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact holdZone_keys h
+    cases h
   · obtain ⟨⟨r, joined⟩, h0, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h

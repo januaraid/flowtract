@@ -26,7 +26,7 @@ written that computes the value.
   analyzer. `SET (a, b) = e` is refused for such a variable. Where `e` lists its fields it is computed with a CAST to the STRUCT of the types, and every
   field is coerced by itself (`Expr.assignable`); any other `e` is computed without one.
 * `SET @@time_zone = e` changes the default time zone for the statements behind it (`Script.Zoned`). Written as one text that is certainly a name it is read from the text;
-  every other `e` is computed by a SELECT into a variable of Flowtract, and NULL fails there. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
+  every other `e` is refused for now (`zoneComputed`): no theorem says yet that the statements behind it mean what is written. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
   documents do not say which zone holds inside and afterwards. Every other system variable is refused.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
@@ -971,7 +971,7 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
-      "one SET @@time_zone outside the branches, with the choice in its value, such as IF(condition, 'Asia/Tokyo', @@time_zone)")
+      "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
   | _, _ => .ok ()
 
 /-! ## Cutting the text -/
@@ -1779,6 +1779,17 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
+/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so both are permitted, for the written script (`Reference.Stored`) and for what is read (`Rests`). At the end of a CALL
+the array is copied from one variable to another, and no theorem says yet that what is read for it permits what the written CALL does.
+
+意味: OUT と INOUT の引数の型が、配列でないこと。配列なら断る。 -/
+def scalarOut (sql : String) (p : ProcParam) : V Unit := do
+  let t ← spanText sql p.type
+  if ((Lex.solid (Lex.lex t.toList)).head?.map (·.upper)) == some "ARRAY" then
+    refuse (.value "script" "CALL" ("the parameter " ++ p.name ++ ", which is OUT or INOUT and an array; Flowtract has no proof yet for an array that a procedure hands back")
+      "a parameter that is no array for each value, or a temporary table that the procedure fills")
+  else .ok ()
+
 theorem mapV_from {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
   | [], _, h, _, hb => by cases h; cases hb
   | x :: xs, m, h, b, hb => by
@@ -1820,7 +1831,7 @@ declared anew for the body, and `backPieces` declares it with the kept value. Th
 def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
   let ps ← c.pairs sql
   let outs ← outsOf ps
-  let _ ← mapV (fun o => st.target "CALL" o.2) outs
+  let _ ← mapV (fun o => scalarOut sql o.1 >>= fun _ => st.target "CALL" o.2) outs
   distinctTargets "CALL" (outs.map (·.2))
   let kept := c.kept st.known
   let d := st.frames.length
@@ -1962,7 +1973,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
           let y ← textPieces sql st c.gate x e t
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
-            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
+            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
           .ok (y.1, y.2.1, y.2.2.note c.gate (x.gives sql st t))
       | none => do
         if c.gate.isSome || !(served.any (·.effect.statement == whole)) && st.unknown e != "" then

@@ -151,7 +151,7 @@ reading_phrase sxCutItems (d : List Tree.Served) (w : Tree.JobTexts) (sql : Stri
 reading_phrase sxLengthOf (v : Value) : "値{v}に対する LENGTH の結果"
   note "NULL なら NULL、STRING なら文字数、BYTES ならバイト数（INT64 の範囲を超えればエラー）、ほかの型の値なら型の誤りのエラー。" := Tree.lengthOf v
 reading_phrase sxHelpers (M : Tree.Meaning) : "{M}では、スクリプトの翻訳が書き加える関数が、GoogleSQL の意味を持つ"
-  note "ROW_NUMBER、IS NULL、LENGTH、整数の大小の比較が GoogleSQL のとおりの結果を返すことと、IS NULL、LENGTH、大小の比較、IF、値を比べる形の CASE が外部の処理の呼び出しでないこと、関数の呼び出しの一部だけが失敗する動きが無いこと。" := Tree.Helpers M
+  note "ROW_NUMBER、IS NULL、LENGTH、整数の大小の比較が GoogleSQL のとおりの結果を返すことと、IS NULL、LENGTH、大小の比較、IF、値を比べる形の CASE が外部の処理の呼び出しでないこと、関数の呼び出しの一部だけが失敗する動きが無いこと、RAND() < 0.5 が、TRUE にも FALSE にもなりうること。" := Tree.Helpers M
 
 /-! ## Script.Local — the columns an expression reads -/
 
