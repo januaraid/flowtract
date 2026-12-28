@@ -1,7 +1,7 @@
 -- Rules of the model for which no page had been found, and the statements that try them.
 --
 -- RUN on 2026-12-28; the answers are in answers.json (`grounds`). `ds` stands for a dataset; tables, rows and functions are invented. "model" is what the formal model permits, written before the run; every answer was that. "else" says what another
--- answer would have changed. Each statement alone; those marked (x5) five times. A finite number of answers is an observation and no proof. The controls and part X were added for the run.
+-- answer would have changed. Each statement alone; those marked (x5) five times. X2, X3, X5 and X6 do not try a failure the model leaves out: the one conceivable there it permits anyway. A finite number of answers is an observation and no proof. The controls and part X were added for the run.
 -- The lists that name these numbers: `GoogleSql.Core.uncountedErrors`, `GoogleSql.Core.observedValues`, `GoogleSql.Tree.Script.observed`.
 
 -- Setup. 9223372036854775807 is the greatest INT64; two of them overflow.
@@ -94,6 +94,21 @@ SELECT TO_JSON_STRING(JSON_SET(JSON '{}', '$.a', z)) AS p, TO_JSON_STRING(JSON_S
 SELECT TO_JSON_STRING(JSON_ARRAY_APPEND(JSON '[]', '$', z)) AS p, TO_JSON_STRING(JSON_ARRAY_APPEND(JSON '[]', '$', z)) AS q FROM UNNEST([-1.0 * 0.0]) AS z;
 -- Z3 JSON_ARRAY_INSERT
 SELECT TO_JSON_STRING(JSON_ARRAY_INSERT(JSON '[]', '$[0]', z)) AS p, TO_JSON_STRING(JSON_ARRAY_INSERT(JSON '[]', '$[0]', z)) AS q FROM UNNEST([-1.0 * 0.0]) AS z;
+
+-- Part R (R1 to R3, R7, R8): added after an independent review of the rules, run on 2026-12-28; the answers are in answers.json (`later`). The statements are written down from the report of the run: the rows of the tables of R7 and R8 are described
+-- where the report gives no statement for them. model: succeeds, with the answer named.
+-- R1 a temporary function that uses its argument twice; different = 0
+CREATE TEMP FUNCTION f(x FLOAT64) AS (STRUCT(CAST(x AS STRING) AS p, CAST(x AS STRING) AS q)); SELECT COUNTIF(r.p != r.q) AS different FROM (SELECT f(RAND()) AS r FROM UNNEST(GENERATE_ARRAY(1, 1000)));
+-- R2 a use for each of 1,000 elements in a query of the body, over 100 rows; 1
+CREATE TEMP FUNCTION f(x FLOAT64) AS ((SELECT COUNT(DISTINCT x + 0 * n) FROM UNNEST(GENERATE_ARRAY(1, 1000)) AS n)); SELECT MAX(f(RAND())) AS most FROM UNNEST(GENERATE_ARRAY(1, 100));
+-- R3 as R1, the function called by a second one; different = 0
+-- R7 a window over one row at a time (x5), a table of two rows with the greatest INT64 each; both values
+--   SUM(v) OVER (ORDER BY k ROWS BETWEEN CURRENT ROW AND CURRENT ROW)
+-- R8a a row dropped because its array is empty (x5 with 2 rows, x5 with 200,000); the greatest INT64
+--   SELECT SUM(a.v) FROM a, UNNEST(a.items)
+-- R8b a subquery for a value with a condition inside (x5 with 2 rows, x5 with 200,000); the sum of the values
+--   SUM(IFNULL((SELECT x.v FROM (SELECT * FROM b WHERE y = 9) x WHERE x.k = a.k), 9223372036854775807))
+-- control: SUM(v) over the whole table fails with an overflow
 
 -- Clean up
 DROP TABLE ds.d20_a; DROP TABLE ds.d20_b; DROP TABLE ds.d20_c; DROP TABLE ds.d20_big_a; DROP TABLE ds.d20_big_b; DROP TABLE ds.d20_made; DROP TABLE ds.d20_fk; DROP TABLE ds.d20_pk;

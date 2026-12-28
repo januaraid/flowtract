@@ -84,17 +84,19 @@ def impossibleErrors : List (Grounded String) :=
    { rule := "more than one row of a correlated scalar subquery where no outer row asks for them", grounds := [.seen "r11, c01 to c03, c06, g01, g02 (also with 200,000 rows)"] },
    { rule := "a provisional value of EXISTS or IN before its condition is applied", grounds := [.seen "a finite number of queries, on small tables and with 200,000 rows (head of `Core.Early`)"] },
    { rule := "a condition around a recursion applied inside it", grounds := [.states "query-syntax#with_clause (the results of recursive CTEs are materialized)"] },
-   { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.states "query-syntax#sequences_of_joins (the result would be another one)"] }]
+   { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.states "query-syntax#sequences_of_joins (the order in which joins are bound; another one gives another result)"] }]
 
-/-- **Errors that are not counted, and of which the reader is told.** They were not seen in a finite number of runs, and no page says that they cannot happen; so they are not among `impossibleErrors`. To count them would ask of nearly
-every aggregation over a join that it cannot overflow on pairs the join does not make. A translation in which such an error is conceivable carries the premise `Translate.droppedPremise` with its nodes.
-The numbers are those of `research/googlesql-full/bigquery-d20/answers.json`. One failure would have to be counted.
+/-- **Errors that are not modelled, and of which the reader is told.** The documentation does not say whether they can happen. No such failure was seen in the statements listed here, which try it. That is why they are not modelled; and because no
+page excludes them, they are not among `impossibleErrors`: a translation in which one is conceivable carries the premise `Translate.droppedPremise` with its nodes (`Translate.step_dropped`).
+The numbers are those of `research/googlesql-full/bigquery-d20`. One failure would have to be modelled.
 
-意味: 起こらないとも言えず、数えてもいない失敗と、その観測。報告は、これを外部で確認する前提として述べる。 -/
+意味: 起こりうるかどうかを公式の文書が述べておらず、試した文では見なかったので、形式モデルに入れていない失敗と、その観測。報告は、これを外部で確認する前提として述べる。 -/
 def uncountedErrors : List (Grounded String) :=
   [{ rule := "an aggregation or a window over the pairs of rows that the condition of the join below it drops",
-     grounds := [.seen "bigquery-d20, E1 to E4, X1 to X7, five runs each: with ON and with WHERE, through keys that are declared, with a range condition, with three tables, also with 200,000 and 600,000 rows"] },
-   { rule := "an aggregation over kept rows together with rows that are dropped", grounds := [.seen "bigquery-d20, E5, E6, five runs each, on two rows"] },
-   { rule := "an aggregation over a row of an outer join filled with NULL although it has a partner", grounds := [.seen "bigquery-d20, E7, E8, five runs each, also with 200,000 rows"] }]
+     grounds := [.seen "bigquery-d20, E1 to E4, X1, X4 and X7, five runs each: with ON and with WHERE, through keys that are declared, with a range condition, with three tables, also with 200,000 and 600,000 rows"] },
+   { rule := "an aggregation over kept rows together with rows that a condition or a join drops, a join with the elements of an array among them", grounds := [.seen "bigquery-d20, E5 and E6, five runs each, on two rows; R8a (a row whose array is empty), five runs with 2 rows and five with 200,000"] },
+   { rule := "an aggregation over a row of an outer join filled with NULL although it has a partner", grounds := [.seen "bigquery-d20, E7 and E8, five runs each, also with 200,000 rows"] },
+   { rule := "an aggregation over the value a subquery gives without a row that it has", grounds := [.seen "bigquery-d20, R8b, five runs with 2 rows and five with 200,000"] },
+   { rule := "a window function over rows of its partition that lie outside its frame", grounds := [.seen "bigquery-d20, R7 (ROWS BETWEEN CURRENT ROW AND CURRENT ROW), five runs, on two rows"] }]
 
 end Flowtract.GoogleSql.Core

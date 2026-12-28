@@ -160,8 +160,9 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner — not seen in a finite number of runs, and no page excludes it, so every translation in which a function that can fail stands over such rows
-  states it as an outside premise, with the nodes (`GoogleSql.Core.uncountedErrors`, `Translate.droppedPremise`, `Translate.step_dropped`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  NULL although it has a partner, or over rows outside the frame of a window function — the documentation does not say whether BigQuery can fail there, no such failure was seen in the statements that
+  `GoogleSql.Core.uncountedErrors` lists, and so it is not modelled. Every translation in which one is conceivable, a function that fails on some rows over an operator that may drop rows, says so as an outside premise, with the nodes
+  (`Translate.droppedPremise`; that none is missed: `Translate.step_dropped`, over the plans of the semantics, `GoogleSql.Core.Rel.Uncounted`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;

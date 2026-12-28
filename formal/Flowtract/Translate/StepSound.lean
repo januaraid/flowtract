@@ -2645,47 +2645,33 @@ theorem named_concerned {l : List (String × List String)} {p n : String} {ns : 
     n ∈ (l.filter (·.1 == p)).flatMap (·.2) :=
   List.mem_flatMap.2 ⟨(p, ns), List.mem_filter.2 ⟨h, beq_self_eq_true p⟩, hn⟩
 
-omit h in
-theorem droppedNodes_mem {n : String} {x : GoogleSql.Core.Stage} {post : GoogleSql.Core.Stages} {q : GoogleSql.Core.Rel} (hq : q ∈ Delivered.plansOf x) :
-    ∀ {pre : GoogleSql.Core.Stages} {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewFolds}, vs.FoldAs ms →
-      ((viewsAfter vs pre).plan q).foldsDropped = true → n ∈ droppedNodes ms (pre ++ (n, x) :: post)
-  | [], vs, ms, h, hf => by
-    refine List.mem_append_left _ ?_
-    rw [ite_eq_left (List.any_eq_true.2 ⟨q, hq, by rw [GoogleSql.Core.Rel.foldedBy_eq h]; exact hf⟩)]
-    exact List.mem_singleton.2 rfl
-  | (m, y) :: pre, vs, ms, h, hf => by
-    refine List.mem_append_right _ ?_
-    cases y with
-    | view r _ | cached r _ => exact droppedNodes_mem hq (h.cons m r) hf
-    | _ => exact droppedNodes_mem hq h hf
+/-- 題名: 落とす行や範囲の外の行の上での、集約関数か窓関数の失敗が考えられる問い合わせがあれば、それを数えていないという前提が、そのノードの名前とともに、渡される変換の前提に載る
 
-/-- 題名: 失敗しうる集約関数か窓関数が、条件や結合や LIMIT などの行を落としうる計画の上に立てば、落とす行の上での失敗についての前提が、そのノードの名前とともに、渡される変換の前提に載る
-
-ノードのどの場合のどの問い合わせについても、読むビューの問い合わせを開いて見る。
+実行のどの場合の、どのノードのどの問い合わせについても、読むビューの問い合わせを開いて見る。考えられること（`Rel.Uncounted`）は、問い合わせの意味を定める計画と、関数が失敗しないための条件で述べ、報告がどう探すかによらない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換
-* `pre`、`post` — ノードの前と後の処理の並び
-* `n`、`x` — ノードの名前と処理
-* `q` — そのノードの問い合わせの 1 つ。例: 結合の上の `SUM(amount)` -/
-theorem step_dropped : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → ∀ q ∈ Delivered.plansOf x, ((viewsAfter [] pre).plan q).foldsDropped = true →
-    droppedPremise ∈ d.readingPremises ∧ n ∈ d.concerning droppedPremise := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
-  intro pre n x post e q hq hf
-  have es : (assembled sha i f p cs).stages = cs.map fun x => (x.name, x.stage) := by
+* `p` — 実行の場合（どのテーブルが先に在るか、どれを全件更新するか）
+* `c₁`、`c₂` — その場合に実行するもののうち、この問い合わせの前と後
+* `m`、`y` — この問い合わせの結果のテーブルの名前と、そのノード
+* `q` — その問い合わせ。例: 結合の上の `SUM(amount)` -/
+theorem step_dropped : ∀ p c₁ m y c₂, GoogleSql.Core.Stages.closure d.stages p = c₁ ++ (m, y) :: c₂ → ∀ q, ((∃ ts, y = .result q ts) ∨ ∃ ts, y = .view q ts) → ((GoogleSql.Core.Closure.views [] c₁).plan q).Uncounted →
+    droppedPremise ∈ d.readingPremises ∧ ∃ x ∈ d.stages, (m, y) ∈ x.2.closure x.1 (p x.1) ∧ x.1 ∈ d.concerning droppedPremise := by
+  obtain ⟨f, u, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
+  intro p c₁ m y c₂ e q hy hq
+  have es : (assembled sha i f u cs).stages = cs.map fun x => (x.name, x.stage) := by
     have := congrArg (List.map fun x : String × List (String × GoogleSql.Core.SqlType) × GoogleSql.Core.Stage => (x.1, x.2.2)) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1
     simpa [Delivered.stages, List.map_map, Function.comp_def] using this
-  have hm : n ∈ droppedNodes [] (cs.map fun x => (x.name, x.stage)) := by
-    rw [← es]
-    exact (show (assembled sha i f p cs).stages = _ from e) ▸ droppedNodes_mem hq (vs := []) (fun _ => rfl) hf
+  obtain ⟨x, hx, hc, hm⟩ := droppedNodes_mem (vs := []) (ms := []) (fun _ => rfl) e hy hq
+  replace hm := Eq.mp (congrArg (x.1 ∈ droppedNodes [] ·) es) hm
   constructor
   · refine List.mem_append_right _ (List.mem_append_right _ ?_)
     rw [ite_eq_right (by simp only [List.isEmpty_iff]; exact List.ne_nil_of_mem hm)]
     exact List.mem_singleton.2 rfl
-  · refine named_concerned (List.mem_append_right _ ?_) hm
+  · refine ⟨x, hx, hc, named_concerned (List.mem_append_right _ ?_) hm⟩
     split
     · rename_i hn; rw [hn] at hm; cases hm
     · exact List.mem_singleton.2 rfl

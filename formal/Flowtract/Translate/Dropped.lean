@@ -1,11 +1,12 @@
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Dropped
+import Flowtract.GoogleSql.Core.Nodes
 
 /-!
 # Flowtract.Translate.Dropped — the premise about aggregates and the rows a query drops
 
-A proof of normal execution covers a failure of an aggregate over the rows it is written over. That BigQuery meets no other one, on rows a condition or a join drops, was observed and is not documented (`Core.uncountedErrors`).
-Every translation in which it can matter says so, with the nodes (`droppedNodes`).
+A proof of normal execution covers a failure of an aggregate over the rows it is written over. Whether BigQuery can meet another one, on rows a condition or a join drops, its documentation does not say. None was seen, so the model has none (`Core.uncountedErrors`).
+Every translation in which one is conceivable says so, with the nodes (`droppedNodes`, `Translate.step_dropped`).
 -/
 
 namespace Flowtract.Translate
@@ -15,19 +16,112 @@ open Flowtract.GoogleSql.Core (Rel ViewFolds)
 /-- 意味: `droppedPremise` が、外部で確認するよう求めること。 -/
 def droppedAsks : List Ask :=
   [
-    { en := "BigQuery reports no error of an aggregate or window function that comes only from rows, or pairs of rows, that a condition, a join or a LIMIT of the statement drops, or from a NULL that an outer join puts beside a row that has a partner."
-      ja := "BigQuery は、集約関数や窓関数の失敗のうち、文の条件や結合や LIMIT が落とす行（か行の組）だけから生じるものと、外部結合が、相手のある行に NULL を補ったときだけに生じるものを、報告しない。"
-      more := "An example is a sum that overflows only if dropped rows are added too. The documentation of BigQuery does not say that this cannot happen; it was observed: 15 statements with SUM over INT64, five runs each, on 2026-12-28, none of which failed. This is no proof. The formal model does not count such an error, so a proof of normal execution does not exclude it. A sum of numbers far from the limits of its type cannot fail in this way."
-      moreJa := "例えば、落とす行も足したときだけあふれる合計。起こらないと述べる BigQuery の文書は無く、観察である（2026-12-28 に、INT64 の SUM を使う 15 の文を 5 回ずつ実行し、失敗は無かった）。証明ではない。形式モデルは、この失敗を数えないので、正常な実行の証明は、これを除いていない。型の限界からずっと離れた数の合計では、起こりえない。" } ]
+    { en := "BigQuery reports no error of an aggregate or window function that comes only from rows, or pairs of rows, that a condition, a join, a DISTINCT or a LIMIT of the statement drops, from rows outside the frame of the function, or from a NULL that an outer join puts beside a row that has a partner."
+      ja := "BigQuery は、集約関数や窓関数の失敗のうち、文の条件や結合や DISTINCT や LIMIT が落とす行（か行の組）だけから生じるもの、窓関数の範囲（ROWS など）の外の行だけから生じるもの、外部結合が、相手のある行に NULL を補ったときだけに生じるものを、報告しない。"
+      more := "An example is a sum that overflows only if dropped rows are added too. The documentation of BigQuery does not say whether this can happen. No such failure was seen in 14 statements with SUM over INT64 that try it, run five times or more each on 2026-12-28; this is no proof. That is why the formal model does not have such an error, and a proof of normal execution does not exclude it. A sum of numbers far from the limits of its type cannot fail in this way."
+      moreJa := "例えば、落とす行も足したときだけあふれる合計。起こりうるかどうかを、BigQuery の文書は述べていない。これを試した、INT64 の SUM を使う 14 の文を、2026-12-28 に 5 回以上ずつ実行し、この失敗は無かった。証明ではない。そのため、形式モデルにはこの失敗が無く、正常な実行の証明は、これを除いていない。型の限界からずっと離れた数の合計では、起こりえない。" } ]
 
-/-- 意味: 失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つときの、外部で確認する前提の文。 -/
+/-- 意味: 形式モデルの数えない、集約関数か窓関数の失敗が考えられるときの、外部で確認する前提の文。 -/
 def droppedPremise : String := Ask.full droppedAsks
 
-/-- 意味: 失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つノードの名前。`ms` は、前のビューについて分かっていること。ビューは、どれも 1 回だけ見る。 -/
+/-- 意味: 失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、範囲の上で計算されるノードの名前。`ms` は、前のビューについて分かっていること。ビューは、どれも 1 回だけ見る。 -/
 def droppedNodes : ViewFolds → GoogleSql.Core.Stages → List String
   | _, [] => []
   | ms, (n, x) :: es => (if (Delivered.plansOf x).any fun q => (q.foldedBy ms).folds then [n] else []) ++ match x with
     | .view q _ | .cached q _ => droppedNodes ((n, q.foldedBy ms) :: ms) es
     | _ => droppedNodes ms es
+
+/-- 題名: 形式モデルの数えない失敗が考えられる問い合わせを、どれかの場合に実行するノードは、どれも、報告が挙げる名前に入る
+
+変数:
+* `p` — 実行の場合（どのテーブルが先に在るか、どれを全件更新するか）
+* `q` — その場合の、ノードの問い合わせの 1 つ
+* `es` — パイプラインの処理の並び
+* `vs`、`ms` — その前に開けるビューと、それについて分かっていること
+* `c₁`、`c₂` — その場合に実行するもののうち、この問い合わせの前と後
+* `m`、`y` — この問い合わせの結果のテーブルの名前と、そのノード -/
+theorem droppedNodes_mem {p : String → GoogleSql.Core.Branch} {q : Rel} : ∀ {es : GoogleSql.Core.Stages} {vs : GoogleSql.Core.Views} {ms : ViewFolds} {c₁ c₂ : GoogleSql.Core.Closure} {m : String} {y : GoogleSql.Core.Node},
+    vs.FoldAs ms → GoogleSql.Core.Stages.closure es p = c₁ ++ (m, y) :: c₂ → ((∃ ts, y = .result q ts) ∨ ∃ ts, y = .view q ts) → ((GoogleSql.Core.Closure.views vs c₁).plan q).Uncounted →
+      ∃ x ∈ es, (m, y) ∈ x.2.closure x.1 (p x.1) ∧ x.1 ∈ droppedNodes ms es
+  | [], _, _, c₁, _, _, _, _, e, _, _ => by cases c₁ <;> cases e
+  | (n, x) :: es, vs, ms, c₁, c₂, m, y, h, e, hy, hq => by
+    have app : ∀ (a b : GoogleSql.Core.Closure) (vs : GoogleSql.Core.Views), GoogleSql.Core.Closure.views vs (a ++ b) = GoogleSql.Core.Closure.views (GoogleSql.Core.Closure.views vs a) b := by
+      intro a
+      induction a with
+      | nil => exact fun _ _ => rfl
+      | cons z a ih => obtain ⟨k, _ | _⟩ := z <;> exact fun b vs => ih b _
+    have later : ∀ c, GoogleSql.Core.Stages.closure es p = c ++ (m, y) :: c₂ → c₁ = x.closure n (p n) ++ c →
+        ∃ z ∈ (n, x) :: es, (m, y) ∈ z.2.closure z.1 (p z.1) ∧ z.1 ∈ droppedNodes ms ((n, x) :: es) := by
+      intro c he hc
+      rw [hc, app, x.closure_views] at hq
+      have : ∃ ms', (x.views n vs).FoldAs ms' ∧ ∀ k ∈ droppedNodes ms' es, k ∈ droppedNodes ms ((n, x) :: es) := by
+        cases x with
+        | view r _ | cached r _ => exact ⟨_, h.cons n r, fun _ hk => List.mem_append_right _ hk⟩
+        | _ => exact ⟨_, h, fun _ hk => List.mem_append_right _ hk⟩
+      obtain ⟨ms', h', up⟩ := this
+      obtain ⟨z, hz, hm, hn⟩ := droppedNodes_mem h' he hy hq
+      exact ⟨z, List.mem_cons_of_mem _ hz, hm, up _ hn⟩
+    rw [GoogleSql.Core.Stages.closure_cons] at e
+    rcases List.append_eq_append_iff.1 e with ⟨c, hc, he⟩ | ⟨c, hc, he⟩
+    · exact later c he hc
+    · match c, hc, he with
+      | [], hc, he => exact later [] he.symm (by simpa using hc.symm)
+      | z :: c, hc, he =>
+        obtain ⟨rfl, rfl⟩ := List.cons.inj he
+        have hm : (m, y) ∈ x.closure n (p n) := hc ▸ List.mem_append_right _ List.mem_cons_self
+        refine ⟨(n, x), List.mem_cons_self, hm, List.mem_append_left _ ?_⟩
+        have hv : q ∈ Delivered.plansOf x ∧ GoogleSql.Core.Closure.views vs c₁ = vs := by
+          have seg : ∀ (l : GoogleSql.Core.Segment) (a b : GoogleSql.Core.Closure), l.closure = a ++ (m, y) :: b → q ∈ l.map (·.2.rel) ∧ GoogleSql.Core.Closure.views vs a = vs := by
+            intro l
+            induction l with
+            | nil => intro a b h; cases a <;> cases h
+            | cons w l ih =>
+              intro a b h
+              cases a with
+              | nil =>
+                obtain ⟨h1, -⟩ := List.cons.inj h
+                obtain ⟨-, rfl⟩ := Prod.mk.inj h1
+                rcases hy with ⟨ts, h⟩ | ⟨ts, h⟩ <;> cases h
+                exact ⟨List.mem_cons_self, rfl⟩
+              | cons u a =>
+                obtain ⟨rfl, h2⟩ := List.cons.inj h
+                exact ⟨List.mem_cons_of_mem _ (ih a b h2).1, (ih a b h2).2⟩
+          have one : ∀ (k : String) (z : GoogleSql.Core.Node), [(k, z)] = c₁ ++ (m, y) :: c → c₁ = [] ∧ z = y := by
+            intro k z h
+            cases c₁ with
+            | nil => exact ⟨rfl, congrArg Prod.snd (List.cons.inj h).1⟩
+            | cons a l => exact absurd (List.cons.inj h).2 (by simp)
+          cases x with
+          | result r d | view r d =>
+            obtain ⟨rfl, rfl⟩ := one _ _ hc
+            rcases hy with ⟨ts, h⟩ | ⟨ts, h⟩ <;> cases h
+            exact ⟨List.mem_singleton.2 rfl, rfl⟩
+          | cached r d =>
+            cases c₁ with
+            | nil =>
+              obtain ⟨-, rfl⟩ := Prod.mk.inj (List.cons.inj hc).1
+              rcases hy with ⟨ts, h⟩ | ⟨ts, h⟩ <;> cases h
+              exact ⟨List.mem_singleton.2 rfl, rfl⟩
+            | cons a l =>
+              obtain ⟨rfl, h2⟩ := List.cons.inj hc
+              cases l with
+              | cons => exact absurd (List.cons.inj h2).2 (by simp)
+              | nil =>
+                obtain ⟨-, rfl⟩ := Prod.mk.inj (List.cons.inj h2).1
+                rcases hy with ⟨ts, h⟩ | ⟨ts, h⟩ <;> cases h
+                exact ⟨List.mem_singleton.2 rfl, rfl⟩
+          | script l _ => exact seg l _ _ hc
+          | update u =>
+            obtain ⟨h1, h2⟩ := seg _ _ _ hc
+            refine ⟨?_, h2⟩
+            show q ∈ u.every.map (·.2.rel)
+            simp only [GoogleSql.Core.Update.every, List.map_append, List.mem_append]
+            rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e] at h1
+            · exact .inl (.inl h1)
+            · exact .inl (.inr h1)
+            · exact .inr (by simpa [hs] using h1)
+        rw [hv.2] at hq
+        rw [ite_eq_left (List.any_eq_true.2 ⟨q, hv.1, by rw [GoogleSql.Core.Rel.foldedBy_eq h]; exact hq.folds⟩)]
+        exact List.mem_singleton.2 rfl
 
 end Flowtract.Translate

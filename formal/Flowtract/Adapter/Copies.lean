@@ -6,7 +6,7 @@ import Flowtract.Studied
 
 With `copy_partitions` dbt replaces every partition of the temporary table by a copy job of its own. The statements the formal model
 uses for it replace them all at once (`DbtUpdate.jobs`). Here it is shown that both leave the same rows, as a statement about lists of rows and
-the partition of a row. That a copy job replaces exactly the partition it names is a trust boundary.
+the partition of a row. That a copy job replaces the partition it names is documented; that it leaves the others unchanged is not, and is trusted.
 -/
 
 namespace Flowtract.Adapter
@@ -14,10 +14,10 @@ namespace Flowtract.Adapter
 section
 variable {α β : Type} [DecidableEq β]
 
-/-- 意味: 複製のジョブ 1 つがすることと、その根拠。テーブル `old` のパーティション `p` を、中間テーブル `new` の同じパーティションで置き換える。ほかのパーティションは変えない。 -/
+/-- 意味: 複製のジョブ 1 つがすることと、その根拠。テーブル `old` のパーティション `p` を、中間テーブル `new` の同じパーティションで置き換える。ほかのパーティションが変わらないことは、公式の文書に書かれておらず、信頼する。 -/
 def copyJob (part : α → β) (new : List α) : Grounded (List α → β → List α) where
   rule old p := old.filter (fun r => part r ≠ p) ++ new.filter (fun r => part r = p)
-  grounds := [.states "managing-partitioned-tables#copying_partitions", .source "adapters/bigquery/connections.py (copy_bq_table)" Studied.Product.dbtBigquery.text,
+  grounds := [.states "managing-partitioned-tables#copying_partitions (a copy with a partition decorator overwrites a partition; of the other partitions the page says nothing)", .source "adapters/bigquery/connections.py (copy_bq_table)" Studied.Product.dbtBigquery.text,
     .source "macros/materializations/incremental_strategy/insert_overwrite.sql (bq_copy_partitions)" Studied.Product.dbtBigquery.text]
 
 /-- 意味: テーブル `old` のパーティション `p` を、中間テーブル `new` の同じパーティションで置き換えたもの。`part` は、行のパーティション。 -/

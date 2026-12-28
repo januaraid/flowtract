@@ -469,5 +469,51 @@
     "answer": "[-0.0] in both columns"
    }
   }
+ },
+ "later": {
+  "date": "2026-12-28",
+  "reason": "after an independent review",
+  "answers": {
+   "R1": {
+    "runs": 1,
+    "rows": 1000,
+    "answer": "different = 0"
+   },
+   "R2": {
+    "runs": 1,
+    "rows": 100,
+    "answer": "1"
+   },
+   "R3": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "R4/R5": {
+    "statements": 6,
+    "answer": "accepted"
+   },
+   "R6": {
+    "statements": 35,
+    "answer": "accepted"
+   },
+   "R7": {
+    "runs": 5,
+    "rows": 2,
+    "answer": "9223372036854775807 in both rows"
+   },
+   "R8a": {
+    "runs": "5 with 2 rows, 5 with 200000",
+    "answer": "9223372036854775807"
+   },
+   "R8b": {
+    "runs": "5 with 2 rows, 5 with 200000",
+    "answer": "the sum of the values, no overflow"
+   },
+   "control": {
+    "tries": "SUM(v) over the whole table",
+    "answer": "fails",
+    "message": "integer overflow"
+   }
+  }
  }
 }

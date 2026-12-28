@@ -94,10 +94,16 @@ reading_phrase pcKeeping (ts : List Schema.Table) (t : Schema.Table) : "{ts}に�
 
 reading_phrase pcHeldBy (names : List String) (n : String) : "内容の名前{n}の、もとのテーブルの名前（{names}のうち、処理の後の内容の名前がこれであるものか、過去の版の印を除いた名前）" := Translate.heldBy names n
 reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、処理の並び{es}が作るビューとの、開いた定義" := Translate.viewsAfter vs es
-reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つこと"
-  note "行を落としうるのは、条件、結合、LIMIT、相手の無い側を NULL で埋める UNNEST を含む計画。" := Core.Rel.foldsDropped q
+reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、範囲の上で計算されること"
+  note "行を落としうるのは、サブクエリの中を含めて、条件、結合、DISTINCT、LIMIT のある計画。" := Core.Rel.foldsDropped q
+reading_phrase pcMayLoseRows (q : Rel) : "{q}の演算が、入力の行か行の組を落としうるか、相手の無い側を NULL で埋めうる"
+  note "条件、結合、UNNEST との結合、DISTINCT、LIMIT。" := Core.Rel.Loses q
+reading_phrase pcFailsOnSome (q : Rel) : "{q}の演算が、引数の行の並びによっては失敗する集約関数か窓関数を計算する" := Core.Rel.FailsOnSome q
+reading_phrase pcFrameFails (q : Rel) : "{q}の演算が、行の並びによっては失敗する集約関数を、範囲（ROWS、RANGE）の上で計算する" := Core.Rel.FrameFails q
+reading_phrase pcUncounted (q : Rel) : "{q}で、形式モデルの数えない、集約関数か窓関数の失敗が考えられる"
+  note "行を落としうる演算の上に、失敗することのある集約関数か窓関数が立つとき。または、それが範囲の上で計算されるとき。" := Core.Rel.Uncounted q
 reading_phrase pcDroppedPremise : "落とす行の上での集約の失敗について、外部で確認する前提の文"
-  note "BigQuery が、文の落とす行や行の組だけから生じる、集約関数や窓関数の失敗を報告しないこと。有限回の観察に基づく。" := Translate.droppedPremise
+  note "BigQuery が、文の落とす行や行の組、範囲の外の行だけから生じる、集約関数や窓関数の失敗を報告しないこと。有限回の観察に基づく。" := Translate.droppedPremise
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
@@ -134,7 +140,7 @@ reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s :
   note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
-reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
+reading_phrase pcMayLoseRows (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
 reading_phrase pcLosing (n : Adapter.RawNode) (ts : List Schema.Table) (s : Tree.Stmt) : "{n}の問い合わせ文{s}に、期限で行が消えることを書き加えたもの（読めるテーブル：{ts}）"
   note "期限のあるテーブルを読む走査では、消えうる行が欠けていてもよい。ノードが自分のテーブルに期限を設定するなら、結果からも、消えうる行が欠けていてもよい。" := Translate.losing n ts s
 reading_phrase pcNodeTable (n : Adapter.RawNode) (cs : List (String × SqlType)) : "{n}の出力を、それを読む文の解析のために宣言した表（列：{cs}）" := Translate.nodeTable n cs

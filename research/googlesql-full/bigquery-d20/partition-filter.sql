@@ -156,6 +156,16 @@ SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, QUARTER) >= TIMESTAMP '2026-01
 -- U9 TIMESTAMP_TRUNC by ISOYEAR; expected: accepted
 SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, ISOYEAR) >= TIMESTAMP '2026-01-01 00:00:00+00';
 
+-- Part R: added after an independent review, run on 2026-12-28; the answers are in answers.json (`later`). expected: accepted
+-- R4/R5 the forms of part C in other conditions; n is a variable of the script
+SELECT v FROM ds.d20_d WHERE DATE_ADD(d, INTERVAL n DAY) >= DATE '2026-12-01';
+SELECT v FROM ds.d20_d WHERE DATE_DIFF(d, CURRENT_DATE(), DAY) >= -60;
+SELECT v FROM ds.d20_d WHERE EXTRACT(YEAR FROM d) IN (2025, 2026);
+SELECT v FROM ds.d20_ts WHERE EXTRACT(YEAR FROM ts) IN UNNEST([2025, 2026]);
+-- FORMAT_TIMESTAMP('%F', ts) BETWEEN two texts; the report does not give the texts
+SELECT v FROM ds.d20_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01', DAY) < 60;
+-- R6 C1 to C14 and U4 to U9 again on tables partitioned by TIMESTAMP_TRUNC(ts, HOUR), TIMESTAMP_TRUNC(ts, MONTH), DATE_TRUNC(d, MONTH) and DATETIME_TRUNC(dt, HOUR), each on the tables of its column type: 35 statements
+
 -- Cleanup
 DROP TABLE ds.d20_d;
 DROP TABLE ds.d20_dt;
