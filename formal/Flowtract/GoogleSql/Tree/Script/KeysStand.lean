@@ -194,11 +194,11 @@ def State.content (T0 : String → List Stored) (st : State) (n : String) : List
   | none => T0 n
 
 /-- 意味: スクリプトの前のテーブル `n` を、どの文が読んでも、行が `T0` であること。 -/
-def Steady (S : Meaning → Tables) (T0 : String → List Stored) (n : String) : Prop := ∀ M rows, S M n (.ok rows) → rows = T0 n
+def Lasting (S : Meaning → Tables) (T0 : String → List Stored) (n : String) : Prop := ∀ M rows, S M n (.ok rows) → rows = T0 n
 
 variable {S : Meaning → Tables} {T0 : String → List Stored} {E : String → Option Bool} {st st' : State} {s s' : Scope} {t : ScopeTable} {k : TableKey}
 
-theorem content_read {n : String} (h : Steady S T0 n) {rows : List Stored} (hr : st.tables (S M) n (.ok rows)) : rows = st.content T0 n := by
+theorem content_read {n : String} (h : Lasting S T0 n) {rows : List Stored} (hr : st.tables (S M) n (.ok rows)) : rows = st.content T0 n := by
   unfold State.tables at hr
   unfold State.content
   split at hr
@@ -270,7 +270,7 @@ theorem Spared.holds (h : Spared T0 s t k st st') (hk : KeepsKey T0 s t k st) : 
 theorem spared_same (h1 : st'.lookup t.name = st.lookup t.name) (h2 : ∀ r, k.refers = some r → st'.lookup r.1 = st.lookup r.1) : Spared T0 s t k st st' :=
   ⟨by rw [content_same h1]; exact .perm (.refl _), fun r hr _ _ => by rw [content_same (h2 r hr)]; exact .perm (.refl _)⟩
 
-theorem spares_did (ht : Steady S T0 t.name) {c : Command} (hc : c.sparesKey t k = true) (h : Did M (S M) st c st') : Spared T0 s t k st st' := by
+theorem spares_did (ht : Lasting S T0 t.name) {c : Command} (hc : c.sparesKey t k = true) (h : Did M (S M) st c st') : Spared T0 s t k st st' := by
   have quiet (h1 : t.name ∉ c.writes) (h2 : t.name ∉ c.dropped) (h3 : ∀ r, k.refers = some r → r.1 ∉ c.writes ∧ r.1 ∉ c.dropped) : Spared T0 s t k st st' :=
     spared_same (h.untouched h1 h2) fun r hr => h.untouched (h3 r hr).1 (h3 r hr).2
   have refs {p : String × List String → Bool} (h : k.refers.all p = true) : ∀ r, k.refers = some r → p r = true := fun r hr => by rw [hr] at h; exact h
@@ -331,7 +331,7 @@ theorem spares_did (ht : Steady S T0 t.name) {c : Command} (hc : c.sparesKey t k
     simp only [Command.sparesKey, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, List.mem_append, not_or] at hc
     exact quiet hc.1.1 hc.1.2 fun r hr => by simpa [Command.writes, Command.dropped] using refs hc.2 r hr
 
-theorem stays_shut (ht : Steady S T0 t.name) (hr' : ∀ r, k.refers = some r → Steady S T0 r.1) {c : Command} (hc : c.staysKey s t k = true) (h : Shut M (S M) st c st') : Spared T0 s t k st st' := by
+theorem stays_shut (ht : Lasting S T0 t.name) (hr' : ∀ r, k.refers = some r → Lasting S T0 r.1) {c : Command} (hc : c.staysKey s t k = true) (h : Shut M (S M) st c st') : Spared T0 s t k st st' := by
   have refs {p : String × List String → Bool} (h : k.refers.all p = true) : ∀ r, k.refers = some r → p r = true := fun r hr => by rw [hr] at h; exact h
   unfold Command.staysKey at hc
   split at hc
@@ -394,7 +394,7 @@ theorem chain_spared {R : Meaning → State → Command → State → Prop} {ok 
   | cons h _ ih => exact (hR (hx _ List.mem_cons_self) h).trans (ih fun x hx' => hx x (List.mem_cons_of_mem _ hx'))
 
 /-- What the commands do where no condition holds them back, by themselves. -/
-theorem chain_asked {Ms : List Meaning} (hM : ∀ M ∈ Ms, CheckMeant M) (ht : Steady S T0 t.name) (hr : ∀ r, k.refers = some r → Steady S T0 r.1) {ask : Command} (ha : s.keyCheck t k = some ask)
+theorem chain_asked {Ms : List Meaning} (hM : ∀ M ∈ Ms, CheckMeant M) (ht : Lasting S T0 t.name) (hr : ∀ r, k.refers = some r → Lasting S T0 r.1) {ask : Command} (ha : s.keyCheck t k = some ask)
     {xs : List (Meaning × Command)} (h : Chain (fun M st c st' => Did M (S M) st c.bare st') st xs st') (hm : ∀ x ∈ xs, x.1 ∈ Ms)
     (hx : endsAsked ask t k (xs.map (·.2.bare)) = true) : KeepsKey T0 s t k st' := by
   induction h with
@@ -424,7 +424,7 @@ theorem chain_asked {Ms : List Meaning} (hM : ∀ M ∈ Ms, CheckMeant M) (ht : 
             exact content_read (hr r (Option.mem_toList.1 hr')) h') h
 
 /-- Every command under a condition stands under the same one, which none of them changes: they are all run or none is. -/
-theorem run_modes {f : String} (hf : Steady S T0 f) : ∀ {xs : List (Meaning × Command)} {st st' : State}, Script.Ev E S st xs (st', none) →
+theorem run_modes {f : String} (hf : Lasting S T0 f) : ∀ {xs : List (Meaning × Command)} {st st' : State}, Script.Ev E S st xs (st', none) →
     (∀ x ∈ xs, (∀ g, x.2.flag? = some g → g = f) ∧ f ∉ x.2.writes ∧ f ∉ x.2.dropped) →
     (Opened (st.content T0 f) → Chain (fun M st c st' => Did M (S M) st c.bare st') st xs st') ∧
       (¬ Opened (st.content T0 f) → Chain (fun M st c st' => Shut M (S M) st c st') st xs st')
@@ -468,7 +468,7 @@ theorem run_plain : ∀ {xs : List (Meaning × Command)} {st st' : State}, Scrip
 
 /-- 意味: キー `k` の指すテーブルについての、`KeysStand` の条件。名前が 3 つの部分から成り、スクリプトの前の行が、どの文が読んでも同じで、期限で行が消えない（`gone` に無い）こと。 -/
 def Firm (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (k : TableKey) : Prop :=
-  ∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true ∧ Steady S T0 r.1 ∧ r.1 ∉ gone
+  ∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true ∧ Lasting S T0 r.1 ∧ r.1 ∉ gone
 
 /-- **Every key that is known here holds of the rows that are here.**
 
@@ -477,9 +477,9 @@ def Firm (S : Meaning → Tables) (T0 : String → List Stored) (gone : List Str
 * 指すテーブルの列が見えない外部キー。確認が作れない。破りうる文は断り、最後の文の後には無い（`Translate.keyUnseen?`）
 * 契約の述べる 1 つの処理の途中にあるキー（`Scope.pending`）
 * 指すテーブルの行が期限で消えうる外部キー（`gone`）。確認の後に消えた行を、指す行が残りうる
-* スクリプトの前の行が、読む時によって違いうるテーブルのもの（`Steady`） -/
+* スクリプトの前の行が、読む時によって違いうるテーブルのもの（`Lasting`） -/
 def KeysStand (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (s : Scope) (st : State) : Prop :=
-  ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, s.pending t k = false → (s.keyCheck t k).isSome = true → Steady S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st
+  ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, s.pending t k = false → (s.keyCheck t k).isSome = true → Lasting S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st
 
 variable {gone : List String}
 
@@ -501,7 +501,7 @@ theorem KeepsKey.seen {u : ScopeTable} (h : KeepsKey T0 s u k st) (e1 : u.name =
     obtain ⟨a, b, c, ⟨h8, h9⟩, h10⟩ := h7
     exact ⟨a, b, c, ⟨(hs r e).symm.trans h8, h9⟩, h10⟩
 
-theorem carried (h : KeysStand S T0 gone s st) (hc : s.carriesKey s' t k = true) (hq : (s'.keyCheck t k).isSome = true) (ht : Steady S T0 t.name)
+theorem carried (h : KeysStand S T0 gone s st) (hc : s.carriesKey s' t k = true) (hq : (s'.keyCheck t k).isSome = true) (ht : Lasting S T0 t.name)
     (hr : Firm S T0 gone k) : KeepsKey T0 s' t k st := by
   simp only [Scope.carriesKey, Bool.and_eq_true, List.any_eq_true, beq_iff_eq, decide_eq_true_eq, List.contains_iff_mem, Bool.not_eq_true'] at hc
   obtain ⟨⟨⟨⟨u, hu, e1, e2⟩, h2⟩, h3⟩, h4⟩ := hc
@@ -524,10 +524,10 @@ theorem carried (h : KeysStand S T0 gone s st) (hc : s.carriesKey s' t k = true)
 * `T0` — その行
 * `gone` — 期限で行が消えうるテーブル
 * `E` — テーブルが在るかどうか -/
-theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (h : s.keysFollow s' (xs.map (·.2)) = true)
+theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Lasting S T0 n) (h : s.keysFollow s' (xs.map (·.2)) = true)
     (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s' st' := by
   intro t ht k hk' hp hq st1 st3
-  have st2 : ∀ r, k.refers = some r → Steady S T0 r.1 := fun r e => (st3 r e).2.1
+  have st2 : ∀ r, k.refers = some r → Lasting S T0 r.1 := fun r e => (st3 r e).2.1
   have h1 := List.all_eq_true.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 t ht) k (List.mem_eraseDups.2 hk')
   obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
   simp only [hp, ha, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, List.map_map, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂, Function.comp] at h1
@@ -622,7 +622,7 @@ theorem KeysStand.unzoned (hk : KeysStand S T0 gone s st) : KeysStand S T0 gone 
 * `st` — 文の前の状態
 * `st'` — 文の後の状態 -/
 theorem item_keys {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {xs : List (Meaning × Command)} (hx : xs.map (·.2) = x.1)
-    (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone x.2 st' := by
+    (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Lasting S T0 n) (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone x.2 st' := by
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact (keys_follow hM hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) rfl rfl rfl rfl fun _ _ => rfl
 
@@ -646,7 +646,7 @@ theorem asks_quiet {xs : List (Meaning × Command)} (hq : ∀ x ∈ xs, ∃ q, x
       | same h => cases h
       | dropped h => cases h
 
-theorem asks_hold (ht : Steady S T0 t.name) (hr' : ∀ r, k.refers = some r → Steady S T0 r.1) {ask : Command} (ha : s.keyCheck t k = some ask) {xs : List (Meaning × Command)}
+theorem asks_hold (ht : Lasting S T0 t.name) (hr' : ∀ r, k.refers = some r → Lasting S T0 r.1) {ask : Command} (ha : s.keyCheck t k = some ask) {xs : List (Meaning × Command)}
     (hM : ∀ x ∈ xs, CheckMeant x.1) (hq : ∀ x ∈ xs, ∃ q, x.2 = .assert q) (hr : Script.Ev E S st xs (st', none)) (hx : ask ∈ xs.map (·.2)) : KeepsKey T0 s t k st := by
   induction xs with
   | nil => cases hx
@@ -733,7 +733,7 @@ theorem first_keys {others : List String} {read : List (String × TableKey)} {xs
 * `st'` — 確認の後の状態 -/
 theorem last_keys {late : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.lastChecks late) (hM : ∀ x ∈ xs, CheckMeant x.1)
     (hk : KeysStand S T0 gone s st) (hg : s.given = []) (hr : Script.Ev E S st xs (st', none)) :
-    KeysStand S T0 gone s st' ∧ ∀ n k, (n, k) ∈ late → ∀ t, s.table? n = some t → t.hasColumns k.columns = true → (s.keyCheck t k).isSome = true → Steady S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st' := by
+    KeysStand S T0 gone s st' ∧ ∀ n k, (n, k) ∈ late → ∀ t, s.table? n = some t → t.hasColumns k.columns = true → (s.keyCheck t k).isSome = true → Lasting S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st' := by
   have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => by
     have := List.mem_map_of_mem (f := (·.2)) hx'
     rw [hx] at this

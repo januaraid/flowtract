@@ -26,9 +26,9 @@ structure SameTables (p : String → Bool) (σ : String → String) (T T' : Tabl
   work : p Core.workName = true
   stays : σ Core.workName = Core.workName
 
-theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : Ctx.Renamed M p σ (.mk T []) (.mk T' []) := by
-  have hw : ∀ n, p n = true → σ n = Core.workName → n = Core.workName := fun n hn e =>
-    (hb n hn).symm.trans ((congrArg τ (e.trans h.stays.symm)).trans (hb _ h.work))
+/-- Two names may become one, as long as they have the same content (`SameTables.tables`) and no other name becomes that of the working table. -/
+theorem SameTables.joined {T T' : Tables} (h : SameTables p σ T T') (hw : ∀ n, p n = true → σ n = Core.workName → n = Core.workName) :
+    Ctx.Renamed M p σ (.mk T []) (.mk T' []) := by
   have ht : ∀ b n r, p n = true → T.working b n r → T'.working b (σ n) r := by
     intro b n r hp hr
     cases b with
@@ -46,6 +46,16 @@ theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n,
   | table h1 h2 h3 => exact .table (ht b n _ hp h1) h2 h3
   | tableErr h1 => exact .tableErr (ht b n _ hp h1)
   | input hm _ => cases hm
+
+theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : Ctx.Renamed M p σ (.mk T []) (.mk T' []) :=
+  h.joined fun n hn e => (hb n hn).symm.trans ((congrArg τ (e.trans h.stays.symm)).trans (hb _ h.work))
+
+/-- What a query may give on tables it may also give when they have other names. -/
+theorem Stmt.Ev.joined {T T' : Tables} (h : SameTables p σ T T') (hw : ∀ n, p n = true → σ n = Core.workName → n = Core.workName) {s : Stmt} (hs : s.scan.only p = true) {res}
+    (h1 : Stmt.Ev M T s res) : Stmt.Ev M T' (s.rename σ) res := by
+  cases h1 with
+  | rows h1 h2 h3 => exact .rows (h1.rename (h.joined hw) hs) h2 h3
+  | err h1 => exact .err (h1.rename (h.joined hw) hs)
 
 /-- The names a renamed query reads. -/
 def image (p : String → Bool) (σ τ : String → String) (m : String) : Bool := p (τ m) && decide (σ (τ m) = m)

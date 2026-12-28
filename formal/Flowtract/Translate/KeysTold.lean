@@ -10,7 +10,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (RawNode)
 open Flowtract.GoogleSql (TableKey)
-open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Steady Firm KeepsKey Tables Meaning Stored)
+open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting Firm KeepsKey Tables Meaning Stored)
 
 /-- 意味: テーブル `t` を作る、パイプラインのどのノードも、契約の述べるプログラムであること。パイプラインが読むだけのテーブルなら、作るノードは無い。 -/
 def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.makes t = true → e.raw.external.isSome = true
@@ -148,14 +148,14 @@ theorem lateOn_mem {n : RawNode} {l l' : List String} {t : String} {k : TableKey
     exact ⟨h2.1, ht⟩
 
 /-- 意味: ノード `raw` が送るどのスクリプトでも、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
-操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Steady`、`Firm`）を求める。 -/
+操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Lasting`、`Firm`）を求める。 -/
 def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
   ∀ path before texts, Sent desk there raw path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
     ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
       ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)),
         xs.map (·.2) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → (∀ x ∈ xs, CheckMeant x.1) →
-        (∀ n, GoogleSql.Tree.ofVariable n = true → Steady S T0 n) → KeysStand S T0 gone before st → GoogleSql.Tree.Script.Ev E S st xs (st', none) →
-        ∀ u, s.table? t = some u → Steady S T0 u.name → Firm S T0 gone k → KeepsKey T0 s u k st'
+        (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → KeysStand S T0 gone before st → GoogleSql.Tree.Script.Ev E S st xs (st', none) →
+        ∀ u, s.table? t = some u → Lasting S T0 u.name → Firm S T0 gone k → KeepsKey T0 s u k st'
 
 /-- 題名: ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている
 

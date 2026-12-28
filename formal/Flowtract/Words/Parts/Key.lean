@@ -29,7 +29,7 @@ reading_phrase kyPending (s : Tree.Scope) (t : Tree.ScopeTable) (k : TableKey) :
 /-! ## Between two statements -/
 
 reading_phrase kyContent (T0 : String → List Tree.Stored) (st : Tree.State) (n : String) : "状態{st}での、テーブル{n}の行（書いていなければ、スクリプトの前の行{T0}）" := st.content T0 n
-reading_phrase kySteady (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (n : String) : "スクリプトの前の内容{S}で、どの文がテーブル{n}を読んでも、行が{T0}のとおりである" := Tree.Steady S T0 n
+reading_phrase kySteady (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (n : String) : "スクリプトの前の内容{S}で、どの文がテーブル{n}を読んでも、行が{T0}のとおりである" := Tree.Lasting S T0 n
 reading_phrase kyKeepsKey (T0 : String → List Tree.Stored) (s : Tree.Scope) (t : Tree.ScopeTable) (k : TableKey) (st : Tree.State) :
     "状態{st}で、{s}に見えるテーブル{t}の行が、キー{k}を守る（スクリプトの前の行は{T0}）" := Tree.KeepsKey T0 s t k st
 reading_phrase kyFirm (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone : List String) (k : TableKey) :
@@ -76,8 +76,8 @@ reading_phrase kyRestores (ts : List Schema.Table) (ws : List String) (ks : List
     "確認{asks}がすべて通れば、行が{b}のとき、{s}に見えるテーブルのどのキーも、読むだけのテーブルの外部キー{ks}も守られている（依存先は{ts}、ほかの要素も書くテーブルは{ws}、前の行は{a}）"
   note "ほかの要素が書かないテーブルの主キーは、前の行が守っていたとする。確認を作れない外部キーは除く。" := Translate.Restores ts ws ks s asks a b
 reading_phrase kyWatched (ws : List Adapter.Writer) (n : Adapter.RawNode) : "{n}が書く、キーのあるテーブルを、プロジェクトのほかの要素も書くかどうかが、すべての要素の送る SQL {ws}のとおりに書かれている" := n.Watched ws
-reading_phrase kyLeading (es : List Tree.Fading) (e : Schema.Expiry) (now : Option Tree.Target) (asks : List Tree.Command) :
-    "確認{asks}を、行が欠けていてもよい形にして並べたもの（行が消えうるテーブルは{es}、自分のテーブルは{now}、その期限は{e}）" := Translate.leading es e now asks
+reading_phrase kyLeading (ws ns : List String) (age : String → Schema.Expiry) (es : List Tree.Fading) (k : Tree.Known) (asks : List Tree.Command) :
+    "確認{asks}を、行が欠けていてもよい形にして並べたもの（スクリプトの書くテーブルは{ns}、その期限は{age}、読むだけのテーブルの消えうる行は{es}、ほかの要素も書くテーブルは{ws}、前に分かっていることは{k}）" := Translate.leading ws ns age es k asks
 reading_phrase kyAskedFirst (ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) :
     "ノード{n}のスクリプト{w}は、在りうるどの外部キーと、ほかの要素も書くテーブルの主キーも、ほかのどの文よりも先に確かめる（依存先は{ts}）"
   note "確認がすべて通れば、最初の文の前に在りうるどのキーも守られている。" := Translate.AskedFirst ts n w

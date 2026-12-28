@@ -10,12 +10,12 @@ import Flowtract.Translate.Rollback
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Steady Tables Meaning Stored)
+open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting Tables Meaning Stored)
 
 /-- 意味: スクリプトの文がすることの初めの部分 `cs` が、どの実行でも、エラーなく終わったとき、`before` で在ると分かっていたキーを行が守っていたなら、`after` で在ると分かっているキーを行が守ること。 -/
 def KeepsKeys (before : Scope) (cs : List Command) (after : Scope) : Prop :=
   ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = cs →
-    (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Steady S T0 n) → KeysStand S T0 gone before st →
+    (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → KeysStand S T0 gone before st →
     GoogleSql.Tree.Script.Ev E S st xs (st', none) → KeysStand S T0 gone after st'
 
 theorem command_append {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws us : List (Meaning × Command)} {st st' : State}, GoogleSql.Tree.Script.Ev E S st (ws ++ us) (st', none) →

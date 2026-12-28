@@ -11,7 +11,7 @@ check that is needed, `step_keys_hold` would be false.
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Scope ScopeTable Command State Stored KeepsKey Firm Steady CheckMeant Tables Meaning RawStmt keysOf)
+open Flowtract.GoogleSql.Tree (Scope ScopeTable Command State Stored KeepsKey Firm Lasting CheckMeant Tables Meaning RawStmt keysOf)
 open Flowtract.GoogleSql (TableKey)
 open Flowtract.Adapter (RawNode)
 
@@ -192,14 +192,14 @@ theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n
 
 * 外部キーの指すテーブルの列が見えること。見えなければ、キーを破りうる文と、最後まで見えないことを、変換が断る
 * 契約の述べる 1 つの処理の途中でないこと
-* スクリプトの前の行が、どの文が読んでも同じこと（`Steady`）。実行の間に、ほかの誰かが書くことは、述べない
+* スクリプトの前の行が、どの文が読んでも同じこと（`Lasting`）。実行の間に、ほかの誰かが書くことは、述べない
 * 主キーのうち、ほかの要素が書かないテーブルのものを、実行の前の行が守っていること。確認の後の、次の文の前に、行が期限で消えないこと -/
 def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
       ∀ t ∈ c.tables, ∀ k, Standing (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ (S : Meaning → Tables) (T0 : String → List Stored) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = w.first ++ as.flatMap (·.does.1) →
-          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Steady S T0 n) → Steady S T0 t.name → Firm S T0 [] k →
+          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → Lasting S T0 t.name → Firm S T0 [] k →
           (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) →
           GoogleSql.Tree.Script.Ev E S st xs (st', none) → KeepsKey T0 c t k st'
 

@@ -528,7 +528,7 @@ theorem watched_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
 
 ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
+述べていないこと: 文字列から見つけられない書き込み（定数だけからできていない EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
 
 変数:
 * `i` — シェルが渡した成果物

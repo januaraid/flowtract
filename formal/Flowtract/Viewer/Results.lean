@@ -1401,7 +1401,7 @@ theorem premise_warned (c : Ctx) (D : Delta) (r : Req) (s : String) (hs : s = "i
   simp only [hp]
   split
   · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (.head _)))
-  · iterate 8 refine List.mem_append_left _ ?_
+  · iterate 10 refine List.mem_append_left _ ?_
     exact List.mem_append_right _ (.head _)
 
 /-- 題名: 差分の概要の「関係する要件」の件数には、入力テーブルの宣言か外部の処理の契約が変わった要件が、すべて入っている
@@ -1466,13 +1466,13 @@ theorem removed_there (c : Ctx) (D : Delta) (x : Json) (h : x ∈ J.l D.df "remo
   refine has_el (k := n) ?_ he
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
   split
-  · iterate 5 refine List.mem_append_left _ ?_
+  · iterate 6 refine List.mem_append_left _ ?_
     exact hn
   · rename_i hne
     refine absurd ?_ hne
     simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff]
     refine List.ne_nil_of_mem (a := n) ?_
-    iterate 5 refine List.mem_append_left _ ?_
+    iterate 6 refine List.mem_append_left _ ?_
     exact hn
 
 end Flowtract.Viewer

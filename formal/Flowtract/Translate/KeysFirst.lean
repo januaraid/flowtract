@@ -135,17 +135,17 @@ theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List St
 
 /-! ## The delivered statements -/
 
-/-- 意味: 期限で行が消えうるテーブルを読む確認として、最初の文の前に置くもの。`es` は、行が消えうるテーブル。確認のそれぞれの後でも、`n` の行は消えうる。 -/
-def leading (es : List GoogleSql.Tree.Fading) (e : Schema.Expiry) (now : Option GoogleSql.Tree.Target) (asks : List Command) : List Command :=
-  asks.flatMap fun c => c.lossy ((now.bind (GoogleSql.Tree.Target.fading e)).toList ++ es) :: GoogleSql.Tree.lossNow e now
+/-- 意味: 期限で行が消えうるテーブルを読む確認として、最初の文の前に置くもの。確認のそれぞれに、消えうる行を書き加え、それぞれの後でも行が消えうるとする（`GoogleSql.Tree.planOf`）。`ws` は、ほかの者も書くテーブル、
+`names` は、スクリプトの作るか変えるテーブルのうち、期限 `age` のあるかもしれないもの、`outs` は、文が読むだけのテーブルの消えうる行、`k` は、最初の文の前に分かっていること。 -/
+def leading (ws names : List String) (age : String → Schema.Expiry) (outs : List GoogleSql.Tree.Fading) (k : GoogleSql.Tree.Known) (asks : List Command) : List Command :=
+  (GoogleSql.Tree.planOf (GoogleSql.Tree.aside ws) names age outs k asks).flatMap GoogleSql.Tree.Frame.written
 
-theorem withLoss_asks {es : List GoogleSql.Tree.Fading} {e : Schema.Expiry} {n : String} {now : Option GoogleSql.Tree.Target} {cs : List Command} :
-    ∀ asks : List Command, (∀ c ∈ asks, ∃ q, c = .assert q) → GoogleSql.Tree.withLoss es e n now (asks ++ cs) = leading es e now asks ++ GoogleSql.Tree.withLoss es e n now cs
-  | [], _ => rfl
-  | c :: asks, h => by
-    obtain ⟨q, rfl⟩ := h _ List.mem_cons_self
-    rw [List.cons_append, GoogleSql.Tree.withLoss, show Command.leaves n now (.assert q) = now from rfl, withLoss_asks asks fun c hc => h c (List.mem_cons_of_mem _ hc)]
-    simp [leading, Command.isBeside]
+theorem planOf_asks {ws names : List String} {age : String → Schema.Expiry} {outs : List GoogleSql.Tree.Fading} {cs : List Command} :
+    ∀ (asks : List Command) (k : GoogleSql.Tree.Known), ∃ k', GoogleSql.Tree.planOf ws names age outs k (asks ++ cs) = GoogleSql.Tree.planOf ws names age outs k asks ++ GoogleSql.Tree.planOf ws names age outs k' cs
+  | [], k => ⟨k, rfl⟩
+  | c :: asks, k => by
+    obtain ⟨k', h⟩ := planOf_asks asks (k.after ws c)
+    exact ⟨k', by rw [List.cons_append, GoogleSql.Tree.planOf, h, GoogleSql.Tree.planOf, List.cons_append]⟩
 
 theorem onCopies_asks {ws : List String} {cs : List Command} : ∀ asks : List Command, (∀ c ∈ asks, ∃ q, c = .assert q) → GoogleSql.Tree.onCopies ws [] (asks ++ cs) = asks ++ GoogleSql.Tree.onCopies ws [] cs
   | [], _ => rfl
@@ -188,12 +188,18 @@ theorem assert_lossy {p : String → Bool} {D : GoogleSql.Tree.Decls} {w : Googl
 `Between` のとおりに変わる限り、確認が通れば、最初の文の前に在りうるどのキーも守られていること（`Restores`）。確認は、行が欠けていてもよい形で置いてある（`leading`）。自分のテーブルの期限を、宣言より弱く見ることはない。 -/
 def AskedFirst (tables : List Schema.Table) (raw : RawNode) (w : Script) : Prop :=
   (∀ c ∈ w.first, ∃ q, c = .assert q) ∧ (w.expires.loses = false → raw.expires.loses = false) ∧
-  (∀ (t : Desk) (s : Scope) (cs : List Command), ∃ rest, w.commands t s cs = GoogleSql.Tree.lossNow w.expires w.there ++ (leading (expiringCopies w.shared t.tables) w.expires w.there w.first ++ rest)) ∧
+  (∀ (t : Desk) (s : Scope) (cs : List Command), ∃ rest, w.commands t s cs = (GoogleSql.Tree.addedFirst (w.names t (w.all s cs)) (w.age t) (w.table t (w.all s cs))).map (fun x => x.1.loseRows x.2) ++
+    (leading (w.loose t (w.all s cs)) (w.names t (w.all s cs)) (w.age t) (expiringCopies (w.loose t (w.all s cs)) t.tables) (.first (w.table t (w.all s cs)) (w.start.has.lookup ·)) w.first ++ rest)) ∧
   ∀ a b, Between raw a b → Restores tables raw.rewritten raw.readKeys w.before w.first a b
 
 theorem commands_lead {w : Script} (h : ∀ c ∈ w.first, ∃ q, c = .assert q) (t : Desk) (s : Scope) (cs : List Command) :
-    ∃ rest, w.commands t s cs = GoogleSql.Tree.lossNow w.expires w.there ++ (leading (expiringCopies w.shared t.tables) w.expires w.there w.first ++ rest) :=
-  ⟨_, by rw [Script.commands, onCopies_asks _ h, withLoss_asks _ h]⟩
+    ∃ rest, w.commands t s cs = (GoogleSql.Tree.addedFirst (w.names t (w.all s cs)) (w.age t) (w.table t (w.all s cs))).map (fun x => x.1.loseRows x.2) ++
+    (leading (w.loose t (w.all s cs)) (w.names t (w.all s cs)) (w.age t) (expiringCopies (w.loose t (w.all s cs)) t.tables) (.first (w.table t (w.all s cs)) (w.start.has.lookup ·)) w.first ++ rest) :=
+  by
+    obtain ⟨k, e⟩ := planOf_asks (ws := GoogleSql.Tree.aside (w.loose t (w.all s cs))) (names := w.names t (w.all s cs)) (age := w.age t) (outs := expiringCopies (w.loose t (w.all s cs)) t.tables)
+      (cs := GoogleSql.Tree.onCopies (w.loose t (w.all s cs)) [] (cs ++ s.lastChecks w.late)) w.first (.first (w.table t (w.all s cs)) (w.start.has.lookup ·))
+    have e1 : GoogleSql.Tree.onCopies (w.loose t (w.all s cs)) [] (w.all s cs) = w.first ++ GoogleSql.Tree.onCopies (w.loose t (w.all s cs)) [] (cs ++ s.lastChecks w.late) := onCopies_asks _ h
+    exact ⟨_, by rw [Script.commands]; rw [GoogleSql.Tree.plannedOf, e1, e, List.flatMap_append]; rfl⟩
 
 theorem faded_loses {fading : List String} {n : RawNode} (h : (fadingNode fading n).expires.loses = false) : n.expires.loses = false := by
   unfold fadingNode fadingExpiry at h

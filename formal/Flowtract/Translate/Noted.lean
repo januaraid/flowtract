@@ -257,7 +257,7 @@ theorem operated_holds {D : GoogleSql.Tree.Decls} {moved : List String} {tables 
 
 theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) :
     ∃ cs, Jobs (desk w.path) 0 w.before w.texts cs s ∧ (desk w.path).follows w.before w.texts = true :=
-  let ⟨cs, _, h1, _, _, _, _, _, _, _, h2⟩ := Script.read_ends h
+  let ⟨cs, _, h1, _, _, _, _, _, _, _, h2, _⟩ := Script.read_ends h
   ⟨cs, h1, h2⟩
 
 /-- For a node that is made in one way only. -/
@@ -419,6 +419,8 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
           split at h
           · exact absurd h stopReasons_ne
           · split at h
+            · cases h
+            split at h
             · cases h
             · obtain ⟨_, -, h⟩ := bind_ok h
               exact allNoted_once hi hc hj (.inl (by simpa using hk)) ((operated_holds h).scope (by simp) fun _ ht => ht) hf
@@ -735,6 +737,8 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
           split at h
           · exact absurd h stopReasons_ne
           · split at h
+            · cases h
+            split at h
             · cases h
             · obtain ⟨_, hp, h⟩ := bind_ok h
               exact allPass_once hi hc hj (.inl (by simpa using hk)) ⟨_, _, _, id, List.mem_singleton.2 rfl, hp⟩
