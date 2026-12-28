@@ -827,6 +827,8 @@ theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D :
       · dsimp only at h
         split at h
         · cases h
+        split at h
+        · cases h
         · cases h
           refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht⟩
           generalize x.node.kind = k
