@@ -42,6 +42,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
 - **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
   BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
+- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
+  the text `"true"` as `enforced` of a contract, a hook without `sql`, and every other member with a declared type inside an object of a dbt or Dataform artifact. dbt itself
+  refuses such a `transaction` and `enforced` when it parses a project.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.

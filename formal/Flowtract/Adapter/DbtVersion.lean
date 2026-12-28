@@ -474,6 +474,15 @@ private theorem custom_classify (b b' : Bool) (table : List Field) (pre : String
     rw [withCustom_some b' obj ht]
     exact hx'
 
+/-- The keys added for a project have no shape and are not required. -/
+private theorem shape_custom (b : Bool) (t : List Field) (loc : String) (obj : Json) : shapeProblems (withCustom b t obj) loc obj = shapeProblems t loc obj := by
+  cases b with
+  | false => rfl
+  | true =>
+    simp only [shapeProblems, withCustom, ite_true, List.flatMap_append, List.append_right_eq_self, List.flatMap_eq_nil_iff, List.mem_map]
+    rintro _ ⟨k, -, rfl⟩
+    cases h : obj.get? k <;> simp [customField, h]
+
 private theorem custom_nested (b b' : Bool) (e : Json) (x : String × String) (h : x ∈ nestedUnsupported b e) :
     x ∈ nestedUnsupported b' e ∨ UnknownKeyReason e x := by
   obtain ⟨o, ho, hx⟩ := List.mem_flatMap.1 h
@@ -494,8 +503,11 @@ private theorem custom_nested (b b' : Bool) (e : Json) (x : String × String) (h
     unfold classifyObject at hx' put
     by_cases ho : d.2.isObj = true
     · rw [ite_eq_left ho] at hx' put
+      rw [shape_custom, List.mem_append] at hx' put
+      rcases hx' with hx' | hx'
+      case inr => exact .inl (put (.inr hx'))
       rcases custom_classify b b' _ _ _ _ hx' with h2 | ⟨kv, hkv, hn, h2⟩
-      · exact .inl (put h2)
+      · exact .inl (put (.inl h2))
       · exact Or.inr (show UnknownKeyReason e x from Or.inr ⟨d, hd, kv, hkv, hn, h2⟩)
     · rw [ite_eq_right ho] at hx' put
       exact .inl (put hx')
