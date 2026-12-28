@@ -6,8 +6,8 @@ import Flowtract.GoogleSql.Tree.WithDirect
 `withQuery_sound`: whatever `With.Ev`, the meaning of `WITH(a AS …, …, result)`, permits, the subquery of `withQuery` permits. With `withExpr_direct`
 this holds for both forms of `withBody`: `withExpr_sound`.
 
-The premises on the numbers of the columns: a variable has a number of its own, which no column around the expression has, and the columns that the
-expression reads from around it have values. The analyzer numbers the columns of a statement so; that it does is not checked here.
+The premises on the numbers of the columns: where the expression reads the number of a variable, it reads that variable (`ownNumbers`), and the columns that the
+expression reads from around it have values. The conversion checks both (`withCheck`, and the columns handed to the subquery): `Tree.WithRead`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -97,9 +97,22 @@ theorem variables_cols : ∀ (vs : List (Col × Expr)) (done : List Col) (s : Sc
   | [], _, _ => by simp [variables]
   | (c, _) :: vs, done, s => by simp [variables, variables_cols vs]
 
+/-- What an expression that reads only variables computed before it reads inside the subquery. -/
+theorem Expr.readsDone_value {ids done : List ColId} {q : Asn} {a : Expr} (h : a.readsDone ids done = true) (hq : ∀ i ∈ done, q i = r i)
+    (hf : ∀ c ∈ a.free [], c.1.id ∉ ids → p c.1.id = readFrom o r c) :
+    ∀ c ∈ a.free [], (if (c.2 || !done.contains c.1.id) = true then p c.1.id else q c.1.id) = if c.2 then o c.1.id else r c.1.id := by
+  intro c hc
+  have h1 := List.all_eq_true.1 h c hc
+  by_cases hd : c.1.id ∈ done
+  · have h2 : c.2 = false := by simpa [hd] using h1
+    simp [h2, hd, hq _ hd]
+  · have h2 : c.1.id ∉ ids := by simpa [hd] using h1
+    simpa [hd, readFrom] using hf c hc h2
+
 /-- 題名: 変数を順に計算した 1 行の走査は、`WITH` の意味のとおりに変数の値を持つ行を許し、途中の変数の計算が失敗するなら、その失敗を許す
 
 変数:
+* `ids` — すべての変数の番号
 * `vs` — まだ計算していない変数と、その式
 * `done` — もう計算した変数
 * `s` — ここまでの走査
@@ -107,65 +120,42 @@ theorem variables_cols : ∀ (vs : List (Col × Expr)) (done : List Col) (s : Sc
 * `e` — 結果の式
 * `res` — 値かエラー
 * `p` — 副問い合わせに渡る値 -/
-theorem variables_sound : ∀ {vs : List (Col × Expr)} {done : List Col} {s : Scan} {q r : Asn} {e : Expr} {res : Except Err Value},
-    AllValued (done ++ vs.map (·.1)) → Scan.Ev M x p s (.ok [q]) → (∀ i ∈ done.map (·.id), q i = r i) →
-    ((done ++ vs.map (·.1)).map (·.id)).Nodup →
-    (∀ i ∈ (done ++ vs.map (·.1)).map (·.id), p i = o i) →
-    (∀ c ∈ Expr.freeAll (done.map (·.id)) (vs.map (·.2)) ++ e.free (done.map (·.id)),
-      c.1.id ∉ (vs.map (·.1)).map (·.id) → p c.1.id = readFrom o r c) →
-    (∀ i ∈ (vs.map (·.1)).map (·.id), r i = none ∧ o i = none) →
+theorem variables_sound {ids : List ColId} : ∀ {vs : List (Col × Expr)} {done : List Col} {s : Scan} {q r : Asn} {e : Expr} {res : Except Err Value},
+    AllValued (done ++ vs.map (·.1)) → Scan.Ev M x p s (.ok [q]) → (∀ i ∈ done.map (·.id), q i = r i) → (∀ w ∈ vs, w.1.id ∈ ids) →
+    readsInOrder ids (done.map (·.id)) vs e = true →
+    (∀ c ∈ Expr.freeAll [] (vs.map (·.2)) ++ e.free [], c.1.id ∉ ids → p c.1.id = readFrom o r c) →
     With.Ev M x o r vs e res →
     (∃ er, res = .error er ∧ Scan.Ev M x p (variables done s vs).2 (.error er)) ∨
       ∃ q', Scan.Ev M x p (variables done s vs).2 (.ok [q']) ∧ Expr.Ev M x p q' (e.inward ((variables done s vs).1.map (·.id))) res
-  | [], done, s, q, r, e, res, _, hs, hq, _, hp, hf, _, hv => by
+  | [], done, s, q, r, e, res, _, hs, hq, _, ho, hf, hv => by
     cases hv with
-    | result hv =>
-      refine .inr ⟨q, hs, (Expr.inward_to hq (fun i hi => hp i (by simpa using hi)) e fun c hc => ?_).1.ev hv⟩
-      exact hf c (List.mem_append_right _ hc) (by simp)
-  | (c, a) :: vs, done, s, q, r, e, res, hk, hs, hq, hn, hp, hf, h0, hv => by
-    have to := (Expr.inward_to (M := M) (x := x) (o := o) hq (fun i hi => hp i (by rw [List.map_append]; exact List.mem_append_left _ hi)) a fun d hd => by
-      by_cases h1 : d.1.id ∈ (((c, a) :: vs).map (·.1)).map (·.id)
-      · have h2 := h0 _ h1
-        rw [hp _ (by rw [List.map_append]; exact List.mem_append_right _ h1), h2.1, h2.2]; simp
-      · exact hf d (List.mem_append_left _ (by simp only [List.map_cons, Expr.freeAll]; exact List.mem_append_left _ hd)) h1).1
-    have hc : c.id ∉ done.map (·.id) := fun h1 => by
-      rw [List.map_append, List.nodup_append] at hn
-      exact hn.2.2 _ h1 c.id (by simp) rfl
+    | result hv => exact .inr ⟨q, hs, (Expr.inward_read e (Expr.readsDone_value ho hq fun c hc => hf c (List.mem_append_right _ hc))).1.ev hv⟩
+  | (c, a) :: vs, done, s, q, r, e, res, hk, hs, hq, hi, ho, hf, hv => by
+    simp only [readsInOrder, Bool.and_eq_true] at ho
+    have to := (Expr.inward_read (M := M) (x := x) a (Expr.readsDone_value (o := o) (p := p) ho.1 hq fun d hd =>
+      hf d (List.mem_append_left _ (by simp only [List.map_cons, Expr.freeAll]; exact List.mem_append_left _ hd)))).1
     cases hv with
     | err hv => exact .inl ⟨_, rfl, variables_error vs _ (project_error hs (to.ev hv))⟩
     | var hv hw =>
       rename_i v
-      have hn' : ((done ++ [c] ++ vs.map (·.1)).map (·.id)).Nodup := by simpa using hn
       have hk' : AllValued (done ++ [c] ++ vs.map (·.1)) := by simpa using hk
-      refine variables_sound (vs := vs) (done := done ++ [c]) hk' (project_one (fun d hd => hk' d (List.mem_append_left _ hd)) hs (to.ev hv)) (fun i hi => ?_) hn' (fun i hi => hp i (by simpa using hi))
-        (fun d hd h1 => ?_) (fun i hi => ?_) hw
+      refine variables_sound (vs := vs) (done := done ++ [c]) hk' (project_one (fun d hd => hk' d (List.mem_append_left _ hd)) hs (to.ev hv)) (fun i hi => ?_)
+        (fun w hw => hi w (List.mem_cons_of_mem _ hw)) (by simpa using ho.2) (fun d hd h1 => ?_) hw
       · rw [Asn.only, ite_eq_left hi]
         by_cases e : i = c.id
         · subst e; rw [Asn.set_same, Asn.set_same]
         · rw [Asn.set_other e, Asn.set_other e]
           exact hq i (by simpa [e] using hi)
-      · have h2 : d.1.id ∉ (done ++ [c]).map (·.id) ∧ d ∈ Expr.freeAll (done.map (·.id)) (((c, a) :: vs).map (·.2)) ++ e.free (done.map (·.id)) := by
-          rw [List.mem_append, Expr.freeAll_iff, Expr.free_iff, ← or_and_right] at hd
-          refine ⟨hd.2, ?_⟩
-          have h3 : d.1.id ∉ done.map (·.id) := fun h3 => hd.2 (by rw [List.map_append]; exact List.mem_append_left _ h3)
-          rw [List.mem_append, Expr.freeAll_iff, Expr.free_iff, ← or_and_right]
-          refine ⟨hd.1.imp_left fun h4 => ?_, h3⟩
-          simp only [List.map_cons, Expr.freeAll]; exact List.mem_append_right _ h4
-        have h3 : d.1.id ≠ c.id := fun h3 => h2.1 (by simp [h3])
-        rw [hf d h2.2 (by simpa [h3] using h1)]
+      · have h3 : d.1.id ≠ c.id := fun h3 => h1 (h3 ▸ hi _ List.mem_cons_self)
+        rw [hf d ((List.mem_append.1 hd).elim (fun h => List.mem_append_left _ (by simp only [List.map_cons, Expr.freeAll]; exact List.mem_append_right _ h))
+          (List.mem_append_right _)) h1]
         unfold readFrom; rw [Asn.set_other h3]
-      · have h2 : i ≠ c.id := fun h2 => by
-          rw [List.append_assoc, List.map_append, List.nodup_append] at hn'
-          have := hn'.2.1
-          simp only [List.singleton_append, List.map_cons, List.nodup_cons] at this
-          exact this.1 (h2 ▸ hi)
-        rw [Asn.set_other h2]; exact h0 i (by simp only [List.map_cons]; exact List.mem_cons_of_mem _ hi)
 
 /-- **The subquery loses nothing.**
 
 題名: `WITH` を、変数を順に計算する 1 行の副問い合わせとして書いても、`WITH` の意味が許す結果は、すべて許される
 
-前提は、値を扱える型であること、変数の番号が互いに違い、まわりの行のどの列とも違うこと、`WITH` が外から読む列に値があること、同じ番号の列が同じ値を持つことである。
+前提は、値を扱える型であること、変数の番号の列を読む所が、どれも、その変数を読む所であること（`ownNumbers`）、`WITH` が外から読む列に値があること、同じ番号の列が同じ値を持つことである。
 
 変数:
 * `t` — 型
@@ -175,28 +165,19 @@ theorem variables_sound : ∀ {vs : List (Col × Expr)} {done : List Col} {s : S
 * `r` — 式の置かれた行
 * `res` — 値かエラー -/
 theorem withQuery_sound {t : Ty} {vs : List (Col × Expr)} {e : Expr} {res : Except Err Value}
-    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (hn : (vs.map (·.1.id)).Nodup) (h0 : ∀ i ∈ vs.map (·.1.id), r i = none ∧ o i = none)
+    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (ho : ownNumbers vs e = true)
     (hs : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), (readFrom o r c).isSome)
     (hc : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)),
       ∀ d ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), c.1.id = d.1.id → readFrom o r c = readFrom o r d)
     (hv : With.Ev M x o r vs e res) : Expr.Ev M x o r (withQuery t vs e) res := by
-  have hids : (vs.map (·.1)).map (·.id) = vs.map (·.1.id) := by rw [List.map_map]; rfl
-  obtain ⟨p, hp, h1, h2⟩ := params_exist (o := o) (r := r) ((Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id))).eraseDups)
+  obtain ⟨p, hp, h1, -⟩ := params_exist (o := o) (r := r) ((Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id))).eraseDups)
     (fun c hc => hs c (List.mem_eraseDups.1 hc)) fun c h d h' => hc c (List.mem_eraseDups.1 h) d (List.mem_eraseDups.1 h')
-  have h3 := variables_sound (M := M) (x := x) (o := o) (p := p) (vs := vs) (done := []) (s := .singleRow ⟨[], false, []⟩) (q := .empty) (r := r) (e := e) (res := res)
-    (by simpa using hk) .singleRow (fun i hi => absurd hi (by simp)) (by simpa [hids] using hn)
-    (fun i hi => by
-      rw [List.nil_append, hids] at hi
-      rw [(h0 i hi).2]
-      refine h2 i fun h4 => ?_
-      obtain ⟨c, h5, rfl⟩ := List.mem_map.1 h4
-      rw [List.mem_eraseDups, List.mem_append, Expr.freeAll_iff, Expr.free_iff, ← or_and_right] at h5
-      exact h5.2 hi)
+  have h3 := variables_sound (ids := vs.map (·.1.id)) (M := M) (x := x) (o := o) (p := p) (vs := vs) (done := []) (s := .singleRow ⟨[], false, []⟩) (q := .empty) (r := r) (e := e) (res := res)
+    (by simpa using hk) .singleRow (fun i hi => absurd hi (by simp)) (fun w hw => List.mem_map.2 ⟨w, hw, rfl⟩) (Bool.and_eq_true_iff.1 ho).2
     (fun c h4 h5 => h1 c (List.mem_eraseDups.2 (by
-      rw [hids] at h5
-      rw [List.mem_append, Expr.freeAll_iff, Expr.free_iff, ← or_and_right] at h4 ⊢
-      exact ⟨h4.1, h5⟩)))
-    (fun i hi => h0 i (hids ▸ hi)) hv
+      rw [List.mem_append] at h4
+      rw [List.mem_append, Expr.freeAll_iff, Expr.free_iff, ← or_and_right]
+      exact ⟨h4, h5⟩))) hv
   unfold withQuery
   rcases h3 with ⟨er, rfl, h3⟩ | ⟨q, h3, h4⟩
   · exact .subErr hp (.input List.mem_cons_self h3)
@@ -220,7 +201,7 @@ theorem withQuery_sound {t : Ty} {vs : List (Col × Expr)} {e : Expr} {res : Exc
 * `r` — 式の置かれた行
 * `res` — 値かエラー -/
 theorem withExpr_sound {t : Ty} {vs : List (Col × Expr)} {e : Expr} {res : Except Err Value}
-    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (hn : (vs.map (·.1.id)).Nodup) (h0 : ∀ i ∈ vs.map (·.1.id), r i = none ∧ o i = none)
+    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (ho : ownNumbers vs e = true)
     (hs : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), (readFrom o r c).isSome)
     (hc : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)),
       ∀ d ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), c.1.id = d.1.id → readFrom o r c = readFrom o r d)
@@ -232,7 +213,7 @@ theorem withExpr_sound {t : Ty} {vs : List (Col × Expr)} {e : Expr} {res : Exce
     split at h
     · exact direct_sound h hv
     · cases h
-  · exact withQuery_sound hk ht hn h0 hs hc hv
+  · exact withQuery_sound hk ht ho hs hc hv
 
 /-- 意味: 行 `r` の上で変数 `vs` を順に 1 度ずつ計算でき、そのすべての値を足した行が `r'` であること。 -/
 def With.Bound (M : Meaning) (x : Ctx) (o : Asn) : Asn → List (Col × Expr) → Asn → Prop
@@ -248,26 +229,5 @@ theorem With.Bound.gives {e : Expr} {res : Except Err Value} {r' : Asn} : ∀ {v
     With.Bound M x o r vs r' → Expr.Ev M x o r' e res → With.Ev M x o r vs e res
   | [], _, h, he => by cases h; exact .result he
   | _ :: _, _, ⟨_, h1, h2⟩, he => .var h1 (h2.gives he)
-
-/-- **No failure of an argument is lost, and every argument has one value for all its uses.**
-
-題名: 式の `WITH` では、変数の 1 つの計算が失敗しうるなら、結果の式がその変数を読まなくても、選ばれない分岐だけで読んでも、その失敗が許される結果に入る。変数がどれも計算できるなら、結果の式を、変数ごとに 1 つに決めた値の上で計算したものが、許される結果に入る
-
-変数:
-* `t` — 型
-* `vs` — 変数と、その式
-* `e` — 結果の式
-* `o` — 外側の問い合わせの行
-* `r` — 式の置かれた行 -/
-theorem withExpr_arguments {t : Ty} {vs : List (Col × Expr)} {e : Expr}
-    (hk : AllValued (vs.map (·.1))) (ht : t.sql?.isSome = true) (hn : (vs.map (·.1.id)).Nodup) (h0 : ∀ i ∈ vs.map (·.1.id), r i = none ∧ o i = none)
-    (hs : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), (readFrom o r c).isSome)
-    (hc : ∀ c ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)),
-      ∀ d ∈ Expr.freeAll (vs.map (·.1.id)) (vs.map (·.2)) ++ e.free (vs.map (·.1.id)), c.1.id = d.1.id → readFrom o r c = readFrom o r d) :
-    (∀ pre a post r' er, vs = pre ++ a :: post → With.Bound M x o r pre r' → Expr.Ev M x o r' a.2 (.error er) →
-      Expr.Ev M x o r (.withExpr t vs e (withBody t vs e)) (.error er)) ∧
-    ∀ r' res, With.Bound M x o r vs r' → Expr.Ev M x o r' e res → Expr.Ev M x o r (.withExpr t vs e (withBody t vs e)) res := by
-  refine ⟨fun pre a post r' er h h1 h2 => withExpr_sound hk ht hn h0 hs hc ?_, fun r' res h1 h2 => withExpr_sound hk ht hn h0 hs hc (h1.gives h2)⟩
-  rw [h]; exact h1.fails h2
 
 end Flowtract.GoogleSql.Tree

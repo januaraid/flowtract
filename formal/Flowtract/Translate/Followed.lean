@@ -571,7 +571,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 
 /-- 題名: 渡された変換では、プログラムが作るどのテーブルにも、それを相手とする契約があり、解析したのは、その契約から書いた問い合わせである。プログラムについて外部で確認することは、すべてノードの前提に載っている
 
-述べていないこと: プログラムが契約を満たすこと。契約から書いた問い合わせの入力が、依存先の行をちょうど合わせたものであること。
+述べていないこと: プログラムが契約を満たすこと。契約から書いた問い合わせの入力が、依存先の行をちょうど合わせたものであることは、`step_hands` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1279,6 +1279,6 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2 he hr⟩
+  exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1 he hr⟩
 
 end Flowtract.Translate

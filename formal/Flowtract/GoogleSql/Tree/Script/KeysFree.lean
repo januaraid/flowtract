@@ -28,7 +28,7 @@ def Script.Safe (st : State) (C : Shapes) (xs : List Timed) : Prop := ∀ st1 e,
 
 /-- 意味: 実行がキーの確認に着くとき、確認の読むテーブルのどれにも内容があり、どの行にも、確認が知る列の値があること（`Command.Answerable`）。 -/
 def Script.Shown (st : State) (C : Shapes) (xs : List Timed) : Prop :=
-  ∀ ws x ys st1, xs = ws ++ x :: ys → Script.Free D W E S A st C ws (st1, none) → x.read.bare.IsCheck → x.read.bare.Answerable (st1.tables (S x.node))
+  ∀ ws x ys st1, xs = ws ++ x :: ys → Script.Free D W E S A st C ws (st1, none) → x.read.unguarded.IsCheck → x.read.unguarded.Answerable (st1.tables (S x.node))
 end
 
 /-- 意味: 時点 `ks` のどれかに、スクリプトの外に在る内容。 -/
@@ -41,7 +41,7 @@ theorem Command.free_whole {M : Meaning} {now : Int} {L : String → Option Fadi
 
 /-- A check that a run passes, on the rows as they are: it has an outcome there. -/
 theorem check_whole {M : Meaning} (hM : CheckGiven M) {T T' : Tables} {base : String → String} {c c' : Command} {rs} (e : c = c'.rename base) (hi : ∀ m ∈ c'.itself, ∀ r, T' m r → T (base m) r)
-    (h : Command.Ev M T' c' (.ok rs)) (ha : c.bare.Answerable T) : ∃ res, Command.Ev M T c res := by
+    (h : Command.Ev M T' c' (.ok rs)) (ha : c.unguarded.Answerable T) : ∃ res, Command.Ev M T c res := by
   obtain ⟨s, n, cols, k, hc, h1, h2⟩ := ha
   obtain ⟨q, hq⟩ := checkOf_assert hc
   obtain ⟨res, hr⟩ := check_runs hM hc h1 h2
@@ -102,7 +102,7 @@ theorem Script.Free.near {gone still ks : List String} (hD : ∀ w n, CheckGiven
         (Script.Free.near hD hg (fun y hy => hk y (List.mem_cons_of_mem _ hy)) (fun y hy => hs y (List.mem_cons_of_mem _ hy)) (fun n hn => ((fade n).resolve_right fun ⟨_, _, _, _, h, _⟩ => by rw [out n hn] at h; cases h).trans (out n hn)) (safe.rest a b c d e) (shown.rest a b c d e) hr)
       case went =>
         cases c with
-        | idle _ h => exact step_went h
+        | idle h => exact step_went h.ev
         | run hc h =>
           split
           · rename_i hsh

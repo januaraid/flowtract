@@ -8,12 +8,12 @@ import Flowtract.Translate.KeysTold
 `HoldsAlong` and `KeptAt` speak of the statements as they were read, in any run of `Tree.Script.Near`. Here is what they say of the runs `step_meanwhile` speaks about (`Tree.Script.Free`), in which rows go at
 any moment and every scan may miss some: what the check found of the table a key refers to stays the measure, also after some of its rows have gone.
 
-The one case left out is a table a key refers to that the same script writes: its rows go from the state, and `Tree.Firm` excludes it. Where a node can rely on such a key, the translation is refused (`looseKey?`).
+The one case left out is a table a key refers to that the same script writes: its rows go from the state, and `Tree.SteadyParent` excludes it. Where a node can rely on such a key, the translation is refused (`looseKey?`).
 -/
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Scope Command State Stored KeepsKey KeysStand Firm Lasting CheckMeant CheckGiven Tables Timed Wear Shapes Decls keysOf)
+open Flowtract.GoogleSql.Tree (Scope Command State Stored KeepsKey KeysStand SteadyParent Lasting CheckMeant CheckGiven Tables Timed Wear Shapes Decls keysOf)
 open Flowtract.GoogleSql (TableKey)
 open Flowtract.GoogleSql.Core (World)
 open Flowtract.Adapter (RawNode)
@@ -57,9 +57,9 @@ end
 def HoldsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
-      ∀ t ∈ c.tables, ∀ k, Standing (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
+      ∀ t ∈ c.tables, ∀ k, KeyStanding (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ W E S A T0 gone still st C xs st', xs.map (·.read) = w.first ++ as.flatMap (·.does.1) → Expiring D W E S A T0 gone still st C xs st' →
-          Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t.name → Firm (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k →
+          Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t.name → SteadyParent (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k →
           (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) → KeepsKey T0 c t k st'
 
 /-- 意味: `KeptAt` の述べることが、行が期限でどこで消える実行（`Expiring`）についても言えること。 -/
@@ -68,7 +68,7 @@ def EndsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (path : S
     ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
       ∀ W E S A T0 gone still st C xs st', xs.map (·.read) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → Expiring D W E S A T0 gone still st C xs st' →
         KeysStand (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still before st →
-        ∀ u, s.table? t = some u → Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 u.name → Firm (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k → KeepsKey T0 s u k st'
+        ∀ u, s.table? t = some u → Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 u.name → SteadyParent (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k → KeepsKey T0 s u k st'
 
 theorem HoldsAlong.meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {raw : RawNode} {w : Script} (h : HoldsAlong desk raw w) : HoldsMeanwhile D desk raw w := by
   intro cs s hj
@@ -92,7 +92,7 @@ theorem KeptAt.meanwhile {D : Decls} {cs : List ContractDecl} (hD : D.externs = 
 
 `step_keys_hold` と同じことを、`step_meanwhile` の述べる実行（`Tree.Script.Free`）について言う。走査は、消えうる行のいくつかを欠いてよく、文のあいだに行が消えてよい。だから、確認の走査が行を欠いたために通っただけ、ということは無い。正常な実行が証明されていれば、確認は、在るとおりの行でも通る。
 
-述べていないこと: スクリプトが自分で書くテーブルを指す外部キー（`Tree.Firm`）。仮定することは `HoldsAlong` と `Expiring` に挙げる。
+述べていないこと: スクリプトが自分で書くテーブルを指す外部キー（`Tree.SteadyParent`）。仮定することは `HoldsAlong` と `Expiring` に挙げる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -200,11 +200,11 @@ theorem reaches_ok {done : List Done} {a : Done} {t : String} {k : TableKey} (h 
   simp only [Done.reaches, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
   exact ⟨fun hb => h.1.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
 
-/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` の外部キー `k` が、もう無いこと。`t` はノードのテーブルで、`k` の指すテーブルは、この実行で先に作り直される（`RawNode.renewed`）。そのときに無くなったキーを、スクリプトのどの文も、終わりまで残るようには宣言し直さず（`Standing` でない）、プロジェクトのほかの要素も宣言しない。
+/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` の外部キー `k` が、もう無いこと。`t` はノードのテーブルで、`k` の指すテーブルは、この実行で先に作り直される（`RawNode.renewed`）。そのときに無くなったキーを、スクリプトのどの文も、終わりまで残るようには宣言し直さず（`KeyStanding` でない）、プロジェクトのほかの要素も宣言しない。
 指すテーブルが作り直されると外部キーが無くなることは、証明したことではなく、観測した BigQuery の動作である（`GoogleSql.endedText`）。 -/
 def KeyEnded (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
   t = raw.name ∧ (∃ r, k.refers = some r ∧ r.1 ∈ raw.renewed) ∧ (∀ x ∈ raw.keyedBy, x.2 = (t, k) → x.1 = raw.sentFor.getD raw.name ∨ raw.kind.computed = true ∨ raw.external.isSome = true) ∧
-    ∃ cs s, ∃ zs : List ReadItem, Jobs (desk path) 0 before texts cs s ∧ cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk path) 0 before texts z ↔ z ∈ zs) ∧ ¬ Standing (desk path).env (StartsWith raw) zs.reverse t k
+    ∃ cs s, ∃ zs : List ReadItem, Jobs (desk path) 0 before texts cs s ∧ cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk path) 0 before texts z ↔ z ∈ zs) ∧ ¬ KeyStanding (desk path).env (StartsWith raw) zs.reverse t k
 
 theorem Sent.tracks {desk : String → Desk} {n : RawNode} {tables : List Schema.Table} {path before texts} (h : Sent desk (aroundTables n tables) n path before texts) :
     Tracks (desk path).env (StartsWith n) [] before := by
@@ -255,13 +255,13 @@ theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : 
 題名: 在ると数えるキーのうち、パイプラインの書くテーブルに関わるものは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
 
 在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、次のどれかである。キーを行が守ることを、前提に挙げるだけ、という場合は無い。
-* `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`Standing`。数えないキーは `step_keys_hold` に挙げてある）。契約の述べるプログラムが書くテーブルに残るキーと、1 つの問い合わせで作り直すテーブルのキーについては、何も述べない。後者は、作り直すとなくなる。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
+* `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`KeyStanding`。数えないキーは `step_keys_hold` に挙げてある）。契約の述べるプログラムが書くテーブルに残るキーと、1 つの問い合わせで作り直すテーブルのキーについては、何も述べない。後者は、作り直すとなくなる。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
 * `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
 * `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてあるか、そのキーはもう無い（`KeyEnded`）。無いと言うのは、指すテーブルが先に作り直されて、宣言し直されない実行だけで、作り直すとキーが無くなるという前提（`GoogleSql.endedText`）が、答えに必ず挙がっている。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
 * そのノード `a` の残すテーブルには、そのキーが在りえない（`Done.barsKey`）
 
 述べていないこと: BigQuery がキーに頼って返す結果が、キーが守られているときの、頼らない結果と同じであること。パイプラインの SQL が書かず、パイプラインの作るテーブルも指さないキー（外部の入力と、契約の述べる処理だけが書くテーブルのもの）。パイプラインの外の誰かが、実行の間に書くこと。前の実行から残る行が主キーを守ること（外で確認する前提）。どのノードがどのテーブルを読み書きするかは、変換の記録（`Done`）による。
-仮定すること: どの実行にもエラーが許されないことと、確認の読むどの行にも列の値があること（`Expiring`。どちらも、成立した検証からはまだ導いていない。docs/completion-plan.md 5.17）。キーのテーブルの、スクリプトの前の、行が消える前の内容が、どの文にも同じであること（`Lasting`）。指すテーブルの、消える前の行が、どの文の見る行も含むこと（`Firm`、`Drawn`）。
+仮定すること: どの実行にもエラーが許されないことと、確認の読むどの行にも列の値があること（`Expiring`。どちらも、成立した検証からはまだ導いていない。docs/completion-plan.md 5.17）。キーのテーブルの、スクリプトの前の、行が消える前の内容が、どの文にも同じであること（`Lasting`）。指すテーブルの、消える前の行が、どの文の見る行も含むこと（`SteadyParent`、`Drawn`）。
 スクリプトの前から在る主キーを、その行が守っていること。
 
 変数:

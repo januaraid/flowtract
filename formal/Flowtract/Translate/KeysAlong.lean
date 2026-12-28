@@ -4,14 +4,14 @@ import Flowtract.Translate.KeysFirst
 /-!
 # Flowtract.Translate.KeysAlong — a declared key holds at every place of a delivered script, from its first statement to its last
 
-Which key is there is said by `Standing`, from what the artifact declares and from the statements as the analyzer resolved them: a key is there when it was there before the first statement or a statement declared it or
+Which key is there is said by `KeyStanding`, from what the artifact declares and from the statements as the analyzer resolved them: a key is there when it was there before the first statement or a statement declared it or
 took it over, and no statement since can have ended it. Nothing in it is a function by which Flowtract finds keys or writes checks (`keysOf`, `keyCheck`, `keysFollow`): if Flowtract lost a declaration, or left out a
 check that is needed, `step_keys_hold` would be false.
 -/
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Scope ScopeTable Command State Stored KeepsKey Firm Lasting CheckMeant Tables Meaning RawStmt keysOf)
+open Flowtract.GoogleSql.Tree (Scope ScopeTable Command State Stored KeepsKey SteadyParent Lasting CheckMeant Tables Meaning RawStmt keysOf)
 open Flowtract.GoogleSql (TableKey)
 open Flowtract.Adapter (RawNode)
 
@@ -26,11 +26,11 @@ def ReadItem.Writes (env : GoogleSql.Tree.Env) (z : ReadItem) (r : RawStmt) : Pr
 * `added` — いまの文が宣言した。IF NOT EXISTS と書かれているなら、前のどの文も、同じ名前のキーを加えていないとする（在れば、文は何もしない）
 * `taken` — いまの文が、LIKE、COPY、CLONE で、元のテーブルから引き継いだ
 * `kept` — 前から在り、いまの文は、それを無くしうる文でない（`RawStmt.MayEnd`） -/
-inductive Standing (env : GoogleSql.Tree.Env) (first : String → TableKey → Prop) : List ReadItem → String → TableKey → Prop
-  | first {t k} : first t k → Standing env first [] t k
-  | added {z zs r q t k} : z.Writes env r → t ∉ z.before.given → r.Adds z.before.typesOf? q t k → (q = true → ∀ y ∈ zs, ∀ r', y.Writes env r' → ¬ r'.Names k.name) → Standing env first (z :: zs) t k
-  | taken {z zs r t u k} : z.Writes env r → t ∉ z.before.given → r.Takes t u → (∀ p, k.refers = some p → p.1 ≠ t) → Standing env first zs u k → Standing env first (z :: zs) t k
-  | kept {z zs t k} : Standing env first zs t k → z.before.Stands t k → (∀ r, z.Writes env r → ¬ r.MayEnd t k) → Standing env first (z :: zs) t k
+inductive KeyStanding (env : GoogleSql.Tree.Env) (first : String → TableKey → Prop) : List ReadItem → String → TableKey → Prop
+  | first {t k} : first t k → KeyStanding env first [] t k
+  | added {z zs r q t k} : z.Writes env r → t ∉ z.before.given → r.Adds z.before.typesOf? q t k → (q = true → ∀ y ∈ zs, ∀ r', y.Writes env r' → ¬ r'.Names k.name) → KeyStanding env first (z :: zs) t k
+  | taken {z zs r t u k} : z.Writes env r → t ∉ z.before.given → r.Takes t u → (∀ p, k.refers = some p → p.1 ≠ t) → KeyStanding env first zs u k → KeyStanding env first (z :: zs) t k
+  | kept {z zs t k} : KeyStanding env first zs t k → z.before.Stands t k → (∀ r, z.Writes env r → ¬ r.MayEnd t k) → KeyStanding env first (z :: zs) t k
 
 /-- 意味: `s` が見える所から、文 `zs` を順に読んで、`s'` が見える所に来ること。ジョブの境では、`Scope.nextJob` になる。 -/
 inductive Trail (env : GoogleSql.Tree.Env) : Scope → List ReadItem → Scope → Prop
@@ -119,7 +119,7 @@ theorem Trail.keeps {env : GoogleSql.Tree.Env} {s s' : Scope} {zs : List ReadIte
 
 /-- 意味: 文 `zs` を読んだ所 `s` で、在るキーがどれも `keysOf` に挙がり、事実に名前の挙がるキーは、どれも、読んだ文のどれかが加えうるものであること。 -/
 structure Tracks (env : GoogleSql.Tree.Env) (first : String → TableKey → Prop) (zs : List ReadItem) (s : Scope) : Prop where
-  found : ∀ t k, Standing env first zs t k → k ∈ keysOf s.known true t [] [] s.keys
+  found : ∀ t k, KeyStanding env first zs t k → k ∈ keysOf s.known true t [] [] s.keys
   named : ∀ u n cs, (u, GoogleSql.Tree.KeyFact.key n (some cs)) ∈ s.keys → ∃ y ∈ zs, ∃ r, y.Writes env r ∧ r.Names n
 
 theorem Tracks.item {env : GoogleSql.Tree.Env} {first : String → TableKey → Prop} {zs : List ReadItem} {z : ReadItem} (h : Tracks env first zs z.before) (hz : z.item.read env z.before z.answer = .ok z.does) :
@@ -187,20 +187,20 @@ theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n
 
 /-- **A key that is there holds, wherever a statement can read the table, or the run does not come so far.**
 
-意味: スクリプト `w` のどの読み方 `cs`（`Jobs`）でも、文を順に並べた `zs` のどこ（文 `as` を終えた所。次の文から見えるものが `c`）でも、そこに在るキー（`Standing`）は、そこまでの実行がエラーなく終わったなら、テーブル `t` のそのときの行が守っていること。
+意味: スクリプト `w` のどの読み方 `cs`（`Jobs`）でも、文を順に並べた `zs` のどこ（文 `as` を終えた所。次の文から見えるものが `c`）でも、そこに在るキー（`KeyStanding`）は、そこまでの実行がエラーなく終わったなら、テーブル `t` のそのときの行が守っていること。
 実行するのは、最初の確認 `w.first` と、読んだ文がすることの並びである。走査が行を欠き、文のあいだに `gone` のテーブルの行が消える実行も含む（`Tree.Script.Near`）。次のことを仮定する。
 
 * 外部キーの指すテーブルの列が見えること。見えなければ、キーを破りうる文と、最後まで見えないことを、変換が断る
 * 契約の述べる 1 つの処理の途中でないこと
 * スクリプトの前の行が、どの文が読んでも同じこと（`Lasting`）。実行の間に、ほかの誰かが書くことは、述べない
-* 指すテーブルの、スクリプトの書いた行が、期限で消えないこと。書かないテーブルの行は、読む時によって消えていてもよい（`Firm`）
+* 指すテーブルの、スクリプトの書いた行が、期限で消えないこと。書かないテーブルの行は、読む時によって消えていてもよい（`SteadyParent`）
 * 主キーのうち、ほかの要素が書かないテーブルのものを、実行の前の行が守っていること -/
 def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
-      ∀ t ∈ c.tables, ∀ k, Standing (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
+      ∀ t ∈ c.tables, ∀ k, KeyStanding (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = w.first ++ as.flatMap (·.does.1) →
-          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → Lasting S T0 t.name → Firm S T0 gone still k →
+          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → Lasting S T0 t.name → SteadyParent S T0 gone still k →
           (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) →
           GoogleSql.Tree.Script.Near S gone still st xs st' → KeepsKey T0 c t k st'
 
@@ -238,7 +238,7 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
 
 題名: 渡された変換のどのスクリプトでも、前の実行から在る行が、途中で消えも変わりもせず、外で確認する主キーを守っていれば、宣言されたキーは、在ると数える間、どの文の前でも、最後の文の後でも、テーブルの行が守っているか、実行がそこまで進まない
 
-どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`Standing`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
+どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`KeyStanding`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
 
 述べていないこと: 期限で行が消えることを書き加えた後の文の並び（`Script.commands`）と、行の写しの上で行う文。契約が宣言する外部キーを、作った直後から在るとすること。IF NOT EXISTS の付いた CREATE TABLE が書く主キー。
 成果物の文字列からキーを見つける規則に漏れが無いこと（`Adapter.declaredKeys`）。仮定することは `HoldsAlong` に挙げる。

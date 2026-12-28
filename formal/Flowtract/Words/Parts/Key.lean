@@ -37,7 +37,7 @@ reading_phrase kyNear (S : Tree.Meaning → Tree.Tables) (gone still : List Stri
     "状態{st}から文{xs}を順に行い、エラーなく{st'}に来る（文の後に行が消えてよいテーブルは{gone}、スクリプトの前の内容は{S}、どの文も書かないテーブルは{still}）"
   note "走査は、行のいくつかを欠いてよい。キーの確認は、行を在るとおりに読んでも通る。" := Tree.Script.Near S gone still st xs st'
 reading_phrase kyFirm (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (k : TableKey) :
-    "キー{k}の指すテーブルの行は、どの文が読んでも同じか、書かないテーブルの消える前の行であり、書いた後に期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）" := Tree.Firm S T0 gone still k
+    "キー{k}の指すテーブルの行は、どの文が読んでも同じか、書かないテーブルの消える前の行であり、書いた後に期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）" := Tree.SteadyParent S T0 gone still k
 reading_phrase kyKeysStand (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (s : Tree.Scope) (st : Tree.State) :
     "状態{st}で、{s}に見えるどのテーブルに在るかもしれないどのキーも、いまの行が守る（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）"
   note "確認を作れないキー、契約の述べる処理の途中にあるキー、指すテーブルの行が期限で消えうるキー、前の行が読む時によって違いうるテーブルのキーは除く。" := Tree.KeysStand S T0 gone still s st
@@ -98,7 +98,7 @@ reading_phrase kyNames (st : Tree.RawStmt) (n : Option String) : "文{st}が、�
 reading_phrase kyStands (s : Tree.Scope) (t : String) (k : TableKey) : "{s}で、テーブル{t}とキー{k}の指すテーブルのどちらも、無いと分かっているものでない" := s.Stands t k
 reading_phrase kyStanding (env : Tree.Env) (f : String → TableKey → Prop) (zs : List Translate.ReadItem) (t : String) (k : TableKey) :
     "新しい順の文{zs}を読んだ所で、テーブル{t}に、宣言されたキー{k}が在る（最初から在りうるキーは{f}、木の外に尋ねることは{env}）"
-  note "最初から在りえたか、どれかの文が宣言するか引き継ぐかして、その後の文が無くしえないもの。" := Translate.Standing env f zs t k
+  note "最初から在りえたか、どれかの文が宣言するか引き継ぐかして、その後の文が無くしえないもの。" := Translate.KeyStanding env f zs t k
 reading_phrase kyStartsWith (n : Adapter.RawNode) (t : String) (k : TableKey) : "成果物の宣言から、ノード{n}の最初の文の前に、テーブル{t}にキー{k}が在りうる" := Translate.StartsWith n t k
 reading_phrase kyHoldsAlong (desk : String → Translate.Desk) (n : Adapter.RawNode) (w : Translate.Script) :
     "ノード{n}のスクリプト{w}の、最初の文から最後の文まで、どの文の前でも、そこに在る宣言されたどのキーも、行が守っているか、実行はそこまで進まない（読み取りの材料は{desk}）"

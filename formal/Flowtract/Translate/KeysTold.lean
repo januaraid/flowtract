@@ -10,7 +10,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (RawNode)
 open Flowtract.GoogleSql (TableKey)
-open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting Firm KeepsKey Tables Meaning Stored)
+open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting SteadyParent KeepsKey Tables Meaning Stored)
 
 /-- 意味: テーブル `t` を作る、パイプラインのどのノードも、契約の述べるプログラムであること。パイプラインが読むだけのテーブルなら、作るノードは無い。 -/
 def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.makes t = true → e.raw.external.isSome = true
@@ -151,14 +151,14 @@ theorem ended_told {done : List Done} {d : Done} (hd : d ∈ done) {x : String �
   List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨x, h, rfl⟩))⟩)
 
 /-- 意味: ノード `raw` の、道筋 `path` で送るスクリプト（`before` から見えるものと、文 `texts`）について、走査が行を欠き、文のあいだに行が消える実行も含めて（`Tree.Script.Near`）、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
-操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Lasting`、`Firm`）を求める。 -/
+操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Lasting`、`SteadyParent`）を求める。 -/
 def KeptAt (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
   ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
     ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
       ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)),
         xs.map (·.2) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → (∀ x ∈ xs, CheckMeant x.1) →
         (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → KeysStand S T0 gone still before st → GoogleSql.Tree.Script.Near S gone still st xs st' →
-        ∀ u, s.table? t = some u → Lasting S T0 u.name → Firm S T0 gone still k → KeepsKey T0 s u k st'
+        ∀ u, s.table? t = some u → Lasting S T0 u.name → SteadyParent S T0 gone still k → KeepsKey T0 s u k st'
 
 /-- 意味: ノード `raw` が送るどのスクリプトの終わりにも、残るテーブル `t` の行が、キー `k` を守ること（`KeptAt`）。 -/
 def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
@@ -252,7 +252,7 @@ theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2
+  have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1
   refine ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',
     fun _ hx ho hc _ hr _ he hm _ he' h1 h2 => outsideKeys_read hk hx ho hc hr he hm he' h1 h2, fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk', (outside_or hk).2.2.2⟩
   cases hq : queryOnly e.raw with

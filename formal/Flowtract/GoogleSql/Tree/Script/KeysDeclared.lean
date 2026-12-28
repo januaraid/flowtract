@@ -601,8 +601,8 @@ theorem combined_keys {as : List RawAction} (h : combined as = true) {q r tb} (h
   have key {p : RawAction → Bool} (hp : p (.addKey q r tb) = false) (h : as.all p = true) : False := by
     rw [List.all_eq_true] at h; exact absurd (h _ ha) (by rw [hp]; exact Bool.false_ne_true)
   unfold combined at h
-  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
-  rcases h.2 with (((h | h) | h) | h) | h
+  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+  rcases h.2 with ((((h | h) | h) | h) | h) | h
   · cases as with
     | nil => cases ha
     | cons b l =>
@@ -611,7 +611,8 @@ theorem combined_keys {as : List RawAction} (h : combined as = true) {q r tb} (h
       rw [← List.mem_singleton.1 ha]
       rfl
   · exact (key (p := (·.isRename)) rfl h).elim
-  · exact (key (p := fun a => a.reshapes && !a.isRename) rfl h).elim
+  · exact (key (p := (·.isAdd)) rfl h).elim
+  · exact (key (p := (·.isDrop)) rfl h).elim
   · exact (key (p := (·.annotates)) rfl h).elim
   · rw [List.all_eq_true] at h
     refine List.all_eq_true.2 fun a hm => ?_
@@ -1058,6 +1059,8 @@ theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
+    · cases h
+    split at h
     · exact setOf_keys h
     · cases h
   · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
@@ -1067,5 +1070,11 @@ theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command
     cases h
     dsimp only
     rw [e]
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    split at h
+    · cases h; rfl
+    · cases h
 
 end Flowtract.GoogleSql.Tree

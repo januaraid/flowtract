@@ -660,5 +660,50 @@
    "runs": 1,
    "answer": "0 and 1"
   }
+ },
+ "script": {
+  "date": "2026-12-28",
+  "reason": "for the meaning of a script as it is written",
+  "runs": "1 each",
+  "statements": "written down from the report of the run; not its text",
+  "answers": {
+   "V1": {
+    "tries": "DECLARE a, b FLOAT64 DEFAULT RAND()",
+    "answer": "a = b"
+   },
+   "V2": {
+    "tries": "DECLARE a, b DEFAULT GENERATE_UUID()",
+    "answer": "a = b"
+   },
+   "V3": {
+    "tries": "DECLARE a, b DEFAULT CURRENT_TIMESTAMP()",
+    "answer": "a = b"
+   },
+   "V4": {
+    "tries": "a procedure BEGIN SET o = 1; RETURN; SET o = 2; END",
+    "answer": "the caller goes on behind the CALL, o = 1"
+   },
+   "V5": {
+    "tries": "SET @@time_zone = 'Asia/Tokyo', then CALL; in the body @@time_zone and STRING of a TIMESTAMP",
+    "answer": "Asia/Tokyo in the body"
+   },
+   "V6": {
+    "tries": "CALL of a procedure that sets @@time_zone",
+    "answer": "the caller has the new zone afterwards"
+   },
+   "V7": {
+    "tries": "EXECUTE IMMEDIATE \"SET @@time_zone = ...\"",
+    "answer": "the script has the new zone afterwards"
+   },
+   "V8": {
+    "tries": "EXECUTE IMMEDIATE ... INTO a FLOAT64 variable, the column INT64 9007199254740993",
+    "answer": "9007199254740992"
+   },
+   "V9": {
+    "tries": "EXECUTE IMMEDIATE ... INTO: FLOAT64 (1.5 and 2.0) into INT64, NUMERIC into INT64, INT64 into STRING, STRING (a constant and computed) into DATE",
+    "answer": "fails, each",
+    "message": "Value returned by Dynamic SQL has type X which is not assignable to variable v of type Y"
+   }
+  }
  }
 }

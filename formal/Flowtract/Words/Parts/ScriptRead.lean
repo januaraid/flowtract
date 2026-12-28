@@ -199,9 +199,8 @@ reading_phrase srdOwnRow (s : Tree.Scope) (f : Bool) (n : Nat) (m : Proto.Msg) :
 reading_phrase srdOwnRows (s : Tree.Scope) (f : Bool) (n : Nat) (m : Proto.Msg) :
     "FROM の無い SELECT か ASSERT の文{m}で、{s}の変数を並べて読む式を 1 行の副問い合わせに包んだものと、次に使う列の番号（STRUCT のフィールドの式ごとに包むか：{f}、最初に使う番号：{n}）" note "包むのは、変数を 2 か所以上で読むか、副問い合わせと並べて読む式。ほかの文は元のまま。" := s.ownRows f n m
 reading_phrase srdStmtFields (m : Proto.Msg) : "文{m}の項目が、テーブルの行ごとに計算する式の項目かどうかを答える関数"
-  note "MERGE では、テーブルとソースの行の組ごとの条件と句。INSERT では、VALUES の行。そのほかの種類の文には、当たる項目が無い。" := Tree.stmtFields m
+  note "MERGE では、テーブルとソースの行の組ごとの条件。INSERT では、VALUES の行。そのほかの種類の文には、当たる項目が無い。" := Tree.stmtFields m
 reading_phrase srdStmtFieldsAt (m : Proto.Msg) (x : String × List Proto.Val) : "文{m}の項目{x}が、テーブルの行ごとに計算する式の項目かどうか" := Tree.stmtFields m x
-reading_phrase srdNoSource (m : Proto.Msg) : "解析器の答えの{m}が、走査か、ソースの行を持たない MERGE の句（NOT MATCHED BY SOURCE）かどうか" := Tree.noSource m
 reading_phrase srdWithoutConstants (s : Tree.Scope) (b f : Bool) (m : Proto.Msg) :
     "文{m}の、{s}の変数を読む式を、変数のテーブルを読む式に置き換えたものと、文のソースの行に値を足す変数のテーブルの列と名前（項目を 1 つずつ書き直すか：{b}、STRUCT のフィールドの式ごとに包むか：{f}）" note "どの変数のテーブルもちょうど 1 行なので、式の値は変わらない。" := s.withoutConstants b f m
 reading_phrase srdReadable (s : Tree.Scope) (b f : Bool) (m : Proto.Msg) :

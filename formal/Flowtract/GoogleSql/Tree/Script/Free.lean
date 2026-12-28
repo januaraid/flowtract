@@ -94,10 +94,10 @@ inductive Step.Free (st : State) (C : Shapes) (x : Timed) : Except Err (State ×
   | run {rs} : x.read.runs E st → x.read.Free (meaning D (W x.node) x.node) (W x.node).env.now (A.now C st) (st.tables (S x.node)) (.ok rs) →
       Step.Free st C x (.ok (if A.shares x.read then st else x.read.writes.zip (rs.map some) ++ st, C.after x.read))
   | fail {e} : x.read.runs E st → x.read.Free (meaning D (W x.node) x.node) (W x.node).env.now (A.now C st) (st.tables (S x.node)) (.error e) → Step.Free st C x (.error e)
-  | idle {st'} : ¬ x.read.runs E st → Step.Ev (meaning D (W x.node) x.node) E (S x.node) st x.read (.ok st') → Step.Free st C x (.ok (st', C))
-  | refused {e} : ¬ x.read.runs E st → Step.Ev (meaning D (W x.node) x.node) E (S x.node) st x.read (.error e) → Step.Free st C x (.error e)
+  | idle {st'} : Step.Rest E st x.read (.ok st') → Step.Free st C x (.ok (st', C))
+  | refused {e} : Step.Rest E st x.read (.error e) → Step.Free st C x (.error e)
 
-/-- 意味: 行が消えうるテーブルが、どれも、分割の列に日付か時刻（NULL でもよい）を持ち、値を持つ列のすべてに値を持つこと。`A.given` のテーブルが、スクリプトの前のままなら、求めない。ほかから分かるからである。 -/
+/-- 意味: 行が消えうるテーブルの行が、どれも、値を持つ列のすべてに、そしてそれだけに、値を持つこと。`A.given` のテーブルが、スクリプトの前のままなら、求めない。ほかから分かるからである。 -/
 def Wear.Dated (C : Shapes) (st : State) (T : Tables) : Prop :=
   ∀ n f t, (st.lookup n = none → ¬ A.given n) → A.now C st n = some f → st.tables T n (.ok t) → f.Full t
 
@@ -226,6 +226,16 @@ theorem SameState.step (h : SameState st st') {M : Meaning} {T : Tables} {c : Co
   | drop a => exact ⟨_, .drop (by rw [h.has]; exact a), h.append [_]⟩
   | dropErr a => exact .dropErr (by rw [h.has]; exact a)
 
+theorem SameState.rest (h : SameState st st') {c : Command} {res} (h1 : Step.Rest E st c res) :
+    match res with
+    | .ok st1 => ∃ st1', Step.Rest E st' c (.ok st1') ∧ SameState st1 st1'
+    | .error e => Step.Rest E st' c (.error e) := by
+  cases h1 with
+  | there a b => exact .there a (by rw [h.has]; exact b)
+  | keep a b => exact ⟨_, .keep a (by rw [h.has]; exact b), h⟩
+  | drop a => exact ⟨_, .drop (by rw [h.has]; exact a), h.append [_]⟩
+  | dropErr a => exact .dropErr (by rw [h.has]; exact a)
+
 theorem SameState.free (h : SameState st st') {x : Timed} {res} (h1 : Step.Free D W E S A st C x res) :
     match res with
     | .ok (st1, C1) => ∃ st1', Step.Free D W E S A st' C x (.ok (st1', C1)) ∧ SameState st1 st1'
@@ -237,8 +247,8 @@ theorem SameState.free (h : SameState st st') {x : Timed} {res} (h1 : Step.Free 
     · exact h
     · exact h.append _
   | fail a b => exact .fail ((h.runs _).2 a) (by rw [h.now, h.tables]; exact b)
-  | idle a b => obtain ⟨s, c, d⟩ := h.step b; exact ⟨s, .idle (fun e => a ((h.runs _).1 e)) c, d⟩
-  | refused a b => exact .refused (fun e => a ((h.runs _).1 e)) (h.step b)
+  | idle b => obtain ⟨s, c, d⟩ := h.rest b; exact ⟨s, .idle c, d⟩
+  | refused b => exact .refused (h.rest b)
 
 theorem SameState.dated (h : SameState st st') {T : Tables} (h1 : A.Dated C st T) : A.Dated C st' T := by
   intro n f t a b c
