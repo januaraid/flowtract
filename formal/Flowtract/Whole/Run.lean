@@ -171,12 +171,14 @@ structure Node where
 * `reader` — 実行の後に対象を読む者の、時刻ごとの関数の意味
 * `outer` — どのノードも作らないテーブルの、時刻ごとの内容
 * `gone` — 時刻 `u` に、ノードのテーブル `n` のその行が、期限によって消えていてよいこと
+* `left` — ノードの前のジョブがテーブル `n` に残した行 `l` のうち、時刻 `u` に在るもの。無くなってよいのは、`gone` の言う行だけである
 * `start` — 実行の前の倉庫。ノードの名前については、あるか無いかを、必ず述べる -/
 structure Site where
   world : String → World
   reader : Nat → Meaning
   outer : Nat → Tables
   gone : Nat → String → List Value → Prop
+  left : ∀ (u : Nat) (n : String) (l : List (List Value)), { l' // Thinned (fun r => ∃ j, j ≤ u ∧ gone j n r) l l' }
   start : Store
 
 /-- 意味: 名前 `n` を読んだときの内容。ビューは、いま、いま書いてあるもの `st` の上で評価する。`d` は、ビューがビューを読む深さの上限。無いテーブルを読むと、エラーになる。 -/
@@ -192,17 +194,26 @@ def seen (outer : Tables) (s : Store) (st : State) (M : Meaning) : Nat → Table
 /-- 意味: 名前 `n` を読んだときの内容（`seen`）。ビューがビューを読む深さは、いくつでもよい。 -/
 def Sees (outer : Tables) (s : Store) (st : State) (M : Meaning) : Tables := fun n r => ∃ d, seen outer s st M d n r
 
+/-- **What the jobs before have left, as it stands at a moment.** The rows a job wrote age while a later job of the same node runs.
+
+意味: 前のジョブが書いたもの `w` の、時刻 `u` の姿。期限によって消えてよい行だけが、消えていてもよい。 -/
+def Site.aged (s : Site) (u : Nat) (w : Store) : Store
+  | .table n => match w (.table n) with
+    | some (some (.rows cs l)) => some (some (.rows cs (s.left u n l).1))
+    | x => x
+  | k => w k
+
 open Classical in
 /-- **The world of one node.** A statement of the node bears the number of its own moment, and `clock` says which moment of the run that is. So the number of a statement names what it found, in the record of the run.
 
-意味: ノード `k` の文の周り。文の番号 `i` の時刻は `clock i`、見つけるものは `finds i`、それまでのジョブとその部分が書いたものは `mine`。`Meaning.moment` は、文の番号になる。あるか分からないテーブルについては、`there` は「なし」。 -/
+意味: ノード `k` の文の周り。文の番号 `i` の時刻は `clock i`、見つけるものは `finds i`、それまでのジョブとその部分が書いたものは `mine` で、その行は、文の時刻までに、期限によって消えていてもよい（`Site.aged`）。`Meaning.moment` は、文の番号になる。あるか分からないテーブルについては、`there` は「なし」。 -/
 noncomputable def Site.around (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (mine : Store) : World :=
   { s.world k with
     there := fun n =>
       if ∀ i, ∃ t, mine.over (finds i) (.table n) = some (some t) then some true
       else if ∀ i, mine.over (finds i) (.table n) = some none then some false
       else none
-    before := fun st M => Sees (s.outer (clock M.moment)) (mine.over (finds M.moment)) st M
+    before := fun st M => Sees (s.outer (clock M.moment)) ((s.aged (clock M.moment) mine).over (finds M.moment)) st M
     gone := fun i => s.gone (clock i)
     meaning := fun t i z => { (s.world k).meaning (clock t) (clock i) z with moment := i } }
 

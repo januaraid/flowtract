@@ -853,7 +853,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] (targetContracts b pool t.name t.closure)), .limit k ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
-      (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
+      (GoogleSql.Tree.zonePremise ∈ T.readingPremises ∨ GoogleSql.Tree.stampPremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, (if GoogleSql.Tree.isOpenInput q.2 then .openInput else .statements) ∈ t.marks) ∧
       (T.keyed ≠ [] → .keys ∈ t.marks) ∧
