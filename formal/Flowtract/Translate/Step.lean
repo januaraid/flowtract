@@ -1924,20 +1924,47 @@ def columnText (d : Done) : String := match d.raw.filterOn with
   | some c => " (partitioning column " ++ c ++ ")"
   | none => ""
 
-/-- **A demanded partition filter is a premise only where the statements do not show it.**
+/-- 意味: `done` のビュー（論理ビューとマテリアライズドビュー）の名前と、その列のうち、テーブルの列から計算したものの名前。ビューが読むビューも、その問い合わせの中を見る。行がテーブルの行から作られると分からなければ、列は「なし」。
+`done` は、依存先が先に並ぶ。 -/
+def viewColumns (done : List Done) : List (String × Option (List String)) :=
+  done.foldl (fun vs x => match x.source with
+    | .single true s | .cached s => (x.raw.name, s.tableOutput vs) :: vs
+    | _ => vs) []
+
+/-- 意味: ノード `x` が、論理ビューであること。 -/
+def Done.isView (x : Done) : Bool := match x.source with
+  | .single v _ => v
+  | _ => false
+
+/-- 意味: `d` のテーブルを、直接に、または絞らずに読むビュー `views` を通して読むか変える、ノード `x` の文のうち、絞っていると分からない（`GoogleSql.Tree.Command.sure`）ものを名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
+def Done.unsettled (vs : List (String × Option (List String))) (views : List String) (x d : Done) : List String :=
+  let mine := x.visits.filter fun a => GoogleSql.Tree.current a.1 == d.raw.name || views.contains a.1
+  mine.zipIdx.filterMap fun a => if a.1.1 == d.raw.name && a.1.2.sure vs a.1.1 d.raw.filterOn then none else
+    some ("statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change it, " ++ a.1.2.kindText ++
+      (if views.contains a.1.1 then ", through the view " ++ a.1.1 else if a.1.1 == d.raw.name then "" else ", an earlier state of it"))
+
+/-- The general sentence of the setting does not say where to look, so the subject of the premise does.
+
+意味: 絞っていると分からない文を、ノード `xs` ごとに名指す句。`ds` は、変換したすべてのノード。無ければ空。 -/
+def unsettledText (ds : List Done) (d : Done) (xs : List Done) : String :=
+  let views := (ds.filter fun v => v.isView && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
+  if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled (viewColumns ds) views d with
+    | [] => "every statement has a filter by itself, but what they do together, as Flowtract converts it, was not recognised"
+    | ts => ", ".intercalate ts) ++ ")"
+
+/-- **A demanded partition filter is a premise only where the statements do not show it.** A statement without any filter that Flowtract recognises is refused before (`openFault?`).
 
 意味: 読み取りの警告 `w` を、文から分かることに合わせたもの。検証するノードが、要求された絞り込みをしていると分かれば、そのノードについての
-警告は無くなり、要求するテーブルについての警告は、検証しない問い合わせについてだけのものになる。残る警告には、分割の列の名前を添える。 -/
+警告は無くなり、要求するテーブルについての警告は、検証しない問い合わせについてだけのものになる。残る警告には、分割の列の名前と、絞っていると分からない文を添える。 -/
 def filterSettled (ds : List Done) (w : Adapter.Warning) : Option Adapter.Warning :=
   match ds.find? fun d => d.raw.filterOn.isSome && (w == Adapter.filterReader w.node d.raw.name || w.node == d.raw.name && w.code == "setting_premise" && w.confirm == Adapter.filterPremise) with
   | none => some w
   | some d =>
-    let named (w : Adapter.Warning) := { w with subject := w.subject ++ columnText d }
+    let named (w : Adapter.Warning) (xs : List Done) := { w with subject := w.subject ++ columnText d ++ unsettledText ds d xs }
     if w.confirm = Adapter.filterPremise then
-      some (named (match d.source with
-        | .single .. => if unfiltered d ds = [] then { w with confirm := Adapter.filterOutside } else w
-        | _ => w))
-    else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some (named w)
+      let xs := ds.filter fun x => (unfiltered d ds).contains x.raw.name || x.raw.name == d.raw.name && !(x.unsettled (viewColumns ds) [] d).isEmpty
+      some (named (if xs.isEmpty then { w with confirm := Adapter.filterOutside } else w) xs)
+    else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some (named w (ds.filter (·.raw.name == w.node)))
 
 /-- 題名: 絞り込みについての警告が無くなるのは、そのノードの文が、分割の列で絞っているときだけである
 
@@ -2377,13 +2404,6 @@ def handed (done : List Done) (x : Done) (t : String) : Bool := done.any fun e =
 def Done.visitsTo (done : List Done) (x : Done) (t : String) : List (String × GoogleSql.Tree.Command) :=
   x.visits.filter fun a => GoogleSql.Tree.current a.1 == t && (a.1 != t || !handed done x t)
 
-/-- 意味: `done` のビュー（論理ビューとマテリアライズドビュー）の名前と、その列のうち、テーブルの列から計算したものの名前。ビューが読むビューも、その問い合わせの中を見る。行がテーブルの行から作られると分からなければ、列は「なし」。
-`done` は、依存先が先に並ぶ。 -/
-def viewColumns (done : List Done) : List (String × Option (List String)) :=
-  done.foldl (fun vs x => match x.source with
-    | .single true s | .cached s => (x.raw.name, s.tableOutput vs) :: vs
-    | _ => vs) []
-
 /-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` の同じ 1 つのありうる分割を表す列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
 def Done.sureOf (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
   let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
@@ -2398,11 +2418,6 @@ def splitStated (t : Schema.Table) : Bool := match t.expires with
 def Done.takenAs (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : List String :=
   let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
   if splitStated t || open_.isEmpty then [] else ((splitColumns t).filter fun cs => open_.all fun a => cs.any fun c => a.2.sure vs a.1 (some c)).flatten
-
-/-- 意味: ノード `x` が、論理ビューであること。 -/
-def Done.isView (x : Done) : Bool := match x.source with
-  | .single v _ => v
-  | _ => false
 
 /-- 意味: ノード `x` の文が、`n` という名前のテーブルかビューを、名前で挙げること。 -/
 def Done.names (x : Done) (n : String) : Bool := x.visits.any (·.1 == n)
@@ -3397,14 +3412,16 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
-(`Command.unfiltered`); where it is not known, the premise stays (`filterSettled`). A view may leave the condition to its reader. A node may also make its own table and then read or change it.
+or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view may leave the condition to its reader. A node may also make its own table and then read or change it.
 
 意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
     (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
-      (x.raw.name, "SQL", "a statement reads or changes " ++ d.raw.name ++ ", whose settings demand a partition filter (require_partition_filter), without a filter on the partitioning column" ++
-        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " that BigQuery accepts there: it refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
+      let mine := x.visits.filter fun a => a.1 == d.raw.name
+      let which := (mine.zipIdx.find? fun a => a.1.2.unfiltered d.raw.name d.raw.filterOn).map fun a => "statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change " ++ d.raw.name ++ ", " ++ a.1.2.kindText ++ ","
+      (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
+        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の

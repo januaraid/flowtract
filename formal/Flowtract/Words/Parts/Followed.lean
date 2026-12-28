@@ -133,6 +133,7 @@ reading_names Flowtract.Translate.step_merge_named : "sha" => "SHA-256の計算"
   "y" => "ビューの読み手", "ks" => "ありうる分割の列名", "k" => "絞られる列名", "v" => "テーブルの列"
 reading_names Flowtract.Translate.step_merge_filtered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "要求の付いたノード", "x" => "送る側のノード", "a" => "調べる組", "u" => "変えるテーブル", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "v" => "テーブルの列", "w" => "行の条件", "sets" => "新しい値"
+reading_names Flowtract.GoogleSql.Tree.Dml.unfiltered_clauses : "t" => "変えるテーブル", "key" => "分割の列名", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "n" => "ソースの読むテーブル"
 reading_names Flowtract.GoogleSql.Tree.Dml.filters_clauses : "vs" => "ビューの列の一覧", "t" => "変えるテーブル", "key" => "分割の列名", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "k" => "テーブルの列"
 reading_names Flowtract.Translate.step_open_inputs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "x" => "読むノード", "t" => "読むテーブルの宣言", "ts" => "前提の並べるテーブル", "bs" => "前提の挙げる列", "y" => "ビューの読み手", "a" => "調べる組",
