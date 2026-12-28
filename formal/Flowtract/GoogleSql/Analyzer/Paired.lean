@@ -6,9 +6,12 @@ import Flowtract.GoogleSql.Tree.Marks
 
 What a statement means comes from `ft_analyze`; what is written where comes from `ft_parse_script`, for the same text (`Tree.Marks`). The two are one question and one
 answer here, so that no answer about the meaning can be read without the syntax tree of its own text: the bytes of a request to `.analyze` are a pair, and so are those
-of its answer. `Entry.decode` puts the tree beside the analysis (`Tree.withSyntax`). Only the program that talks to the module takes a pair apart (`split`, `joined`).
+of its answer. `Entry.decode` puts what the checks ask of the tree beside the analysis (`Tree.withSyntax`). Only the program that talks to the module takes a pair apart (`split`, `joined`).
 
-Trusted: that the module answers both requests about the text they hold.
+`Translate.encodeAnalysis` makes both requests from one text, and `Translate.joined` puts the two answers together; what is proved of the way is `Translate.encodeAnalysis_ok`, `Translate.calls_pair`
+and `Translate.joined_from`.
+
+Trusted: that the module answers both requests about the text they hold, and that the answer the shell gives under an identifier is the one to the request of that identifier.
 -/
 
 namespace Flowtract.GoogleSql.Analyzer
@@ -71,25 +74,32 @@ theorem unpack_pack {a b : ByteArray} (h : a.size < 256 ^ 8) : unpack (pack a b)
 
 /-! ## Requests and answers of the module -/
 
-/-- 意味: 入口 `e` の答えのバイト列を、メッセージに読む。解析（`.analyze`）の答えは、解析の答えと、同じ文字列の構文木の対で、構文木を添えたもの（`Tree.withSyntax`）になる。 -/
+/-- A bound of its own: the tree of the text is deeper than that of the meaning, which `Proto.maxDepth` bounds. A derived table takes six levels here and two there; a cast of a cast takes two
+here and may take none there. Its size: the module gave no answer deeper than about 4,600 levels (nested casts and derived tables; beyond that its own stack ends), so no answer is refused for this
+bound, and the reader went through 12,000 levels in a thread of 8 MB. Both were measured (2026-12-28, Windows), not proved. A deeper tree is refused like any other that is nested too deeply.
+
+意味: 構文木を読むときの、入れ子の深さの上限。 -/
+def syntaxDepth : Nat := 8192
+
+/-- 意味: 入口 `e` の答えのバイト列を、メッセージに読む。解析（`.analyze`）の答えは、解析の答えと、同じ文字列の構文木の対で、構文木から検査が見るもの（`Tree.marksOf`）を添えたもの（`Tree.withSyntax`）になる。 -/
 def Entry.decode (ds : Descriptors) (e : Entry) (payload : ByteArray) : Except DecodeError Msg := match e with
   | .analyze => match unpack payload with
     | none => .error ⟨.malformedWire, [], "the answer about a statement has no syntax tree beside it"⟩
     | some (a, s) => match Proto.decode ds Entry.analyze.responseType a with
       | .error x => .error x
-      | .ok m => match Proto.decode ds Entry.parseScript.responseType s with
+      | .ok m => match Proto.decodeWith syntaxDepth ds Entry.parseScript.responseType s with
         | .error x => .error x
         | .ok t => .ok (Tree.withSyntax m t)
   | e => Proto.decode ds e.responseType payload
 
-/-- 題名: 解析の答えとして読めたものには、対のもう一方から読んだ構文木が添えてある
+/-- 題名: 解析の答えとして読めたものには、対のもう一方から読んだ構文木から検査が見るものが添えてある
 
 変数:
 * `ds` — メッセージの型の一覧
 * `p` — 答えのバイト列
 * `x` — 読んだ答え -/
 theorem decode_paired {ds : Descriptors} {p : ByteArray} {x : Msg} (h : Entry.analyze.decode ds p = .ok x) :
-    ∃ a s m t, unpack p = some (a, s) ∧ Proto.decode ds Entry.analyze.responseType a = .ok m ∧ Proto.decode ds Entry.parseScript.responseType s = .ok t ∧ x = Tree.withSyntax m t := by
+    ∃ a s m t, unpack p = some (a, s) ∧ Proto.decode ds Entry.analyze.responseType a = .ok m ∧ Proto.decodeWith syntaxDepth ds Entry.parseScript.responseType s = .ok t ∧ x = Tree.withSyntax m t := by
   unfold Entry.decode at h
   dsimp only at h
   split at h

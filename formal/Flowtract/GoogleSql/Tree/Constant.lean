@@ -299,9 +299,9 @@ inductive PermittedConstant (sql : String) (m l : Msg) : Prop
   | null : placeOf l = none → nullLiteral l = true → l.get? "has_explicit_type" ≠ some [.bool true] → PermittedConstant sql m l
 
 /-- 意味: 1 つの定数を断る理由。受け入れるなら「なし」。`casts` は、文の中の、書かれた値を変換するどの文字列（`castTexts`）も、受け入れる書き方であること。 -/
-def constantReason (sql : String) (casts : Bool) (l : Msg) : List ReadRefusal :=
+def constantReason (sql : String) (casts : Thunk Bool) (l : Msg) : List ReadRefusal :=
   match placeOf l with
-  | none => if undatedLiteral l = true ∧ (l.get? "has_explicit_type" ≠ some [.bool true] ∨ casts = true) ∨
+  | none => if undatedLiteral l = true ∧ (l.get? "has_explicit_type" ≠ some [.bool true] ∨ casts.get = true) ∨
       nullLiteral l = true ∧ l.get? "has_explicit_type" ≠ some [.bool true] then [] else [.constant ""]
   | some p => match textAt sql p with
     | none => [.constant ""]
@@ -356,14 +356,14 @@ def structReasons (sql : String) (m : Msg) : List ReadRefusal :=
 
 /-- 意味: 答えの中の定数を断る理由の、すべて。 -/
 def constantReasons (sql : String) (m : Msg) : List ReadRefusal :=
-  let casts := (castTexts sql m).all (·.any (isWritten false))
+  let casts := Thunk.mk fun _ => (castTexts sql m).all (·.any (isWritten false))
   (literals m).flatMap (constantReason sql casts) ++ structReasons sql m
 
 theorem all_any {α : Type} {P : α → Bool} {l : List (Option α)} : l.all (·.any P) = true ↔ ∀ t ∈ l, ∃ s, t = some s ∧ P s = true := by
   rw [List.all_eq_true]
   exact forall_congr' fun t => forall_congr' fun _ => by cases t <;> simp
 
-theorem constantReason_nil {sql : String} {m l : Msg} : constantReason sql ((castTexts sql m).all (·.any (isWritten false))) l = [] ↔ PermittedConstant sql m l := by
+theorem constantReason_nil {sql : String} {m l : Msg} : constantReason sql (Thunk.mk fun _ => (castTexts sql m).all (·.any (isWritten false))) l = [] ↔ PermittedConstant sql m l := by
   have hc : (castTexts sql m).all (·.any (isWritten false)) = true ↔ ∀ t ∈ castTexts sql m, ∃ s, t = some s ∧ ConstantText false s.toList := by
     rw [all_any]
     exact forall_congr' fun t => forall_congr' fun _ => exists_congr fun s => and_congr_right fun _ => isWritten_iff

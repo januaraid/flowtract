@@ -1,6 +1,6 @@
-import Flowtract.GoogleSql.Lex
-import Std.Data.DHashMap.Basic
+import Flowtract.GoogleSql.Analyzer.SyntaxKinds
 import Flowtract.GoogleSql.Tree.Rule
+import Std.Data.DHashMap.Basic
 
 /-!
 # Flowtract.GoogleSql.Tree.Marks — what stands where in a statement, from the syntax tree of the parser
@@ -11,16 +11,20 @@ name: for `FROM t |> DROP x` it is the whole query. What a name, a call, a const
 syntax tree that the parser of the same analyzer gives for the same text (`Analyzer.scriptRequest`; `Analyzer.Paired` asks for both together). Quotes, escapes, white space and comments
 are the parser's business.
 
-**Nothing is dropped.** `nodeKind` sorts every node of the tree. The kinds of the pinned descriptors are listed here one by one; a kind that is not in the list is `unknown`, and an
-unknown node is never taken for one that is not there: it is in the table (`marks_all`), a name is refused where one stands (`Tree.tableReasons`, `Tree.nameReason`), and for the constants it counts
-as a conversion (`conversions_unknown`).
+**Nothing is dropped.** `nodeKind` sorts every node of the tree. Which fields of a kind can hold a name, a type or a text is computed from the descriptors (`Analyzer.pinnedKinds`), and `settledFields` says for
+such a field what it holds. A node with such a field that has no entry there is `unknown`, and so is a node of a kind the descriptors do not have (`content_settled`). An unknown node is never taken for one
+that is not there: a name is refused where one stands (`Tree.tableReasons`, `Tree.nameReason`), and for the constants it counts as a conversion (`conversions_unknown`).
 
-Trusted: that the parser says what is written and where, and that the kinds listed as `other` hold no name of a table that a query reads, no call, no constant and no conversion.
+The tree itself is not kept. What the checks ask of it (`SyntaxMarks`) is computed once, when the answer is decoded, and stands beside the answer (`withSyntax`, `marks_withSyntax`).
+
+Trusted: that the parser says what is written and where, and that `settledFields` says rightly what a field holds. A kind without such a field holds a value or a conversion only if it is among `literalKinds`,
+`conversionKinds` or `typedOnly`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
-open Flowtract.Proto (Msg Val)
+open Flowtract.Proto (Msg Val Descriptors)
+open Flowtract.GoogleSql.Analyzer (bare? shortName isSyntax holdsContent pinnedKinds valueNodes)
 
 /-- The only message in a field. -/
 def oneMsg (m : Msg) (f : String) : Option Msg := match m.get? f with
@@ -106,6 +110,75 @@ theorem subsV_within {x : Msg} : ∀ {vs : List Val}, x ∈ subsV vs → ∃ y, 
     | _ => exact tail h
 end
 
+/-! ## What the fields hold -/
+
+/-- 意味: 名前、型、文字列を持ちうる項目が、何を持つか。
+
+* `table` — 読むか変えるか作るテーブルの名前。確かめる
+* `function` — 呼び出す関数の名前。確かめる
+* `model` — 渡すモデルの名前。確かめる
+* `value` — 書かれた値。節そのものが一覧に載る
+* `type` — 値を変換する先の型。節は変換である
+* `part` — ほかの節の名前、型、値の一部分。それを持つ節の項目が、何の名前かを決める。式の中のパスは、列か変数を指す
+* `label` — 列、別名、変数、引数、窓、制約、オプションなど、テーブルでも関数でもモデルでも型でも値でもないものの名前 -/
+inductive FieldUse where
+  | table
+  | function
+  | model
+  | value
+  | type
+  | part
+  | label
+  deriving DecidableEq, Repr
+
+/-- **What each field holds, for the statements that are read.** A field that is not here makes its node unknown where it occurs: those of statements and clauses that are not read, such as the
+name in DROP or the graph of GRAPH_TABLE.
+
+意味: 項目が何を持つかの一覧。節の種類（`AST…Proto` の `…`）と、その項目。 -/
+def settledFields : List (FieldUse × List (String × List String)) :=
+  [(.table,
+    [("TablePathExpression", ["path_expr"]), ("TableClause", ["table_path"]), ("PathExpressionWithVersion", ["path_expr"]), ("TableDataSource", ["path_expr"]),
+      ("InsertStatement", ["target_path"]), ("UpdateStatement", ["target_path"]), ("DeleteStatement", ["target_path"]), ("MergeStatement", ["target_path"]),
+      ("TruncateStatement", ["target_path"]), ("CreateTableStmtBase", ["name", "like_table_name"]), ("CreateViewStatementBase", ["name"])]),
+    (.function,
+    [("FunctionCall", ["function"]), ("TVF", ["name"])]),
+    (.model,
+    [("ModelClause", ["model_path"]), ("ModelArg", ["model_path"])]),
+    (.value,
+    [("StringLiteral", ["string_value"]), ("BytesLiteral", ["bytes_value"])]),
+    (.type,
+    [("CastExpression", ["type"]), ("RangeLiteral", ["type"]), ("NewConstructor", ["type_name"]), ("BracedNewConstructor", ["type_name"]),
+      ("StructBracedConstructor", ["type_name"]), ("TypedBracedConstructor", ["type_name"]), ("StructConstructorWithKeyword", ["struct_type"]),
+      ("ArrayConstructor", ["type"]), ("VariableDeclaration", ["type"]), ("FunctionParameter", ["type"]), ("CreateFunctionStatement", ["return_type"]),
+      ("SimpleColumnSchema", ["type_name"])]),
+    (.part,
+    [("PathExpression", ["names"]), ("PathExpressionList", ["path_expression_list"]), ("Identifier", ["id_string"]), ("IdentifierList", ["identifier_list"]),
+      ("StringLiteral", ["components"]), ("BytesLiteral", ["components"]), ("StringLiteralComponent", ["string_value"]), ("PrintableLeaf", ["image"]),
+      ("SimpleType", ["type_name"]), ("ArrayType", ["element_type"]), ("StructField", ["type"]), ("RangeType", ["element_type"]),
+      ("MapType", ["key_type", "value_type"]), ("FunctionType", ["return_type"]), ("FunctionTypeArgList", ["args"]), ("TypeParameterList", ["parameters"]),
+      ("TVFSchemaColumn", ["type"]), ("ParseLocationRange", ["filename"])]),
+    (.label,
+    [("Alias", ["identifier"]), ("AliasedGroupRows", ["alias"]), ("AliasedQuery", ["alias"]), ("IntoAlias", ["identifier"]),
+      ("AssignmentFromStruct", ["variables"]), ("SingleAssignment", ["variable"]), ("ExecuteIntoClause", ["identifiers"]), ("ForInStatement", ["variable"]),
+      ("VariableDeclaration", ["variable_list"]), ("ParameterExpr", ["name"]), ("SystemVariableExpr", ["path"]),
+      ("FunctionParameter", ["name", "templated_parameter_type"]), ("NamedArgument", ["name"]),
+      ("NewConstructorArg", ["optional_identifier", "optional_path_expression"]), ("DescriptorColumn", ["name"]), ("ColumnDefinition", ["name"]),
+      ("ColumnList", ["identifiers"]), ("ColumnPosition", ["identifier"]), ("ColumnWithOptions", ["name"]), ("InsertColumnItem", ["identifier"]),
+      ("PrimaryKeyElement", ["column"]), ("StructColumnField", ["name"]), ("StructField", ["name"]), ("TVFSchemaColumn", ["name"]), ("DotIdentifier", ["name"]),
+      ("DotGeneralizedField", ["path"]), ("ReplaceFieldsArg", ["path_expression"]), ("UpdateSetValue", ["path"]), ("StarReplaceItem", ["alias"]),
+      ("UsingClause", ["keys"]), ("PipeRenameItem", ["old_name", "new_name"]), ("PipeSetItem", ["column"]), ("UnpivotClause", ["unpivot_output_name_column"]),
+      ("RowPatternVariable", ["name"]), ("WindowDefinition", ["name"]), ("WindowSpecification", ["base_window_name"]), ("WithModifier", ["identifier"]),
+      ("Label", ["name"]), ("CheckConstraint", ["constraint_name"]), ("ForeignKey", ["constraint_name"]), ("ForeignKeyColumnAttribute", ["constraint_name"]),
+      ("PrimaryKey", ["constraint_name"]), ("HintEntry", ["qualifier", "name"]), ("OptionsEntry", ["name"]),
+      ("IntervalExpr", ["date_part_name", "date_part_name_to"]), ("SampleClause", ["sample_method"]), ("SetOperationMetadata", ["op_type"]),
+      ("CreateFunctionStmtBase", ["language"]), ("AddStoredColumnAction", ["column_name"]), ("AlterColumnDropDefaultAction", ["column_name"]),
+      ("AlterColumnDropGeneratedAction", ["column_name"]), ("AlterColumnDropNotNullAction", ["column_name"]), ("AlterColumnOptionsAction", ["column_name"]),
+      ("AlterColumnSetDefaultAction", ["column_name"]), ("AlterColumnSetGeneratedAction", ["column_name"]), ("AlterColumnTypeAction", ["column_name"]),
+      ("DropColumnAction", ["column_name"]), ("DropStoredColumnAction", ["column_name"]), ("RenameColumnAction", ["column_name", "new_column_name"])])]
+
+/-- 意味: 種類 `k` の節の項目 `f` が持つもの。一覧に無ければ「なし」。 -/
+def fieldUse (k f : String) : Option FieldUse := (settledFields.find? fun x => x.2.any fun y => y.1 == k && y.2.contains f).map (·.1)
+
 /-! ## The kinds of the nodes -/
 
 /-- 意味: 構文木の節の種類。
@@ -116,7 +189,7 @@ end
 * `conversion` — 型を書いて値を変換する節。`CAST`、`DATE '…'`、型を書いた `STRUCT<…>(…)` と `ARRAY<…>[…]` など
 * `carrier` — 中の値を、計算せずにそのまま渡す節。型を書かない `STRUCT(…)`、符号、種類の選択だけを表す節など
 * `other` — そのほかの、知っている節
-* `unknown` — ここに挙げていない節 -/
+* `unknown` — 記述子に無い種類の節と、何を持つかが分かっていない項目を持つ節 -/
 inductive NodeKind where
   | table
   | call
@@ -128,15 +201,12 @@ inductive NodeKind where
   deriving DecidableEq, Repr
 
 /-- 意味: テーブルの名前を書く所。節の種類と、その項目。 -/
-def tablePlaces : List (String × String) :=
-  [("TablePathExpression", "path_expr"), ("TableClause", "table_path"), ("PathExpressionWithVersion", "path_expr"), ("TableDataSource", "path_expr"),
-    ("InsertStatement", "target_path"), ("UpdateStatement", "target_path"), ("DeleteStatement", "target_path"), ("MergeStatement", "target_path"),
-    ("TruncateStatement", "target_path"), ("CreateTableStmtBase", "name"), ("CreateTableStmtBase", "like_table_name")]
+def tablePlaces : List (String × String) := (settledFields.filter (·.1 = .table)).flatMap fun x => x.2.flatMap fun y => y.2.map (y.1, ·)
 
 /-- 意味: 書かれた値の節の種類。 -/
 def literalKinds : List String := ["StringLiteral", "BytesLiteral", "IntLiteral", "FloatLiteral", "BooleanLiteral", "NullLiteral", "MaxLiteral"]
 
-/-- 意味: 型を書いて値を変換する節の種類。`STRUCT(…)` と `[…]` の節は、型が書かれたときだけ変換である（`typedOnly`）。 -/
+/-- 意味: 型を書いて値を変換する節の種類。型が書かれたときだけ変換である節は、`typedOnly` にある。 -/
 def conversionKinds : List String :=
   ["CastExpression", "DateOrTimeLiteral", "RangeLiteral", "NumericLiteral", "BigNumericLiteral", "JSONLiteral", "IntervalExpr", "NewConstructor", "BracedNewConstructor",
     "StructBracedConstructor", "TypedBracedConstructor"]
@@ -144,172 +214,126 @@ def conversionKinds : List String :=
 /-- 意味: 変換の節のうち、書かれた値そのものであるもの。 -/
 def valueKinds : List String := ["DateOrTimeLiteral", "RangeLiteral", "NumericLiteral", "BigNumericLiteral", "JSONLiteral"]
 
-/-- 意味: 型が書かれたときだけ変換である節の種類と、型の項目。 -/
-def typedOnly : List (String × String) := [("StructConstructorWithKeyword", "struct_type"), ("ArrayConstructor", "type")]
+/-- 意味: 型が書かれたときだけ変換である節の種類と、型の項目。`STRUCT(…)` と `[…]` のほか、変数の宣言、関数の引数と結果、列の宣言で、書かれた初めの値や結果が、その型に変換される。 -/
+def typedOnly : List (String × String) :=
+  [("StructConstructorWithKeyword", "struct_type"), ("ArrayConstructor", "type"), ("VariableDeclaration", "type"), ("FunctionParameter", "type"),
+    ("CreateFunctionStatement", "return_type"), ("SimpleColumnSchema", "type_name")]
 
 /-- 意味: 中の値を、計算せずにそのまま渡す節の種類。 -/
 def carrierKinds : List String :=
   ["StructConstructorArg", "StructConstructorWithParens", "UnaryExpression", "ExpressionWithAlias", "BracedConstructor", "BracedConstructorField", "BracedConstructorFieldValue",
-    "BracedConstructorExtendedExpr", "NewConstructorArg"]
+    "BracedConstructorExtendedExpr", "NewConstructorArg", "SqlFunctionBody", "ColumnSchema"]
 
-/-- 意味: 種類の選択だけを表す節（`AnyAST…`）の種類。 -/
-def choiceKinds : List String :=
-  ["AlterAction", "AlterStatementBase", "BreakContinueStatement", "ColumnAttribute", "ColumnSchema", "CreateFunctionStmtBase", "CreateSchemaStmtBase",
-    "CreateStatement", "CreateTableStmtBase", "CreateViewStatementBase", "DdlStatement", "DropIndexStatement", "ElementTypeColumnSchema", "Expression",
-    "GeneralizedPathExpression", "GqlCallBase", "GqlOperator", "GqlRemoveItem", "GqlSetItem", "GraphElementPattern", "GraphInsertElementPattern",
-    "GraphLabelExpression", "GraphPathBase", "Leaf", "LoopStatement", "ParameterExprBase", "PipeOperator", "PostfixTableOperator", "PrintableLeaf", "Quantifier",
-    "QueryExpression", "RowPatternExpression", "ScriptStatement", "Statement", "TableConstraint", "TableDataSource", "TableElement", "TableExpression",
-    "TransactionMode", "Type"]
+/-- The entries of `settledFields` and the lists of kinds say the same: what holds a table, a function, a type or a value is of a kind that is looked at, and each written value is in the list. -/
+example : (settledFields.all fun x => x.2.all fun y => match x.1 with
+      | .function => y.1 ∈ ["FunctionCall", "TVF"]
+      | .value => y.1 ∈ literalKinds
+      | .type => y.1 ∈ conversionKinds || y.2.all fun f => (y.1, f) ∈ typedOnly
+      | _ => true) = true ∧ valueNodes.all (fun k => k ∈ literalKinds ++ valueKinds) = true ∧ valueKinds.all (· ∈ conversionKinds) = true := by decide +kernel
 
-/-- 意味: 記述子にある、残りのすべての節の種類。 -/
-def otherKinds : List String :=
-  ["AbortBatchStatement", "AddColumnAction", "AddConstraintAction", "AddStoredColumnAction", "AddSubEntityAction", "AddToRestricteeListClause", "AddTtlAction",
-    "AfterMatchSkipClause", "Alias", "AliasedGroupRows", "AliasedQuery", "AliasedQueryExpression", "AliasedQueryList", "AliasedQueryModifiers", "AlignOperator",
-    "AlignOriginExpression", "AlignWithinBoundExpr", "AlignWithinClause", "AlterAction", "AlterActionList", "AlterAllRowAccessPoliciesStatement",
-    "AlterApproxViewStatement", "AlterColumnDropDefaultAction", "AlterColumnDropGeneratedAction", "AlterColumnDropNotNullAction", "AlterColumnOptionsAction",
-    "AlterColumnSetDefaultAction", "AlterColumnSetGeneratedAction", "AlterColumnTypeAction", "AlterConnectionStatement", "AlterConstraintEnforcementAction",
-    "AlterConstraintSetOptionsAction", "AlterDataPolicyStatement", "AlterDatabaseStatement", "AlterEntityStatement", "AlterExternalSchemaStatement",
-    "AlterIndexStatement", "AlterMaterializedViewStatement", "AlterModelStatement", "AlterPrivilegeRestrictionStatement", "AlterRowAccessPolicyStatement",
-    "AlterSchemaStatement", "AlterSequenceStatement", "AlterStatementBase", "AlterSubEntityAction", "AlterTableStatement", "AlterViewStatement",
-    "AnalyticFunctionCall", "AnalyzeStatement", "AndExpr", "AnySomeAllOp", "ArrayColumnSchema", "ArrayElement", "ArrayType", "AssertRowsModified", "AssertStatement",
-    "AssignmentFromStruct", "AtVersionClause", "AuxLoadDataFromFilesOptionsList", "AuxLoadDataPartitionsClause", "AuxLoadDataStatement", "BeginEndBlock",
-    "BeginStatement", "BetweenExpression", "BinaryExpression", "BitwiseShiftExpression", "BoundedQuantifier", "BracedConstructorLhs", "BreakContinueStatement",
-    "BreakStatement", "BytesLiteralComponent", "CallStatement", "CaseNoValueExpression", "CaseStatement", "CaseValueExpression", "CheckConstraint",
-    "ClampedBetweenModifier", "CloneDataSource", "CloneDataSourceList", "CloneDataStatement", "ClusterBy", "Collate", "ColumnAttribute", "ColumnAttributeList",
-    "ColumnDefinition", "ColumnList", "ColumnListSpec", "ColumnPosition", "ColumnSchema", "ColumnWithOptions", "ColumnWithOptionsList", "CommitStatement",
-    "ConcatExpr", "ConnectionClause", "ConnectionKeyValuePair", "ContextShiftClause", "ContinueStatement", "CopyDataSource", "CreateApproxViewStatement",
-    "CreateConnectionStatement", "CreateConstantStatement", "CreateDataPolicyStatement", "CreateDatabaseStatement", "CreateEntityStatement",
-    "CreateExternalSchemaStatement", "CreateExternalTableStatement", "CreateFunctionStatement", "CreateFunctionStmtBase", "CreateIndexStatement",
-    "CreateLiveTableStatement", "CreateLocalityGroupStatement", "CreateMaterializedViewStatement", "CreateModelStatement", "CreatePrivilegeRestrictionStatement",
-    "CreateProcedureStatement", "CreatePropertyGraphStatement", "CreatePropertyGraphTypeStatement", "CreateRowAccessPolicyStatement", "CreateSchemaStatement",
-    "CreateSchemaStmtBase", "CreateSequenceStatement", "CreateSnapshotStatement", "CreateSnapshotTableStatement", "CreateStatement", "CreateTableFunctionStatement",
-    "CreateTableStatement", "CreateViewStatement", "CreateViewStatementBase", "Cube", "DdlStatement", "DefaultLiteral", "DefineMacroStatement", "DefineTableStatement",
-    "DeleteUsingClause", "DescribeStatement", "Descriptor", "DescriptorColumn", "DescriptorColumnList", "DotGeneralizedField", "DotIdentifier", "DotStar",
-    "DotStarWithModifiers", "DropAiIndexStatement", "DropAllRowAccessPoliciesStatement", "DropColumnAction", "DropConstraintAction", "DropEntityStatement",
-    "DropFunctionStatement", "DropIndexStatement", "DropMaterializedViewStatement", "DropPrimaryKeyAction", "DropPrivilegeRestrictionStatement",
-    "DropRowAccessPolicyStatement", "DropSearchIndexStatement", "DropSnapshotTableStatement", "DropStatement", "DropStoredColumnAction", "DropSubEntityAction",
-    "DropTableFunctionStatement", "DropTtlAction", "DropVectorIndexStatement", "ElementTypeColumnSchema", "ElseifClause", "ElseifClauseList", "EmptyRowPattern",
-    "EstimatorFunctionCall", "ExceptionHandler", "ExceptionHandlerList", "ExecuteImmediateStatement", "ExecuteIntoClause", "ExecuteUsingArgument",
-    "ExecuteUsingClause", "ExplainStatement", "ExportDataStatement", "ExportMetadataStatement", "ExportModelStatement", "Expression", "ExpressionList",
-    "ExpressionSubquery", "ExpressionWithOptAlias", "ExtractExpression", "FilterUsingClause", "FixedQuantifier", "ForInStatement", "ForVersionClause", "ForeignKey",
-    "ForeignKeyActions", "ForeignKeyColumnAttribute", "ForeignKeyReference", "FormatClause", "FromClause", "FromQuery", "FunctionDeclaration", "FunctionParameter",
-    "FunctionParameters", "FunctionRefArg", "FunctionType", "FunctionTypeArgList", "GeneralizedPathExpression", "GeneratedColumnInfo", "GqlCallBase", "GqlDelete",
-    "GqlDeleteItem", "GqlFilter", "GqlFor", "GqlGraphPatternQuery", "GqlInlineSubqueryCall", "GqlInsert", "GqlLet", "GqlLetVariableDefinition",
-    "GqlLetVariableDefinitionList", "GqlLinearOpsQuery", "GqlMatch", "GqlNamedCall", "GqlOperator", "GqlOperatorList", "GqlOrderByAndPage", "GqlPage", "GqlPageLimit",
-    "GqlPageOffset", "GqlQuery", "GqlRemove", "GqlRemoveItem", "GqlRemoveLabelItem", "GqlRemovePropertyItem", "GqlReturn", "GqlSample", "GqlSet",
-    "GqlSetAllPropertiesItem", "GqlSetItem", "GqlSetLabelItem", "GqlSetOperation", "GqlSetPropertyItem", "GqlWith", "GrantStatement", "GrantToClause", "GranteeList",
-    "GraphClause", "GraphDerivedProperty", "GraphDerivedPropertyList", "GraphDynamicLabel", "GraphDynamicProperties", "GraphEdgePattern", "GraphElementLabel",
-    "GraphElementLabelAndProperties", "GraphElementLabelAndPropertiesList", "GraphElementPattern", "GraphElementPatternFiller", "GraphElementTable",
-    "GraphElementTableList", "GraphElementType", "GraphElementTypeList", "GraphInlinedEdgeDefinition", "GraphInsertEdgePattern", "GraphInsertElementPattern",
-    "GraphInsertElementPatternFiller", "GraphInsertNodePattern", "GraphInsertPathPattern", "GraphIsLabeledPredicate", "GraphLabelExpression", "GraphLabelFilter",
-    "GraphLabelOperation", "GraphLhsHint", "GraphNodePattern", "GraphNodeTableReference", "GraphNodeTypeReference", "GraphPathBase", "GraphPathMode",
-    "GraphPathPattern", "GraphPathSearchPrefix", "GraphPathSearchPrefixCount", "GraphPattern", "GraphProperties", "GraphPropertyDeclaration",
-    "GraphPropertyDeclarationList", "GraphPropertyNameAndValue", "GraphPropertySpecification", "GraphRhsHint", "GraphTableQuery", "GraphWildcardLabel", "GroupBy",
-    "GroupByAll", "GroupRows", "GroupingItem", "GroupingItemOrder", "GroupingSet", "GroupingSetList", "Having", "HavingModifier", "HiddenColumnAttribute", "Hint",
-    "HintEntry", "HintedStatement", "Identifier", "IdentifierList", "IdentityColumnIncrementBy", "IdentityColumnInfo", "IdentityColumnMaxValue",
-    "IdentityColumnMinValue", "IdentityColumnStartWith", "IfStatement", "ImportStatement", "InExpression", "InList", "IndexAllColumns", "IndexAutoColumns",
-    "IndexItemList", "IndexStoringExpressionList", "IndexUnnestExpressionList", "InferredTypeColumnSchema", "InputOutputClause", "InputTableArgument",
-    "InsertColumnItem", "InsertColumnList", "InsertColumnUsingClause", "InsertValuesRow", "InsertValuesRowList", "IntOrUnbounded", "IntoAlias", "Join", "Label",
-    "Lambda", "Leaf", "LikeExpression", "Limit", "LimitAll", "LimitOffset", "Location", "LockMode", "LoopStatement", "MacroBody", "MapColumnSchema", "MapType",
-    "MatchRecognizeClause", "MergeAction", "MergeWhenClause", "MergeWhenClauseList", "MetricsClause", "ModelArg", "ModelClause", "ModuleStatement", "NamedArgument",
-    "Node", "NotNullColumnAttribute", "NullOrder", "OnClause", "OnConflictClause", "OnOrUsingClauseList", "OptionsEntry", "OptionsList", "OrExpr", "OrderBy",
-    "OrderingExpression", "ParameterAssignment", "ParameterExpr", "ParameterExprBase", "ParenthesizedJoin", "PartitionBy", "PartitionByWithOptAlias", "PathExpression",
-    "PathExpressionList", "PipeAggregate", "PipeAlignOperator", "PipeAs", "PipeAssert", "PipeCall", "PipeCreateTable", "PipeDescribe", "PipeDistinct", "PipeDrop",
-    "PipeExportData", "PipeExtend", "PipeFinish", "PipeFork", "PipeIf", "PipeIfCase", "PipeInsert", "PipeJoin", "PipeJoinLhsPlaceholder", "PipeLimitOffset", "PipeLog",
-    "PipeMatchRecognize", "PipeOperator", "PipeOrderBy", "PipePivot", "PipeRecursiveUnion", "PipeRename", "PipeRenameItem", "PipeSelect", "PipeSet", "PipeSetItem",
-    "PipeSetOperation", "PipeStaticDescribe", "PipeTablesample", "PipeTee", "PipeUnpivot", "PipeWhere", "PipeWindow", "PipeWith", "PivotClause", "PivotExpression",
-    "PivotExpressionList", "PivotValue", "PivotValueList", "PostfixTableOperator", "PrimaryKey", "PrimaryKeyColumnAttribute", "PrimaryKeyElement",
-    "PrimaryKeyElementList", "PrintableLeaf", "Privilege", "Privileges", "Qualify", "QuantifiedComparisonExpression", "Quantifier", "QuantifierBound", "Query",
-    "QueryExpression", "QueryStatement", "RaiseStatement", "RangeColumnSchema", "RangeType", "RebuildAction", "RecursionDepthModifier",
-    "RemoveFromRestricteeListClause", "RenameColumnAction", "RenameStatement", "RenameToClause", "RepeatStatement", "RepeatableClause", "ReplaceFieldsArg",
-    "ReplaceFieldsExpression", "ReplaceTtlAction", "RestrictToClause", "ReturnStatement", "ReturningClause", "RevokeFromClause", "RevokeStatement",
-    "RollbackStatement", "Rollup", "RowPatternAnchor", "RowPatternExpression", "RowPatternOperation", "RowPatternQuantification", "RowPatternVariable",
-    "RunBatchStatement", "RunStatement", "SampleClause", "SampleSize", "SampleSuffix", "Script", "ScriptStatement", "Select", "SelectAs", "SelectColumn", "SelectList",
-    "SequenceArg", "SetAsAction", "SetCollateClause", "SetConditionAction", "SetOperation", "SetOperationAllOrDistinct", "SetOperationColumnMatchMode",
-    "SetOperationColumnPropagationMode", "SetOperationMetadata", "SetOperationMetadataList", "SetOperationType", "SetOptionsAction", "SetTransactionStatement",
-    "ShowStatement", "SimpleColumnSchema", "SimpleType", "SingleAssignment", "SpannerAlterColumnAction", "SpannerInterleaveClause", "SpannerSetOnDeleteAction",
-    "SpannerTableOptions", "SqlFunctionBody", "Star", "StarExceptList", "StarModifiers", "StarReplaceItem", "StarWithModifiers", "StartBatchStatement", "Statement",
-    "StatementList", "StatementWithPipeOperators", "StringLiteralComponent", "StructColumnField", "StructColumnSchema", "StructField", "StructType", "Subpipeline",
-    "SubpipelineStatement", "SymbolQuantifier", "SystemVariableAssignment", "SystemVariableExpr", "TVFArgument", "TVFSchema", "TVFSchemaColumn", "TableAndColumnInfo",
-    "TableAndColumnInfoList", "TableConstraint", "TableElement", "TableElementList", "TableExpression", "TableSubquery", "TemplatedParameterType",
-    "TransactionIsolationLevel", "TransactionMode", "TransactionModeList", "TransactionReadWriteMode", "TransformClause", "TtlClause", "Type", "TypeParameterList",
-    "UndropStatement", "UnnestExpression", "UnnestExpressionWithOptAliasAndOffset", "UnpackExpression", "UnpivotClause", "UnpivotInItem", "UnpivotInItemLabel",
-    "UnpivotInItemList", "UntilClause", "UpdateConstructor", "UpdateItem", "UpdateItemList", "UpdateSetValue", "UsingClause", "VariableDeclaration", "WhenThenClause",
-    "WhenThenClauseList", "WhereClause", "WhileStatement", "WindowClause", "WindowDefinition", "WindowFrame", "WindowFrameExpr", "WindowSpecification", "WithClause",
-    "WithClauseEntry", "WithConnectionClause", "WithExpression", "WithModifier", "WithOffset", "WithPartitionColumnsClause", "WithReportModifier", "WithTimestamp",
-    "WithWeight", "YieldItemList"]
+/-- 意味: 節の種類 1 つについて分かっていること。`typed` は、その項目を持つときだけ変換とみなす、項目の名前。`open_` は、名前、型、文字列を持ちうるのに、何を持つかが `settledFields` に無い項目。 -/
+structure KindFacts where
+  kind : NodeKind
+  typed : Option String := none
+  open_ : List String := []
+  deriving DecidableEq, Repr
 
-/-- 意味: 名前 `t` の、始まりの `p` と、終わりの `Proto` を除いたもの。その形でなければ「なし」。 -/
-def bare? (p t : String) : Option String :=
-  let cs := t.toList
-  let q := p.toList
-  if q.isPrefixOf cs && "Proto".toList.isSuffixOf cs && q.length + 5 ≤ cs.length then some (String.ofList ((cs.drop q.length).take (cs.length - q.length - 5))) else none
+/-- 意味: 固定した記述子にある、型 `t` の、名前、型、文字列を持ちうる項目。構文木の型でなければ「なし」。 -/
+def contentFields? (t : String) : Option (List String) := match pinnedKinds.filter (·.1 == shortName t) with
+  | [] => none
+  | l => some (l.flatMap (·.2))
 
-/-- 意味: 型の名前が `t` である構文木の節の種類。2 つ目は、その欄を持つときだけ変換とみなす、欄の名前。知らない型は `unknown` で、`other` にはならない。 -/
-def typeKind (t : String) : NodeKind × Option String := match bare? "googlesql.AST" t with
-  | some k =>
-    if tablePlaces.any (·.1 = k) then (.table, none) else if k ∈ ["FunctionCall", "TVF"] then (.call, none) else if k ∈ literalKinds then (.literal, none)
-    else if k ∈ conversionKinds then (.conversion, none) else if k ∈ carrierKinds then (.carrier, none)
-    else match typedOnly.lookup k with
-      | some f => (.carrier, some f)
-      | none => if k ∈ otherKinds then (.other, none) else (.unknown, none)
-  | none => match bare? "googlesql.AnyAST" t with
-    | some k => if k ∈ choiceKinds then (.carrier, none) else (.unknown, none)
-    | none => if t ∈ ["googlesql.local_service.ParseResponse", "googlesql.ParseLocationRangeProto"] then (.other, none) else (.unknown, none)
+/-- 意味: 型 `t` の節の、`settledFields` での名前。 -/
+def fieldKey (t : String) : String := (bare? "googlesql.AST" t).getD (shortName t)
 
-/-- The kinds of the types of the pinned build, computed once: a statement has about as many nodes as characters, and each is asked for its kind several times. -/
-private def typeKinds : Std.DHashMap String fun t => { r // r = typeKind t } :=
-  (["googlesql.local_service.ParseResponse", "googlesql.ParseLocationRangeProto"] ++ choiceKinds.map ("googlesql.AnyAST" ++ · ++ "Proto") ++
-    (tablePlaces.map (·.1) ++ ["FunctionCall", "TVF"] ++ literalKinds ++ conversionKinds ++ carrierKinds ++ typedOnly.map (·.1) ++ otherKinds).map
-      ("googlesql.AST" ++ · ++ "Proto")).foldl (fun s t => s.insert t ⟨typeKind t, rfl⟩) ∅
+/-- 意味: 型の名前が `t` である構文木の節の種類。記述子に無い型は `unknown` である。 -/
+def kindFacts (t : String) : KindFacts := match contentFields? t with
+  | none => { kind := .unknown }
+  | some fs =>
+    let k := fieldKey t
+    { kind :=
+        if (bare? "googlesql.AST" t).isNone then if (bare? "googlesql.AnyAST" t).isSome then .carrier else .other
+        else if tablePlaces.any (·.1 = k) then .table else if k ∈ ["FunctionCall", "TVF"] then .call else if k ∈ literalKinds then .literal
+        else if k ∈ conversionKinds then .conversion else if k ∈ carrierKinds || typedOnly.any (·.1 = k) then .carrier else .other
+      typed := if (bare? "googlesql.AST" t).isSome then typedOnly.lookup k else none
+      open_ := fs.filter fun f => (fieldUse k f).isNone }
 
-private def typeKindFast (t : String) : NodeKind × Option String := match typeKinds.get? t with
-  | some r => r.1
-  | none => typeKind t
+/-- The facts about the types of the pinned build, computed once each: a statement has about as many nodes as characters. -/
+private def factTable : Std.DHashMap String fun t => { r // r = Thunk.pure (kindFacts t) } :=
+  pinnedKinds.foldl (fun s x => [("googlesql." ++ x.1 ++ "Proto"), x.1].foldl (fun s t => s.insert t ⟨Thunk.mk fun _ => kindFacts t, rfl⟩) s) ∅
 
-@[csimp] private theorem typeKind_fast : @typeKind = @typeKindFast := by
+private def kindFactsFast (t : String) : KindFacts := match factTable.get? t with
+  | some r => r.1.get
+  | none => kindFacts t
+
+@[csimp] private theorem kindFacts_fast : @kindFacts = @kindFactsFast := by
   funext t
-  unfold typeKindFast
+  unfold kindFactsFast
   split
-  · rename_i r _; exact r.2.symm
+  · rename_i r _; rw [r.2]; rfl
   · rfl
 
-/-- 意味: 構文木の節 `m` の種類。知らない節は `unknown` で、`other` にはならない。 -/
-def nodeKind (m : Msg) : NodeKind := match typeKind m.type with
-  | (k, none) => k
-  | (k, some f) => if (m.get? f).isSome then .conversion else k
+/-- 意味: 構文木の節 `m` の種類。記述子に無い種類の節と、何を持つかが分かっていない項目（`KindFacts.open_`）を実際に持つ節は、`unknown` である。 -/
+def nodeKind (m : Msg) : NodeKind :=
+  let k := kindFacts m.type
+  if k.open_.any fun f => (m.get? f).isSome then .unknown else if k.typed.any fun f => (m.get? f).isSome then .conversion else k.kind
 
-/-! ## The table -/
+/-- 題名: 構文木の節が、名前、型、文字列を持ちうる項目を持てば、その項目が何を持つかは決めてあるか、節は知らない種類として扱われる
 
-/-- The name of the field that holds the syntax tree beside the answer of the analyzer (`Analyzer.Paired`). -/
-def syntaxField : String := "flowtract_syntax"
+「持ちうる項目」は、答えを読むのに使う記述子から計算する。人が選んだ一覧ではない。
 
-/-- 意味: 解析器の答え `m` に添えた、同じ文字列の構文木。無ければ「なし」。 -/
-def syntaxOf (m : Msg) : Option Msg := oneMsg m syntaxField
+変数:
+* `ds` — 答えを読むのに使う記述子
+* `d` — その中の、構文木の型 1 つ
+* `f` — その項目
+* `m` — その型の節 -/
+theorem content_settled {ds : Descriptors} (hp : ds.syntaxKinds = pinnedKinds) {d : Proto.MsgDesc} (hd : d ∈ ds.messages.toList) (hs : isSyntax d.name = true)
+    {f : Proto.FieldDesc} (hf : f ∈ d.fields.toList) (hc : holdsContent d.name f = true) {m : Msg} (hm : m.type = d.name) (hv : (m.get? f.name).isSome = true) :
+    nodeKind m = .unknown ∨ ∃ h, fieldUse (fieldKey m.type) f.name = some h := by
+  cases h : fieldUse (fieldKey m.type) f.name with
+  | some w => exact .inr ⟨w, rfl⟩
+  | none =>
+    refine .inl ?_
+    have h1 : (shortName d.name, (d.fields.toList.filter (holdsContent d.name)).map (·.name)) ∈ pinnedKinds := by
+      rw [← hp]; exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, hs⟩, rfl⟩
+    have h2 : _ ∈ pinnedKinds.filter (·.1 == shortName m.type) := List.mem_filter.2 ⟨h1, by simp [hm]⟩
+    have h3 : f.name ∈ (kindFacts m.type).open_ := by
+      unfold kindFacts contentFields?
+      split
+      · rename_i e; split at e
+        · rename_i e1; rw [e1] at h2; cases h2
+        · cases e
+      · rename_i fs e
+        split at e
+        · cases e
+        · cases e
+          exact List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨_, h2, List.mem_map.2 ⟨f, List.mem_filter.2 ⟨hf, hc⟩, rfl⟩⟩, by rw [h]; rfl⟩
+    unfold nodeKind
+    exact ite_eq_left (List.any_eq_true.2 ⟨_, h3, hv⟩)
 
-/-- 意味: 答え `m` に、構文木 `s` を添えたもの。 -/
-def withSyntax (m s : Msg) : Msg := .mk m.type (m.fields ++ [(syntaxField, [.msg s])])
+/-! ## The nodes that count -/
 
-/-- 意味: 答え `m` に添えた構文木の、名前、呼び出し、書かれた値、変換と、知らない節の一覧。 -/
-def marks (m : Msg) : List (NodeKind × Msg) :=
-  ((syntaxOf m).map fun s => ((subs s).map fun x => (nodeKind x, x)).filter fun x => x.1 ≠ .other && x.1 ≠ .carrier).getD []
+/-- 意味: 構文木 `s` の、名前、呼び出し、書かれた値、変換と、知らない節の一覧。 -/
+def syntaxNodes (s : Msg) : List (NodeKind × Msg) := ((subs s).map fun x => (nodeKind x, x)).filter fun x => x.1 ≠ .other && x.1 ≠ .carrier
 
-/-- 題名: 構文木のどの節も、一覧に載っているか、名前も値も変換も持たないと分かっている種類の節である
+/-- 題名: 構文木のどの節も、一覧に載っているか、名前も値も変換も持たないと分かっている節である
 
 知らない種類の節は、必ず一覧に載る。
 
 変数:
-* `m` — 解析器の答え
-* `s` — それに添えた構文木
+* `s` — 構文木
 * `x` — その中の、どの深さかにある節 -/
-theorem marks_all {m s x : Msg} (hs : syntaxOf m = some s) (h : Within x s) : (nodeKind x, x) ∈ marks m ∨ nodeKind x = .other ∨ nodeKind x = .carrier := by
+theorem nodes_all {s x : Msg} (h : Within x s) : (nodeKind x, x) ∈ syntaxNodes s ∨ nodeKind x = .other ∨ nodeKind x = .carrier := by
   by_cases h1 : nodeKind x = .other
   · exact .inr (.inl h1)
   · by_cases h2 : nodeKind x = .carrier
     · exact .inr (.inr h2)
-    · refine .inl ?_
-      rw [marks, hs, Option.map_some, Option.getD_some]
-      exact List.mem_filter.2 ⟨List.mem_map.2 ⟨x, subs_all h, rfl⟩, by simp [h1, h2]⟩
+    · exact .inl (List.mem_filter.2 ⟨List.mem_map.2 ⟨x, subs_all h, rfl⟩, by simp [h1, h2]⟩)
+
+theorem nodes_within {s x : Msg} {k : NodeKind} (h : (k, x) ∈ syntaxNodes s) : k = nodeKind x ∧ Within x s := by
+  obtain ⟨y, hy, he⟩ := List.mem_map.1 (List.mem_filter.1 h).1
+  cases he
+  exact ⟨rfl, subs_within hy⟩
 
 /-! ## Places -/
 
@@ -347,24 +371,22 @@ structure WrittenName where
   place : Option (Nat × Nat)
   deriving DecidableEq, Repr
 
-/-- 意味: 節 `x` の、項目 `f` に書かれた名前。 -/
-def namesAt (x : Msg) (f : String) : List WrittenName := ((x.get? f).getD []).map fun (v : Val) => match v with
+/-- 意味: 項目の値 1 つに書かれた名前。 -/
+def nameIn : Val → WrittenName
   | .msg p => ⟨writtenPath p, nodePlace p⟩
   | _ => ⟨none, none⟩
+
+/-- 意味: 節 `x` の、項目 `f` に書かれた名前。 -/
+def namesAt (x : Msg) (f : String) : List WrittenName := ((x.get? f).getD []).map nameIn
 
 /-- 意味: 構文木の節の一覧 `ks` に書かれた、テーブルの名前のすべて。読む所のほか、行を変える文の対象、新しいテーブルの名前、LIKE の元も含む。WITH 句の名前を読む所も含む。 -/
 def tablesAmong (ks : List (NodeKind × Msg)) : List WrittenName := ks.flatMap fun x =>
   if x.1 = .table then (tablePlaces.filter fun p => bare? "googlesql.AST" x.2.type = some p.1).flatMap fun p => namesAt x.2 p.2 else []
 
-/-- 意味: 答え `m` の文に書かれた、テーブルの名前のすべて。読む所のほか、行を変える文の対象、新しいテーブルの名前、LIKE の元も含む。WITH 句の名前を読む所も含む。 -/
-def writtenTables (m : Msg) : List WrittenName := tablesAmong (marks m)
 
 /-- 意味: 構文木の節の一覧 `ks` に書かれた、`CREATE TABLE … LIKE` の元のテーブルの名前。 -/
 def likesAmong (ks : List (NodeKind × Msg)) : List WrittenName := ks.flatMap fun x =>
   if x.1 = .table && x.2.type = "googlesql.ASTCreateTableStmtBaseProto" then namesAt x.2 "like_table_name" else []
-
-/-- 意味: 答え `m` の文に書かれた、`CREATE TABLE … LIKE` の元のテーブルの名前。 -/
-def writtenLikes (m : Msg) : List WrittenName := likesAmong (marks m)
 
 /-- 意味: 書かれた呼び出し 1 つ。`name` は関数の名前、`models` は、引数に `MODEL` と書いて渡すモデルの名前。 -/
 structure WrittenCall extends WrittenName where
@@ -380,24 +402,15 @@ def writtenModels (x : Msg) : List (Option String) :=
     | .msg a => (oneMsg a "ast_model_arg_node").map fun c => (oneMsg c "model_path").bind writtenPath
     | _ => none)
 
-/-- 意味: 構文木の節の一覧 `ks` に書かれた、関数と表関数の呼び出しのすべて。場所は、呼び出しの全体の場所。 -/
-def callsAmong (ks : List (NodeKind × Msg)) : List WrittenCall := ks.filterMap fun x =>
-  if x.1 = .call then
-    some ⟨⟨(oneMsg x.2 (if x.2.type = "googlesql.ASTTVFProto" then "name" else "function")).bind writtenPath, nodePlace x.2⟩, writtenModels x.2⟩
-  else none
+/-- 意味: 呼び出しの節 `x` に書かれた名前とモデル。場所は、呼び出しの全体の場所。 -/
+def callNode (x : Msg) : WrittenCall :=
+  ⟨⟨(oneMsg x (if x.type = "googlesql.ASTTVFProto" then "name" else "function")).bind writtenPath, nodePlace x⟩, writtenModels x⟩
 
-/-- 意味: 答え `m` の文に書かれた、関数と表関数の呼び出しのすべて。場所は、呼び出しの全体の場所。 -/
-def writtenCalls (m : Msg) : List WrittenCall := callsAmong (marks m)
+/-- 意味: 構文木の節の一覧 `ks` に書かれた、関数と表関数の呼び出しのすべて。 -/
+def callsAmong (ks : List (NodeKind × Msg)) : List WrittenCall := ks.filterMap fun x => if x.1 = .call then some (callNode x.2) else none
 
 /-- 意味: 場所 `p` の中にありうるもの。場所の分からないものも含む。 -/
 def mayStandIn (p : Nat × Nat) (q : Option (Nat × Nat)) : Bool := q.all (insideOf · p)
-
-/-- 意味: 構文木の節の一覧 `ks` のうち、場所 `p` の中にありうる、知らない種類の節の、種類の名前。 -/
-def unknownAmong (ks : List (NodeKind × Msg)) (p : Nat × Nat) : List String := ks.filterMap fun x =>
-  if x.1 = .unknown && mayStandIn p (nodePlace x.2) then some x.2.type else none
-
-/-- 意味: 答え `m` の文の、場所 `p` の中にありうる、知らない種類の節の、種類の名前。 -/
-def unknownIn (m : Msg) (p : Nat × Nat) : List String := unknownAmong (marks m) p
 
 /-! ## Conversions of written values -/
 
@@ -421,17 +434,55 @@ end
 /-- 意味: 節 `x`（種類 `k`）が、書かれた値を変換しうること。変換の節で、その値が関数や列の計算を経ていないもの（`givesLiteral`）と、知らない節。 -/
 def convertsLiteral (k : NodeKind) (x : Msg) : Bool := k = .unknown || k = .conversion && givesLiteral x
 
-/-- 意味: 答え `m` の文の、書かれた値を変換しうる節（`convertsLiteral`）の場所。 -/
-def conversions (m : Msg) : List (Option (Nat × Nat)) := (marks m).filterMap fun x => if convertsLiteral x.1 x.2 then some (nodePlace x.2) else none
+/-! ## What the checks ask of a syntax tree -/
+
+/-- 意味: 構文木について、検査が見るもののすべて。
+
+* `tables` — 書かれたテーブルの名前。読む所のほか、行を変える文の対象、新しいテーブルの名前、LIKE の元、WITH 句の名前を読む所も含む
+* `likes` — `CREATE TABLE … LIKE` の元のテーブルの名前
+* `calls` — 関数と表関数の呼び出し
+* `unknown` — 知らない種類の節の、種類の名前と場所
+* `conversions` — 書かれた値を変換しうる節（`convertsLiteral`）の場所 -/
+structure SyntaxMarks where
+  tables : List WrittenName := []
+  likes : List WrittenName := []
+  calls : List WrittenCall := []
+  unknown : List (String × Option (Nat × Nat)) := []
+  conversions : List (Option (Nat × Nat)) := []
+  deriving DecidableEq, Repr
+
+/-- 意味: 構文木 `s` の `SyntaxMarks`。 -/
+def marksOf (s : Msg) : SyntaxMarks :=
+  let ks := syntaxNodes s
+  { tables := tablesAmong ks
+    likes := likesAmong ks
+    calls := callsAmong ks
+    unknown := ks.filterMap fun x => if x.1 = .unknown then some (x.2.type, nodePlace x.2) else none
+    conversions := ks.filterMap fun x => if convertsLiteral x.1 x.2 then some (nodePlace x.2) else none }
+
+/-- 題名: 知らない種類の節は、一覧に載る
+
+変数:
+* `s` — 構文木
+* `x` — その中の節 -/
+theorem unknown_all {s x : Msg} (h : Within x s) (hu : nodeKind x = .unknown) : (x.type, nodePlace x) ∈ (marksOf s).unknown := by
+  rcases nodes_all h with h1 | h1 | h1
+  · exact List.mem_filterMap.2 ⟨_, h1, by simp [hu]⟩
+  · rw [hu] at h1; cases h1
+  · rw [hu] at h1; cases h1
+
+theorem unknown_nil {s : Msg} (h : ∀ x, Within x s → nodeKind x ≠ .unknown) : (marksOf s).unknown = [] := by
+  refine List.filterMap_eq_nil_iff.2 fun ⟨k, x⟩ hx => ?_
+  obtain ⟨rfl, hw⟩ := nodes_within hx
+  simp [h x hw]
 
 /-- 題名: 知らない種類の節は、書かれた値を変換しうるものとして数える
 
 変数:
-* `m` — 解析器の答え
-* `s` — それに添えた構文木
+* `s` — 構文木
 * `x` — その中の節 -/
-theorem conversions_unknown {m s x : Msg} (hs : syntaxOf m = some s) (h : Within x s) (hu : nodeKind x = .unknown) : nodePlace x ∈ conversions m := by
-  rcases marks_all hs h with h1 | h1 | h1
+theorem conversions_unknown {s x : Msg} (h : Within x s) (hu : nodeKind x = .unknown) : nodePlace x ∈ (marksOf s).conversions := by
+  rcases nodes_all h with h1 | h1 | h1
   · exact List.mem_filterMap.2 ⟨_, h1, by simp [convertsLiteral, hu]⟩
   · rw [hu] at h1; cases h1
   · rw [hu] at h1; cases h1
@@ -439,13 +490,111 @@ theorem conversions_unknown {m s x : Msg} (hs : syntaxOf m = some s) (h : Within
 /-- 題名: 書かれた値を変換する節は、どれも数える
 
 変数:
-* `m` — 解析器の答え
-* `s` — それに添えた構文木
+* `s` — 構文木
 * `x` — その中の、変換の節 -/
-theorem conversions_all {m s x : Msg} (hs : syntaxOf m = some s) (h : Within x s) (hc : nodeKind x = .conversion) (hg : givesLiteral x = true) : nodePlace x ∈ conversions m := by
-  rcases marks_all hs h with h1 | h1 | h1
+theorem conversions_all {s x : Msg} (h : Within x s) (hc : nodeKind x = .conversion) (hg : givesLiteral x = true) : nodePlace x ∈ (marksOf s).conversions := by
+  rcases nodes_all h with h1 | h1 | h1
   · exact List.mem_filterMap.2 ⟨_, h1, by simp [convertsLiteral, hc, hg]⟩
   · rw [hc] at h1; cases h1
   · rw [hc] at h1; cases h1
+
+/-! ## Beside the answer -/
+
+private def putText : Option String → List Val
+  | none => []
+  | some s => [.str s]
+private def getText : List Val → Option String
+  | [.str s] => some s
+  | _ => none
+private def putPlace : Option (Nat × Nat) → List Val
+  | none => []
+  | some p => [.int p.1, .int p.2]
+private def getPlace : List Val → Option (Nat × Nat)
+  | [.int a, .int b] => some (a.toNat, b.toNat)
+  | _ => none
+private def putCall (c : WrittenCall) : Val := .msg (.mk "" [("name", putText c.name), ("place", putPlace c.place), ("models", c.models.map fun x => .msg (.mk "" [("name", putText x)]))])
+private def getCall : Val → WrittenCall
+  | .msg (.mk _ [(_, n), (_, p), (_, l)]) => ⟨⟨getText n, getPlace p⟩, l.map fun | .msg (.mk _ [(_, n)]) => getText n | _ => none⟩
+  | _ => ⟨⟨none, none⟩, []⟩
+private def putName (n : WrittenName) : Val := .msg (.mk "" [("name", putText n.name), ("place", putPlace n.place)])
+private def getName : Val → WrittenName
+  | .msg (.mk _ [(_, n), (_, p)]) => ⟨getText n, getPlace p⟩
+  | _ => ⟨none, none⟩
+private def putUnknown (x : String × Option (Nat × Nat)) : Val := .msg (.mk "" [("name", [.str x.1]), ("place", putPlace x.2)])
+private def getUnknown : Val → String × Option (Nat × Nat)
+  | .msg (.mk _ [(_, n), (_, p)]) => ((getText n).getD "", getPlace p)
+  | _ => ("", none)
+private def putSpot (p : Option (Nat × Nat)) : Val := .msg (.mk "" [("place", putPlace p)])
+private def getSpot : Val → Option (Nat × Nat)
+  | .msg (.mk _ [(_, p)]) => getPlace p
+  | _ => none
+
+private theorem text_back (s : Option String) : getText (putText s) = s := by cases s <;> rfl
+private theorem place_back (p : Option (Nat × Nat)) : getPlace (putPlace p) = p := by cases p <;> rfl
+private theorem all_back {α β : Type} {f : α → β} {g : β → α} (h : ∀ x, g (f x) = x) (l : List α) : (l.map f).map g = l := by
+  rw [List.map_map]; exact (List.map_congr_left (g := id) fun x _ => h x).trans (List.map_id l)
+
+/-- 意味: `SyntaxMarks` を、答えに添えるメッセージの形にしたもの。 -/
+def SyntaxMarks.write (k : SyntaxMarks) : Msg := .mk "flowtract.Marks"
+  [("tables", k.tables.map putName), ("likes", k.likes.map putName), ("calls", k.calls.map putCall), ("unknown", k.unknown.map putUnknown), ("conversions", k.conversions.map putSpot)]
+
+/-- 意味: `SyntaxMarks.write` の形のメッセージを、`SyntaxMarks` に戻したもの。 -/
+def SyntaxMarks.read : Msg → SyntaxMarks
+  | .mk _ [(_, t), (_, l), (_, c), (_, u), (_, v)] => ⟨t.map getName, l.map getName, c.map getCall, u.map getUnknown, v.map getSpot⟩
+  | _ => {}
+
+theorem SyntaxMarks.read_write (k : SyntaxMarks) : SyntaxMarks.read k.write = k := by
+  obtain ⟨t, l, c, u, v⟩ := k
+  have hn (n : WrittenName) : getName (putName n) = n := by simp [getName, putName, text_back, place_back]
+  have hc (c : WrittenCall) : getCall (putCall c) = c := by
+    simp only [getCall, putCall, text_back, place_back]
+    simp [List.map_map, Function.comp_def, text_back]
+  simp only [write, read, all_back hn, all_back hc]
+  rw [all_back (fun x => by simp [getUnknown, putUnknown, getText, place_back]), all_back (fun x => by simp [getSpot, putSpot, place_back])]
+
+/-- The name of the field that holds the `SyntaxMarks` of the syntax tree beside the answer of the analyzer (`Analyzer.Paired`). -/
+def syntaxField : String := "flowtract_syntax"
+
+/-- 意味: 答え `m` に、構文木 `s` について検査が見るもの（`marksOf`）を添えたもの。 -/
+def withSyntax (m s : Msg) : Msg := .mk m.type (m.fields.filter (·.1 ≠ syntaxField) ++ [(syntaxField, [.msg (marksOf s).write])])
+
+/-- 意味: 解析器の答え `m` に添えた、同じ文字列の構文木の `SyntaxMarks`。 -/
+def marks (m : Msg) : SyntaxMarks := ((oneMsg m syntaxField).map SyntaxMarks.read).getD {}
+
+/-- 意味: 答え `m` の文に書かれた、テーブルの名前のすべて。読む所のほか、行を変える文の対象、新しいテーブルの名前、LIKE の元も含む。WITH 句の名前を読む所も含む。 -/
+def writtenTables (m : Msg) : List WrittenName := (marks m).tables
+
+/-- 意味: 答え `m` の文に書かれた、`CREATE TABLE … LIKE` の元のテーブルの名前。 -/
+def writtenLikes (m : Msg) : List WrittenName := (marks m).likes
+
+/-- 意味: 答え `m` の文の、書かれた値を変換しうる節（`convertsLiteral`）の場所。 -/
+def conversions (m : Msg) : List (Option (Nat × Nat)) := (marks m).conversions
+
+/-- 意味: 答え `m` の文に書かれた、関数と表関数の呼び出しのすべて。場所は、呼び出しの全体の場所。 -/
+def writtenCalls (m : Msg) : List WrittenCall := (marks m).calls
+
+/-- 題名: 構文木を添えた答えからは、構文木について検査が見るものが、そのまま得られる
+
+変数:
+* `m` — 解析器の答え
+* `s` — 同じ文字列の構文木 -/
+theorem marks_withSyntax (m s : Msg) : marks (withSyntax m s) = marksOf s := by
+  have h : (withSyntax m s).get? syntaxField = some [.msg (marksOf s).write] := by
+    have (l : List (String × List Val)) (v : List Val) : (l.filter (·.1 ≠ syntaxField) ++ [(syntaxField, v)]).lookup syntaxField = some v := by
+      induction l with
+      | nil => simp
+      | cons x l ih =>
+        obtain ⟨f, w⟩ := x
+        by_cases hf : f = syntaxField
+        · simpa [hf] using ih
+        · rw [List.filter_cons_of_pos (by simpa using hf), List.cons_append, List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm hf)]
+          exact ih
+    exact this _ _
+  unfold marks oneMsg
+  rw [h]
+  exact SyntaxMarks.read_write _
+
+/-- 意味: 場所 `p` の中にありうる、知らない種類の節の、種類の名前。`us` は、知らない種類の節の一覧（`SyntaxMarks.unknown`）。 -/
+def unknownIn (us : List (String × Option (Nat × Nat))) (p : Nat × Nat) : List String := us.filterMap fun x => if mayStandIn p x.2 then some x.1 else none
 
 end Flowtract.GoogleSql.Tree

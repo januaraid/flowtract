@@ -140,11 +140,11 @@ theorem lookup_mapped {α : Type} {k : String} {g : String × α → String × �
       rw [List.map_cons, List.lookup, h2, List.lookup, h1]
       exact lookup_mapped hg hk rest
 
-theorem syntaxOf_eq {m m' : Msg} (h : m.get? syntaxField = m'.get? syntaxField) : syntaxOf m = syntaxOf m' := by unfold syntaxOf oneMsg; rw [h]
+theorem marks_eq {m m' : Msg} (h : m.get? syntaxField = m'.get? syntaxField) : marks m = marks m' := by unfold marks oneMsg; rw [h]
 
-theorem mapAt_syntax {f : Msg → Msg} {p : String} {ps : List String} (hp : p ≠ syntaxField) : ∀ m : Msg, syntaxOf (mapAt f (p :: ps) m) = syntaxOf m
+theorem mapAt_syntax {f : Msg → Msg} {p : String} {ps : List String} (hp : p ≠ syntaxField) : ∀ m : Msg, marks (mapAt f (p :: ps) m) = marks m
   | .mk t fs => by
-    refine syntaxOf_eq (lookup_mapped (fun x => ?_) (fun v => ?_) fs)
+    refine marks_eq (lookup_mapped (fun x => ?_) (fun v => ?_) fs)
     · split <;> rfl
     · exact ite_eq_right fun e => hp e.symm
 
@@ -152,14 +152,14 @@ theorem attached_syntax (t : String) (v : List Val) (o : Option (List Val)) : (M
   have hk : (syntaxField == "resolved_statement") = false := by decide
   cases o <;> simp [Msg.get?, Msg.fields, List.lookup, hk]
 
-theorem undecorated_syntax (m : Msg) : syntaxOf (undecorated m) = syntaxOf m := mapAt_syntax (by decide) m
+theorem undecorated_syntax (m : Msg) : marks (undecorated m) = marks m := mapAt_syntax (by decide) m
 
 /-- 題名: テーブルを作る文の答えから取り出した問い合わせにも、同じ構文木が添えてある
 
 変数:
 * `m` — 解析器の答え -/
-theorem createdQuery_syntax (m : Msg) : syntaxOf (createdQuery m) = syntaxOf m := by
-  have hu : syntaxOf (uncompared m) = syntaxOf m := by
+theorem createdQuery_syntax (m : Msg) : marks (createdQuery m) = marks m := by
+  have hu : marks (uncompared m) = marks m := by
     unfold uncompared; split
     · exact undecorated_syntax m
     · rfl
@@ -169,14 +169,13 @@ theorem createdQuery_syntax (m : Msg) : syntaxOf (createdQuery m) = syntaxOf m :
   extract_lets
   split
   · split
-    · exact syntaxOf_eq (attached_syntax _ _ _)
+    · exact marks_eq (attached_syntax _ _ _)
     · rfl
   · rfl
 
 /-- The syntax tree is all that the check of a name takes from the answer as a whole. -/
-theorem TableNamed.moved {sql : String} {m m' c : Msg} (h : TableNamed sql m c) (e : syntaxOf m = syntaxOf m') : TableNamed sql m' c := by
-  have hm : marks m = marks m' := by unfold marks; rw [e]
-  have : tableCandidates sql m c = tableCandidates sql m' c := by unfold tableCandidates writtenTables writtenLikes; rw [hm]
+theorem TableNamed.moved {sql : String} {m m' c : Msg} (h : TableNamed sql m c) (e : marks m = marks m') : TableNamed sql m' c := by
+  have : tableCandidates sql m c = tableCandidates sql m' c := by unfold tableCandidates writtenTables writtenLikes; rw [e]
   unfold TableNamed at h ⊢
   rwa [← this]
 

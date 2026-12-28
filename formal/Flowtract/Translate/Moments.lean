@@ -261,7 +261,7 @@ theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (
         OfScripts i d (fun t before texts => (∃ z b u, JobIn t 0 before texts z ∧ z.item.kind = .transaction b u) →
           ∀ k v, openedView? done xs k = some v → v.1 ∈ n.reads → v.2.uses atMoment = false) ds cs raw := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  obtain ⟨xs, hc, hx⟩ := hd.fits
+  obtain ⟨xs, hc, hx, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
   have hz := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1).2
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same

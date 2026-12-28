@@ -9,6 +9,7 @@ import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
+import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Shared
 
 /-!
@@ -542,8 +543,31 @@ def Mentioned.sent (x : Mentioned) : String := x.node.wholeText x.sql
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
   match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql with
-  | .ok m => encodeAnalysis ds (analyzeId node) sql m
+  | .ok m => encodeAnalysis ds (analyzeId node) "" m
   | .error l => stopAsk node l
+
+/-- 題名: ノードの文の解析の要求は、その文の解析と、その文の構文木を求める、2 つの呼び出しになる
+
+変数:
+* `ds` — メッセージの型の一覧
+* `tables` — 宣言したテーブル
+* `cs` — 契約
+* `node` — ノードの名前
+* `sql` — 文
+* `r` — 要求 -/
+theorem request_text {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request} (h : request ds tables cs node sql = .ok r) :
+    ∃ m a s, m.get? "sql_statement" = some [.str sql] ∧ Proto.encode ds m = .ok a ∧ Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings sql) = .ok s ∧
+      r.calls = [⟨meaningId (analyzeId node), .analyze, a⟩, ⟨syntaxId (analyzeId node), .parseScript, s⟩] := by
+  unfold request at h
+  split at h
+  · rename_i m hm
+    obtain ⟨-, -, q, a, s, hq, ha, hs, hr⟩ := encodeAnalysis_ok h
+    rw [ask_statement hm] at hq
+    cases hq
+    exact ⟨m, a, s, ask_statement hm, ha, by rwa [String.append_empty] at hs, hr⟩
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
@@ -3207,11 +3231,16 @@ def Delivered.around (d : Delivered) : ReadContext :=
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
 def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
 
+/-- 意味: `TO_JSON_STRING` の引数の書き換えに漏れがあるときの、断る文。 -/
+def signsUnclear : String :=
+  "in this pipeline a call of TO_JSON_STRING has an argument in which Flowtract cannot confirm that it allowed for both ways in which BigQuery can write a FLOAT64 -0.0"
+
 /-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
 
-意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
+意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。`TO_JSON_STRING` の引数の書き換えに漏れがあれば断る。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
 def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   let names := d.inputs.map (·.table)
+  if !d.trees.bothZeros then stopUnsupported d.target "TO_JSON_STRING" signsUnclear else
   match readers? d.steady names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>

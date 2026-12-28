@@ -94,43 +94,43 @@ instance (s : Spelling) (models : List String) (w : WrittenCall) : Decidable (Ca
   | some x => decidable_of_iff ((x = s.name ∨ s.cased = false ∧ x.toLower = s.name.toLower) ∧ w.models = models.map some)
       (and_congr_left fun _ => ⟨fun e => ⟨x, h, e⟩, fun ⟨_, h1, h2⟩ => Option.some.inj (h.symm.trans h1) ▸ h2⟩)
 
-/-- 意味: 構文木の節の一覧 `ks` と呼び出しの一覧 `cs` を持つ答えの、構文木の、場所 `p` に、知らない種類の節が無く、`n` と読みうる呼び出しがあって、そのうちほかの呼び出しの中に書かれていないどれもが、宣言したとおりの書き方であること。 -/
-def CallAmong (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (p : Nat × Nat) (s : Spelling) (models : List String) : Prop :=
+/-- 意味: 知らない種類の節の一覧 `us` と呼び出しの一覧 `cs` を持つ答えの、構文木の、場所 `p` に、知らない種類の節が無く、`n` と読みうる呼び出しがあって、そのうちほかの呼び出しの中に書かれていないどれもが、宣言したとおりの書き方であること。 -/
+def CallAmong (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (p : Nat × Nat) (s : Spelling) (models : List String) : Prop :=
   let ws := outermost (mayBeCalls s.name (cs.filter fun w => mayStandIn p w.place))
-  unknownAmong ks p = [] ∧ ws ≠ [] ∧ ∀ w ∈ ws, CalledAs s models w
+  unknownIn us p = [] ∧ ws ≠ [] ∧ ∀ w ∈ ws, CalledAs s models w
 
-instance (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (p : Nat × Nat) (s : Spelling) (models : List String) : Decidable (CallAmong cs ks p s models) :=
+instance (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (p : Nat × Nat) (s : Spelling) (models : List String) : Decidable (CallAmong cs us p s models) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 /-- **A call without a place.** For a table function that gives the whole result of a query in pipe syntax (`FROM f(…)` alone) the analyzer states no place. Then every call of the statement that can be this one is asked for.
 
-意味: 構文木の節の一覧 `ks` と呼び出しの一覧 `cs` を持つ答えの、文のどこにも、知らない種類の節が無く、`s` の名前と読みうる呼び出しがあって、そのどれもが、宣言したとおりの書き方であること。 -/
-def AllCalls (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (s : Spelling) (models : List String) : Prop :=
-  (∀ x ∈ ks, x.1 ≠ .unknown) ∧ mayBeCalls s.name cs ≠ [] ∧ ∀ w ∈ mayBeCalls s.name cs, CalledAs s models w
+意味: 知らない種類の節の一覧 `us` と呼び出しの一覧 `cs` を持つ答えの、文のどこにも、知らない種類の節が無く、`s` の名前と読みうる呼び出しがあって、そのどれもが、宣言したとおりの書き方であること。 -/
+def AllCalls (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (s : Spelling) (models : List String) : Prop :=
+  us = [] ∧ mayBeCalls s.name cs ≠ [] ∧ ∀ w ∈ mayBeCalls s.name cs, CalledAs s models w
 
-instance (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (s : Spelling) (models : List String) : Decidable (AllCalls cs ks s models) :=
+instance (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (s : Spelling) (models : List String) : Decidable (AllCalls cs us s models) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
-/-- 意味: 構文木の節の一覧 `ks` と呼び出しの一覧 `cs` を持つ、文 `sql` の答えの呼び出し `c` が、宣言した名前とモデルで書かれていること。解析器が場所を述べる呼び出しは、その場所で、述べない呼び出しは、文の全体で見る。 -/
-def WrittenAs (sql : String) (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (c : Msg) (s : Spelling) (models : List String) : Prop :=
+/-- 意味: 知らない種類の節の一覧 `us` と呼び出しの一覧 `cs` を持つ、文 `sql` の答えの呼び出し `c` が、宣言した名前とモデルで書かれていること。解析器が場所を述べる呼び出しは、その場所で、述べない呼び出しは、文の全体で見る。 -/
+def WrittenAs (sql : String) (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (c : Msg) (s : Spelling) (models : List String) : Prop :=
   match placeOf c with
-  | some p => p.2 ≤ sql.utf8ByteSize ∧ CallAmong cs ks p s models
-  | none => AllCalls cs ks s models
+  | some p => p.2 ≤ sql.utf8ByteSize ∧ CallAmong cs us p s models
+  | none => AllCalls cs us s models
 
-instance (sql : String) (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (c : Msg) (s : Spelling) (models : List String) : Decidable (WrittenAs sql cs ks c s models) := by
+instance (sql : String) (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (c : Msg) (s : Spelling) (models : List String) : Decidable (WrittenAs sql cs us c s models) := by
   unfold WrittenAs; split <;> infer_instance
 
 /-- 意味: 1 つの呼び出しの名前の書き方が、宣言した名前と合っていること。宣言した関数でなければ、確かめることは無い。 -/
 def Named (spelling : Spellings) (sql : String) (m c : Msg) : Prop :=
-  ∀ n k s, calledName c = some (n, k) → spelling.fn n k = some s → WrittenAs sql (writtenCalls m) (marks m) c s (modelsOf spelling c)
+  ∀ n k s, calledName c = some (n, k) → spelling.fn n k = some s → WrittenAs sql (writtenCalls m) (marks m).unknown c s (modelsOf spelling c)
 
 /-- 意味: 1 つの呼び出しを、名前の書き方のために断る理由。 -/
-def nameReason (spelling : Spellings) (sql : String) (cs : List WrittenCall) (ks : List (NodeKind × Msg)) (c : Msg) : List ReadRefusal :=
+def nameReason (spelling : Spellings) (sql : String) (cs : List WrittenCall) (us : List (String × Option (Nat × Nat))) (c : Msg) : List ReadRefusal :=
   match (calledName c).bind fun x => spelling.fn x.1 x.2 with
   | none => []
-  | some s => if WrittenAs sql cs ks c s (modelsOf spelling c) then [] else [.spelled s.name (modelsOf spelling c)]
+  | some s => if WrittenAs sql cs us c s (modelsOf spelling c) then [] else [.spelled s.name (modelsOf spelling c)]
 
-theorem nameReason_nil {spelling : Spellings} {sql : String} {m c : Msg} : nameReason spelling sql (writtenCalls m) (marks m) c = [] ↔ Named spelling sql m c := by
+theorem nameReason_nil {spelling : Spellings} {sql : String} {m c : Msg} : nameReason spelling sql (writtenCalls m) (marks m).unknown c = [] ↔ Named spelling sql m c := by
   unfold nameReason Named
   cases h1 : calledName c with
   | none => simp
@@ -197,8 +197,8 @@ def convertedReasons (spelling : Spellings) (m : Msg) : List ReadRefusal := (cal
     "a column of its own in a subquery and pass that column"
 
 def nameReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefusal :=
-  let ks := marks m
-  (callsOf m).flatMap (nameReason spelling sql (callsAmong ks) ks) ++ (orderReasons spelling sql m ++ convertedReasons spelling m)
+  let k := marks m
+  (callsOf m).flatMap (nameReason spelling sql k.calls k.unknown) ++ (orderReasons spelling sql m ++ convertedReasons spelling m)
 
 /-- 題名: 断る理由が無ければ、宣言した関数のどの呼び出しも、宣言したとおりの名前で書かれている
 
@@ -297,18 +297,18 @@ theorem notConfused_iff {n : String} {w : WrittenName} : notConfused n w = true 
   | none => simp
   | some x => simp [Decidable.or_iff_not_imp_left]
 
-/-- 意味: 構文木の節の一覧 `ks` を持つ答え の構文木で、`tablesOf` の挙げる所 `c` の名前でありうるもの。テーブルを読むか変える所では、答えが述べる場所の中の名前で、場所が文 `sql` の外に出ているか分からなければ「なし」。LIKE の元では、
+/-- 意味: テーブルの名前の一覧 `ts`、LIKE の元の一覧 `ls`、知らない種類の節の一覧 `us` を持つ答えの構文木で、`tablesOf` の挙げる所 `c` の名前でありうるもの。テーブルを読むか変える所では、答えが述べる場所の中の名前で、場所が文 `sql` の外に出ているか分からなければ「なし」。LIKE の元では、
 そこに書かれた名前。2 つ目は、同じ所にありうる、知らない種類の節。 -/
-def candidatesAmong (ts ls : List WrittenName) (ks : List (NodeKind × Msg)) (sql : String) (c : Msg) : Option (List WrittenName × List String) :=
+def candidatesAmong (ts ls : List WrittenName) (us : List (String × Option (Nat × Nat))) (sql : String) (c : Msg) : Option (List WrittenName × List String) :=
   if c.type = "googlesql.ResolvedTableScanProto" then match placeOf c with
-    | some p => if p.2 ≤ sql.utf8ByteSize then some (ts.filter fun w => mayStandIn p w.place, unknownAmong ks p) else none
+    | some p => if p.2 ≤ sql.utf8ByteSize then some (ts.filter fun w => mayStandIn p w.place, unknownIn us p) else none
     | none => none
-  else some (ls, unknownAmong ks (0, sql.utf8ByteSize))
+  else some (ls, unknownIn us (0, sql.utf8ByteSize))
 
 /-- 意味: 答え `m` の構文木で、`tablesOf` の挙げる所 `c` の名前でありうるもの。テーブルを読むか変える所では、答えが述べる場所の中の名前で、場所が文 `sql` の外に出ているか分からなければ「なし」。LIKE の元では、
 そこに書かれた名前。2 つ目は、同じ所にありうる、知らない種類の節。 -/
 def tableCandidates (sql : String) (m c : Msg) : Option (List WrittenName × List String) :=
-  candidatesAmong (writtenTables m) (writtenLikes m) (marks m) sql c
+  candidatesAmong (writtenTables m) (writtenLikes m) (marks m).unknown sql c
 
 /-- **The table is written as it is named.**
 
@@ -326,10 +326,8 @@ def tableReason (found : Option (List WrittenName × List String)) (c : Msg) : L
 
 /-- 意味: 文を、テーブルの名前の書き方のために断る理由。 -/
 def tableReasons (sql : String) (m : Msg) : List ReadRefusal :=
-  let ks := marks m
-  let ts := tablesAmong ks
-  let ls := likesAmong ks
-  (tablesOf m).flatMap fun c => tableReason (candidatesAmong ts ls ks sql c) c
+  let k := marks m
+  (tablesOf m).flatMap fun c => tableReason (candidatesAmong k.tables k.likes k.unknown sql c) c
 
 theorem tableReason_nil {sql : String} {m c : Msg} : tableReason (tableCandidates sql m c) c = [] ↔ TableNamed sql m c := by
   have hb {n : String} {ws : List WrittenName} : ((ws.any fun w => w.name = some n) && ws.all (notConfused n)) = true ↔ (∃ w ∈ ws, w.name = some n) ∧ ∀ w ∈ ws, NotConfused n w := by
@@ -367,35 +365,141 @@ theorem tables_iff {sql : String} {m : Msg} : tableReasons sql m = [] ↔ ∀ c 
 * `c` — その中の、どの深さかにある、テーブルを名前で挙げる所 -/
 theorem tables_ok {sql : String} {m : Msg} (h : tableReasons sql m = []) : ∀ c ∈ tablesOf m, TableNamed sql m c := tables_iff.1 h
 
-/-- **A name that is written right is not refused.** What is asked says nothing of the check: every name of a table that the tree holds is one that no table of the answer is confused with, and the analyzer found every table by a name that
-stands where it says.
+/-! ## What is written right is not refused
 
-意味: 答え `m` の構文木に書かれたテーブルの名前が、正しい書き方であること。知らない種類の節が無く、どの名前も、答えが述べるどのテーブルとも、大文字と小文字だけの違いではない。 -/
-def NamesWritten (m : Msg) : Prop :=
-  (∀ s x, syntaxOf m = some s → Within x s → nodeKind x ≠ .unknown) ∧ ∀ w ∈ writtenTables m, ∀ c ∈ tablesOf m, ∀ n, tableNamed c = some n → NotConfused n w
+What it is to be written right is said here of the nodes of the syntax tree (`Within`) and of the places the answer states, not of what the check takes out of the tree (`marksOf`). -/
 
-/-- 意味: 解析器が、所 `c` のテーブルを、文 `sql` のその所にある名前で見つけたこと。大文字と小文字の違いは問わない。 -/
-def FoundByName (sql : String) (m c : Msg) : Prop :=
-  ∃ n ws us, tableNamed c = some n ∧ tableCandidates sql m c = some (ws, us) ∧ ∃ w ∈ ws, ∃ x, w.name = some x ∧ x.toLower = n.toLower
+/-- 意味: 構文木 `s` の、テーブルの名前の所に、項目の値 `v` が書かれていること。どの項目がテーブルの名前の所かは、`settledFields` が決める。 -/
+def TableSpot (s : Msg) (v : Val) : Prop := ∃ x f, Within x s ∧ fieldUse (fieldKey x.type) f = some .table ∧ v ∈ (x.get? f).getD []
 
-theorem unknownIn_nil {m : Msg} (h : ∀ s x, syntaxOf m = some s → Within x s → nodeKind x ≠ .unknown) (p : Nat × Nat) : unknownIn m p = [] := by
-  refine List.filterMap_eq_nil_iff.2 fun ⟨k, x⟩ hx => ?_
-  unfold marks at hx
-  cases hs : syntaxOf m with
-  | none => rw [hs] at hx; cases hx
-  | some s =>
-    rw [hs, Option.map_some, Option.getD_some] at hx
-    obtain ⟨y, hy, he⟩ := List.mem_map.1 (List.mem_filter.1 hx).1
-    cases he
-    have := h s x hs (subs_within hy)
-    simp [this]
+/-- 意味: 構文木 `s` の、`CREATE TABLE … LIKE` の元のテーブルの名前の所に、項目の値 `v` が書かれていること。 -/
+def LikeSpot (s : Msg) (v : Val) : Prop := ∃ x, Within x s ∧ x.type = "googlesql.ASTCreateTableStmtBaseProto" ∧ v ∈ (x.get? "like_table_name").getD []
 
-/-- 意味: 書かれた呼び出しの一覧が `cs` である文 `sql` に、答えの呼び出し `c` が、宣言した名前 `s` とモデル `models` で書かれていること。解析器が場所を述べるなら、その場所に 1 つあり、同じ名前と読みうるほかの呼び出しは、
+/-- 意味: 構文木 `s` のどこかの呼び出しの節に、`w` が書かれていること。 -/
+def CallSpot (s : Msg) (w : WrittenCall) : Prop := ∃ x, Within x s ∧ nodeKind x = .call ∧ w = callNode x
+
+private theorem settled_table {k f : String} : fieldUse k f = some .table ↔ (k, f) ∈ tablePlaces := by
+  constructor
+  · intro h
+    obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 h
+    have hf : (x.2.any fun y => y.1 == k && y.2.contains f) = true := List.find?_some (p := fun x : FieldUse × List (String × List String) => x.2.any fun y => y.1 == k && y.2.contains f) hx
+    obtain ⟨y, hy, hc⟩ := List.any_eq_true.1 hf
+    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hc
+    exact List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hx, by simp [he]⟩, List.mem_flatMap.2 ⟨y, hy, List.mem_map.2 ⟨f, hc.2, by rw [hc.1]⟩⟩⟩
+  · have h : ∀ p ∈ tablePlaces, fieldUse p.1 p.2 = some .table := by decide +kernel
+    exact h (k, f)
+
+private theorem table_kind {x : Msg} (hu : nodeKind x ≠ .unknown) {f : String} (h : fieldUse (fieldKey x.type) f = some .table) :
+    nodeKind x = .table ∧ Analyzer.bare? "googlesql.AST" x.type = some (fieldKey x.type) := by
+  have hp := settled_table.1 h
+  have h1 : Analyzer.pinnedKinds.all (fun x => tablePlaces.all fun p => p.1 != x.1) = true := by decide +kernel
+  have h2 : ∀ p ∈ tablePlaces, typedOnly.lookup p.1 = none := by decide +kernel
+  cases hc : contentFields? x.type with
+  | none => exact absurd (by simp [nodeKind, kindFacts, hc]) hu
+  | some fs =>
+    have hb : Analyzer.bare? "googlesql.AST" x.type = some (fieldKey x.type) := by
+      unfold fieldKey at hp ⊢
+      cases hb : Analyzer.bare? "googlesql.AST" x.type with
+      | some k => rfl
+      | none =>
+        rw [hb, Option.getD_none] at hp
+        unfold contentFields? at hc
+        split at hc
+        · cases hc
+        · rename_i l hn
+          obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ hn
+          obtain ⟨hy, he⟩ := List.mem_filter.1 hy
+          have := List.all_eq_true.1 (List.all_eq_true.1 h1 y hy) _ hp
+          simp [beq_iff_eq.1 he] at this
+    refine ⟨?_, hb⟩
+    have ht := h2 _ hp
+    have ha : tablePlaces.any (·.1 = fieldKey x.type) = true := List.any_eq_true.2 ⟨_, hp, by simp⟩
+    unfold nodeKind at hu ⊢
+    dsimp only at hu ⊢
+    split at hu
+    · exact absurd rfl hu
+    · rename_i ho
+      rw [ite_eq_right ho]
+      simp only [kindFacts, hc, hb, Option.isNone_some, Option.isSome_some, ht, ha, ite_true]
+      simp
+
+/-- 題名: 検査は、構文木のテーブルの名前の所に書かれた名前を、残らず取り出し、ほかの名前を加えない
+
+変数:
+* `s` — 構文木。知らない種類の節は無い
+* `w` — 名前 -/
+theorem tables_found {s : Msg} (hu : ∀ x, Within x s → nodeKind x ≠ .unknown) {w : WrittenName} : w ∈ (marksOf s).tables ↔ ∃ v, TableSpot s v ∧ nameIn v = w := by
+  constructor
+  · intro h
+    obtain ⟨⟨k, x⟩, hx, hw⟩ := List.mem_flatMap.1 h
+    obtain ⟨rfl, hs⟩ := nodes_within hx
+    split at hw
+    · obtain ⟨p, hp, hw⟩ := List.mem_flatMap.1 hw
+      obtain ⟨hp, hb⟩ := List.mem_filter.1 hp
+      obtain ⟨v, hv, he⟩ := List.mem_map.1 hw
+      refine ⟨v, ⟨x, p.2, hs, settled_table.2 ?_, hv⟩, he⟩
+      rw [fieldKey, of_decide_eq_true hb, Option.getD_some]; exact hp
+    · cases hw
+  · rintro ⟨v, ⟨x, f, hs, hf, hv⟩, rfl⟩
+    obtain ⟨hk, hb⟩ := table_kind (hu x hs) hf
+    refine List.mem_flatMap.2 ⟨(nodeKind x, x), (nodes_all hs).resolve_right (by simp [hk]), ?_⟩
+    rw [ite_eq_left hk]
+    exact List.mem_flatMap.2 ⟨_, List.mem_filter.2 ⟨settled_table.1 hf, by simp [hb]⟩, List.mem_map.2 ⟨v, hv, rfl⟩⟩
+
+theorem likes_found {s : Msg} (hu : ∀ x, Within x s → nodeKind x ≠ .unknown) {w : WrittenName} : w ∈ (marksOf s).likes ↔ ∃ v, LikeSpot s v ∧ nameIn v = w := by
+  constructor
+  · intro h
+    obtain ⟨⟨k, x⟩, hx, hw⟩ := List.mem_flatMap.1 h
+    obtain ⟨rfl, hs⟩ := nodes_within hx
+    split at hw
+    · rename_i hc
+      obtain ⟨v, hv, he⟩ := List.mem_map.1 hw
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      exact ⟨v, ⟨x, hs, hc.2, hv⟩, he⟩
+    · cases hw
+  · rintro ⟨v, ⟨x, hs, ht, hv⟩, rfl⟩
+    have hk : nodeKind x = .table := (table_kind (hu x hs) (f := "like_table_name") (by rw [ht]; decide +kernel)).1
+    refine List.mem_flatMap.2 ⟨(nodeKind x, x), (nodes_all hs).resolve_right (by simp [hk]), ?_⟩
+    rw [ite_eq_left (by simp [hk, ht])]
+    exact List.mem_map.2 ⟨v, hv, rfl⟩
+
+theorem like_table {s : Msg} {v : Val} (h : LikeSpot s v) : TableSpot s v := by
+  obtain ⟨x, hs, ht, hv⟩ := h
+  exact ⟨x, _, hs, by rw [ht]; decide +kernel, hv⟩
+
+theorem calls_found {s : Msg} {w : WrittenCall} : w ∈ (marksOf s).calls ↔ CallSpot s w := by
+  constructor
+  · intro h
+    obtain ⟨⟨k, x⟩, hx, hw⟩ := List.mem_filterMap.1 h
+    obtain ⟨rfl, hs⟩ := nodes_within hx
+    split at hw
+    · cases hw; exact ⟨x, hs, ‹_›, rfl⟩
+    · cases hw
+  · rintro ⟨x, hs, hk, rfl⟩
+    exact List.mem_filterMap.2 ⟨(nodeKind x, x), (nodes_all hs).resolve_right (by simp [hk]), by simp [hk]⟩
+
+/-- 意味: 答えがテーブルを挙げる所 `c` に、構文木 `s` で、テーブルの名前が正しく書かれていること。読むか変えるテーブルでは、答えの述べる場所の中の、テーブルの名前の所に、答えの述べる名前 `n` が書かれている。
+LIKE の元では、その所に書かれている。 -/
+def NameStands (sql : String) (s c : Msg) (n : String) : Prop :=
+  if c.type = "googlesql.ResolvedTableScanProto" then
+    ∃ p v, placeOf c = some p ∧ p.2 ≤ sql.utf8ByteSize ∧ TableSpot s v ∧ (nameIn v).name = some n ∧ mayStandIn p (nameIn v).place = true
+  else ∃ v, LikeSpot s v ∧ (nameIn v).name = some n
+
+/-- 意味: 構文木 `s` を持つ文 `sql` の答え `m` で、テーブルの名前が正しく書かれていること。知らない種類の節が無く、答えが挙げるどのテーブルも、挙げた所に、答えの述べる名前で書かれていて（`NameStands`）、テーブルの名前の所に書かれた
+どの名前も、どのテーブルとも、大文字と小文字だけの違いではない。 -/
+structure NamesWritten (sql : String) (s m : Msg) : Prop where
+  known : ∀ x, Within x s → nodeKind x ≠ .unknown
+  stand : ∀ c ∈ tablesOf m, ∃ n, tableNamed c = some n ∧ NameStands sql s c n
+  apart : ∀ v, TableSpot s v → ∀ c ∈ tablesOf m, ∀ n, tableNamed c = some n → NotConfused n (nameIn v)
+
+theorem unknownIn_nil (p : Nat × Nat) : unknownIn [] p = [] := rfl
+
+/-- 意味: 構文木 `t` を持つ文 `sql` に、答えの呼び出し `c` が、宣言した名前 `s` とモデル `models` で書かれていること。解析器が場所を述べるなら、その場所に 1 つあり、同じ名前と読みうるほかの呼び出しは、
 その場所の外か、その呼び出しの引数の中にある。場所を述べないなら、同じ名前と読みうる呼び出しは、どれもこの書き方である。 -/
-def CallStands (sql : String) (cs : List WrittenCall) (c : Msg) (s : Spelling) (models : List String) : Prop := match placeOf c with
-  | some p => p.2 ≤ sql.utf8ByteSize ∧ ∃ w ∈ cs, ∃ q, w.place = some q ∧ insideOf q p = true ∧ CalledAs s models w ∧
-      ∀ v ∈ cs, v.name.all (mayBeRead s.name) = true → v = w ∨ ∃ r, v.place = some r ∧ (insideOf r p = false ∨ insideOf r q = true ∧ r ≠ q)
-  | none => (∃ w ∈ cs, CalledAs s models w) ∧ ∀ v ∈ cs, v.name.all (mayBeRead s.name) = true → CalledAs s models v
+def CallStands (sql : String) (t c : Msg) (s : Spelling) (models : List String) : Prop := match placeOf c with
+  | some p => p.2 ≤ sql.utf8ByteSize ∧ ∃ w q, CallSpot t w ∧ w.place = some q ∧ insideOf q p = true ∧ CalledAs s models w ∧
+      ∀ v, CallSpot t v → v.name.all (mayBeRead s.name) = true → v = w ∨ ∃ r, v.place = some r ∧ (insideOf r p = false ∨ insideOf r q = true ∧ r ≠ q)
+  | none => (∃ w, CallSpot t w ∧ CalledAs s models w) ∧ ∀ v, CallSpot t v → v.name.all (mayBeRead s.name) = true → CalledAs s models v
 
 theorem CalledAs.mayBe {s : Spelling} {models : List String} {w : WrittenCall} (h : CalledAs s models w) : w.name.all (mayBeRead s.name) = true := by
   obtain ⟨⟨x, hx, h⟩, _⟩ := h
@@ -413,26 +517,30 @@ theorem insideOf_antisymm {p q : Nat × Nat} (h1 : insideOf p q = true) (h2 : in
 変数:
 * `spelling` — 答えの中の名前と番号から、宣言した名前を得る対応
 * `sql` — 解析した文
-* `m` — 解析器の答え -/
-theorem names_complete {spelling : Spellings} {sql : String} {m : Msg} (hu : ∀ s x, syntaxOf m = some s → Within x s → nodeKind x ≠ .unknown)
-    (h : ∀ c ∈ callsOf m, ∀ n k s, calledName c = some (n, k) → spelling.fn n k = some s → CallStands sql (writtenCalls m) c s (modelsOf spelling c)) :
+* `m` — 解析器の答え
+* `t` — それに添えた、文の構文木 -/
+theorem names_complete {spelling : Spellings} {sql : String} {m t : Msg} (hm : marks m = marksOf t) (hu : ∀ x, Within x t → nodeKind x ≠ .unknown)
+    (h : ∀ c ∈ callsOf m, ∀ n k s, calledName c = some (n, k) → spelling.fn n k = some s → CallStands sql t c s (modelsOf spelling c)) :
     nameReasons spelling sql m = orderReasons spelling sql m ++ convertedReasons spelling m := by
-  have e : (callsOf m).flatMap (nameReason spelling sql (callsAmong (marks m)) (marks m)) = [] := by
-    refine List.flatMap_eq_nil_iff.2 fun c hc => nameReason_nil.2 fun n k s h1 h2 => ?_
-    have h := h c hc n k s h1 h2
+  have hz : (marks m).unknown = [] := by rw [hm]; exact unknown_nil hu
+  have hc {w : WrittenCall} : w ∈ writtenCalls m ↔ CallSpot t w := by rw [writtenCalls, hm]; exact calls_found
+  have e : (callsOf m).flatMap (nameReason spelling sql (writtenCalls m) (marks m).unknown) = [] := by
+    refine List.flatMap_eq_nil_iff.2 fun c hc' => nameReason_nil.2 fun n k s h1 h2 => ?_
+    have h := h c hc' n k s h1 h2
     unfold CallStands at h
     unfold WrittenAs
     split at h
     · rename_i p hp
-      obtain ⟨hz, w, hw, q, hq, hi, ha, hv⟩ := h
-      refine ⟨hz, unknownIn_nil hu p, ?_⟩
+      obtain ⟨hs, w, q, hw, hq, hi, ha, hv⟩ := h
+      have hw := hc.2 hw
+      refine ⟨hs, by rw [hz]; rfl, ?_⟩
       have hm : w ∈ mayBeCalls s.name ((writtenCalls m).filter fun w => mayStandIn p w.place) :=
         List.mem_filter.2 ⟨List.mem_filter.2 ⟨hw, by simp [mayStandIn, hq, hi]⟩, ha.mayBe⟩
       have inner : ∀ v ∈ mayBeCalls s.name ((writtenCalls m).filter fun w => mayStandIn p w.place), v = w ∨ ∃ r, v.place = some r ∧ insideOf r q = true ∧ r ≠ q := by
         intro v hm
         obtain ⟨hm, hn⟩ := List.mem_filter.1 hm
         obtain ⟨hm, hs⟩ := List.mem_filter.1 hm
-        rcases hv v hm hn with h | ⟨r, hr, h | h⟩
+        rcases hv v (hc.1 hm) hn with h | ⟨r, hr, h | h⟩
         · exact .inl h
         · simp [mayStandIn, hr, h] at hs
         · exact .inr ⟨r, hr, h⟩
@@ -452,53 +560,37 @@ theorem names_complete {spelling : Spellings} {sql : String} {m : Msg} (hu : ∀
           have := ho w hm
           simp [hq, hr, h1, Ne.symm h2] at this
     · obtain ⟨⟨w, hw, ha⟩, hv⟩ := h
-      refine ⟨fun x hx hk => ?_, List.ne_nil_of_mem (List.mem_filter.2 ⟨hw, ha.mayBe⟩), fun v hm => hv v (List.mem_filter.1 hm).1 (List.mem_filter.1 hm).2⟩
-      cases hs : syntaxOf m with
-      | none => rw [marks, hs] at hx; cases hx
-      | some t =>
-        rw [marks, hs, Option.map_some, Option.getD_some] at hx
-        obtain ⟨y, hy, he⟩ := List.mem_map.1 (List.mem_filter.1 hx).1
-        cases he
-        exact hu t y hs (subs_within hy) hk
+      exact ⟨hz, List.ne_nil_of_mem (List.mem_filter.2 ⟨hc.2 hw, ha.mayBe⟩), fun v hm => hv v (hc.1 (List.mem_filter.1 hm).1) (List.mem_filter.1 hm).2⟩
   unfold nameReasons
-  dsimp only
-  rw [e, List.nil_append]
-
-theorem writtenLikes_sub {m : Msg} {w : WrittenName} (h : w ∈ writtenLikes m) : w ∈ writtenTables m := by
-  obtain ⟨x, hx, hw⟩ := List.mem_flatMap.1 h
-  refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
-  split at hw
-  · rename_i hc
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    rw [ite_eq_left hc.1]
-    refine List.mem_flatMap.2 ⟨("CreateTableStmtBase", "like_table_name"), List.mem_filter.2 ⟨by decide, ?_⟩, hw⟩
-    rw [hc.2]; decide +kernel
-  · cases hw
+  exact (congrArg (· ++ _) e).trans (List.nil_append _)
 
 /-- 題名: 正しく書かれたテーブルの名前は、断らない
 
-テーブルの名前の所に書かれたどの名前も、読むか変えるテーブルと大文字と小文字だけの違いではなく、解析器がどのテーブルも述べた所の名前で見つけたなら、名前のために断ることは無い。`FROM` だけの文、別名、パイプの `DROP`、`RENAME`、`AS`、`TABLE t`、`INSERT … FROM t` の
+「正しく書かれた」とは、構文木の、テーブルの名前の所に、解析器がそこで見つけたテーブルの名前が書かれていて、テーブルの名前の所のほかの名前が、それと大文字と小文字だけの違いではないことである（`NamesWritten`）。`FROM` だけの文、別名、パイプの `DROP`、`RENAME`、`AS`、`TABLE t`、`INSERT … FROM t` の
 どの書き方でも同じである。
 
 変数:
 * `sql` — 解析した文
-* `m` — 解析器の答え -/
-theorem tables_complete {sql : String} {m : Msg} (h : NamesWritten m) (hf : ∀ c ∈ tablesOf m, FoundByName sql m c) : tableReasons sql m = [] := by
+* `s` — その構文木
+* `m` — 解析器の答え。構文木が添えてある -/
+theorem tables_complete {sql : String} {s m : Msg} (hm : marks m = marksOf s) (h : NamesWritten sql s m) : tableReasons sql m = [] := by
   refine tables_iff.2 fun c hc => ?_
-  obtain ⟨n, ws, us, hn, hw, w, hm, x, hx, hl⟩ := hf c hc
-  have hs : (∀ v ∈ ws, v ∈ writtenTables m) ∧ us = [] := by
-    unfold tableCandidates candidatesAmong at hw
-    split at hw
-    · split at hw
-      · split at hw
-        · cases hw; exact ⟨fun v hv => (List.mem_filter.1 hv).1, unknownIn_nil h.1 _⟩
-        · cases hw
-      · cases hw
-    · cases hw; exact ⟨fun v hv => writtenLikes_sub hv, unknownIn_nil h.1 _⟩
-  have ha : ∀ v ∈ ws, NotConfused n v := fun v hv => h.2 v (hs.1 v hv) c hc n hn
-  obtain ⟨y, hy, he⟩ := ha w hm
-  rw [hx] at hy; cases hy
-  exact ⟨n, ws, hn, hs.2 ▸ hw, ⟨w, hm, by rw [hx, he hl]⟩, ha⟩
+  obtain ⟨n, hn, hw⟩ := h.stand c hc
+  have hz : (marks m).unknown = [] := by rw [hm]; exact unknown_nil h.known
+  have ht {w : WrittenName} : w ∈ writtenTables m ↔ ∃ v, TableSpot s v ∧ nameIn v = w := by rw [writtenTables, hm]; exact tables_found h.known
+  have hl {w : WrittenName} : w ∈ writtenLikes m ↔ ∃ v, LikeSpot s v ∧ nameIn v = w := by rw [writtenLikes, hm]; exact likes_found h.known
+  unfold NameStands at hw
+  split at hw
+  · rename_i ho
+    obtain ⟨p, v, hp, hs, hv, he, hi⟩ := hw
+    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_left ho, hp, hz]; exact ite_eq_left hs, ⟨nameIn v, List.mem_filter.2 ⟨ht.2 ⟨v, hv, rfl⟩, hi⟩, he⟩, fun w hw => ?_⟩
+    obtain ⟨u, hu, rfl⟩ := ht.1 (List.mem_filter.1 hw).1
+    exact h.apart u hu c hc n hn
+  · rename_i ho
+    obtain ⟨v, hv, he⟩ := hw
+    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_right ho, hz]; rfl, ⟨nameIn v, hl.2 ⟨v, hv, rfl⟩, he⟩, fun w hw => ?_⟩
+    obtain ⟨u, hu, rfl⟩ := hl.1 hw
+    exact h.apart u (like_table hu) c hc n hn
 
 /-! ## Cases -/
 
@@ -640,7 +732,7 @@ example : tableReasons "FROM `p.d`.t |> DROP x" (answer [scan 0 22 "p.d.t"] [rea
     tableReasons "FROM `p.d`.t" (.mk "googlesql.local_service.AnalyzeResponse" [("resolved_statement", [.msg (scan 0 12 "p.d.t")])]) = [.written none "p.d.t"] := by
   decide +kernel
 
-private abbrev CallAt (m : Msg) (p : Nat × Nat) (s : Spelling) (models : List String) : Prop := CallAmong (writtenCalls m) (marks m) p s models
+private abbrev CallAt (m : Msg) (p : Nat × Nat) (s : Spelling) (models : List String) : Prop := CallAmong (writtenCalls m) (marks m).unknown p s models
 
 /-- `SAFE.f(f(x))`: the call inside is no witness for the one outside. -/
 example : let s : Spelling := ⟨"p.d.f", true, true⟩
@@ -652,7 +744,7 @@ example : let s : Spelling := ⟨"p.d.f", true, true⟩
 
 /-- A call without a place: every call of the statement that can be it has to be right. -/
 example : let s : Spelling := ⟨"p.d.f", true, true⟩
-    let all := fun m => AllCalls (writtenCalls m) (marks m) s []
+    let all := fun m => AllCalls (writtenCalls m) (marks m).unknown s []
     all (answer [] [called 0 10 ["p", "d", "f"]]) ∧ ¬ all (answer [] [called 0 10 ["p", "d", "f"], called 20 30 ["p", "d", "F"]]) ∧ ¬ all (answer [] [called 0 10 ["p", "d", "g"]]) := by
   decide +kernel
 end

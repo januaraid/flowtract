@@ -84,6 +84,9 @@ inductive Attr where
   | mark (m : Mark) (value : String)
   deriving DecidableEq, Repr
 
+def Attr.isOpened : Attr → Bool | .opened => true | _ => false
+def Attr.isHide : Attr → Bool | .hide => true | _ => false
+
 /-- The name and the text of an attribute. -/
 def Attr.pair : Attr → String × String
   | .cls s lit sel => ("class", s ++ (if lit then " hl" else "") ++ (if sel then " vsel" else ""))
@@ -159,6 +162,10 @@ inductive Act where
   | stick (group : String) (place : String) (al : Option Nat)
   | drawer
   | shut
+  /-- Folds the navigation away on a wide screen, or opens it again. -/
+  | fold
+  /-- To a heading of the page, by its place in the table of contents. -/
+  | heading (n : Nat)
   /-- The two forms of a difference of source texts: side by side, or one column. -/
   | sides (split : Bool)
   /-- The next change of a difference of source texts, or the one before. -/

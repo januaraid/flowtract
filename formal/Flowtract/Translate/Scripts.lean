@@ -125,6 +125,38 @@ def between : String := "\n;\nSELECT 1,\n"
 書き方を、本体についても同じに確かめられる。本体は、別の文の中の式として続ける（`between`）ので、全体の構文木も得られる。 -/
 def withBodies (sql : String) (fs : List GoogleSql.Tree.ScopeTemplate) : String := fs.foldl (fun t f => t ++ between ++ f.code) sql
 
+theorem withBodies_split (sql : String) (fs : List GoogleSql.Tree.ScopeTemplate) : withBodies sql fs = sql ++ withBodies "" fs := by
+  have : ∀ (fs : List GoogleSql.Tree.ScopeTemplate) (a b : String), withBodies (a ++ b) fs = a ++ withBodies b fs := by
+    intro fs
+    induction fs with
+    | nil => exact fun _ _ => rfl
+    | cons f fs ih =>
+      intro a b
+      show withBodies (a ++ b ++ between ++ f.code) fs = a ++ withBodies (b ++ between ++ f.code) fs
+      rw [← ih, String.append_assoc, String.append_assoc, String.append_assoc]
+  rw [← this, String.append_empty]
+
+/-- 意味: 関数 `used` のそれぞれと、その本体で終わる文字列、その中で本体が始まる場所。どの文字列も、文 `sql` に本体を順に続けたもの（`withBodies`）の、始めの部分である。 -/
+def placedBodies : (used : List GoogleSql.Tree.ScopeTemplate) → (sql : String) → List (GoogleSql.Tree.ScopeTemplate × String × Nat)
+  | [], _ => []
+  | f :: fs, sql => (f, sql ++ between ++ f.code, sql.utf8ByteSize + between.utf8ByteSize) :: placedBodies fs (sql ++ between ++ f.code)
+
+/-- 題名: 解析器に渡す関数の本体は、構文木を求める文字列の、同じ場所に書かれている
+
+変数:
+* `used` — 関数
+* `sql` — 文
+* `x` — 関数の 1 つと、解析器に渡す文字列、その中で本体が始まる場所 -/
+theorem placedBodies_same {used : List GoogleSql.Tree.ScopeTemplate} {sql : String} {x : GoogleSql.Tree.ScopeTemplate × String × Nat} (h : x ∈ placedBodies used sql) :
+    x.1 ∈ used ∧ ∃ before after, x.2.1 = before ++ x.1.code ∧ x.2.2 = before.utf8ByteSize ∧ withBodies sql used = x.2.1 ++ after := by
+  induction used generalizing sql with
+  | nil => cases h
+  | cons f fs ih =>
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨List.mem_cons_self, sql ++ between, withBodies "" fs, rfl, (String.utf8ByteSize_append ..).symm, withBodies_split _ fs⟩
+    · obtain ⟨h1, b, a, h2⟩ := ih h
+      exact ⟨List.mem_cons_of_mem _ h1, b, a, h2⟩
+
 /-- The text of the statement stays at the beginning, so the places in it stay the same. -/
 def usedFrom (fs : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Nat → List GoogleSql.Tree.ScopeTemplate → List GoogleSql.Tree.ScopeTemplate
   | 0, used => used
@@ -146,10 +178,7 @@ def widened (s : Scope) (it : GoogleSql.Tree.Script.Item) : GoogleSql.Tree.Scrip
 def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : Msg :=
   if used.isEmpty then m else
   -- the analyzer reads a body up to the end of the text it is given, so the text of a function ends with its own body
-  let placed := (used.foldl (fun (x : List (GoogleSql.Tree.ScopeTemplate × String × Nat) × String) f =>
-    let text := x.2 ++ between ++ f.code
-    (x.1 ++ [(f, text, x.2.utf8ByteSize + between.utf8ByteSize)], text)) ([], sql)).1
-  let declared (cat : Msg) : Msg := placed.foldl (fun c (f, text, start) =>
+  let declared (cat : Msg) : Msg := (placedBodies used sql).foldl (fun c (f, text, start) =>
     let c := GoogleSql.Tree.catalogWith "custom_function" (f.msg [f.name] text start) [] c
     match GoogleSql.Tree.lastingParts? f.name with
     | some (p, d, n) => [[p, d], [p ++ "." ++ d]].foldl (fun c path => GoogleSql.Tree.catalogWith "custom_function" (f.msg [p ++ "." ++ d, n] text start) path c) c
@@ -160,6 +189,33 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
     else if f = "options" then (f, vs.map fun | .msg (.mk o gs) => .msg (.mk o (gs ++ [("enabled_rewrites", [.enum "REWRITE_INLINE_SQL_FUNCTIONS"])])) | v => v)
     else if f = "sql_statement" then (f, [.str sql])
     else (f, vs))
+
+private theorem lookup_set {α : Type} {k : String} {g : String × α → String × α} {w w' : α} (hg : ∀ x, (g x).1 = x.1) (hk : ∀ v, g (k, v) = (k, w')) :
+    ∀ fs : List (String × α), fs.lookup k = some w → (fs.map g).lookup k = some w'
+  | [], h => nomatch h
+  | (j, v) :: rest, h => by
+    by_cases e : j = k
+    · subst e; rw [List.map_cons, hk, List.lookup_cons, beq_self_eq_true]
+    · have h1 : (k == j) = false := beq_eq_false_iff_ne.2 fun x => e x.symm
+      have h2 : (k == (g (j, v)).1) = false := by rw [hg]; exact h1
+      rw [List.lookup_cons, h1] at h
+      rw [List.map_cons, List.lookup_cons, h2]
+      exact lookup_set hg hk rest h
+
+theorem asked_statement {used : List GoogleSql.Tree.ScopeTemplate} {sql : String} {m : Msg} (h : m.get? "sql_statement" = some [.str (withBodies sql used)]) :
+    (asked used sql m).get? "sql_statement" = some [.str sql] := by
+  unfold asked
+  split
+  · rename_i hu
+    rw [List.isEmpty_iff.1 hu] at h
+    exact h
+  · obtain ⟨t, fs⟩ := m
+    refine lookup_set (fun x => ?_) (fun v => ?_) fs h
+    · obtain ⟨f, v⟩ := x
+      dsimp only
+      repeat' split
+      all_goals rfl
+    · rfl
 
 /-- The analyzer would take the call; BigQuery answers "SAFE with function f is not supported" (observed, 2026-12-26).
 
@@ -293,8 +349,48 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
       (contractEntries t.contracts text).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? s.callable) with
   | some (a, b) => stopAsk t.node [.confused a b]
   | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts text with
-  | .ok m => encodeAnalysis t.ds (statementId t.node t.path j k) text (asked used it.sql ((s.hiding it.hides).extend m))
+  | .ok m => encodeAnalysis t.ds (statementId t.node t.path j k) (withBodies "" used) (asked used it.sql ((s.hiding it.hides).extend m))
   | .error l => stopAsk t.node l
+
+/-- 題名: スクリプトの文の解析の要求は、その文の解析と、その文に、解析器が展開する関数の本体を続けた文字列の構文木を求める、2 つの呼び出しになる
+
+答えは、この続けた文字列（`widened`）について読む。解析器に渡す関数の本体が、この文字列のどこにあるかは、`placedBodies_same` が述べる。
+
+変数:
+* `t` — 解析の状況
+* `j`、`k` — ジョブと文の番号
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `r` — 要求 -/
+theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r) :
+    ∃ m a q, m.get? "sql_statement" = some [.str it.sql] ∧ Proto.encode t.ds m = .ok a ∧
+      Proto.encode t.ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings (widened s it).sql) = .ok q ∧
+      r.calls = [⟨meaningId (statementId t.node t.path j k), .analyze, a⟩, ⟨syntaxId (statementId t.node t.path j k), .parseScript, q⟩] := by
+  unfold Desk.statement at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h
+  split at h
+  · cases h
+  · cases h
+  split at h
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
+  split at h
+  · rename_i m hm
+    have hq := asked_statement (used := usedTemplates s it.sql) (sql := it.sql) (m := (s.hiding it.hides).extend m) (by
+      obtain ⟨n, fs⟩ := m
+      refine Eq.trans ?_ (ask_statement hm)
+      exact GoogleSql.Tree.lookup_mapped (fun ⟨f, v⟩ => by dsimp only; split <;> rfl) (fun v => rfl) fs)
+    obtain ⟨-, -, x, a, q, hx, ha, hs, hr⟩ := encodeAnalysis_ok h
+    rw [hq] at hx
+    cases hx
+    exact ⟨_, a, q, hq, ha, by rwa [← withBodies_split] at hs, hr⟩
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
 
 /-! ## The replay -/
 

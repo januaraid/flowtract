@@ -1365,6 +1365,17 @@ theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLit
 theorem read_folded (h : read env sql m = .ok s) : ∀ l ∈ literals m, ValueAgrees sql m l :=
   folded_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).2
 
+/-- 題名: 読めた答えの中の `STRUCT(…)` の中の、型が書かれた定数では、それを変換しうる節のうち STRUCT の型が書かれているどれもが、解析器と BigQuery が同じに読む形の文字列と数だけを持つ
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_struct_folded (h : read env sql m = .ok s) : ∀ l ∈ typedInStruct m, ∀ t ∈ aroundTexts sql m l,
+    ∃ s, t = some s ∧ (namesStruct s.toList = true → ∃ ts, atoms s = some ts ∧ allAlike (ownTypes l) ts = true) :=
+  struct_folded_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).2
+
 /-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
 
 変数:

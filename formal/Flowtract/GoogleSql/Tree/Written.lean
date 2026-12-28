@@ -2,8 +2,9 @@ import Flowtract.GoogleSql.Tree.Constant
 /-!
 # Flowtract.GoogleSql.Tree.Written — constants that are written right are not refused for how they are written
 
-What it is to be written right is said here by the form of a text, from the documentation ("Literals", canonical forms of DATE, DATETIME, TIMESTAMP and RANGE), and mentions nothing of the check (`Tree.Constant`): a date, a time of the day,
-a zone that is UTC or an offset, a range of these, or a text that begins with a letter or with nothing. `written_accepted` says that the check accepts each such text, and `constants_complete` that a statement with no other texts in its constants and
+What it is to be written right is said here by the form of a text, from the documentation ("Literals", canonical forms of DATE, DATETIME, TIMESTAMP and RANGE), and not by the rules of the check (`Tree.Constant`). Shared with
+the check is how a text is cut into words and quoted texts (`Lex.lex`, `tokensSeen`), and that is not proved to be what the parser does. A date, a time of the day,
+a zone that is UTC or an offset, a range of these, or a text that begins with a letter or with nothing are written right. `written_accepted` says that the check accepts each such text, and `constants_complete` that a statement with no other texts in its constants and
 their conversions is not refused for its constants.
 -/
 
@@ -256,7 +257,7 @@ private theorem joined_same : ∀ {ts : List Token}, (∀ i x y, ts[i]? = some (
 
 /-- 題名: 定数の検査は、正しい書き方の文字列を、どの型の定数としても受け入れる
 
-正しい書き方（`WellWritten`）は、文書の述べる日付と時刻の書き方から決めてあり、検査には触れない。
+正しい書き方（`WellWritten`）は、文書の述べる日付と時刻の書き方から決めてある。文字の並びを語と文字列に区切る定義（`tokensSeen`）だけは、検査と同じものを使う。
 
 変数:
 * `dated` — 定数の型に、日付か時刻が入ること

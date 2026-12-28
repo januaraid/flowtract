@@ -15,7 +15,7 @@ open Flowtract.Proto (Msg)
 DECLARE は、そうでない。 -/
 def Script.Item.computes (it : Script.Item) : Bool :=
   match it.kind with
-  | .statement _ | .declare _ true | .set _ | .fields _ | .zone none | .refill _ => true
+  | .statement _ | .declare _ true | .set _ | .fields _ | .zone none | .listed .. | .into .. | .refill _ => true
   | _ => false
 
 theorem item_names {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.computes = true) :

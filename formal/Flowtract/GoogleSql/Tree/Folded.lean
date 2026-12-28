@@ -360,16 +360,16 @@ def ValueAgrees (sql : String) (m l : Msg) : Prop := match placeOf l with
   | none => l.get? "has_explicit_type" = some [.bool true] → ∀ t ∈ castTexts sql m, ∃ s ts, t = some s ∧ atoms s = some ts ∧ allAlike (ownTypes l) ts = true
 
 /-- 意味: 1 つの定数を、値のために断る理由。受け入れるなら「なし」。`casts` は、書かれた値を変換しうる節の文字列（`castTexts`）を区切ったもの。 -/
-def foldedReason (sql : String) (casts : List (Option (List Atom))) (l : Msg) : List ReadRefusal := match placeOf l with
+def foldedReason (sql : String) (casts : Thunk (List (Option (List Atom)))) (l : Msg) : List ReadRefusal := match placeOf l with
   | some p => match textAt sql p with
     | some t => if (atoms t).any (foldedAs l) then [] else [.folded t]
     | none => [.folded ""]
-  | none => if l.get? "has_explicit_type" = some [.bool true] ∧ casts.all (·.any (allAlike (ownTypes l))) = false then [.folded ""] else []
+  | none => if l.get? "has_explicit_type" = some [.bool true] ∧ casts.get.all (·.any (allAlike (ownTypes l))) = false then [.folded ""] else []
 
 /-- 意味: 答えの中の定数を、値のために断る理由の、すべて。STRUCT の型の変換は、途中の型が定数の場所の文字列に現れないので、定数を変換しうる節（`aroundTexts`）に STRUCT の型があれば、その節の全体を
 見る。 -/
 def foldedReasons (sql : String) (m : Msg) : List ReadRefusal :=
-  let casts := (castTexts sql m).map (·.bind atoms)
+  let casts := Thunk.mk fun _ => (castTexts sql m).map (·.bind atoms)
   (literals m).flatMap (foldedReason sql casts) ++
     let qs := conversions m
     (typedInStruct m).flatMap fun l =>
