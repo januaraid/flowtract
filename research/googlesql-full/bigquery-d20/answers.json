@@ -518,5 +518,56 @@
     "message": "integer overflow"
    }
   }
+ },
+ "second": {
+  "date": "2026-12-28",
+  "reason": "for the second re-review",
+  "answers": {
+   "T1": {
+    "tries": "SUM(DISTINCT v) over equal largest INT64 values",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "the value, no overflow"
+   },
+   "T2": {
+    "tries": "an aggregate over a subquery value below a filter on the group key",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "the value"
+   },
+   "T3": {
+    "tries": "SUM(v HAVING MAX d)",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "refused",
+    "message": "Unsupported having modifier in the aggregate function sum"
+   },
+   "U1": {
+    "tries": "MAX over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U2": {
+    "tries": "ROW_NUMBER() OVER () over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U3": {
+    "tries": "SELECT DISTINCT over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U4": {
+    "tries": "GROUP BY over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U5": {
+    "tries": "a comma join of the self-reference with UNNEST",
+    "runs": 1,
+    "answer": "accepted"
+   }
+  }
  }
 }

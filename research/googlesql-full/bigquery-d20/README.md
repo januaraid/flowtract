@@ -52,3 +52,17 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 | 対照 | テーブル全体の `SUM(v)` | 1 回 | あふれて失敗した |
 
 有限回の観測で、証明ではない。R7 と R8 も、INT64 の `SUM` だけである。
+
+## 2 回目の再レビューのための観測（2026-12-28）
+
+架空の値だけを使った。T1〜T3 は、3 行と 200,000 行で 5 回ずつ、U1〜U5 は 1 回ずつ。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `second` にある。
+
+| 番号 | 確かめたこと | 答え |
+|---|---|---|
+| T1 | 等しい、INT64 の最大の値についての `SUM(DISTINCT v)` が、除いた行も足してあふれるか | 値を返した。あふれなかった |
+| T2 | 副問い合わせの値の集約の上に、グループのキーの条件があるとき、失敗するか | 値を返した |
+| T3 | `SUM(v HAVING MAX d)` | BigQuery が断る（Unsupported having modifier in the aggregate function sum） |
+| U1〜U4 | 再帰の中で、自分自身への参照の上の `MAX`、`ROW_NUMBER() OVER ()`、`SELECT DISTINCT`、`GROUP BY` | どれも BigQuery が断る（unsupported query pattern using WITH RECURSIVE） |
+| U5 | 再帰の中の、自分自身への参照と `UNNEST` のコンマ結合 | 受け付けた |
+
+有限回の観測で、証明ではない。

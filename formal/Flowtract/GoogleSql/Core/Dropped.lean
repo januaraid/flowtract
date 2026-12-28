@@ -13,7 +13,7 @@ that computes such a function on other rows (head of `Core.Early`); a plan witho
 
 **Outside of this statement**:
 
-* a function computed over the rows of several groups or partitions together. That GROUP BY and PARTITION BY divide the rows is not counted as dropping them; otherwise every grouped sum would be named;
+* a function computed over the rows of several groups or partitions together. That GROUP BY and PARTITION BY divide the rows is not counted as dropping them; otherwise every grouped sum would be named. The premise says it in general;
 * other values of an argument on the same row, such as the branch an `IF` does not choose: expressions are computed row by row, and what can fail of them is counted by itself (`Rel.Fault.expr`);
 * the rows of earlier iterations of a recursion. The documentation forbids aggregates, window functions and table functions over the reference of a recursion to itself, and the conversion refuses them (`Rel.foldsOver`).
 -/
@@ -120,7 +120,7 @@ def Rel.CallNarrows : Rel → Prop
   | .scan _ | .values _ _ | .filter _ _ | .project _ _ | .join _ _ _ _ _ _ | .unnest _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .apply _ _ _ _ | .call _ _ _ _ | .rowwise _ _ _ _ _ | .table _ _ _ | .recur _ _ _ => False
 
 /-- **A failure the model does not count is conceivable in the plan**: somewhere in it, also inside a subquery, stands an aggregate, a window function or an external table function that fails on some rows, and somewhere below it, also inside a subquery, an operator that
-may drop rows or adds a value that rests on rows; or the call itself leaves out rows of its group or partition: DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS, LIMIT, a frame.
+may drop rows or adds a value that rests on rows, or on a part of them; or the call itself leaves out rows of its group or partition: DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS, LIMIT, a frame.
 
 An aggregate or window function over the reference of a recursion to itself does not occur: the documentation forbids it, and the conversion refuses it (`Rel.foldsOver`, `Tree.recursive_plain`).
 
@@ -165,8 +165,8 @@ def Rel.folded (m : String → Option Folded) : Rel → Folded
   | .limit _ _ q | .distinct q | .rowwise _ _ _ _ q => { drops := true, folds := (q.folded m).folds }
   | .join _ _ _ _ l r => { drops := true, folds := (l.folded m).folds || (r.folded m).folds }
   | .unnest _ outer q => { drops := outer || !(q.folded m).one || (q.folded m).drops, folds := (q.folded m).folds }
-  | .agg _ as q => { drops := (q.folded m).drops, folds := as.any (fun a => a.fn.mayFail && (a.fn.narrows || (q.folded m).drops)) || (q.folded m).folds }
-  | .window _ _ f args q => { drops := (q.folded m).drops, folds := f.mayFail args && (f.narrows || (q.folded m).drops) || (q.folded m).folds }
+  | .agg _ as q => { drops := as.any (·.fn.narrows) || (q.folded m).drops, folds := as.any (fun a => a.fn.mayFail && (a.fn.narrows || (q.folded m).drops)) || (q.folded m).folds }
+  | .window _ _ f args q => { drops := f.isPartial || (q.folded m).drops, folds := f.mayFail args && (f.narrows || (q.folded m).drops) || (q.folded m).folds }
   | .table _ _ q => { drops := (q.folded m).drops, folds := (q.folded m).drops || (q.folded m).folds }
   | .apply _ _ l r => { drops := !(l.folded m).var || (l.folded m).drops || (r.folded m).drops, folds := (l.folded m).folds || (r.folded m).folds }
   | .union l r => (l.folded m).or (r.folded m)
@@ -232,12 +232,15 @@ theorem Rel.drops_folded {m : String → Option Folded} (hm : NoneOne m) : ∀ {
       · exact nofun
       · exact hm n f))
   | .apply _ _ _ q, h => Bool.or_eq_true_iff.2 (.inr (Rel.drops_folded hm (q := q) h))
-  | .project _ q, h | .agg _ _ q, h | .window _ _ _ _ q, h | .call _ _ _ q, h | .table _ _ q, h => Rel.drops_folded hm (q := q) h
+  | .agg _ _ q, h | .window _ _ _ _ q, h => Bool.or_eq_true_iff.2 (.inr (Rel.drops_folded hm (q := q) h))
+  | .project _ q, h | .call _ _ _ q, h | .table _ _ q, h => Rel.drops_folded hm (q := q) h
 
 theorem Rel.Loses.drops {m : String → Option Folded} (hm : NoneOne m) {q : Rel} (h : q.Loses) : (q.folded m).drops = true := by
   cases h with
   | pairs | fills | same | rest | answers | again => rfl
   | value h => simp [Rel.folded, Rel.folded_var hm h]
+  | narrowed ha h => exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨_, ha, h.test⟩))
+  | framed h => simp [Rel.folded, h.test]
   | restricts i h one =>
     cases q with
     | filter p q => exact Bool.or_eq_true_iff.2 (.inl h)

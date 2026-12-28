@@ -100,9 +100,10 @@ def uncountedErrors : List (Grounded String) :=
      grounds := [noPlan, .seen "bigquery-d20, E1 to E4, X1, X4 and X7, five runs each: with ON and with WHERE, through keys that are declared, with a range condition, with three tables, also with 200,000 and 600,000 rows"] },
    { rule := "an aggregation over kept rows together with rows that a condition or a join drops, a join with the elements of an array among them", grounds := [noPlan, .seen "bigquery-d20, E5 and E6, five runs each, on two rows; R8a (a row whose array is empty), five runs with 2 rows and five with 200,000"] },
    { rule := "an aggregation over a row of an outer join filled with NULL although it has a partner", grounds := [noPlan, .seen "bigquery-d20, E7 and E8, five runs each, also with 200,000 rows"] },
-   { rule := "an aggregation over the value a subquery gives without a row that it has", grounds := [noPlan, .seen "bigquery-d20, R8b, five runs with 2 rows and five with 200,000"] },
+   { rule := "an aggregation over the value a subquery gives without a row that it has", grounds := [noPlan, .seen "bigquery-d20, R8b, five runs with 2 rows and five with 200,000; T2 (below a filter on the key of the groups), five with 3 rows and five with 200,000"] },
    { rule := "a window function over rows of its partition that lie outside its frame", grounds := [noPlan, .seen "bigquery-d20, R7 (ROWS BETWEEN CURRENT ROW AND CURRENT ROW), five runs, on two rows"] },
-   { rule := "an aggregate or window function over the rows that DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS or LIMIT inside the call leaves out, together with others", grounds := [noPlan] },
+   { rule := "an aggregate or window function over the rows that DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS or LIMIT inside the call leaves out, together with others", grounds := [noPlan, .seen "bigquery-d20, T1 (SUM(DISTINCT v)), five runs each with 3 and with 200,000 rows; the others were not tried, and BigQuery refuses SUM with HAVING MAX (T3)"] },
+   { rule := "an aggregation over a value that an aggregate or window function below computes from other rows than it is given", grounds := [noPlan] },
    { rule := "an external table function over rows that a condition or a join below it drops, and an aggregation over rows for which an external function called for each row gives no answer", grounds := [noPlan] }]
 
 end Flowtract.GoogleSql.Core
