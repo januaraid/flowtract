@@ -6,6 +6,7 @@ import Flowtract.Translate.BesideCheck
 import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
+import Flowtract.Translate.HookMade
 import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
 import Flowtract.Translate.Evaluations
@@ -465,7 +466,7 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
-`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
+`unread` は、本体を読まない関数の名前と、それを作った文。`bodies` は、本体を読める関数も含めて、残る関数の名前と、本体に書かれた名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
 `visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。`met` は、文の並びを送るノードの、どの文の使うものも、その文より前に確かに作られたものとともに挙げる（`GoogleSql.Tree.Scope.met`）。
 `commands` は、スクリプトの文のすることのすべて。 -/
 structure Done where
@@ -485,9 +486,10 @@ structure Done where
   replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
   made : List String
   answered : List String
-  unread : List String
+  unread : List (String × Option String)
   keys : List (List (String × GoogleSql.Tree.KeyFact))
   visits : List (String × GoogleSql.Tree.Command) := []
+  bodies : Bodies := []
   met : List (GoogleSql.Tree.Needed × List String) := []
   commands : List GoogleSql.Tree.Command := []
 
@@ -1340,12 +1342,12 @@ def conflictText (unseen : List String) (w : String) : String :=
 /-- 意味: ノード `n` の処理 `s` に、テーブル `w` の写しの行を、加えるのとは違うしかたで変える文があること。 -/
 def changesCopy (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
   let own := GoogleSql.Tree.copyName w :: versionsLeft n s (GoogleSql.Tree.copyName w)
-  (s.every n).any fun x => writtenTable n x == GoogleSql.Tree.copyName w && !appends own x && (namedIn x).any own.contains
+  (s.sequences n).any fun xs => xs.any fun x => writtenTable n xs x == GoogleSql.Tree.copyName w && !appends own x && (namedIn x).any own.contains
 
 /-- 意味: ノード `n` の処理 `s` に、テーブル `w` の、文の前からある行を、加えるのとは違うしかたで変える文があること。ほかの要素も書くテーブルでは、写しを変える文を見る。 -/
 def changesRows (n : String) (s : GoogleSql.Tree.Stage) (w : String) : Bool :=
   let own := w :: versionsLeft n s w
-  changesCopy n s w || (s.branches n).any fun b => b.2.any fun x => writtenTable n x == w && !x.stmt.isLoss && !appends own x && (namedIn x).any (w :: openings n b.2 w).contains
+  changesCopy n s w || (s.branches n).any fun b => b.2.any fun x => writtenTable n b.2 x == w && !x.stmt.isLoss && !appends own x && (namedIn x).any (w :: openings n b.2 w).contains
 
 /-- 意味: ノード `n` の前後の文が書くほかのテーブルについて、外部で確認する前提の文。`source` は、読み終えた処理、`scopes` は、スクリプトの後に見えるもの。
 作り直すテーブルが、どのスクリプトの後にも残っても、最初の実行の前に手で作られたものや、閉包の外の要素が作ったものがありうるので、前提にする。 -/
@@ -1370,7 +1372,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands)⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1651,7 +1653,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands)⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.bodies), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.commands)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -1939,18 +1941,41 @@ def Done.copies (x : Done) (t : String) : Bool := x.assumed.any fun s => s.1 == 
 def Done.filters (x d : Done) (t : String) : Bool :=
   if x.copies d.raw.name then x.source.onlyCopies t else x.source.pruned t d.raw.filterOn
 
+/-- 意味: ノード `n` のテーブルの、モデルの中での名前のすべて。 -/
+def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql.Core.refreshOf n]
+
+/-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each); so it did for a materialized view, which it let be created without a filter.
+
+意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
+  ds.foldl (fun vs x => match x.raw.kind, x.source with
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+        vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
+    | _, _ => vs) []
+
+/-- 意味: `ds` の論理ビューとマテリアライズドビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
+def viewPasses (d : Done) (ds : List Done) : List (String × List String) :=
+  ds.foldl (fun vs x => match x.raw.kind, x.source with
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
+        vs.all fun v => s.scan.pruned v.1 none [] || v.2.any fun c => s.scan.pruned v.1 (some c) [o.2.id]).map (·.1.toLower)) :: vs
+    | _, _ => vs) []
+
+/-- 意味: ノード `x` のどの文も、ビュー `v` を、`passes` が挙げるその列のどれかで絞って読むこと。 -/
+def Done.narrows (passes : List (String × List String)) (x : Done) (v : String) : Bool :=
+  (passes.lookup v).any fun cs => x.visits.all fun a => a.1 != v || cs.any fun c => a.2.sure [] v (some c)
+
 /-- 意味: `d` のテーブルが要求する絞り込みをしていないノードの一覧 `out` に、次のノード `x` を加えたもの。`x` が、`d` のテーブルを分割の列で絞ってだけ読むか、元にする
-文のほかでは読まず、`out` のノードを読まなければ、変えない。`d` のテーブルを元にするノードでは、絞った読み取りも、ほかの読み取りに数える。
+文のほかでは読まず、`out` のノードを、読まないか、絞ってだけ読むビューとして読めば（`Done.narrows`）、変えない。`d` のテーブルを元にするノードでは、絞った読み取りも、ほかの読み取りに数える。
 `d` のテーブルの過去の版を読むノードは、いつも加える。 -/
-def addUnfiltered (d : Done) (out : List String) (x : Done) : List String :=
+def addUnfiltered (d : Done) (passes : List (String × List String)) (out : List String) (x : Done) : List String :=
   if x.raw.name = d.raw.name ∨
-      ([d.raw.name, GoogleSql.Core.after d.raw.name, GoogleSql.Core.refreshOf d.raw.name].all (x.filters d) ∧
-        out.all (x.source.pruned · none) ∧ x.tables.all fun t => GoogleSql.Tree.current t.table = t.table ∨ GoogleSql.Tree.current t.table ≠ d.raw.name) then out
+      ((statesOf d.raw.name).all (x.filters d) ∧
+        (out.all fun v => x.source.pruned v none || x.narrows passes v) ∧ x.tables.all fun t => GoogleSql.Tree.current t.table = t.table ∨ GoogleSql.Tree.current t.table ≠ d.raw.name) then out
   else out ++ [x.raw.name]
 
 /-- 意味: ノード `d` のテーブルが要求する絞り込みを、していると分からないノードの名前。`ds` は、依存先が先に並ぶ、変換したすべてのノード。
-絞らずに読むビューがあれば、そのビューを読むノードも、ここに入る。ビューの外側の条件は、見ない。 -/
-def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d) []
+絞らずに読むビューも、ここに入る。そのビューを読むノードは、ビューの渡す分割の列を絞っていると分かれば、入らない。 -/
+def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d (viewPasses d ds)) []
 
 /-- 意味: `d` のテーブルの、分割の列を名指す句。分割の列が分からなければ空。 -/
 def columnText (d : Done) : String := match d.raw.filterOn with
@@ -1969,20 +1994,39 @@ def Done.isView (x : Done) : Bool := match x.source with
   | .single v _ => v
   | _ => false
 
-/-- 意味: `d` のテーブルを、直接に、または絞らずに読むビュー `views` を通して読むか変える、ノード `x` の文のうち、絞っていると分からない（`GoogleSql.Tree.Command.sure`）ものを名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
-def Done.unsettled (vs : List (String × Option (List String))) (views : List String) (x d : Done) : List String :=
-  let mine := x.visits.filter fun a => GoogleSql.Tree.current a.1 == d.raw.name || views.contains a.1
-  mine.zipIdx.filterMap fun a => if a.1.1 == d.raw.name && a.1.2.sure vs a.1.1 d.raw.filterOn then none else
-    some ("statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change it, " ++ a.1.2.kindText ++
-      (if views.contains a.1.1 then ", through the view " ++ a.1.1 else if a.1.1 == d.raw.name then "" else ", an earlier state of it"))
+/-- 意味: ノード `x` が、読み手に絞り込みを任せられるもの、つまり論理ビューかマテリアライズドビューであること。 -/
+def Done.passesOn (x : Done) : Bool := x.isView || x.source.isCached
+
+/-- 意味: `d` のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前。`ds` は、変換したすべてのノード。 -/
+def openViews (ds : List Done) (d : Done) : List String := (ds.filter fun v => v.passesOn && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
+
+/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルかその過去の版を、またはそれを絞らずに読むビューを、絞っていると分からない（`GoogleSql.Tree.Command.sure`）形で読むか変えること。 -/
+def leftOpen (ds : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
+  GoogleSql.Tree.current a.1 == d.raw.name && !(a.1 == d.raw.name && a.2.sure (viewColumns ds) a.1 d.raw.filterOn) ||
+    (openViews ds d).contains a.1 && !((viewPasses d ds).lookup a.1).any fun cs => cs.any fun c => a.2.sure [] a.1 (some c)
+
+/-- 意味: 文の一覧 `visits` のうち、`on` のテーブルを読むか変えるものに、その何番目の文かと、全部の数を付けたもの。1 つの文が、そのようなテーブルを 2 つ挙げても、1 つと数える。 -/
+def countedOn (on : String → Bool) (visits : List (String × GoogleSql.Tree.Command)) : List (String × String × GoogleSql.Tree.Command) :=
+  let mine := visits.filter (on ·.1)
+  let first (a : String × GoogleSql.Tree.Command) : Bool := a.2.mentions.eraseDups.find? on == some a.1
+  mine.zipIdx.map fun a => ("statement " ++ toString ((mine.take (a.2 + 1)).countP first) ++ " of " ++ toString (mine.countP first), a.1)
+
+/-- 意味: ビュー `v` を、その種類とともに名指す句。 -/
+def throughText (ds : List Done) (v : String) : String :=
+  ", through the " ++ (if ds.any fun x => x.raw.name == v && x.source.isCached then "materialized view " else "view ") ++ v
+
+/-- 意味: `d` のテーブルを、直接に、または絞らずに読むビューを通して読むか変える、ノード `x` の文のうち、絞っていると分からないもの（`leftOpen`）を名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
+def Done.unsettled (ds : List Done) (x d : Done) : List String :=
+  ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.visits).filter fun a => leftOpen ds d a.2).map fun a =>
+    a.1 ++ " that read or change it, " ++ a.2.2.kindText ++
+      (if (openViews ds d).contains a.2.1 then throughText ds a.2.1 else if a.2.1 == d.raw.name then "" else ", an earlier state of it")
 
 /-- The general sentence of the setting does not say where to look, so the subject of the premise does.
 
 意味: 絞っていると分からない文を、ノード `xs` ごとに名指す句。`ds` は、変換したすべてのノード。無ければ空。 -/
 def unsettledText (ds : List Done) (d : Done) (xs : List Done) : String :=
-  let views := (ds.filter fun v => v.isView && (unfiltered d ds).contains v.raw.name).map (·.raw.name)
-  if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled (viewColumns ds) views d with
-    | [] => "every statement has a filter by itself, but what they do together, as Flowtract converts it, was not recognised"
+  if xs.isEmpty then "" else " (Flowtract does not know whether the filter is enough in: " ++ "; ".intercalate (xs.map fun x => x.raw.name ++ ": " ++ match x.unsettled ds d with
+    | [] => "no single statement was found without a filter, but it is not known that what the statements do together has one"
     | ts => ", ".intercalate ts) ++ ")"
 
 /-- **A demanded partition filter is a premise only where the statements do not show it.** A statement without any filter that Flowtract recognises is refused before (`openFault?`).
@@ -1995,7 +2039,7 @@ def filterSettled (ds : List Done) (w : Adapter.Warning) : Option Adapter.Warnin
   | some d =>
     let named (w : Adapter.Warning) (xs : List Done) := { w with subject := w.subject ++ columnText d ++ unsettledText ds d xs }
     if w.confirm = Adapter.filterPremise then
-      let xs := ds.filter fun x => (unfiltered d ds).contains x.raw.name || x.raw.name == d.raw.name && !(x.unsettled (viewColumns ds) [] d).isEmpty
+      let xs := ds.filter fun x => (unfiltered d ds).contains x.raw.name || x.raw.name == d.raw.name && !(x.unsettled ds d).isEmpty
       some (named (if xs.isEmpty then { w with confirm := Adapter.filterOutside } else w) xs)
     else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some (named w (ds.filter (·.raw.name == w.node)))
 
@@ -2031,12 +2075,12 @@ theorem filterSettled_none {ds : List Done} {w : Adapter.Warning} (h : filterSet
 * `x` — その 1 つ。例: `p.mart.daily` -/
 theorem pruned_of_filtered {d : Done} {ds : List Done} {x : Done} (hx : x ∈ ds) (hn : x.raw.name ≠ d.raw.name) (h : x.raw.name ∉ unfiltered d ds) :
     x.source.pruned d.raw.name d.raw.filterOn = true ∨ x.source.onlyCopies d.raw.name = true := by
-  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d) out := by
+  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d (viewPasses d ds)) out := by
     intro l
     induction l with
     | nil => exact fun _ h => h
     | cons y l ih => exact fun out h => ih _ (by unfold addUnfiltered; split; exact h; exact List.mem_append_left _ h)
-  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d) out →
+  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d (viewPasses d ds)) out →
       x.source.pruned d.raw.name d.raw.filterOn = true ∨ x.source.onlyCopies d.raw.name = true := by
     intro l
     induction l with
@@ -2590,8 +2634,45 @@ def textCallsNote (made : List String) : String :=
 
 /-- 意味: 契約が、書かれたままの EXECUTE IMMEDIATE の文に答えるノードについての前提（`textCallsNote`）。閉包が関数も手続きも作らなければ無い。 -/
 def textPremises (done : List Done) : List (String × String) :=
-  let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
+  let made := (done.flatMap fun d => d.made ++ d.unread.map (·.1)).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
+
+/-- 意味: 残る関数の名前と、本体に書かれた名前。読み終えたノードの文が作るものと、フックが先に作るもの。 -/
+def bodiesOf (hs : List HookFunction) (done : List Done) : Bodies := done.flatMap (·.bodies) ++ hs.map fun h => (h.name, some h.names)
+
+/-- 意味: 契約 `c` の相手が、フックが先に作る関数 `h` でありうるか、本体の呼び出しをたどってそれに着くこと。 -/
+def usesHook (bs : Bodies) (c : ContractDecl) (h : HookFunction) : Bool := GoogleSql.mayName c.callee.fn h.name || (reached bs c.callee.fn).any (GoogleSql.mayName · h.name)
+
+/-- 意味: フックが先に作る関数を（本体の呼び出しを通しても）契約で使うノードについての前提。実行でフックが動くこと（`hookNote`）と、その本体の読むもの（`GoogleSql.Tree.bodyNotes`）。ノードの名前との組。することのすべては文字列に無い要素については、
+変換の警告が述べる（`Adapter.makerWarnings`）。 -/
+def hookPremises (ws : List Adapter.Writer) (nodes : List RawNode) (cs : List ContractDecl) (done : List Done) : List (String × String) :=
+  let used := usedContracts cs done
+  if used.isEmpty then [] else
+  let hs := hookFunctions ws nodes
+  let bs := bodiesOf hs done
+  done.flatMap fun d =>
+    let mine := used.filter fun c => d.calls.contains c.callee
+    (hs.filter fun h => mine.any (usesHook bs · h)).flatMap fun h => (d.raw.name, hookNote h.hook h.name) :: (GoogleSql.Tree.bodyNotes h.name h.names).map (d.raw.name, ·)
+
+/-- 題名: 契約の相手が、フックが先に作る関数でありうるなら、実行でフックが動くことを、外部で確認する前提として述べる
+
+変数:
+* `ws` — 成果物の要素が送る SQL
+* `nodes` — プロジェクトのノード
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `d` — 呼ぶノード
+* `c` — 使った契約
+* `h` — フックが先に作る関数 -/
+theorem hook_told {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} {d : Done} (hd : d ∈ done) {c : ContractDecl} (hc : c ∈ cs)
+    (hu : c.callee ∈ d.calls) {h : HookFunction} (hh : h ∈ hookFunctions ws nodes) (hn : GoogleSql.mayName c.callee.fn h.name = true) :
+    (d.raw.name, hookNote h.hook h.name) ∈ hookPremises ws nodes cs done := by
+  have hm : c ∈ usedContracts cs done := List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨d, hd, List.contains_iff_mem.2 hu⟩⟩
+  unfold hookPremises
+  dsimp only
+  rw [ite_eq_right (by simpa using List.ne_nil_of_mem hm)]
+  exact List.mem_flatMap.2 ⟨d, hd, List.mem_flatMap.2 ⟨h, List.mem_filter.2 ⟨hh, List.any_eq_true.2
+    ⟨c, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hu⟩, by simp [usesHook, hn]⟩⟩, .head _⟩⟩
 
 /-- BigQuery partitions a table by a column of type DATE, DATETIME or TIMESTAMP, by the time of ingestion, or by a range of an INT64 column. A condition on an INT64 column is mostly one
 on an identifier, so it does not silence the premise.
@@ -2632,9 +2713,9 @@ def Done.names (x : Done) (n : String) : Bool := x.visits.any (·.1 == n)
 
 /-- A view leaves the demand to its readers. A condition around the view is not looked at (as in `addUnfiltered`).
 
-意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビュー）を読むときに加える。 -/
+意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で読むノードの一覧 `out` に、次のノード `x` を加えたもの。`x` 自身がそう読むか、`out` のビュー（`done` の論理ビューかマテリアライズドビュー）を読むときに加える。 -/
 def addOpen (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) (out : List String) (x : Done) : List String :=
-  if x.sureOf vs done t && !(out.any fun v => x.names v && done.any fun e => e.isView && e.raw.name == v) then out else out ++ [x.raw.name]
+  if x.sureOf vs done t && !(out.any fun v => x.names v && done.any fun e => e.passesOn && e.raw.name == v) then out else out ++ [x.raw.name]
 
 /-- 意味: 入力テーブル `t` を、絞り込みの要求を満たすと分からない形で、自分で、またはビューを通して読むか変えるノードの名前。`done` は、依存先が先に並ぶ、変換したすべてのノード。 -/
 def openReaders (vs : List (String × Option (List String))) (done : List Done) (t : Schema.Table) : List String := done.foldl (addOpen vs done t) []
@@ -2701,7 +2782,7 @@ theorem taken_columns_named {files : List String} {done : List Done} {x : Done} 
   exact absurd (List.isEmpty_iff.1 he) (List.ne_nil_of_mem hin)
 
 theorem open_added {vs : List (String × Option (List String))} {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
-    (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
+    (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.passesOn && e.raw.name == v)) = false) :
     y.raw.name ∈ openReaders vs done t := by
   have kept : ∀ (l : List Done) (out : List String), y.raw.name ∈ out → y.raw.name ∈ l.foldl (addOpen vs done t) out := by
     intro l
@@ -2726,7 +2807,7 @@ theorem open_added {vs : List (String × Option (List String))} {done a b : List
 * `b` — `y` より後のもの
 * `t` — 入力テーブルの宣言
 * `v` — ビュー -/
-theorem open_through_view {vs : List (String × Option (List String))} {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.isView = true)
+theorem open_through_view {vs : List (String × Option (List String))} {done a b : List Done} {y v : Done} {t : Schema.Table} (e : done = a ++ y :: b) (hv : v ∈ done) (h1 : v.passesOn = true)
     (h2 : v.raw.name ∈ a.foldl (addOpen vs done t) []) (h3 : y.names v.raw.name = true) : y.raw.name ∈ openReaders vs done t := by
   refine open_added e ?_
   rw [Bool.and_eq_false_iff, Bool.not_eq_false']
@@ -2934,7 +3015,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ (openPremises f.static.files p.done ++ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)))))))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (hookPremises f.static.report.reading.writers f.static.content.nodes f.contracts p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ (openPremises f.static.files p.done ++ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage))))))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -3600,7 +3681,7 @@ project runs the statements. Nothing is asked of the form of a name: `answered` 
 題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`makers_ordered`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`makers_ordered`、`contract_waits`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
 呼ぶこと（`textPremises`）。
 
 変数:
@@ -3619,39 +3700,11 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
-/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
-or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view may leave the condition to its reader. A node may also make its own table and then read or change it.
+/-! ### A contract of a function that the closure makes is about that definition -/
 
-意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
-def openFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => if d.raw.filterOn.isNone then none else
-    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
-      let mine := x.visits.filter fun a => a.1 == d.raw.name
-      let which := (mine.zipIdx.find? fun a => a.1.2.unfiltered d.raw.name d.raw.filterOn).map fun a => "statement " ++ toString (a.2 + 1) ++ " of " ++ toString mine.length ++ " that read or change " ++ d.raw.name ++ ", " ++ a.1.2.kindText ++ ","
-      (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
-        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
-        ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
-
-/-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).
-
-意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
-def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
-
-/-- BigQuery evaluates a view when it is read, while a goal gives the view the rows it had before the statements of a later node. The two differ where such a statement writes a table that the view reads, so such a node is refused.
-
-意味: 前のノードのビューが読むテーブルを書くノードと、断る理由。無ければ「なし」。 -/
-def viewsFault? (done : List Done) : Option (String × String × String) :=
-  (done.find? fun e => !viewsBefore done e).map fun e =>
-    let views := (treesOf done).takeWhile (·.1 != e.raw.name) |>.filter fun x => !GoogleSql.Tree.viewsApart [x] e.touched
-    (e.raw.name, "SQL", "a view of an earlier node (" ++ ", ".intercalate (views.map (·.1)) ++ ") reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement " ++
-      "that reads the view finds what this node wrote, and Flowtract cannot express that yet. Read the table itself instead of the view, build the earlier node as a table, or write another table here")
-
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
-違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
-def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or (viewsFault? done)))
-
-/-! ### What a node uses is made before it -/
+/-- 意味: プロジェクトのノードが書くテーブルとビューの名前。操作が出力として宣言したもの、ノードのほかに書かれるテーブルと、`done` のスクリプトが残すテーブルも入る。 -/
+def writtenTables (nodes : List RawNode) (done : List Done) : List String :=
+  (nodes.flatMap fun n => n.name :: n.aliases ++ n.helpers ++ n.beside) ++ done.flatMap fun d => d.raw.name :: (d.source.others d.raw.name).map (·.1) ++ (d.leaves.filter (·.made)).map (·.name)
 
 /-- 意味: 解析器の答えから取った、文の使うもの `u` が指しうる、プロジェクトの作るもの。`views` は、プロジェクトのビューの名前。スクリプトとともに消える一時的な関数（使う文と同じスクリプトが、先に作る。`Translate.step_called`）と、
 組み込みの関数（`Adapter.builtIn`）と、ビューでないテーブルには、無い。名前を読めないテーブルは、どのビューでもありうる。 -/
@@ -3673,6 +3726,252 @@ def answersOf (done : List Done) (name : String) : List Adapter.Made := (done.fi
 
 /-- 意味: 変換が知る、プロジェクトの作り手のすべて（`Adapter.makers`）。 -/
 def makersOf (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : List Adapter.Maker := Adapter.makers writers nodes (answersOf done)
+
+/-- 意味: 作り手 `ms` のうち、依存閉包のノードのものでなく、`o` を作るか、変えるか、消しうるものの名前。`hs` は、フックから受け付ける関数で、それを作るだけの作り手（`accepted`）は除く。無ければ「なし」。 -/
+def strangerFor? (hs : List HookFunction) (done : List Done) (ms : List Adapter.Maker) (o : Adapter.Made) : Option String :=
+  (ms.find? fun x => x.makes o && !done.any (·.raw.origin == x.entry.name) && !accepted hs x.entry o).map (·.entry.name)
+
+theorem stranger_none {hs : List HookFunction} {done : List Done} {ms : List Adapter.Maker} {o : Adapter.Made} (h : strangerFor? hs done ms o = none) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists)
+    {x : Adapter.Maker} (hx : x ∈ ms) (hm : x.Makes o) (ho : ∀ e ∈ done, e.raw.origin ≠ x.entry.name) : accepted hs x.entry o = true := by
+  have h := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) x hx
+  have h2 : done.any (·.raw.origin == x.entry.name) = false := by simpa using ho
+  simpa [Adapter.Maker.makes_of (hl x hx) hm, h2] using h
+
+/-- 意味: ノード `d` の文が作る、本体を読まない関数と、それを作った文。`d` が契約 `c` の相手を呼ぶなら、フックが先に作る関数（`hookFunctions`）も。 -/
+def Done.unreadFor (hs : List HookFunction) (d : Done) (c : ContractDecl) : List (String × Option String) :=
+  d.unread ++ if d.calls.contains c.callee then hs.map fun h => (h.name, some h.text) else []
+
+/-- 意味: 契約の相手 `n` を、依存閉包の外の要素 `maker` が作るか、変えるか、消しうるときの、断る文。`hook` は、それがプロジェクト全体のフックであること。 -/
+def elsewhereText (n maker : String) (hook : Bool) : String :=
+  "of " ++ n ++ ": the SQL of " ++ maker ++ " of this project can make, change or drop it, and " ++ maker ++ " is not among the nodes that are verified with this one, so that Flowtract did not compare the contract with the statement that makes it, nor see which tables it reads. For a function: " ++
+    (if hook then "no node can wait for a hook of the whole project. Flowtract takes the function from a hook on-run-start whose SQL is rendered in the artifact and is a plain list of statements (no BEGIN, no computed text), that makes it with CREATE OR REPLACE FUNCTION, and only if nothing else of the project can make, change or drop a function of this name and every compile result that was given has the same text of that statement (a hook whose text differs between the creation, the incremental update and the full refresh counts as several makers); otherwise make it in a node of the project that this one waits for"
+      else "declare " ++ maker ++ " as a dependency of this node") ++
+    ". For a procedure: write CREATE OR REPLACE PROCEDURE into the script that calls it, before the call (in dbt, both into the text of one hook of the model); there is no other way yet, because Flowtract does not compare the effects that a contract states with the body that the project gives the procedure"
+
+/-- The artifact has the statement that makes the function, so its body is none that cannot be seen; but it is not among the nodes that are read. `makerFault?` asks only that a maker ends before the user, which a
+hook or an operation behind an assertion does as well; that the contract says what the maker leaves is asked here. With the dependency, the statement is compared with the contract, and its body is looked into,
+like that of any other. A procedure has no such way: a contract states its effects, and nothing here compares them with the body that the project gives it.
+
+意味: 閉包のノードが、契約で読む関数か手続きで、依存閉包の外の要素が作りうるもの（`strangerFor?`）。呼ぶノード、見出し、断る文。無ければ「なし」。 -/
+def elsewhereFault? (ws : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  if done.all fun d => (d.calls.map (·.fn) ++ d.answered).isEmpty then none else
+  let ms := makersOf ws nodes done
+  let hs := hookFunctions ws nodes
+  done.findSome? fun d => (((d.calls.map (·.fn)).findSome? fun n => (strangerFor? hs done ms (.answered n)).map (n, ·)).or
+      (d.answered.findSome? fun n => (strangerFor? [] done ms (.answered n)).map (n, ·))).map fun x =>
+    (d.raw.name, "external contract", elsewhereText x.1 x.2 (ws.any fun w => w.name == x.2 && (w.first || w.last)))
+
+/-- 題名: 契約で読む関数と、契約の効果で置き換えた手続きを、依存閉包の外の作り手が作るか、変えるか、消しうることは無い。例外は、受け付けるフックの関数を作るだけのフックである
+
+作りうることは、断るときと同じ、探し方によらない述べ方による（`Adapter.Maker.Makes`）。作り手には、成果物のどの要素も、どのノードもある（`Adapter.makers_cover`）。
+
+述べていないこと: 要素の文字列に無い作り方（`Adapter.Writer.unclear`）。それは、変換の警告が、要素の名前を挙げる（`step_told`）。ほかのプロジェクトが作るもの。
+
+変数:
+* `ws` — 成果物の要素が送る SQL
+* `nodes` — プロジェクトのノード
+* `done` — 読み終えたノードのすべて
+* `d` — 呼ぶノード
+* `n` — 呼ばれる関数か手続きの名前
+* `x` — 作り手。例: `CREATE FUNCTION p.d.f` を送る操作
+* `e` — 読み終えたノードの 1 つ -/
+theorem contract_waits {ws : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : elsewhereFault? ws nodes done = none) {d : Done} (hd : d ∈ done) {n : String}
+    (hn : n ∈ d.calls.map (·.fn) ∨ n ∈ d.answered) {x : Adapter.Maker} (hx : x ∈ makersOf ws nodes done) (hm : x.Makes (.answered n)) (ho : ∀ e ∈ done, e.raw.origin ≠ x.entry.name) :
+    n ∈ d.calls.map (·.fn) ∧ accepted (hookFunctions ws nodes) x.entry (.answered n) = true := by
+  unfold elsewhereFault? at h
+  dsimp only at h
+  split at h
+  · rename_i h1
+    have hn := List.mem_append.2 hn
+    rw [List.isEmpty_iff.1 (List.all_eq_true.1 h1 d hd)] at hn; cases hn
+  · obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd))
+    rcases hn with hn | hn
+    · exact ⟨hn, stranger_none (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 n hn)) Adapter.makers_lists hx hm ho⟩
+    · have := stranger_none (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 n hn)) Adapter.makers_lists hx hm ho
+      obtain ⟨h3, h4⟩ := Bool.and_eq_true_iff.1 this
+      obtain ⟨g, hg, h5⟩ := List.any_eq_true.1 h3
+      have h6 := List.all_eq_true.1 h4 g hg
+      simp [h5] at h6
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る関数のもので、その関数の本体が（呼ぶ関数を通しても）、プロジェクトのノードが書くテーブルかビューを読むか、何を読むかが決まらないもの（`bodyFault?`）。
+作るノード、見出し、断る文。無ければ「なし」。 -/
+def readingFault? (ws : List Adapter.Writer) (nodes : List RawNode) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  let hs := hookFunctions ws nodes
+  let bs := bodiesOf hs done
+  let ms := makersOf ws nodes done
+  let outside (g : String) := strangerFor? hs done ms (.routine g)
+  let made (g : String) := (ms.find? (·.makes (.routine g))).map (·.entry.name)
+  (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
+    ((d.unreadFor hs c).findSome? fun f => if GoogleSql.mayName c.callee.fn f.1 then
+      (if bs.any (·.1 == f.1) then bodyFault? (writtenTables nodes done) made outside bs c.callee.fn
+        else some ("what the body of the function " ++ f.1 ++ " reads is not known" ++ bodyWay)) else none).map fun t => (d.raw.name, "external contract", "of " ++ c.callee.fn ++ ": " ++ t)
+
+/-- **No contract is used for a function of the closure that reads what the project writes.**
+
+題名: 使った契約の相手が、閉包の文が作る、本体を読まない関数と同じでありうるなら、その関数と、呼ぶ関数を何段でもたどって着くどの関数についても、閉包の文が作る定義の本体は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューを読まず、閉包の外の作り手が作るか、変えるか、消しうる関数を呼ばない。例外は、受け付けるフックの関数である
+
+述べていないこと: SQL でない言語の関数やリモートの関数が読むもの。プロジェクトの外で作られた関数が読むもの。どちらも、契約の前提として外部で確認する。
+
+変数:
+* `ws` — 成果物の要素が送る SQL
+* `nodes` — プロジェクトのノード
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `d` — 関数を作る文のあるノード
+* `f` — 関数の名前と、作った文
+* `c` — 使った契約
+* `e` — 契約の相手を呼ぶノード
+* `g` — 着く関数
+* `b` — その定義
+* `ns` — 定義の本体に書かれた名前
+* `t` — 本体に書かれたテーブルの名前
+* `w` — ノードが書くテーブル
+* `k` — 本体が呼ぶ関数
+* `x` — 閉包の外の作り手 -/
+theorem contract_reads {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} (h : readingFault? ws nodes cs done = none) {d : Done} (hd : d ∈ done)
+    {f : String × Option String} {c : ContractDecl} (hf : f ∈ d.unreadFor (hookFunctions ws nodes) c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls)
+    (hn : GoogleSql.mayName c.callee.fn f.1 = true) :
+    (∃ b ∈ bodiesOf (hookFunctions ws nodes) done, b.1 = f.1) ∧ ∀ g, Reached (bodiesOf (hookFunctions ws nodes) done) c.callee.fn g → ∀ b ∈ bodiesOf (hookFunctions ws nodes) done, GoogleSql.mayName g b.1 = true →
+      ∃ ns, b.2 = some ns ∧ GoogleSql.Tree.unclear? ns = none ∧ (∀ t ∈ GoogleSql.Tree.bodyTables ns, ∀ w ∈ writtenTables nodes done, mayRead t w = false) ∧
+        ∀ k ∈ GoogleSql.Tree.routineNames ns, ∀ x ∈ makersOf ws nodes done, x.Makes (.routine k) → (∀ e ∈ done, e.raw.origin ≠ x.entry.name) → accepted (hookFunctions ws nodes) x.entry (.routine k) = true := by
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
+  have h2 := List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
+  rw [ite_eq_left hn] at h2
+  split at h2
+  · rename_i hb
+    obtain ⟨b, hb, hx⟩ := List.any_eq_true.1 hb
+    refine ⟨⟨b, hb, by simpa using hx⟩, fun g hg b' hb' hn' => ?_⟩
+    obtain ⟨ns, a1, a2, a3, a4⟩ := reached_apart h2 hg b' hb' hn'
+    exact ⟨ns, a1, a2, a3, fun k hk x hx hm ho => stranger_none (a4 k hk) Adapter.makers_lists hx hm ho⟩
+  · cases h2
+
+/-- 意味: 契約が、本体を読まない関数 `f` のものでありうるのに、それを作る文 `text` を述べていないときの、断る文。`maker` は、作るもの。 -/
+def definitionText (maker : String) (c : ContractDecl) (f : String) (text : Option String) : String :=
+  maker ++ " makes the function " ++ f ++ ", and the external contract about " ++ c.callee.fn ++
+    (if (definitionOf? c.callee.variant).isSome then " was written for another statement" else " does not state the statement it was written for") ++
+    ". Confirm that the function as this statement makes it does what the contract says, and write the statement into the contract: the line `definition`, and behind it the statement as it stands there" ++
+    (text.elim "" definitionPart) ++
+    ". Where a function has several contracts, put a word of its own and a space before `definition` in each"
+
+/-- 意味: 関数 `f` を、ノードの実行の種類によって違う文が作るときの、断る文。契約が述べる文は 1 つなので、どの文を述べても足りない。 -/
+def severalText (c : ContractDecl) (f : String) (n : Nat) : String :=
+  "the statements of this node make the function " ++ f ++ " in " ++ toString n ++ " different ways (its creation, its update and its full refresh, or the SQL before and after its query, do not send the same CREATE statement), and the external contract about " ++
+    c.callee.fn ++ " can state one statement only. Write one definition, the same in every case, for example in an operation that this node waits for"
+
+/-- 意味: 契約が文 `text` を述べているのに、契約の形が、その文の作る関数の種類と違うとき（`formFits`）の、断る文。 -/
+def formText (c : ContractDecl) (f : String) : String :=
+  "the external contract about " ++ c.callee.fn ++ " has a form that does not fit the statement that makes " ++ f ++
+    ": a function made by CREATE FUNCTION takes the form scalar, one made by CREATE AGGREGATE FUNCTION the form aggregate (with OVER: window), one made by CREATE TABLE FUNCTION a form that gives a table"
+
+/-- 意味: 契約 `c` が文 `text` を述べているのに、文の書いた型と合わないとき（`TypesStated`）の、断る文。 -/
+def typesText (c : ContractDecl) (f text : String) : String :=
+  "the external contract about " ++ c.callee.fn ++ match signature? text with
+    | none => " states the statement that makes " ++ f ++ ", and Flowtract cannot read the types that this statement writes, so that it cannot compare them with the contract. It reads the types of BigQuery, TABLE<...> with a name for every column, and ANY TYPE for a parameter. A type with a length or a number of digits, such as STRING(5) or NUMERIC(10, 2), is not read: BigQuery documents these for columns and for variables of a script, not for the parameters or the result of a function; write the type without them"
+    | some s => " does not have the types that the statement that makes " ++ f ++ " writes: " ++ s.show ++ ". The contract has to state the same number of parameters, their types, the type of the result (for a table function: the names, the types and the order of the columns of every table, `inputs` included, and in `consts` the other parameters), and no `same` if the statement says NOT DETERMINISTIC. A contract that adds columns to the rows it is given (rowwise) cannot be compared with RETURNS TABLE, which lists all columns of the result: state the whole result (the form table), or leave RETURNS TABLE out"
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないか、形がその関数の種類と違うか、文の書いた型と合わないもの。作るノード、見出し、断る文。無ければ「なし」。 -/
+def otherDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
+    ((d.unreadFor hs c).find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2 || !formFits c.form (f.2.getD "") || !decide (TypesStated c (f.2.getD "")))).map fun f =>
+      let ways := ((d.unread.filter (·.1 == f.1)).map (·.2)).eraseDups
+      let maker := if d.unread.contains f then "a statement of this node, or of an operation it waits for," else
+        ((hs.find? (·.name == f.1)).map fun h => "the hook " ++ h.hook ++ ", which dbt runs before the models,").getD "a hook"
+      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else if f.2.isSome && definitionOf? c.callee.variant == f.2 then (if formFits c.form (f.2.getD "") then typesText c f.1 (f.2.getD "") else formText c f.1) else definitionText maker c f.1 f.2)
+
+/-- 意味: 使った契約のうち、関数を作る文を述べているのに、閉包のどの文も、その関数を作らないもの。呼ぶノード、見出し、断る文。スクリプトの一時的な関数の契約は除く。無ければ「なし」。 -/
+def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  (usedContracts cs done).findSome? fun c =>
+    if isTempFunction c.callee.fn || (definitionOf? c.callee.variant).isNone || done.any (·.unread.any fun f => GoogleSql.mayName c.callee.fn f.1) || hs.any (GoogleSql.mayName c.callee.fn ·.name) then none else
+      (done.find? (·.calls.contains c.callee)).map fun d => (d.raw.name, "external contract", "the external contract about " ++ c.callee.fn ++
+        " states the statement that makes the function, and no statement of the dependency closure makes it, so that the two cannot be compared. If an operation of the project makes the function, declare it as a dependency of this node; if the project does not make it, remove the statement from the variant of the contract, which is then tied to the name only")
+
+/-- **A contract that is used is about the function as the closure makes it.** The names are compared for every default project.
+
+題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類に合い、契約の型は文の書いた型のすべてと合う。フックが先に作る関数についても同じである
+
+述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が同じ名前の関数を作るときは、`elsewhereFault?` が断る。
+
+変数:
+* `hs` — フックが先に作る関数
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `d` — 関数を作る文のあるノード
+* `f` — 関数の名前と、作った文
+* `e` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem contract_defined {hs : List HookFunction} {cs : List ContractDecl} {done : List Done} (h : otherDefinition? hs cs done = none) {d : Done} (hd : d ∈ done) {f : String × Option String} {c : ContractDecl}
+    (hf : f ∈ d.unreadFor hs c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) {p q : String} (hn : GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q f.1) :
+    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true ∧ TypesStated c text := by
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
+  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
+  have h3 := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)
+  obtain ⟨n, t⟩ := f
+  cases t with
+  | none => simp_all
+  | some t => exact ⟨t, rfl, by simpa [h3, and_assoc] using h2⟩
+
+/-- 題名: 関数を作る文を述べる契約を使ったなら、閉包のどれかの文が、その名前でありうる関数を作る
+
+変数:
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `c` — 使った契約
+* `e` — 契約の相手を呼ぶノード -/
+theorem definition_present {hs : List HookFunction} {cs : List ContractDecl} {done : List Done} (h : lostDefinition? hs cs done = none) {c : ContractDecl} (hc : c ∈ cs) {e : Done} (he : e ∈ done)
+    (hu : c.callee ∈ e.calls) (ht : isTempFunction c.callee.fn = false) (hv : (definitionOf? c.callee.variant).isSome) :
+    (∃ d ∈ done, ∃ f ∈ d.unread, GoogleSql.mayName c.callee.fn f.1 = true) ∨ ∃ x ∈ hs, GoogleSql.mayName c.callee.fn x.name = true := by
+  have hm := List.contains_iff_mem.2 hu
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, hm⟩⟩)
+  split at h1
+  · rename_i h2
+    simp only [ht, Bool.false_or, Bool.or_eq_true, Option.isNone_iff_eq_none] at h2
+    rcases h2 with (h2 | h2) | h2
+    · rw [h2] at hv; cases hv
+    · obtain ⟨d, hd, h3⟩ := List.any_eq_true.1 h2
+      obtain ⟨f, hf, h4⟩ := List.any_eq_true.1 h3
+      exact .inl ⟨d, hd, f, hf, h4⟩
+    · exact .inr (List.any_eq_true.1 h2)
+  · exact absurd hm (by simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) e he)
+
+/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルの要求する絞り込みを、していないこと。テーブルを直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
+ビューの中の絞らない読み取りのどれか（`viewReads`）の、分割の列を絞らないこと。 -/
+def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
+  a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn ||
+    ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
+
+/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
+or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view, also a materialized one, may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
+
+意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
+def openFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => if d.raw.filterOn.isNone then none else
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
+      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
+        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
+      (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
+        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
+        ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
+
+/-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).
+
+意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
+def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
+
+/-- BigQuery evaluates a view when it is read, while a goal gives the view the rows it had before the statements of a later node. The two differ where such a statement writes a table that the view reads, so such a node is refused.
+
+意味: 前のノードのビューが読むテーブルを書くノードと、断る理由。無ければ「なし」。 -/
+def viewsFault? (done : List Done) : Option (String × String × String) :=
+  (done.find? fun e => !viewsBefore done e).map fun e =>
+    let views := (treesOf done).takeWhile (·.1 != e.raw.name) |>.filter fun x => !GoogleSql.Tree.viewsApart [x] e.touched
+    (e.raw.name, "SQL", "a view of an earlier node (" ++ ", ".intercalate (views.map (·.1)) ++ ") reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement " ++
+      "that reads the view finds what this node wrote, and Flowtract cannot express that yet. Read the table itself instead of the view, build the earlier node as a table, or write another table here")
+
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`ws` は、成果物の要素が送る SQL、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
+def crossFault? (drops : Bool) (files : List String) (ws : List Adapter.Writer) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (viewsFault? done)))))))
+
+/-! ### What a node uses is made before it -/
 
 /-- 意味: 読み終えたノードが直接に使うもの。文の答えが挙げるもの、SQL の字面が挙げるもの、読むビュー。 -/
 def Done.usesNow (nodes : List RawNode) (done : List Done) (d : Done) : List Adapter.Made :=
@@ -3705,7 +4004,7 @@ def ownMakerText (o : Adapter.Made) : String :=
 /-- 意味: 使うものの作り手が、ノードより先に終わるが、どの種類の実行でも作るとは分からないことの説明。 -/
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
-    " that every kind of its run (creation, full refresh, incremental update) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
+    " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
     "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
@@ -3947,7 +4246,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.report.reading.writers f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

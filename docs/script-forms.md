@@ -32,6 +32,7 @@
 | その終わり | 条件を仮定して済 |  |
 | 外の手続きの CALL（契約による） | 未証明 | 契約の効果を、書かれた処理と比べる定理が無い |
 | CREATE OR REPLACE PROCEDURE | 条件を仮定して済 |  |
+| CREATE TABLE FUNCTION | 未証明 | 行も列も変えない文として読み飛ばし、成功を外部の確認とする。書かれたスクリプトの対応する形と比べる定理が無い |
 | BEGIN TRANSACTION と COMMIT | 条件を仮定して済 | 中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る） |
 | BEGIN TRANSACTION と ROLLBACK | 条件を仮定して済 | 同上 |
 | SET @@time_zone = e | 条件を仮定して済 | 定数だけ。計算した時間帯は、証明ができるまで断る |

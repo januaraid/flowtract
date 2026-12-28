@@ -775,7 +775,7 @@ def failingMerge (i : Input) (cx : Counterexample) : Option FailingMerge :=
   cx.cause.bind fun c =>
     let m := cx.model i.model
     if !cx.failsInMerge m c then none else
-    let table := (i.translation.trees.findSome? fun s => ((s.2.every s.1).find? (·.name == c.node)).map fun x => Translate.copiedFrom (Translate.writtenTable s.1 x)).getD c.node
+    let table := (i.translation.trees.findSome? fun s => (s.2.sequences s.1).findSome? fun xs => (xs.find? (·.name == c.node)).map fun x => Translate.copiedFrom (Translate.writtenTable s.1 xs x)).getD c.node
     let clash := cx.mergeClash m c
     let old := statementColumns i cx.case (c.node ++ "#old")
     let src := (((i.translation.goal.trees.nodes cx.case).find? (·.name == c.node ++ "#acts")).bind (mergeSource ·.stmt.scan)).getD []
