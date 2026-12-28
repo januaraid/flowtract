@@ -102,26 +102,35 @@ theorem changed_block (hc : D.declMark[J.s s "name"]? = some "changed") :
 /-- The propositions of a requirement that are the same and read differently for more than their words. -/
 def rereadOf : List Json := (r.statements.filter (J.has · "name")).filter fun s => D.reread (J.s s "name")
 
+/-- The heading of these propositions, and right under it the block of each. -/
+def rereadPart : H := sect [.text REREADS] :: (rereadOf D r).map fun s => statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))
+
 /-- Such a statement stands on the page under a heading of its own, outside the block of the texts. -/
 theorem reread_block (hc : D.reread (J.s s "name") = true) :
-    Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))) ∧ Says (reqDiffPage c D r) REREADS := by
+    Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))) ∧ Says (reqDiffPage c D r) REREADS ∧
+      statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item)) ∈ rereadPart c D r ∧ rereadPart c D r <:+: reqDiff c D r := by
   have hm : s ∈ rereadOf D r := by simp [rereadOf, hs, hn, hc]
-  have hr : ∀ m ∈ sect [.text REREADS] :: (rereadOf D r).map (fun s => statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))),
-      m ∈ reqDiff c D r := by
-    intro m hm'
+  have hi : rereadPart c D r <:+: reqDiff c D r := by
     unfold reqDiff; dsimp only
     rw [ha]; simp only [Bool.false_eq_true, ite_false]
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))))
-    show m ∈ when (!(rereadOf D r).isEmpty) _
+    refine infix_left _ (infix_left _ (infix_left _ (infix_left _ (infix_right _ ?_))))
+    show rereadPart c D r <:+: when (!(rereadOf D r).isEmpty) _
     rw [when, ite_eq_left (some_there _ _ hm)]
-    exact hm'
+    exact List.infix_refl _
+  have hr : ∀ m ∈ rereadPart c D r, m ∈ reqDiff c D r := fun m h => hi.subset h
   exact ⟨has_el (List.mem_append_right _ (hr _ (.tail _ (List.mem_map.mpr ⟨s, hm, rfl⟩)))) fold_seen,
-    has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _))⟩
+    has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _)), .tail _ (List.mem_map.mpr ⟨s, hm, rfl⟩), hi⟩
+
+/-- The line of a proposition of which one side only has a reading: its title, and which side has none. -/
+def oneSidedLine (n : String) : Node :=
+  let gone := D.oneSided.getD n ""
+  el .li ([c.titleEl n, el .div [.text (missingWhy (gone == "old") (gone == "new"))] "meta"]
+    ++ when (gone == "new") [el .div [link (.project c.P.id (.req r.n none)) ["作れなかった理由は、要件のページの命題にあります。"]] "meta"])
 
 /-- A statement that is the same and of which one side only has a reading is named on the page, with that no reading was compared. -/
 theorem oneSided_there (hc : D.oneSided.contains (J.s s "name") = true) :
-    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (c.titleEl (J.s s "name")) ∧
-      Says (reqDiffPage c D r) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := by
+    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
+      Says (oneSidedLine c D r (J.s s "name")) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := by
   have hm : J.s s "name" ∈ ((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains := by
     refine List.mem_filter.mpr ⟨List.mem_map_of_mem (f := (J.s · "name")) (List.mem_filter.mpr ⟨hs, hn⟩), hc⟩
   have hr : ∀ m ∈ oneSidedList c D r (((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains), m ∈ reqDiff c D r := by
@@ -132,13 +141,13 @@ theorem oneSided_there (hc : D.oneSided.contains (J.s s "name") = true) :
   unfold oneSidedList at hr
   rw [when, ite_eq_left (some_there _ _ hm)] at hr
   exact ⟨has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _)),
-    has_el (List.mem_append_right _ (hr _ (.tail _ (.head _)))) (has_el (List.mem_map.mpr ⟨_, hm, rfl⟩) (has_el (.head _) has_self)),
-    has_el (List.mem_append_right _ (hr _ (.tail _ (.head _)))) (has_el (List.mem_map.mpr ⟨_, hm, rfl⟩)
-      (has_el (.tail _ (.head _)) (has_el (.head _) (has_text _))))⟩
+    has_el (List.mem_append_right _ (hr _ (.tail _ (.head _)))) (has_el (List.mem_map_of_mem (f := oneSidedLine c D r) hm) has_self),
+    has_el (.head _) has_self, has_el (.tail _ (.head _)) (has_el (.head _) (has_text _))⟩
 
 /-- A statement that is the same and reads with other words only stands in the block of the texts. -/
 theorem reworded_block (hc : D.reworded (J.s s "name") = true) (ho : c.isOpen "texts" = true) :
-    Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item))) := by
+    ∃ t f, Says (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) ("表示の文の変更: " ++ t) ∧ Has (reqDiffPage c D r) (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) ∧
+      Has (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) (statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item))) := by
   have hm : s ∈ (r.statements.filter (J.has · "name")).filter fun s => D.declMark[J.s s "name"]? != some "changed" && !D.reread (J.s s "name") &&
       (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name")) := by
     have h2 := hc
@@ -151,7 +160,7 @@ theorem reworded_block (hc : D.reworded (J.s s "name") = true) (ho : c.isOpen "t
       (D.textChange.contains (J.s s "name") || D.reworded (J.s s "name"))).map (J.s · "name")).any D.reworded = true :=
       List.any_eq_true.mpr ⟨_, List.mem_map_of_mem hm, hc⟩
     rw [this]; simp [wordsOnly.when']
-  have hr : ∃ (t : H) (f : Unit → H), c.fold "texts" t f ∈ reqDiff c D r ∧ statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item)) ∈ f () := by
+  have hr : ∃ (t : String) (f : Unit → H), c.fold "texts" [tn ("表示の文の変更: " ++ t)] f ∈ reqDiff c D r ∧ statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item)) ∈ f () := by
     unfold reqDiff; dsimp only
     rw [ha]; simp only [Bool.false_eq_true, ite_false]
     apply Exists.intro
@@ -164,7 +173,7 @@ theorem reworded_block (hc : D.reworded (J.s s "name") = true) (ho : c.isOpen "t
       rw [when, ite_eq_left (some_there _ _ hm)]
       exact .tail _ (List.mem_map.mpr ⟨s, hm, rfl⟩)
   obtain ⟨t, f, h1, h2⟩ := hr
-  exact has_el (List.mem_append_right _ h1) (fold_body ho h2 fold_seen)
+  exact ⟨t, f, fold_head (.head _) (has_text _), has_el (List.mem_append_right _ h1) fold_seen, fold_body ho h2 fold_seen⟩
 
 end
 
@@ -188,21 +197,21 @@ theorem block_has (c : Ctx) (D : Delta) (name : String) (first warned : Bool) (h
 theorem changed_compared (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.statements) (hn : J.has s "name" = true)
     (ha : ((J.l D.df "added").any fun x => keyOf (J.get x "item") == keyOf r.item) = false)
     (hc : D.declMark[J.s s "name"]? = some "changed") :
-    Has (reqDiffPage c D r) (statementBlock c D (J.s s "name") (fewChanged D r) (premiseOf D (keyOf r.item))) ∧
+    let B := statementBlock c D (J.s s "name") (fewChanged D r) (premiseOf D (keyOf r.item))
+    Has (reqDiffPage c D r) B ∧
     ∀ (pl : Option Nat) (d : Option Json) (nt : H) (rd : Option Reading) (o n : List Line), Ready c (J.s s "name") pl d nt rd →
       c.isOpen ("decl/" ++ J.s s "name") (fewChanged D r) = true → readingsTell D (J.s s "name") rd = .differ o n →
-      Has (reqDiffPage c D r) (readingDiff o n) ∧ Says (reqDiffPage c D r) MAYBEUNSEEN ∧ Says (reqDiffPage c D r) SOURCEDIFF ∧
+      Has B (readingDiff o n) ∧ Says B MAYBEUNSEEN ∧ Says B SOURCEDIFF ∧
       ∀ rows new, D.text[J.s s "name"]? = some rows → d = some new → (J.get (D.oldDecl.getD (J.s s "name") .null) "source").isNull = false →
         (J.get new "source").isNull = false → c.isOpen ("dd/" ++ J.s s "name" ++ "/source") = true →
-        Has (reqDiffPage c D r) (c.diffTable ("dd/" ++ J.s s "name" ++ "/src") (J.list rows) (J.s (D.oldDecl.getD (J.s s "name") .null) "source") (J.s new "source")) := by
-  have hb := changed_block c D r s hs hn ha hc
-  refine ⟨hb, fun pl d nt rd o n hr ho hd => ⟨?_, ?_, ?_, fun rows new h1 h2 h3 h4 h5 => ?_⟩⟩
-  · refine hb.trans (block_has c D _ _ _ ho hr _ (told_mem c D _ _ _ _ _ _ _ (readingDiff o n) ?_) _ has_self)
+        Has B (c.diffTable ("dd/" ++ J.s s "name" ++ "/src") (J.list rows) (J.s (D.oldDecl.getD (J.s s "name") .null) "source") (J.s new "source")) := by
+  refine ⟨changed_block c D r s hs hn ha hc, fun pl d nt rd o n hr ho hd => ⟨?_, ?_, ?_, fun rows new h1 h2 h3 h4 h5 => ?_⟩⟩
+  · refine (block_has c D _ _ _ ho hr _ (told_mem c D _ _ _ _ _ _ _ (readingDiff o n) ?_) _ has_self)
     rw [hd, hc]; simp [toldView, when]
-  · refine hb.trans (block_has c D _ _ _ ho hr _ (told_mem c D _ _ _ _ _ _ _ (meta' [.text MAYBEUNSEEN]) ?_) _ (has_el (.head _) (has_text _)))
+  · refine (block_has c D _ _ _ ho hr _ (told_mem c D _ _ _ _ _ _ _ (meta' [.text MAYBEUNSEEN]) ?_) _ (has_el (.head _) (has_text _)))
     rw [hd, hc]; simp [toldView, when]
-  · exact hb.trans (block_has c D _ _ _ ho hr _ (source_folded c D _ _ _ _ _ _ _ hc (by rw [hd]; rfl)) _ (fold_head (.head _) (has_text _)))
-  · exact hb.trans (block_has c D _ _ _ ho hr _ (source_folded c D _ _ _ _ _ _ _ hc (by rw [hd]; rfl)) _
+  · exact (block_has c D _ _ _ ho hr _ (source_folded c D _ _ _ _ _ _ _ hc (by rw [hd]; rfl)) _ (fold_head (.head _) (has_text _)))
+  · exact (block_has c D _ _ _ ho hr _ (source_folded c D _ _ _ _ _ _ _ hc (by rw [hd]; rfl)) _
       (fold_body h5 (h2 ▸ table_there c D _ _ _ rows new h1 h3 h4) has_self))
 
 /-- 題名: 変わった命題の読み下しが前と同じなら、変更が読み下しに現れないことが、比べていなければ、比べていないこととその理由が、その命題の所に書かれ、どちらでも、原文の違いの表があればそこに見えている
@@ -223,20 +232,21 @@ theorem unseen_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
     (hc : D.declMark[J.s s "name"]? = some "changed") (pl : Option Nat) (d : Option Json) (nt : H) (rd : Option Reading)
     (hr : Ready c (J.s s "name") pl d nt rd) (ho : c.isOpen ("decl/" ++ J.s s "name") (fewChanged D r) = true)
     (hd : ∀ o n, readingsTell D (J.s s "name") rd ≠ .differ o n) :
-    (readingsTell D (J.s s "name") rd = .same → Says (reqDiffPage c D r) UNSEEN) ∧
-    (∀ o n, readingsTell D (J.s s "name") rd = .uncompared o n → Says (reqDiffPage c D r) UNCOMPARED ∧ Says (reqDiffPage c D r) (missingWhy o n)) ∧
+    let B := statementBlock c D (J.s s "name") (fewChanged D r) (premiseOf D (keyOf r.item))
+    Has (reqDiffPage c D r) B ∧ (readingsTell D (J.s s "name") rd = .same → Says B UNSEEN) ∧
+    (∀ o n, readingsTell D (J.s s "name") rd = .uncompared o n → Says B UNCOMPARED ∧ Says B (missingWhy o n)) ∧
     ∀ rows new, D.text[J.s s "name"]? = some rows → d = some new → (J.get (D.oldDecl.getD (J.s s "name") .null) "source").isNull = false →
       (J.get new "source").isNull = false →
-      Has (reqDiffPage c D r) (c.diffTable ("dd/" ++ J.s s "name" ++ "/src") (J.list rows) (J.s (D.oldDecl.getD (J.s s "name") .null) "source") (J.s new "source")) := by
-  have hb := changed_block c D r s hs hn ha hc
+      Has B (c.diffTable ("dd/" ++ J.s s "name" ++ "/src") (J.list rows) (J.s (D.oldDecl.getD (J.s s "name") .null) "source") (J.s new "source")) := by
+  intro B
   have hs' : (readingsTell D (J.s s "name") rd).shown = false := by
     cases h : readingsTell D (J.s s "name") rd with
     | differ o n => exact absurd h (hd o n)
     | same => rfl
     | uncompared o n => rfl
-  have go : ∀ m ∈ toldView true (D.under (J.s s "name")) (readingsTell D (J.s s "name") rd), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
-    hb.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hc]; exact h)) y hy)
-  refine ⟨fun h => ?_, fun o n h => ⟨?_, ?_⟩, fun rows new h1 h2 h3 h4 => hb.trans (block_has c D _ _ _ ho hr _ (source_open c D _ _ _ _ _ _ _ hs' _ (h2 ▸ table_there c D _ _ _ rows new h1 h3 h4)) _ has_self)⟩
+  have go : ∀ m ∈ toldView true (D.under (J.s s "name")) (readingsTell D (J.s s "name") rd), ∀ y, Has m y → Has B y := fun m h y hy =>
+    (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hc]; exact h)) y hy)
+  refine ⟨changed_block c D r s hs hn ha hc, fun h => ?_, fun o n h => ⟨?_, ?_⟩, fun rows new h1 h2 h3 h4 => (block_has c D _ _ _ ho hr _ (source_open c D _ _ _ _ _ _ _ hs' _ (h2 ▸ table_there c D _ _ _ rows new h1 h3 h4)) _ has_self)⟩
   · rw [h] at go; exact go _ (.head _) _ (has_el (.head _) (has_text _))
   · rw [h] at go; exact go _ (.head _) _ (has_el (.head _) (has_text _))
   · rw [h] at go; exact go _ (.head _) _ (has_el (.tail _ (.head _)) (has_text _))
@@ -446,15 +456,17 @@ theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
     (hc : D.reread (J.s s "name") = true) (pl : Option Nat) (d : Option Json) (nt : H) (rd : Option Reading)
     (hr : Ready c (J.s s "name") pl d nt rd) (ho : c.isOpen ("decl/" ++ J.s s "name") ((rereadOf D r).length ≤ FEW) = true)
     (o n : List Line) (hd : readingsTell D (J.s s "name") rd = .differ o n) :
-    Says (reqDiffPage c D r) REREADS ∧ Says (reqDiffPage c D r) REREAD ∧ Says (reqDiffPage c D r) (underText (D.under (J.s s "name"))) ∧
-      Has (reqDiffPage c D r) (readingDiff o n) := by
+    let B := statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))
+    (Says (reqDiffPage c D r) REREADS ∧ B ∈ rereadPart c D r ∧ rereadPart c D r <:+: reqDiff c D r) ∧ Has (reqDiffPage c D r) B ∧
+      Says B REREAD ∧ Says B (underText (D.under (J.s s "name"))) ∧ Has B (readingDiff o n) := by
+  intro B
   have hb := reread_block c D r s hs hn ha hc
   simp only [Delta.reread, Delta.rereads, Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true'] at hc
   have hm : (D.declMark[J.s s "name"]? == some "changed") = false := by simpa using hc.1.1
-  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
-    hb.1.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
+  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has B y := fun m h y hy =>
+    (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
   have hu : rereadNote (D.under (J.s s "name")) ∈ toldView false (D.under (J.s s "name")) (.differ o n) := by simp [toldView, when, hc.2]
-  exact ⟨hb.2, go _ hu _ (has_el (.head _) (has_text _)), go _ hu _ (has_el (.tail _ (.head _)) (has_text _)), go _ (diff_there _ _ _) _ has_self⟩
+  exact ⟨hb.2, hb.1, go _ hu _ (has_el (.head _) (has_text _)), go _ hu _ (has_el (.tail _ (.head _)) (has_text _)), go _ (diff_there _ _ _) _ has_self⟩
 
 /-- 題名: 変わっていない命題の読み下しが片方の版にしか無ければ、要件の差分のページに、読み下しを比べていないことと、その命題と、どちらの版に読み下しが無いかが書かれている
 
@@ -465,8 +477,8 @@ theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
 * `s` — その要件の命題 -/
 theorem oneSided_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.statements) (hn : J.has s "name" = true)
     (ha : ((J.l D.df "added").any fun x => keyOf (J.get x "item") == keyOf r.item) = false) (hc : D.oneSided.contains (J.s s "name") = true) :
-    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (c.titleEl (J.s s "name")) ∧
-      Says (reqDiffPage c D r) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := oneSided_there c D r s hs hn ha hc
+    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
+      Says (oneSidedLine c D r (J.s s "name")) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := oneSided_there c D r s hs hn ha hc
 
 /-- 題名: 言い回しだけの違いとは言えない命題のある要件に差分の印が無いときは、そのことと件数が、要件一覧と、差分のページに書かれている
 
@@ -515,17 +527,21 @@ theorem reworded_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.s
     (hc : D.reworded (J.s s "name") = true) (pl : Option Nat) (d : Option Json) (nt : H) (rd : Option Reading)
     (hr : Ready c (J.s s "name") pl d nt rd) (ht : c.isOpen "texts" = true) (ho : c.isOpen ("decl/" ++ J.s s "name") = true)
     (o n : List Line) (hd : readingsTell D (J.s s "name") rd = .differ o n) :
-    Says (reqDiffPage c D r) WORDING ∧ Has (reqDiffPage c D r) (markSpan "wording") ∧ Has (reqDiffPage c D r) (readingDiff o n) ∧
+    let B := statementBlock c D (J.s s "name") false (premiseOf D (keyOf r.item))
+    (∃ t f, Says (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) ("表示の文の変更: " ++ t) ∧ Has (reqDiffPage c D r) (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) ∧
+      Has (c.fold "texts" [tn ("表示の文の変更: " ++ t)] f) B) ∧
+      Says B WORDING ∧ Has B (markSpan "wording") ∧ Has B (readingDiff o n) ∧
       diffWord "wording" ≠ diffWord "changed" := by
+  intro B
   have hb := reworded_block c D r s hs hn ha hc ht
   have hm : (D.declMark[J.s s "name"]? == some "changed") = false := by
     simp only [Delta.reworded, Delta.rereads, Bool.and_eq_true, bne_iff_ne] at hc; simpa using hc.1.1
   have hu : onlyWords (D.under (J.s s "name")) = true := by
     simp only [Delta.reworded, Bool.and_eq_true] at hc; exact hc.2
   have hw : wordingNote ∈ toldView false (D.under (J.s s "name")) (.differ o n) := by simp [toldView, when, hu]
-  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has (reqDiffPage c D r) y := fun m h y hy =>
-    hb.trans (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
-  exact ⟨go _ hw _ (has_el (.tail _ (.tail _ (.head _))) (has_text _)), go _ hw _ (has_el (.head _) has_self),
+  have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has B y := fun m h y hy =>
+    (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
+  exact ⟨hb, go _ hw _ (has_el (.tail _ (.tail _ (.head _))) (has_text _)), go _ hw _ (has_el (.head _) has_self),
     go _ (diff_there _ _ _) _ has_self, by decide⟩
 
 /-! ## Only the requirements that differ -/

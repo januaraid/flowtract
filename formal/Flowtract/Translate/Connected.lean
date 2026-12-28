@@ -217,16 +217,16 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
     refine ⟨e.raw, (hf.nodes _ hm).1, e1, fun hq' => ?_, fun hq' => ?_⟩
     · obtain ⟨tables, r, m, a1, a2, a3, -⟩ := hq.1 hq'
       exact ⟨sql, tables, r, m, (hf.nodes _ hm).2.1, a1, a2, GoogleSql.Tree.unnoted fun h => h1 (a3 h)⟩
-    · obtain ⟨tables, hs, ha⟩ := hq.2 hq'
-      refine ⟨tables, hs, fun path before texts hp z hz hb => ?_⟩
+    · obtain ⟨hs, -, ha⟩ := hd.scripted hf he hq'
+      refine ⟨e.tables, hs, fun path before texts hp z hz hb => ?_⟩
       obtain ⟨_, _, hj, hk, -⟩ := ha path before texts hp
       exact unzoned_of hz.does hb (fun _ h => h1 (hk.notes ((hj.noted hz).1 _ h))) (fun h => h2 (hk.notes ((hj.noted hz).1 _ h)))
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, he, e1, -, e3⟩ := of n hn
-  obtain ⟨sql, hm, hq, -⟩ := hd.read e he
+  obtain ⟨sql, hm, -⟩ := hd.read e he
   refine ⟨e.raw, (hf.nodes _ hm).1, e1, fun hq' => ?_⟩
-  obtain ⟨tables, hs, ha⟩ := hq.2 hq'
-  refine ⟨tables, hs, fun path before texts hp z hz hzone => ⟨fun c hc t ht v hv => ?_, fun hs hb => ?_⟩⟩
+  obtain ⟨hs, -, ha⟩ := hd.scripted hf he hq'
+  refine ⟨e.tables, hs, fun path before texts hp z hz hzone => ⟨fun c hc t ht v hv => ?_, fun hs hb => ?_⟩⟩
   all_goals obtain ⟨_, _, hj, hk, -⟩ := ha path before texts hp
   · have h1 := (zoneFault?_none hz' he).2 t (hk.notes ((hj.noted hz).1 _ (GoogleSql.Tree.item_underZone hz.does hzone hc ht)))
     have hv' : v ∈ d.nodes ∧ v.Shown := by cases hv <;> exact ⟨‹_›, ‹_›⟩

@@ -49,36 +49,30 @@ theorem counterexample_error (c : Ctx) (k : String) (v : Node) (x sr : Json) (i 
     let out := J.get (J.get x "content") "outcome"
     let error := J.get (J.get out "cause") "error"
     if J.some? (J.get out "keyCheck") then
-      Has (c.cxView k v x sr i) (h5 "宣言されたキーを破る行") ∧ ∀ n ∈ jaText sr (J.s (J.get out "keyCheck") "text"), n.hides = false → Has (c.cxView k v x sr i) n
-    else J.some? error = true → Has (c.cxView k v x sr i) (h5 "実行時エラー") ∧ Has (c.cxView k v x sr i) (el .p [jaInline sr (J.s error "text")]) := by
-  have hv : ∀ n ∈ (if J.s (J.get (J.get x "content") "outcome") "kind" == "success" then [] else
-      if J.some? (J.get (J.get (J.get x "content") "outcome") "keyCheck") then
-        h5 "宣言されたキーを破る行" :: jaText sr (J.s (J.get (J.get (J.get x "content") "outcome") "keyCheck") "text")
-      else if J.some? (J.get (J.get (J.get (J.get x "content") "outcome") "cause") "error") then
-        [h5 "実行時エラー", el .p [jaInline sr (J.s (J.get (J.get (J.get (J.get x "content") "outcome") "cause") "error") "text")]] else []), n.hides = false → Has (c.cxView k v x sr i) n := by
-    intro n hn hh
-    unfold Ctx.cxView; dsimp only
-    refine has_el ?_ (.here n hh)
-    iterate 4 refine List.mem_append_left _ ?_
-    refine List.mem_append_right _ ?_
-    simp only [beq_iff_eq, h, hk, ite_false, Bool.and_true, Bool.true_and] at hn ⊢
-    split at hn
-    · rename_i h1; rw [ite_eq_left h1]; exact hn
-    · rename_i h1
-      rw [ite_eq_right h1]
-      split at hn
-      · rename_i h2; rw [ite_eq_left h2]; exact List.mem_append_left _ hn
-      · cases hn
-  simp only [beq_iff_eq, h, ite_false] at hv
+      (h5 "宣言されたキーを破る行" :: jaText sr (J.s (J.get out "keyCheck") "text")) <:+: (c.cxView k v x sr i).kids ∧
+        Has (c.cxView k v x sr i) (h5 "宣言されたキーを破る行") ∧ ∀ n ∈ jaText sr (J.s (J.get out "keyCheck") "text"), n.hides = false → Has (c.cxView k v x sr i) n
+    else J.some? error = true → [h5 "実行時エラー", el .p [jaInline sr (J.s error "text")]] <:+: (c.cxView k v x sr i).kids ∧
+      Has (c.cxView k v x sr i) (h5 "実行時エラー") ∧ Has (c.cxView k v x sr i) (el .p [jaInline sr (J.s error "text")]) := by
+  have hs : ∀ n ∈ (c.cxView k v x sr i).kids, n.hides = false → Has (c.cxView k v x sr i) n := by
+    intro n hn hh; unfold Ctx.cxView at hn ⊢; exact has_el hn (.here n hh)
+  have hk' : (J.s (J.get (J.get x "content") "outcome") "kind" == "success") = false := by simpa using h
   dsimp only
   split
   · rename_i h1
-    simp only [h1, ite_true] at hv
-    exact ⟨hv _ (.head _) rfl, fun n hn => hv n (.tail _ hn)⟩
+    have hi : (h5 "宣言されたキーを破る行" :: jaText sr (J.s (J.get (J.get (J.get x "content") "outcome") "keyCheck") "text")) <:+: (c.cxView k v x sr i).kids := by
+      unfold Ctx.cxView; dsimp only [el, Node.kids]
+      iterate 4 refine infix_left _ ?_
+      refine infix_right _ ?_
+      simp only [hk', h1, hk, Bool.and_self, Bool.false_eq_true, ite_false, ite_true]; exact List.infix_refl _
+    exact ⟨hi, hs _ (hi.subset (.head _)) rfl, fun n hn => hs n (hi.subset (.tail _ hn))⟩
   · rename_i h1
     intro h2
-    simp only [h1, h2, ite_true, Bool.false_eq_true, ite_false] at hv
-    exact ⟨hv _ (.head _) rfl, hv _ (.tail _ (.head _)) rfl⟩
+    have hi : [h5 "実行時エラー", el .p [jaInline sr (J.s (J.get (J.get (J.get (J.get x "content") "outcome") "cause") "error") "text")]] <:+: (c.cxView k v x sr i).kids := by
+      unfold Ctx.cxView; dsimp only [el, Node.kids]
+      iterate 4 refine infix_left _ ?_
+      refine infix_right _ ?_
+      simp only [hk', h1, h2, hk, Bool.and_self, Bool.false_and, Bool.false_eq_true, ite_false, ite_true]; exact infix_left _ (List.infix_refl _)
+    exact ⟨hi, hs _ (hi.subset (.head _)) rfl, hs _ (hi.subset (.tail _ (.head _))) rfl⟩
 
 end Flowtract.Viewer
 

@@ -12,6 +12,8 @@ import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
+import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -145,10 +147,10 @@ open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
 
 /-! ## The contracts of the project -/
 
-/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。 -/
+/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。契約の無い `VECTOR_SEARCH` の呼び出しがあれば、その契約を加える。 -/
 def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractDecl) :=
   match i.contracts with
-  | none => .ok []
+  | none => .ok (withSearches [] i.made)
   | some (_, doc, digest) =>
     match contractsOfJson doc with
     | .error e =>
@@ -156,7 +158,7 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       else stopFailed ("the document of the contracts cannot be read: " ++ e)
     | .ok cs =>
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
-      else .ok cs
+      else .ok (withSearches cs i.made)
 
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/
@@ -629,8 +631,29 @@ def Mentioned.sent (x : Mentioned) : String := x.node.wholeText x.sql
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
   match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql with
-  | .ok m => encodeRequest ds (analyzeId node) .analyze m
+  | .ok m => encodeAnalysis ds (analyzeId node) "" m
   | .error l => stopAsk node l
+
+/-- 題名: ノードの文の解析の要求は、その文の解析と、その文の構文木を求める、2 つの呼び出しになる
+
+変数:
+* `ds` — メッセージの型の一覧
+* `tables` — 宣言したテーブル
+* `cs` — 契約
+* `node` — ノードの名前
+* `sql` — 文
+* `r` — 要求 -/
+theorem request_text {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request} (h : request ds tables cs node sql = .ok r) :
+    ∃ m a s, m.get? "sql_statement" = some [.str sql] ∧ Proto.encode ds m = .ok a ∧ Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings sql) = .ok s ∧
+      r.calls = [⟨meaningId (analyzeId node), .analyze, a⟩, ⟨syntaxId (analyzeId node), .parseScript, s⟩] := by
+  unfold request at h
+  split at h
+  · rename_i m hm
+    obtain ⟨-, -, q, a, s, hq, ha, hs, hr⟩ := encodeAnalysis_ok h
+    rw [ask_statement hm] at hq
+    cases hq
+    exact ⟨m, a, s, ask_statement hm, ha, by rwa [String.append_empty] at hs, hr⟩
+  · exact absurd h stopAsk_ne
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
@@ -917,7 +940,7 @@ def Script.unlaid? (w : Script) (cs : List GoogleSql.Tree.Command) : Option Adap
 /-- The message for a column of a clause that a statement creating the table does not make. -/
 def layoutText (c : Adapter.LayoutColumn) : String :=
   "the table is declared to be partitioned or clustered by " ++ c.name ++ ", and a statement that makes it gives it no column of this name with a type this takes (" ++
-    ", ".intercalate c.types ++ "): BigQuery refuses to create it"
+    ", ".intercalate c.types ++ "): BigQuery refuses to create it, or takes an expression that its documentation does not list. For a TIMESTAMP column write TIMESTAMP_TRUNC, not DATE_TRUNC"
 
 /-- The message for columns that differ. -/
 def Script.columnsText (w : Script) (cs : List GoogleSql.Tree.Command) : String :=
@@ -2580,13 +2603,14 @@ def textPremises (done : List Done) : List (String × String) :=
 /-- BigQuery partitions a table by a column of type DATE, DATETIME or TIMESTAMP, by the time of ingestion, or by a range of an INT64 column. A condition on an INT64 column is mostly one
 on an identifier, so it does not silence the premise.
 
-意味: 入力テーブル `t` を分割しているかもしれない列。宣言に分割の期限があり、列が書かれていれば、その列だけ。取り込みの時刻の疑似列（`_PARTITIONTIME`、`_PARTITIONDATE`）が宣言されていれば、それだけ。
-どちらも無ければ、DATE、DATETIME、TIMESTAMP のどの列も。INT64 の範囲の分割は、数えない。 -/
-def splitColumns (t : Schema.Table) : List String := match t.expires with
-  | .partitions c .. => [c]
-  | _ =>
-    let ingested := t.columns.filter fun c => c.pseudo && ["_partitiontime", "_partitiondate"].contains (fold c.name)
-    (if ingested.isEmpty then t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp].contains c.type && c.mode != .repeated else ingested).map (·.name)
+意味: 入力テーブル `t` のありうる分割と、それぞれで分割を表す列の名前。宣言に分割の期限があり、列が書かれていれば、その列の分割だけ。取り込みの時刻の疑似列が宣言されていれば、取り込みの時刻の分割だけ。
+どちらも無ければ、DATE、DATETIME、TIMESTAMP のどの列の分割も。取り込みの時刻の分割を表す名前は 2 つ（`GoogleSql.ingestionColumns`）、ほかの分割では、その列の 1 つである。INT64 の範囲の分割は、数えない。 -/
+def splitColumns (t : Schema.Table) : List (List String) :=
+  let ingested := GoogleSql.ingestionColumns.rule
+  match t.expires with
+  | .partitions c .. => [if GoogleSql.isIngestionColumn c then ingested else [c]]
+  | _ => if t.columns.any fun c => c.pseudo && GoogleSql.isIngestionColumn c.name then [ingested]
+    else (t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp].contains c.type && c.mode != .repeated).map ([·.name])
 
 /-- 意味: ノード `x` のほかのノードのスクリプトが、テーブル `t` を作って残すこと。 -/
 def handed (done : List Done) (x : Done) (t : String) : Bool := done.any fun e => e.raw.name != x.raw.name && e.leaves.any fun u => u.name == t && u.made
@@ -2602,10 +2626,20 @@ def viewColumns (done : List Done) : List (String × Option (List String)) :=
     | .single true s | .cached s => (x.raw.name, s.tableOutput vs) :: vs
     | _ => vs) []
 
-/-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` を分割しているかもしれない同じ 1 つの列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
+/-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` の同じ 1 つのありうる分割を表す列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
 def Done.sureOf (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
   let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
-  open_.isEmpty || (splitColumns t).any fun c => open_.all fun a => a.2.sure vs a.1 (some c)
+  open_.isEmpty || (splitColumns t).any fun cs => open_.all fun a => cs.any fun c => a.2.sure vs a.1 (some c)
+
+/-- 意味: 入力テーブル `t` の宣言から、分割の列が分かること。分割の期限があるか、取り込みの時刻の疑似列がある。ほかでは、`splitColumns` は、ありうる列を並べただけである。 -/
+def splitStated (t : Schema.Table) : Bool := match t.expires with
+  | .partitions .. => true
+  | _ => t.columns.any fun c => c.pseudo && GoogleSql.isIngestionColumn c.name
+
+/-- 意味: 宣言から分割の列が分からない入力テーブル `t` の、条件の要るどの文でもノード `x` が絞っている列の名前。そのどれかが分割の列なら、絞り込みの要求は満たされる。条件の要る文が無ければ空。 -/
+def Done.takenAs (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : List String :=
+  let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
+  if splitStated t || open_.isEmpty then [] else ((splitColumns t).filter fun cs => open_.all fun a => cs.any fun c => a.2.sure vs a.1 (some c)).flatten
 
 /-- 意味: ノード `x` が、論理ビューであること。 -/
 def Done.isView (x : Done) : Bool := match x.source with
@@ -2639,10 +2673,51 @@ def openInputs (opens : List (String × List String)) (done : List Done) (x : Do
   if x.isView && done.any (·.names x.raw.name) then [] else
     ((opens.filter (·.2.contains x.raw.name)).map (·.1)).eraseDups
 
-/-- 意味: 入力テーブルが、パーティションの条件を求めないことについての前提。ノードごとに 1 つで、テーブルを並べる。宣言には、それを書く所が無い。 -/
+/-- 意味: 宣言から分割の列が分からない入力テーブルを、日付か時刻の列で絞ってだけ読むか変えるとき、その列が分割の列であることについての前提（`columnInputNote`）。ノードごとに 1 つで、テーブルと列を並べる。 -/
+def columnPremises (files : List String) (done : List Done) : List (String × String) :=
+  let vs := viewColumns done
+  (done.map fun x => (x.raw.name, (((outerTables files done).filter fun t => !(x.takenAs vs done t).isEmpty).map fun t =>
+    GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) (x.takenAs vs done t)).eraseDups)).filterMap fun p => if p.2.isEmpty then none else some (p.1, GoogleSql.Tree.columnInputNote p.2)
+
+/-- 意味: 入力テーブルが、パーティションの条件を求めないことについての前提と、絞っている列が分割の列であることについての前提（`columnPremises`）。どちらもノードごとに 1 つで、テーブルを並べる。宣言には、それを書く所が無い。 -/
 def openPremises (files : List String) (done : List Done) : List (String × String) :=
   let opens := openTables files done
-  (done.map fun x => (x.raw.name, openInputs opens done x)).filterMap fun p => if p.2.isEmpty then none else some (p.1, GoogleSql.Tree.openInputNote p.2)
+  (done.map fun x => (x.raw.name, openInputs opens done x)).filterMap (fun p => if p.2.isEmpty then none else some (p.1, GoogleSql.Tree.openInputNote p.2)) ++ columnPremises files done
+
+/-- 題名: 宣言から分割の列が分からない入力テーブルを、条件の要るどの文でもある列で絞っているノードについては、その列の名前が、前提に挙がる
+
+変数:
+* `files` — ファイルから作るテーブルの名前
+* `done` — 読み終えたノード
+* `x` — その 1 つ
+* `t` — パイプラインの作らないテーブルの宣言
+* `cs` — ありうる分割の 1 つを表す列の名前。例: `cancelled_on` だけ
+* `a` — 条件の要る文と、文に書かれたテーブルの名前 -/
+theorem taken_columns_named {files : List String} {done : List Done} {x : Done} (hx : x ∈ done) {t : Schema.Table} (ht : t ∈ outerTables files done) (hs : splitStated t = false)
+    {cs : List String} (hc : cs ∈ splitColumns t) {a : String × GoogleSql.Tree.Command}
+    (ha : a ∈ (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none)
+    (h : ((x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none).all (fun a => cs.any fun c => a.2.sure (viewColumns done) a.1 (some c)) = true) :
+    ∃ ts bs, (∀ c ∈ cs, c ∈ bs) ∧ GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) bs ∈ ts ∧ (x.raw.name, GoogleSql.Tree.columnInputNote ts) ∈ openPremises files done := by
+  have hb : ∀ c ∈ cs, c ∈ x.takenAs (viewColumns done) done t := by
+    intro c hm
+    have he : ((x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none).isEmpty = false := by
+      cases e : ((x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure (viewColumns done) a.1 none) with
+      | nil => rw [e] at ha; cases ha
+      | cons => rfl
+    unfold Done.takenAs
+    simp only [hs, he, Bool.or_self, Bool.false_eq_true, ite_false]
+    exact List.mem_flatten.2 ⟨cs, List.mem_filter.2 ⟨hc, h⟩, hm⟩
+  obtain ⟨c, hm, -⟩ := List.any_eq_true.1 (List.all_eq_true.1 h a ha)
+  have hn : (!(x.takenAs (viewColumns done) done t).isEmpty) = true := by
+    cases e : x.takenAs (viewColumns done) done t with
+    | nil => have := hb c hm; rw [e] at this; cases this
+    | cons => rfl
+  have hin := List.mem_eraseDups.2 (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, hn⟩, rfl⟩ :
+    GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) (x.takenAs (viewColumns done) done t) ∈
+      ((outerTables files done).filter fun t => !(x.takenAs (viewColumns done) done t).isEmpty).map fun t => GoogleSql.Tree.columnInput (GoogleSql.Tree.current t.table) (x.takenAs (viewColumns done) done t))
+  refine ⟨_, _, hb, hin, List.mem_append_right _ (List.mem_filterMap.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, ?_⟩)⟩
+  refine ite_eq_right fun he => ?_
+  exact absurd (List.isEmpty_iff.1 he) (List.ne_nil_of_mem hin)
 
 theorem open_added {vs : List (String × Option (List String))} {done a b : List Done} {y : Done} {t : Schema.Table} (e : done = a ++ y :: b)
     (h : (y.sureOf vs done t && !((a.foldl (addOpen vs done t) []).any fun v => y.names v && done.any fun e => e.isView && e.raw.name == v)) = false) :
@@ -3600,7 +3675,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
     ((done.find? fun x => x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
         (x.raw.name, "SQL", "a MERGE changes " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), with no filter on the partitioning column" ++
           (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ ", so that BigQuery refuses it. Compare the partitioning column with a constant: in a MERGE that the tool writes, in bigquery.updatePartitionFilter or bigquery.incrementalPredicates; "
-          ++ "in your own MERGE, in ON (or in every WHEN MATCHED, if the MERGE inserts nothing) and in every WHEN NOT MATCHED BY SOURCE")).or <|
+          ++ "in your own MERGE, in ON (or in every WHEN MATCHED, if the MERGE inserts nothing) and in every WHEN NOT MATCHED BY SOURCE. A MERGE that also inserts beside WHEN NOT MATCHED BY SOURCE was refused with any filter, unless ON is FALSE")).or <|
     (done.find? fun x => !x.shown &&
       [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · d.raw.filterOn (x.raw.name == d.raw.name))).map fun x =>
         (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "

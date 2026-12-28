@@ -286,6 +286,12 @@ private theorem passedAsWritten_finer (spelling : Spellings) (m : Msg) : PassedA
         subst hb
         exact ⟨finer b, rfl, (passed_finer b).trans hp⟩
 
+/-- What the syntax tree adds to an answer stands beside its fields. -/
+private theorem finer_withSyntaxOf {m x y : Msg} (h : finer x = finer y) : finer (withSyntaxOf m x) = finer (withSyntaxOf m y) := by
+  cases x; cases y
+  simp only [finer, finerF_map, Msg.mk.injEq] at h
+  simp only [withSyntaxOf, Msg.type, Msg.fields, finer, finerF_map, List.map_append, h.1, h.2]
+
 /-- **How the arguments were written does not depend on which columns have no value semantics.** -/
 theorem passedAsWritten_blind {spelling : Spellings} {b : String → List Nat} {sql : String} {free : Bool} {m : Msg}
     (h : PassedAsWritten spelling (stated b sql free m)) : PassedAsWritten spelling (stated (fun _ => []) sql free m) := by
@@ -293,7 +299,7 @@ theorem passedAsWritten_blind {spelling : Spellings} {b : String → List Nat} {
   have e : finer (stated (fun _ => []) sql free m) = finer (stated b sql free m) := by
     unfold stated
     split
-    · rw [finer_blinded, finer_blinded]
+    · exact finer_withSyntaxOf (by rw [finer_blinded, finer_blinded])
     · rfl
   exact e ▸ (passedAsWritten_finer _ _).2 h
 

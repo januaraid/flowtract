@@ -127,6 +127,7 @@ def reachableNodes (t : Nodes) (e : Content) (x : String) : List String :=
 structure Base (sha : ByteArray → String) where
   inv : Cli.Invocation
   template : StepInput
+  unsearched : template.made = []
   wantInc : Bool
   wantFr : Bool
   reading : Adapter.Reading
@@ -346,6 +347,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     contracts
                     nodeMetadata
                     collecting := i.collects
+                    searching := searchingNodes contracts content.nodes
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
@@ -353,7 +355,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     (covers : ∀ n ∈ all.nodes, (∀ t, target = some t → n.name ∈ reachableNodes given all t) →
                       n.name ∈ (names.filterMap shared.nodes.look).map (·.name) ∨
                         n.name ∈ (defective.map (defectiveReport contracts nodeMetadata)).map (·.name)) : M (Base sha) :=
-                  .ok { inv, template, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
+                  .ok { inv, template, unsearched := rfl, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
                         descriptors_eq := hd, nodes := names.filterMap shared.nodes.look
                         defective := defective.map (defectiveReport contracts nodeMetadata), given, given_eq := rfl, target, schemaUse, covers }
                 match inv.get .target with
@@ -415,10 +417,21 @@ def TargetReport.classes (r : TargetReport) : List Class := classesOf r.converte
 意味: 対象 `t` についての `translate` への引き渡し。答えは、閉包 `C` のノードについて集めたもの。 -/
 def targetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
     StepInput :=
-  { b.template with
+  let j : StepInput := { b.template with
     target := t
     read := { b.template.read with options := translateOptions b.inv t }
     responses := answersFor pool C }
+  if C.any b.project.searching.contains then j.searched else j
+
+theorem targetInput_project {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
+    SameProject b.template (targetInput b pool t C) := by
+  unfold targetInput StepInput.searched
+  dsimp only
+  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+
+/-- 意味: 対象 `t` の変換が使う契約。プロジェクトの契約と、閉包 `C` の `VECTOR_SEARCH` の呼び出しについて作った契約。 -/
+def targetContracts {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) : List Translate.ContractDecl :=
+  Translate.withSearches b.project.contracts (targetInput b pool t C).made
 
 /-- 意味: 閉包のノードの妨げ。テストとアサーションに依存していれば、それも閉包のノードなので、挙げる。`shown` は、ノードについて示す名前。 -/
 def closureBelow (shown : String → String) (reports : Std.HashMap String NodeReport) (C : List String) : List (String × Obstacle) :=
@@ -449,7 +462,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
   if blocked then (none, [])
   else match attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) with
     | .ok (_, _, T) =>
-      if asAsked asked T.exchanges then (some (Rests.of b.project.contracts T), [])
+      if asAsked asked T.exchanges then (some (Rests.of (targetContracts b pool t C) T), [])
       else (none, [⟨.matter .toolFailure, none, .conversion,
         "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
     | .error s => (none, [ofStop none s])
@@ -457,7 +470,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
 theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted sha b.shared)} {asked : Std.HashMap String String}
     {pool : Pool} {t : String} {C : List String} {blocked : Bool} {r : Rests} (h : (tryTarget b once asked pool t C blocked).1 = some r) :
     ∃ f tf T, attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) = .ok (f, tf, T) ∧ asAsked asked T.exchanges = true ∧
-      r = Rests.of b.project.contracts T := by
+      r = Rests.of (targetContracts b pool t C) T := by
   unfold tryTarget at h
   split at h
   · cases h
@@ -520,7 +533,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
       targetClosure b.shared.nodes b.shared.order n.name = some C ∧
       attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (format, toFile, T) ∧
       asAsked asked T.exchanges = true ∧
-      (judgeOne b once asked pool reports final n).rests = some (Rests.of b.project.contracts T) ∧
+      (judgeOne b once asked pool reports final n).rests = some (Rests.of (targetContracts b pool n.name C) T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool n.name C) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool n.name C) = .ok cs →
           ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
@@ -528,7 +541,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
   have key : ∃ C f tf T, targetClosure b.shared.nodes b.shared.order n.name = some C ∧
       attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (f, tf, T) ∧
       asAsked asked T.exchanges = true ∧
-      (judgeOne b once asked pool reports final n).rests = some (Rests.of b.project.contracts T) := by
+      (judgeOne b once asked pool reports final n).rests = some (Rests.of (targetContracts b pool n.name C) T) := by
     obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 hc
     rw [hr]
     unfold judgeOne at hr
@@ -546,7 +559,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
     unfold withoutDefects
     have : (split b.reading.extraction.content).defective.isEmpty = true := hsound
     rw [ite_eq_left this]
-  rw [attempt_of (j := targetInput b pool n.name C) hw once ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
+  rw [attempt_of (j := targetInput b pool n.name C) hw once (targetInput_project b pool n.name C)] at hT
   have hstep : Translate.step sha (targetInput b pool n.name C) = .done f tf T := by
     unfold Translate.step; rw [hT]
   exact ⟨hstep, fun _ hc => Translate.step_converts hstep hc⟩
@@ -691,7 +704,7 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
     (ht : t ∈ (result b asked pool s).targets) (h : .inRange ∈ t.classes) :
     ∃ format toFile T,
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
-      asAsked asked T.exchanges = true ∧ t.rests = some (Rests.of b.project.contracts T) ∧
+      asAsked asked T.exchanges = true ∧ t.rests = some (Rests.of (targetContracts b pool t.name t.closure) T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool t.name t.closure) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
           ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
@@ -727,13 +740,15 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
     (ht : t ∈ (result b asked pool s).targets) (h : .inRange ∈ t.classes) :
     ∃ format toFile T,
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
-      (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
+      (∀ n ∈ T.nodes, ∀ f ∈ n.calls, (∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
+        ((∃ c ∈ targetContracts b pool t.name t.closure, c.made = true ∧ c.callee = f) → .documented ∈ t.marks) ∧
+        ((¬∃ c ∈ targetContracts b pool t.name t.closure, c.made = true ∧ c.callee = f) → .contract ∈ t.marks)) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
       (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
       (∀ x ∈ T.stages, ∀ q ∈ x.2.queries, (q.uses (GoogleSql.Core.Fn.variesBy .moment) = true → .moment ∈ t.marks) ∧
         (q.uses (GoogleSql.Core.Fn.variesBy .session) = true → .session ∈ t.marks)) ∧
-      (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
-      (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] b.project.contracts), .limit k ∈ t.marks) ∧
+      (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] (targetContracts b pool t.name t.closure)) = true → .unprotected ∈ t.marks) ∧
+      (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] (targetContracts b pool t.name t.closure)), .limit k ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
@@ -744,8 +759,12 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun hk => ?_, fun he => ?_⟩
-  · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
-    exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
+  · have hm := Rests.mem_contracts (cs := targetContracts b pool t.name t.closure).2 ⟨n, hn, hg⟩
+    have hk := Rests.contract_marked hm
+    have hd := Rests.mem_documented (cs := targetContracts b pool t.name t.closure) (T := T) (f := g)
+    refine ⟨⟨_, hr, hm⟩, fun h => ?_, fun h => ?_⟩ <;> rw [TargetReport.marks, hr]
+    · rwa [ite_eq_left (hd.2 ⟨⟨n, hn, hg⟩, h⟩)] at hk
+    · rwa [ite_eq_right fun x => h (hd.1 x).2] at hk
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.varying_marked hx hq
@@ -767,6 +786,8 @@ structure Session (sha : ByteArray → String) where
   asked : Std.HashMap String String := ∅
   pool : Pool := ∅
   state : State
+  /-- 意味: これまでの答えの中の、契約の無い `VECTOR_SEARCH` の呼び出しの形。 -/
+  made : List Translate.Searched := []
 
 /-- 意味: 診断の始めの状態。欠陥のあるノードの診断は、もう済んでいる。 -/
 def State.start (nodes : List RawNode) (defective : List NodeReport) : State :=
@@ -800,7 +821,7 @@ theorem Session.ask_first {sha : ByteArray → String} {s : Session sha} {x d : 
 
 /-- 意味: いまある答えで進めるだけ進め、次の要求か結果を返す。 -/
 def Session.advance {sha : ByteArray → String} (s : Session sha) : Session sha × Turn :=
-  let (state, requests) := round s.base.project s.pool s.state
+  let (state, requests) := round (s.base.project.with s.made) s.pool s.state
   let s := { s with state }
   if requests.isEmpty then
     if state.waiting.isEmpty then (s, .done (result s.base s.asked s.pool state))
@@ -820,7 +841,9 @@ def Session.next {sha : ByteArray → String} (s : Session sha) (answers : List 
   match answers.find? fun a => (s.asked[a.id]?).isNone || (s.pool[a.id]?).isSome with
   | some a => (s, .failed ("an answer to the request " ++ a.id ++ ", which was not asked or was answered before"))
   | none =>
-    Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool }
+    let made := if s.base.project.searching.isEmpty then [] else
+      (s.made ++ Translate.searchesIn s.base.template.descriptor (answers.filterMap fun a => match a.reply with | .answer 0 p => some p | _ => none)).eraseDups
+    Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool, made }
 
 /-- 意味: `s` から答えを受け取って到達しうる状態。 -/
 inductive Reachable {sha : ByteArray → String} (b : Base sha) : Session sha × Turn → Prop where
@@ -839,8 +862,8 @@ private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : 
     Covers b s.advance.1 ∧ ∀ r, s.advance.2 = .done r →
       (∀ n ∈ b.names, ∃ x ∈ r.nodes, x.name = n ∨ b.sentFor n = some x.name) ∧ ∃ asked pool st, r = result b asked pool st := by
   have hk : ∀ n ∈ b.names,
-      n ∈ (round s.base.project s.pool s.state).1.waiting.map (·.name) ∨
-        n ∈ (round s.base.project s.pool s.state).1.finished.map (·.name) := by
+      n ∈ (round (s.base.project.with s.made) s.pool s.state).1.waiting.map (·.name) ∨
+        n ∈ (round (s.base.project.with s.made) s.pool s.state).1.finished.map (·.name) := by
     intro n hn
     apply advance_keeps
     rcases h.2 n hn with hw | hf

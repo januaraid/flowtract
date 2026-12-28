@@ -114,9 +114,7 @@ theorem counts_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (s
   · refine List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_))
     exact List.mem_cons_self
   have key : ∃ more, ("  " ++ toString (standingCount (summarised b r) s) ++ "  " ++ s.text ++ more) ∈ overviewLines b r := by
-    refine ⟨if s == .within && !(withinUnderContract (summarised b r)).isEmpty then
-      "; " ++ toString (withinUnderContract (summarised b r)).length ++ " of them only as far as the external processing keeps to the declared contracts"
-      else "", List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.2 ⟨s, hs, ?_⟩)))⟩
+    refine ⟨if s == .within then restingText (summarised b r) else "", List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.2 ⟨s, hs, ?_⟩)))⟩
     split
     · exact absurd ‹_› h
     · rfl

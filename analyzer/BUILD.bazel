@@ -98,6 +98,7 @@ cc_binary(
     deps = [
         ":build_identity_header",
         ":tz_embedded",
+        "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
@@ -117,6 +118,8 @@ cc_binary(
         "@googlesql//googlesql/public:language_options",
         "@googlesql//googlesql/public:simple_catalog",
         "@googlesql//googlesql/public:type",
+        "@googlesql//googlesql/public:value",
+        "@googlesql//googlesql/public:value_cc_proto",
         "@googlesql//googlesql/resolved_ast",
         "@googlesql//googlesql/resolved_ast:serialization_cc_proto",
     ],

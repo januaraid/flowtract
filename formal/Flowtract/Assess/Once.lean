@@ -74,7 +74,7 @@ structure Written (cs : List ContractDecl) (s : Stmt) where
 
 /-- 意味: 文 `sql` の答え `m` を `translate` が読むときに、答えが挙げているテーブルの名前。 -/
 def answerNames (sql : String) (m : Proto.Msg) : List String :=
-  GoogleSql.Tree.scannedNames (GoogleSql.Tree.mapUnless (fun _ => false) (GoogleSql.Tree.statedMsg sql false) (GoogleSql.Tree.createdQuery m))
+  GoogleSql.Tree.scannedNames (GoogleSql.Tree.mapUnless (fun _ => false) (GoogleSql.Tree.statedMsg sql false) (GoogleSql.Tree.withoutSyntax (GoogleSql.Tree.createdQuery m)))
 
 /-- What the statement of one node became in this run.
 
@@ -86,7 +86,7 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) extends Turned 
   tree : Proto.Msg
   notes : List String
   noted : notes = notesOf cs sql tree
-  decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
+  decoded : GoogleSql.Analyzer.Entry.analyze.decode ds payload = .ok tree
   listed : ∀ n ∈ answerNames sql tree, (tableOf layouts n).isSome = true
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
   written : Option (Written cs stmt) := none
@@ -194,7 +194,7 @@ theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.M
 `fading` は、変換した文と計画から、行が消えるテーブルと、ノードが設定する期限を求めるもの。どの行も消えないなら「なし」を返す。 -/
 def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload : ByteArray) (tables : List (String × Layout))
     (fading : Stmt → Rel → Option (List GoogleSql.Tree.Fading × Schema.Expiry)) : Option (Once ds cs) :=
-  match hd : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload with
+  match hd : GoogleSql.Analyzer.Entry.analyze.decode ds payload with
   | .error _ => none
   | .ok m =>
     match hu : Translate.understood (declared cs (tableOf tables) fun _ => true) "" sql m with

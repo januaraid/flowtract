@@ -13,7 +13,7 @@ open Flowtract.GoogleSql.Tree (Named callsOf unplacedCalls byName wholeRow)
 /-- 意味: 答え `m` の中の、宣言した外部の関数のどの呼び出しも、解析した文 `text` に、宣言したとおりの名前で書かれていて、列の順序の決まっていない呼び出しの結果は、文が列の名前だけで
 読み、1 行の全体を値にすることも無いこと。`names` は、宣言したとおりの名前を答えるもの。 -/
 def WellNamed (names : GoogleSql.Tree.Spellings) (text : String) (m : Proto.Msg) : Prop :=
-  (∀ c ∈ callsOf m, Named names text c) ∧
+  (∀ c ∈ callsOf m, Named names text m c) ∧
     ∀ c ∈ unplacedCalls names m, byName ((unplacedCalls names m).map (·.1)) (unplacedCalls names m).length text = true ∧ wholeRow m c.2 = false
 
 /-- **A call of a declared function is written with its declared name, and a result whose columns have no stated order is read by name.**

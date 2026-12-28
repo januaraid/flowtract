@@ -15,7 +15,7 @@ is compared with what the casts of the model make of the constant as it is writt
   (`readAlike`), as every type a cast or a type in the constant names and as the type of the constant.
 
 Trusted: that the forms of `readAlike` are read alike; that a constant without a place and without a written type is made from no text; that the place of a constant
-covers its casts, as in `Tree.Constant`; and values of BYTES and GEOGRAPHY, which are not compared.
+covers its casts, as in `Tree.Constant`; that a constant without a place comes from a conversion (`castTexts`); and values of BYTES and GEOGRAPHY, which are not compared.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -353,26 +353,27 @@ theorem foldedAs_sound {l : Msg} {ts : List Atom} (h : foldedAs l ts = true) : F
 
 /-- **What is accepted of the value of a constant.**
 
-意味: 文 `sql` の中の定数 `l` の値が、モデルが同じ書き方から計算した値と違わないと分かっていること。書かれた場所があれば、その文字列で決める（`FoldedAs`）。場所の無い、型が書かれた
-定数では、文の全体で、どの文字列と数も、解析器と BigQuery が同じに読む形であること。型の書かれていない、場所の無い定数は、文字列から作られていない。 -/
-def ValueAgrees (sql : String) (l : Msg) : Prop := match placeOf l with
+意味: 文 `sql` の、答え `m` の定数 `l` の値が、モデルが同じ書き方から計算した値と違わないと分かっていること。書かれた場所があれば、その文字列で決める（`FoldedAs`）。場所の無い、型が書かれた
+定数では、書かれた値を変換しうるどの節（`castTexts`）でも、どの文字列と数も、解析器と BigQuery が同じに読む形であること。型の書かれていない、場所の無い定数は、文字列から作られていない。 -/
+def ValueAgrees (sql : String) (m l : Msg) : Prop := match placeOf l with
   | some p => ∃ t ts, textAt sql p = some t ∧ atoms t = some ts ∧ FoldedAs l ts
-  | none => l.get? "has_explicit_type" = some [.bool true] → ∃ ts, atoms sql = some ts ∧ allAlike (ownTypes l) ts = true
+  | none => l.get? "has_explicit_type" = some [.bool true] → ∀ t ∈ castTexts sql m, ∃ s ts, t = some s ∧ atoms s = some ts ∧ allAlike (ownTypes l) ts = true
 
-/-- 意味: 1 つの定数を、値のために断る理由。受け入れるなら「なし」。 -/
-def foldedReason (sql : String) (l : Msg) : List ReadRefusal := match placeOf l with
+/-- 意味: 1 つの定数を、値のために断る理由。受け入れるなら「なし」。`casts` は、書かれた値を変換しうる節の文字列（`castTexts`）を区切ったもの。 -/
+def foldedReason (sql : String) (casts : Thunk (List (Option (List Atom)))) (l : Msg) : List ReadRefusal := match placeOf l with
   | some p => match textAt sql p with
     | some t => if (atoms t).any (foldedAs l) then [] else [.folded t]
     | none => [.folded ""]
-  | none => if l.get? "has_explicit_type" = some [.bool true] ∧ (atoms sql).any (allAlike (ownTypes l)) = false then [.folded ""] else []
+  | none => if l.get? "has_explicit_type" = some [.bool true] ∧ casts.get.all (·.any (allAlike (ownTypes l))) = false then [.folded ""] else []
 
-/-- 意味: 答えの中の定数を、値のために断る理由の、すべて。STRUCT の型の変換は、途中の型が定数の場所の文字列に現れないので、文に STRUCT の型があれば、文の全体を
+/-- 意味: 答えの中の定数を、値のために断る理由の、すべて。STRUCT の型の変換は、途中の型が定数の場所の文字列に現れないので、定数を変換しうる節（`aroundTexts`）に STRUCT の型があれば、その節の全体を
 見る。 -/
 def foldedReasons (sql : String) (m : Msg) : List ReadRefusal :=
-  (literals m).flatMap (foldedReason sql) ++
-    if namesStruct sql.toList then
-      (typedInStruct m).flatMap fun l => if (atoms sql).any (allAlike (ownTypes l)) then [] else [.folded (((placeOf l).bind (textAt sql)).getD "")]
-    else []
+  let casts := Thunk.mk fun _ => (castTexts sql m).map (·.bind atoms)
+  (literals m).flatMap (foldedReason sql casts) ++
+    let qs := conversions m
+    (typedInStruct m).flatMap fun l =>
+      if (aroundAmong qs sql l).all (·.any fun s => !namesStruct s.toList || (atoms s).any (allAlike (ownTypes l))) then [] else [.folded (((placeOf l).bind (textAt sql)).getD "")]
 
 /-- 題名: 断る理由が無ければ、答えの中のどの定数の値も、モデルが同じ書き方から計算した値と違わないと分かっている
 
@@ -380,7 +381,7 @@ def foldedReasons (sql : String) (m : Msg) : List ReadRefusal :=
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `l` — その中の、どの深さかにある定数 -/
-theorem folded_ok {sql : String} {m : Msg} (h : foldedReasons sql m = []) : ∀ l ∈ literals m, ValueAgrees sql l := by
+theorem folded_ok {sql : String} {m : Msg} (h : foldedReasons sql m = []) : ∀ l ∈ literals m, ValueAgrees sql m l := by
   intro l hl
   have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1 l hl
   unfold foldedReason at h
@@ -395,17 +396,35 @@ theorem folded_ok {sql : String} {m : Msg} (h : foldedReasons sql m = []) : ∀ 
         | some ts => rw [hx] at hc; exact ⟨t, ts, ht, hx, foldedAs_sound hc⟩
       · cases h
     · cases h
-  · intro he
+  · intro he t ht
     split at h
     · cases h
     · rename_i hc
-      cases hx : atoms sql with
-      | none => exact absurd ⟨he, by rw [hx]; rfl⟩ hc
-      | some ts =>
-        refine ⟨ts, rfl, ?_⟩
-        cases ha : allAlike (ownTypes l) ts with
-        | true => rfl
-        | false => exact absurd ⟨he, by rw [hx]; exact ha⟩ hc
+      have hc := all_any.1 (Bool.eq_true_of_ne_false fun hf => hc ⟨he, hf⟩) _ (List.mem_map_of_mem ht)
+      obtain ⟨ts, h1, h2⟩ := hc
+      obtain ⟨s, h3, h4⟩ := Option.bind_eq_some_iff.1 h1
+      exact ⟨s, ts, h3, h4, h2⟩
+
+/-- 題名: 断る理由が無ければ、`STRUCT(…)` の中の定数を変換しうるどの節でも、STRUCT の型が書かれていれば、どの文字列と数も、解析器と BigQuery が同じに読む形である
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `l` — その中の、`STRUCT(…)` の中にある、型が書かれた定数
+* `t` — 変換しうる節の文字列 -/
+theorem struct_folded_ok {sql : String} {m : Msg} (h : foldedReasons sql m = []) : ∀ l ∈ typedInStruct m, ∀ t ∈ aroundTexts sql m l,
+    ∃ s, t = some s ∧ (namesStruct s.toList = true → ∃ ts, atoms s = some ts ∧ allAlike (ownTypes l) ts = true) := by
+  intro l hl t ht
+  have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2 l hl
+  split at h
+  · rename_i hc
+    obtain ⟨s, h1, h2⟩ := all_any.1 hc t ht
+    refine ⟨s, h1, fun hn => ?_⟩
+    rw [hn] at h2
+    cases hx : atoms s with
+    | none => rw [hx] at h2; cases h2
+    | some ts => rw [hx] at h2; exact ⟨ts, rfl, by simpa using h2⟩
+  · cases h
 
 /-! ## Cases -/
 

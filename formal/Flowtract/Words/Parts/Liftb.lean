@@ -154,7 +154,7 @@ reading_names Flowtract.Verify.package_texts : "sha" => "SHA-256の計算", "for
   "deps" => "依存の検索", "limit" => "たどる上限", "g" => "パッケージの証明目標", "n" => "パッケージのノード", "t" => "Leanの文"
 reading_names Flowtract.Verify.package_printed : "p" => "作業パッケージ", "ns" => "名前空間", "file" => "ファイルの名前", "source" => "モジュールの内容", "outside" => "範囲外の定義の一覧",
   "l" => "証明目標のJSONの一覧", "g" => "パッケージの証明目標"
-reading_names Flowtract.Viewer.columns_there : "c" => "ページの内容", "name" => "検証対象の名前", "title" => "検証対象の題名", "x" => "カタログの列"
+reading_names Flowtract.Viewer.columns_there : "c" => "ページの内容", "name" => "検証対象の名前", "title" => "検証対象の題名", "x" => "カタログの列", "cs" => "出力の列の一覧", "i" => "番号"
 reading_names Flowtract.Verify.verified_history : "chosen" => "入力別の文の選び方", "res" => "実行の結果", "sha" => "ハッシュ関数", "st" => "ノード別の選択", "toFile" => "ファイル出力の指定", "k" => "読む文の名前"
 reading_names Flowtract.GoogleSql.Core.Closure.good_view : "E" => "実行の環境", "vs" => "ビューの一覧", "n" => "ビューの名前", "q" => "ビューの計画", "rest" => "後のノード", "db" => "入力データベース",
   "cols" => "列の型", "inv" => "実行の後の性質"

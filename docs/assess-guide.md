@@ -108,7 +108,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 
    | JSON の `overview` の語 | 意味 | 次にすること |
    |---|---|---|
-   | `within` | いまある情報で変換できる。外部契約に頼るものの数を、同じ行に添える（`withinRestingOnContract`） | 要件を書き始める。契約に頼るものは、契約が守られることを外で確かめる |
+   | `within` | いまある情報で変換できる。外部契約か、BigQuery の文書から取った性質に頼るものの数を、同じ行に添える（`withinRestingOnContract`） | 要件を書き始める。契約に頼るものは、契約が守られることを外で確かめる |
    | `needsDefinition` | 外部契約を宣言すれば変換できる見込みがある。契約が無いままで調べられた範囲に、ほかの妨げは無い。宣言した後に、別の妨げが見つかることはある | `contractsNeeded` を見て契約の案を作る（下） |
    | `missingInformation` | 外部の入力テーブルのスキーマ、SQL が読むテーブルの宣言、dbt のコンパイル結果のどれかが足りない | 足りないものを渡して、もう一度診断する |
    | `undetermined` | 文を解析できなかったか、全体を調べられなかった。足りない情報は見つかっていない | 解析器のメッセージを読む |
@@ -143,6 +143,10 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 
 `calls` も `forms` も空のことがある（モデルだけが分からない呼び出しなど）。仮の宣言でも解析できない文では、知らない関数がほかにもあっても、名前が挙がるのは初めの 1 つだけのことがある。そのときと、型が `null` のときは、コンパイル済みの SQL と、上流のノードの `columns` から、渡す列とその型を読む。契約があるのに呼び出しが合わないときは、`detail` が違いを述べる。
 
+`contractTemplates`（文字の出力では `Contracts to begin with`）には、書くことになる契約の書き出しが、呼び方 1 通りにつき 1 つ、Lean の書き方で並ぶ。並んだ数が、書く契約の数である。`nodes` は、それを使うノード。
+SQL と公式の参照文書から分かる名前、型、結果の列は埋めてある。`‹…›` は、利用者が埋める所で、埋めるまでコンパイルできない。NULL を返さないこと、失敗しないこと、行の数は、どの書き出しにも書いていない。
+表関数の書き出しは SQL の字面から作るので、名前と型が合っているかは、`flowtract translate` で確かめる。証明には、契約が満たせることの証拠も要る。`fails` を書いていない契約は `Contract.realizable_of_fails` で、書いた契約は、許される行を 1 つ示して `Contract.realizable_of_row` で示せる。
+
 ここに出ることは、契約に書いてよいことの根拠ではない。結果の範囲、NULL を返さないこと、失敗しないこと、同じ引数に同じ結果を返すことは、関数を知っている人に確かめてから書く（`docs/external-contracts.md`）。`contractsNeeded` には SQL の一部が入るので、組織の外に出さない。
 
 JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missingSchemas`・`metadataQuery` に当たる。名前の一覧は、文字の出力では長ければ途中で切り、JSON では切らない。`artifacts` は、読んだ成果物のファイルの SHA-256 である。2 つの診断でこれが同じなら、同じ成果物を診断している。
@@ -162,6 +166,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | 印 | 意味 |
 |---|---|
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
+| `rests on properties taken from the BigQuery documentation` | 対象か、その上流のどこかが `VECTOR_SEARCH` を呼び、プロジェクトがその契約を述べていない。BigQuery の文書から取った 2 つの性質（`docs/translate-guide.md` 2 章）だけを仮定するので、変換はできる。文書は、呼び出しが成功するとは述べていないので、正常実行は証明できない。**`verify` で検証を成立させるには、`VECTOR_SEARCH` の外部契約をプロジェクトに書く必要がある** |
 | `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることや、現在の日付・時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |
@@ -172,8 +177,8 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
 | `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。JSON では `defaultTimeZoneUtc` |
 | `a DATETIME written as text does not follow the option default_time_zone` | DATETIME を文字列で書いた文がある。公式文書は、プロジェクトか組織のオプション `default_time_zone` の影響を受けると述べ、どう受けるかは述べない。`SET @@time_zone` が影響を消すとも述べないので、`SET` の後の文にも出る。このオプションを設定していないか、設定していても値が変わらないことを、外で確かめる。JSON では `writesDatetimeAsText` |
-| `no input table demands a partition filter that is not recognised in the SQL` | 対象か、その上流のどこかが、パイプラインの作らないテーブルを、分割の列についての条件があると分からない形で読むか変える。そのテーブルが絞り込みを要求する（`require_partition_filter`）なら、BigQuery は文を断る。スキーマの宣言には、要求するかどうかを書く所が無い。要求しないことか、条件があることを、外で確かめる。ノードの名前も並ぶ。テーブルの名前は、`translate` の `outsidePremises` にある。JSON では `inputsReadWithoutPartitionFilter` |
-| `something to confirm outside about single statements` | 上のほかに、読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
+| `no input table demands a partition filter that is not recognised in the SQL` | 対象か、その上流のどこかが、パイプラインの作らないテーブルを、分割の列についての条件があると分からない形で読むか変える。そのテーブルが絞り込みを要求する（`require_partition_filter`）なら、BigQuery は文を断る。スキーマの宣言には、要求するかどうかを書く所が無い。認める条件の形は docs/translate-guide.md にある。要求しないことか、条件があることを、外で確かめる。ノードの名前も並ぶ。テーブルの名前は、`translate` の `outsidePremises` にある。JSON では `inputsReadWithoutPartitionFilter` |
+| `something to confirm outside about single statements` | 上のほかに、読み飛ばした `GRANT` が成功すること、入力テーブルを絞っている列が分割の列であることなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
 | `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
@@ -248,7 +253,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 `--summary` の出力は、詳しい診断から名前を消して作るのではない。出力の値の型に、文字を入れる場所が無い。現れうる文字は、固定の一覧（`Flowtract.Assess.fixedTexts`）と、件数と、決まった区切りだけであることを、JSON の形（`toJson_fixed`）と文字の形（`lines_fixed`）の両方について証明している。
 
 - 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むか、ノードが依存先として宣言しているのに、スキーマの分からない入力テーブルの数である（変換は、読まれない依存先にもスキーマを求める）。契約が名前を挙げるモデルとルーチンは、入力テーブルに数えない。出力の `counted` に同じことが書いてある。
-- 入るもの: フレームワークの種類、どのテーブルも 1 か所だけに数えた件数（`overview`。詳しい診断の `overview` と同じ語と数で、最終テーブルとすべてのテーブルについて。意味は 3 章の表）、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、印のほかに外で確かめることのある「範囲内」の最終テーブルの数（`finalTablesWithPremisesAbout`。`default collation` のような決まった呼び名ごとで、文は入らない）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
+- 入るもの: フレームワークの種類、どのテーブルも 1 か所だけに数えた件数（`overview`。詳しい診断の `overview` と同じ語と数で、最終テーブルとすべてのテーブルについて。意味は 3 章の表）、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、プロジェクトの外部契約に頼るものの、契約のある相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、印のほかに外で確かめることのある「範囲内」の最終テーブルの数（`finalTablesWithPremisesAbout`。`default collation` のような決まった呼び名ごとで、文は入らない）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`。契約を述べていない `VECTOR_SEARCH` も、BigQuery の文書から取った性質だけによるものとして、ここに入る）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
 - 入らないもの: SQL、プロジェクト・データセット・テーブル・列・利用者の関数・モデルの名前、リテラル、コメント、ファイルのパス、解析器のメッセージ、ツールの版。解析器が知る関数の名前は、すべて一覧にある。一覧に無い関数は、名前を出さずに、利用者が定義した関数（`function defined by a user`）、解析器も公開の一覧も知らない関数、のどちらかとして数える。
 - 区分ごとの数（`tables` と `finalTables`）は、区分の組み合わせごとに数える。1 つのテーブルに区分がいくつも付くことがあるので、「いま使えるもの」「情報が足りないもの」などの割合には `overview` を使う。
 - `presence` には、件数も入らない（`overview` も載らない）。

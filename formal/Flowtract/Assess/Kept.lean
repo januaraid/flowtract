@@ -60,7 +60,7 @@ structure Kept (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List 
   answer : ByteArray
   tree : Proto.Msg
   names : List String
-  decoded : Proto.decode ds asked.entry.responseType answer = .ok tree
+  decoded : asked.entry.decode ds answer = .ok tree
   listed : GoogleSql.Analyzer.tableNames? tree = some names
   tables : List Schema.Table
   sent : String
@@ -78,7 +78,7 @@ def Kept.of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List Con
       (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings sql) with
   | .error _ => none
   | .ok asked =>
-    match h2 : Proto.decode ds asked.entry.responseType answer with
+    match h2 : asked.entry.decode ds answer with
     | .error _ => none
     | .ok tree =>
       match h3 : GoogleSql.Analyzer.tableNames? tree, h4 : Translate.request ds tables cs node sent with
@@ -148,7 +148,7 @@ def namesAnswer' (keep : String → Option (Kept sha ds cs)) (look : String → 
   | _, _ => namesAnswer ds responses node r say
 
 theorem answerOf_ok {responses : List Response} {node : String} {r : Translate.Request} {say : String → String} {id : String} {payload : ByteArray} {m : Proto.Msg}
-    (hr : responses.find? (·.id == r.id) = some ⟨id, .answer 0 payload⟩) (hm : Proto.decode ds r.entry.responseType payload = .ok m) :
+    (hr : responses.find? (·.id == r.id) = some ⟨id, .answer 0 payload⟩) (hm : r.entry.decode ds payload = .ok m) :
     Translate.answerOf ds responses node r say = .ok (some (m, payload)) := by
   unfold Translate.answerOf
   rw [hr]; dsimp only

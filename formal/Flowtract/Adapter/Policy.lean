@@ -1,5 +1,6 @@
 import Flowtract.Adapter
 import Flowtract.GoogleSql.Settings
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.Adapter.Policy — how the keys of an artifact are classified
@@ -621,7 +622,7 @@ def clauseColumn (word : String) : Option String :=
     | '`' :: r => some (String.ofList r.dropLast)
     | c :: _ => if c.isAlpha || c == '_' then some word else none
     | [] => none
-  name.filter fun n => !["_partitiontime", "_partitiondate"].contains n.toLower
+  name.filter (!GoogleSql.isIngestionColumn ·)
 
 /-- 意味: 語の並びが、列の名前を `,` で区切って並べたものなら、その名前の一覧。そうでなければ「なし」。 -/
 def namesInWords : List String → Option (List String)

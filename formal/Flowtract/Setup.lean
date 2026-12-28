@@ -640,6 +640,10 @@ def migrations : List Migration :=
     { last := some 5
       what := "Contracts. The callee of a contract has a third field, so `⟨\"ML.PREDICT\", some \"p.d.m\"⟩` does not compile. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs` does not name, `translate` and `verify` list them: the promise says that the result does not depend on them."
       how := "Write `callee := { fn := \"ML.PREDICT\", model := some \"p.d.m\" }`. If the result depends on a listed column, add it to `inputs`. A contract without `placement` can be used now, as long as the SQL reads the new columns by name." },
+    { last := some 6
+      who := "projects with a contract for a temporary JavaScript function"
+      what := "The `variant` of a contract for a temporary JavaScript function (`temp:<node>:<name>`) has a line `parameter <name>` for every parameter now, because the code reads its parameters by their names. A contract in the earlier form is not used any more, and the statement that makes the function is refused (4)."
+      how := "Write each of these contracts anew: put one line `parameter <name>` for every parameter, in the order of the statement, directly before the code (after the lines `library …`, if there are any), and check that the contract holds for exactly this function. The refusal prints the `variant` to write. A function without parameters keeps its contract." },
     { last := some 5
       what := "Assumptions. The field `absent` of `AssumptionDef` is gone: an assumption about a table says nothing in a run in which the table is not there, and every such run is a case of the goals."
       how := "Delete `absent`. An assumption that only said that a table is not there has nothing left to say: delete it. A proposition stated under it, for the first run only, speaks of every run without it and usually does not hold. A proposition whose assumption is about the rows before the run covers the first run too, because the assumption asks for nothing there; whether it takes the place of the other is for the owner of the requirement to say." },
