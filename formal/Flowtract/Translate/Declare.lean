@@ -1,6 +1,7 @@
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Support
+import Flowtract.GoogleSql.Tree.Template
 import Flowtract.GoogleSql.Analyzer.Request
 
 /-!
@@ -45,6 +46,7 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (SqlType Form Callee)
+open Flowtract.GoogleSql.Tree.Template (vectorOptions)
 open Flowtract.Proto (Msg Val)
 
 /-! ## Names -/
@@ -142,9 +144,6 @@ def notCalls : List String :=
 
 /-- The table function with a fixed place for its first constant argument. -/
 def vectorSearch : String := "VECTOR_SEARCH"
-
-/-- 意味: `VECTOR_SEARCH` の定数の引数。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。 -/
-def vectorOptions : List String := ["column_to_search", "query_column_to_search", "top_k", "distance_type", "options"]
 
 /-- 意味: 契約を解析器に宣言できない理由。
 

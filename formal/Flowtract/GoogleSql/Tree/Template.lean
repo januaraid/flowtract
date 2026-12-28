@@ -136,6 +136,16 @@ def newColumns (fn : String) (settings : List (String × Option Bool)) : Option 
 def readColumn (fn : String) : Option String :=
   if fn = "ML.GENERATE_TEXT" then some "prompt" else if fn = "ML.GENERATE_EMBEDDING" then some "content" else none
 
+/-- 意味: `VECTOR_SEARCH` の定数の引数。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。 -/
+def vectorOptions : List String := ["column_to_search", "query_column_to_search", "top_k", "distance_type", "options"]
+
+/-- 意味: 定数の引数を、契約に書く順に並べたもの。`VECTOR_SEARCH` では、名前の無いものにも位置から名前を付け、参照文書の順にする。 -/
+def ordered (fn : String) (consts : List (String × List Token)) : List (String × List Token) :=
+  if fn = "VECTOR_SEARCH" then
+    let named := (consts.zip (vectorOptions ++ consts.map (·.1))).map fun (c, n) => if c.1 = "" then (n, c.2) else c
+    vectorOptions.flatMap (fun n => named.filter (·.1 = n)) ++ named.filter fun c => !vectorOptions.contains c.1
+  else consts
+
 /-- 意味: 表関数の呼び出しの契約の書き出し。
 
 * `fn` — 関数の名前
@@ -144,6 +154,7 @@ def readColumn (fn : String) : Option String :=
 * `consts` — 定数の引数の、名前（無ければ空文字列）と字句
 * `written` — 大文字にした名前を、SQL に書かれたとおりに戻すもの -/
 def tableText (written : String → String) (cut : List Token → List (List Token)) (fn : String) (model : Option String) (tables : Nat) (consts : List (String × List Token)) : String :=
+  let consts := ordered fn consts
   let cs := consts.zipIdx.map fun (c, i) => constant written cut (if c.1 = "" then "constant argument " ++ toString (i + 1) else c.1) c.2
   let settings := cs.flatMap (·.fields)
   let read := match readColumn fn with
