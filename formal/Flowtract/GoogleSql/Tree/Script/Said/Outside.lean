@@ -36,7 +36,8 @@ def Claims.Fulfils (C : Claims) (M : Meaning) (T : Tables) (vs : List Value) : E
 
 /-- **The premise on the processing**, to be confirmed outside.
 
-意味: 既定の時間帯もトランザクションも無い所で、処理 `name` が、`wr` の名前だけが書かれているどの内容と、どの引数の値についても、どの時刻でも、契約 `C` の述べるとおりにすること。 -/
+意味: 既定の時間帯もトランザクションも無い所で、処理 `name` が、`wr` の名前だけが書かれているどの内容と、どの引数の値についても、どの時刻でも、契約 `C` の述べるとおりにすること。契約の
+関数が読むテーブルが無いか、読む列が無い内容は、解析器が受け付けたスクリプトの実行には現れない。そのような内容では、どの結果も許されない。 -/
 def World.Keeps (W : World) (wr : String → Prop) (name : String) (C : Claims) : Prop := ∀ (st : State) (k : Nat) (vs : List Value) x, Wrote wr st →
   W.outside name vs (st.tables (W.before st (W.meaning k k none))) x → C.Fulfils (W.meaning k k none) (st.tables (W.before st (W.meaning k k none))) vs x
 

@@ -22,15 +22,16 @@ def Field.of (vs : List Value) (r : Tree.Stored) : Field → Option Value
   | .column i => r i
   | .arg j => vs[j]?
 
-/-- 意味: 契約の関数に渡す表 1 つ。行は、テーブル `table` の行のそれぞれから、`fields` の値を並べて作る。テーブルが無ければ、1 行だけ。 -/
+/-- 意味: 契約の関数に渡す表 1 つ。行は、テーブル `table` の行のそれぞれから、`fields` の値を並べて作る。テーブルが無ければ、1 行だけ。`needs` は、渡さないものも含めて、テーブルの行に在る列の位置。 -/
 structure Handout where
   table : Option String
   fields : List Field
+  needs : List Nat
   deriving DecidableEq, Repr
 
 /-- 意味: テーブルの内容が `T`、処理の引数の値が `vs` のときの、渡す表の行。 -/
 def Handout.Rows (T : Tables) (vs : List Value) (i : Handout) (rows : List (List Value)) : Prop :=
-  ∃ l : List Tree.Stored, (match i.table with | none => l = [fun _ => none] | some t => T t (.ok l)) ∧ l.mapM (fun r => i.fields.mapM (Field.of vs r)) = some rows
+  ∃ l : List Tree.Stored, (match i.table with | none => l = [fun _ => none] | some t => T t (.ok l)) ∧ l.mapM (fun r => i.fields.mapM (Field.of vs r)) = some rows ∧ ∀ r ∈ l, ∀ k ∈ i.needs, (r k).isSome = true
 
 /-- 意味: 契約の関数の呼び出し。`name`、`sig`、`resolved` は関数、`inputs` は渡す表、`width` は、結果の列の数。 -/
 structure Asked where
@@ -109,11 +110,11 @@ def handoutB (args : List (String × Ty)) : TvfArg → Option Handout
   | .relation (.project h cs i) cols =>
     if (cs.all (argB args) && decide (cs.map (·.1.id)).Nodup && cols.all fun c => decide (c.id ∈ h.ids)) = true then
       match i with
-      | .singleRow _ => (cols.mapM fun c => fieldB args cs [] c.id).map (⟨none, ·⟩)
+      | .singleRow _ => (cols.mapM fun c => fieldB args cs [] c.id).map (⟨none, ·, []⟩)
       | .table g n _ is =>
         let ps := g.ids.zip (g.at is)
         (cols.mapM fun c => fieldB args cs ps c.id).bind fun fs =>
-          if (g.ids.length = (g.at is).length ∧ g.ids.Nodup ∧ ∀ k ∈ g.at is, Field.column k ∈ fs) then some ⟨some n, fs⟩ else none
+          if g.ids.length = (g.at is).length ∧ g.ids.Nodup then some ⟨some n, fs, g.at is⟩ else none
       | _ => none
     else none
   | _ => none
@@ -290,7 +291,7 @@ theorem handoutB_ok (h : Knows V args vs) {x : TvfArg} {i : Handout} (hx : hando
     · rename_i h0
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h0
       obtain ⟨⟨h1, h2⟩, h3⟩ := h0
-      obtain ⟨l, h4, h5⟩ := hr
+      obtain ⟨l, h4, h5, h5'⟩ := hr
       split at hx
       · obtain ⟨fs, h6, rfl⟩ := Option.map_eq_some_iff.1 hx
         dsimp only at h4 h5
@@ -302,34 +303,30 @@ theorem handoutB_ok (h : Knows V args vs) {x : TvfArg} {i : Handout} (hx : hando
         split at hx
         · rename_i h9
           cases hx
-          obtain ⟨h9, h10, h11⟩ := h9
-          dsimp only at h4 h5
+          obtain ⟨h9, h10⟩ := h9
+          dsimp only at h4 h5 h5'
           -- every column that the scan reads is asked for, so it is there
-          have get : ∀ {l : List Tree.Stored} {rows : List (List Value)}, Each (fun r v => fs.mapM (Field.of vs r) = some v) l rows → ∃ us : List (List Value), Each (fun r u => (g.at is).mapM r = some u) l us := by
+          have get : ∀ {l : List Tree.Stored}, (∀ r ∈ l, ∀ k ∈ g.at is, (r k).isSome = true) → ∃ us : List (List Value), Each (fun r u => (g.at is).mapM r = some u) l us := by
             intro l
             induction l with
-            | nil => intro _ _; exact ⟨[], trivial⟩
+            | nil => intro _; exact ⟨[], trivial⟩
             | cons r l ih =>
-              intro rows hh
-              match rows, hh with
-              | v :: rows, ⟨hh, hh'⟩ =>
-                obtain ⟨us, h12⟩ := ih hh'
-                have hv := mapM_some.1 hh
-                have : ∀ ks : List Nat, (∀ k ∈ ks, Field.column k ∈ fs) → ∃ u, ks.mapM r = some u := by
-                  intro ks
-                  induction ks with
-                  | nil => exact fun _ => ⟨[], rfl⟩
-                  | cons k ks ih =>
-                    intro hk
-                    obtain ⟨u, hu⟩ := ih fun k h => hk k (List.mem_cons_of_mem _ h)
-                    obtain ⟨m, hm⟩ := List.mem_iff_getElem?.1 (hk k List.mem_cons_self)
-                    obtain ⟨w, _, hw⟩ := each_index hv hm
-                    exact ⟨w :: u, by simp [show r k = some w from hw, hu]⟩
-                obtain ⟨u, hu⟩ := this _ h11
-                exact ⟨u :: us, hu, h12⟩
-          obtain ⟨us, h12⟩ := get (mapM_some.1 h5)
+              intro hh
+              obtain ⟨us, h12⟩ := ih fun r hr => hh r (List.mem_cons_of_mem _ hr)
+              have : ∀ ks : List Nat, (∀ k ∈ ks, (r k).isSome = true) → ∃ u, ks.mapM r = some u := by
+                intro ks
+                induction ks with
+                | nil => exact fun _ => ⟨[], rfl⟩
+                | cons k ks ih =>
+                  intro hk
+                  obtain ⟨u, hu⟩ := ih fun k h => hk k (List.mem_cons_of_mem _ h)
+                  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 (hk k List.mem_cons_self)
+                  exact ⟨w :: u, by simp [hw, hu]⟩
+              obtain ⟨u, hu⟩ := this _ (hh r List.mem_cons_self)
+              exact ⟨u :: us, hu, h12⟩
+          obtain ⟨us, h12⟩ := get h5'
           have h13 : Each (fun (r : Tree.Stored) (b : Asn) => ∀ c k, (g.ids.zip (g.at is)).lookup c = some k → b c = r k) l (us.map (Asn.of g.ids)) := by
-            clear h4 h5
+            clear h4 h5 h5'
             induction l generalizing us with
             | nil => cases us with | nil => trivial | cons _ _ => cases h12
             | cons r l ih =>
