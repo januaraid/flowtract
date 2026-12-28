@@ -3107,6 +3107,8 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
 
 述べていないこと: ほかの文で始まる並びが、前の実行の行を読まないこと。それは、テーブルが在るかどうかを知らずに読む文が、自分のテーブルの前の内容を読めないこと（`step_there`）による。
 
+要るかどうかを言う文の並びは、変換がそのノードを読むときに宣言した依存先のテーブル（`ShownTables`）のもとで、ノードの送る文字列を実際に読んだものである。読めない並びについて、要らないと述べることは無い。
+
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体
@@ -3121,28 +3123,36 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
 * `c`、`u`、`refresh`、`rebuild` — 作成、更新、全件更新、テーブルが在るときの別の全件更新の、文の並び
 * `creation`、`again` — 作成と、全件更新で送るジョブの文字列
 * `xs`、`s` — 作成で送る文の並びと、その最後の文の後に見えるもの
+* `ys`、`t` — 全件更新で送る文の並びと、その最後の文の後に見えるもの
 * `own` — 作成の後のテーブル -/
 theorem step_meets_old : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false → ∃ tables,
-      (raw.kind.computed = false → raw.incremental = none → ∃ creation, jobsOf raw [] .create = .ok creation ∧
-        (KeepsOwn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw creation ↔ ∃ c u, n.source = .update c u none none)) ∧
+      (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧
+      (raw.kind.computed = false → raw.incremental = none → ∃ creation xs s, jobsOf raw [] .create = .ok creation ∧
+        Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) creation xs s ∧
+        (MeetsOld raw xs ↔ ∃ c u, n.source = .update c u none none)) ∧
       ∀ inc, raw.incremental = some inc → ∃ c u refresh rebuild creation xs s own, n.source = .update c u refresh rebuild ∧ jobsOf raw [] .create = .ok creation ∧
         Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) creation xs s ∧ s.table? raw.name = some own ∧
-        (inc.fullRefresh = .allowed → ∃ again, jobsOf raw (own.cols.map (·.1)) .refresh = .ok again ∧
-          (MakesFirst (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw creation again ↔ rebuild.isSome = true))) := by
+        (inc.fullRefresh = .allowed → ∃ again ys t, jobsOf raw (own.cols.map (·.1)) .refresh = .ok again ∧
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw (if again = creation then "create" else "refresh")) 0 (.start raw.name none (aroundTables raw tables)) again ys t ∧
+          (FindsOld raw.name ys ↔ rebuild.isSome = true))) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨-, a5⟩, -⟩ := hn n hn'
-  refine ⟨raw, a1, a2, fun hq => ⟨tables, fun hk hi => ?_, fun inc hi => ?_⟩⟩ <;> generalize n.source = s at a5 ⊢ <;> obtain ⟨_, a5⟩ := a5
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨aw, a5⟩, -, a6, -⟩ := hn n hn'
+  refine ⟨raw, a1, a2, fun hq => ⟨tables, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, fun hk hi => ?_, fun inc hi => ?_⟩⟩ <;>
+    generalize n.source = s at a5 ⊢ <;> obtain ⟨_, a5⟩ := a5
   · cases a5 with
     | query hq' => exact nomatch hq.symm.trans hq'
     | view _ hv => exact nomatch hk.symm.trans hv
-    | script _ _ _ hc _ _ hm | only _ _ _ hc _ _ hm => exact ⟨_, hc, fun k => absurd k hm, fun ⟨_, _, e⟩ => nomatch e⟩
-    | operation _ _ _ hc hj _ _ _ _ _ hm =>
-      exact ⟨_, hc, fun ⟨_, _, k1, k2⟩ => absurd ((k1.unique hj).1 ▸ k2) hm, fun ⟨_, _, e⟩ => nomatch e⟩
+    | script _ _ _ hc hg _ hm | only _ _ _ hc hg _ hm =>
+      obtain ⟨_, _, _, hj, -⟩ := hg
+      exact ⟨_, _, _, hc, hj, fun k => absurd ⟨_, _, hj, k⟩ hm, fun ⟨_, _, e⟩ => nomatch e⟩
+    | operation _ _ _ hc hj _ _ _ _ _ hm => exact ⟨_, _, _, hc, hj, fun k => absurd k hm, fun ⟨_, _, e⟩ => nomatch e⟩
     | update hi' => exact nomatch hi.symm.trans hi'
-    | keeps _ _ _ _ hc _ _ _ _ _ hw => exact ⟨_, hc, fun _ => ⟨_, _, rfl⟩, fun _ => hw⟩
+    | keeps _ _ _ _ hc _ _ _ _ _ hw =>
+      obtain ⟨_, _, hj, k⟩ := hw
+      exact ⟨_, _, _, hc, hj, fun _ => ⟨_, _, rfl⟩, fun _ => k⟩
   · cases a5 with
     | query hq' => exact nomatch hq.symm.trans hq'
     | view _ _ hi' | script _ _ hi' | only _ _ hi' | operation _ _ hi' | keeps _ _ _ hi' => exact nomatch hi.symm.trans hi'
@@ -3153,10 +3163,13 @@ theorem step_meets_old : ∃ rep ds cs, i.reading.report = some rep ∧
       refine ⟨_, _, _, _, _, _, _, _, rfl, hj, hends, ho, fun ha => ?_⟩
       obtain ⟨r, hr'⟩ := Option.isSome_iff_exists.1 (hall ha)
       obtain ⟨-, ts, h8, hg⟩ := hr r hr'
-      refine ⟨ts, h8, ?_⟩
       cases rebuild with
-      | none => exact ⟨fun k => absurd k hg.2, nofun⟩
-      | some w => exact ⟨fun _ => rfl, fun _ => hg.2.2⟩
+      | none =>
+        obtain ⟨⟨_, _, _, hj', -⟩, hm⟩ := hg
+        exact ⟨ts, _, _, h8, hj', fun k => absurd ⟨_, _, hj', k⟩ hm, nofun⟩
+      | some w =>
+        obtain ⟨-, -, _, _, hj', k⟩ := hg
+        exact ⟨ts, _, _, h8, hj', fun _ => rfl, fun _ => k⟩
 
 /-- **No declared expiration is lost.**
 
