@@ -55,7 +55,7 @@ the pages do not contradict.
 * `@@time_zone` in a procedure and behind it, and whether a temporary function made in a procedure or a computed text is there behind it (`World.Calls`, `Memory.back`).
 * A transaction that is open when the procedure ends in which it began: it stays open, is rolled back, or the CALL fails (`World.Returns`).
 * What ROLLBACK does to variables, those of the callers included, to temporary functions and to `@@time_zone`: what they are now, or what they were at BEGIN (`RolledBack`).
-* DROP in a transaction, where the command does not say whether the table is temporary: it runs or fails (`Command.barred`).
+* DROP in a transaction of a table that is named with a dataset, which may be `_SESSION`: it runs or fails (`Command.barred`).
 * A temporary function with OR REPLACE or IF NOT EXISTS: as written, or an error.
 * **What BigQuery checks of the body of a function or a procedure when it is created is not modelled**: which names it looks up, and what `strict_mode` changes. So such a statement may fail, whatever the body is (`Made`),
   and which ones do is a part of the surroundings (`World.refuses`).
@@ -495,11 +495,12 @@ def World.Steps (M : Meaning) (m : Memory) : List Command → State → Answer S
   | c :: cs, st => Answer.next (told (Step.Ev (m.meaning M) W.there (W.before st M) st c)) fun t => World.Steps M m cs t
 
 /-- [TX]: "Transactions can't use DDL statements that affect permanent entities"; CREATE TEMP TABLE, DROP TABLE of a temporary table and DML with TRUNCATE are supported.
+A table name of one part is that of a temporary table: BigQuery refuses such a name for another table unless a default dataset is set, which no tool does and no statement of a script here can.
 
-意味: 開いているトランザクションの中で、失敗する文であること。どちらとも分からない文では「なし」。 -/
+意味: 開いているトランザクションの中で、失敗する文であること。どちらとも分からない文では「なし」。`DROP TABLE` は、名前が 1 つの部分だけなら一時テーブルのもので、失敗しない。ほかの名前（`_SESSION.t` もありうる）では、決めない。 -/
 def _root_.Flowtract.GoogleSql.Tree.Command.barred : Command → Option Bool
   | .create _ _ temp _ | .empty _ _ temp _ => some !temp
-  | .drop .. => none
+  | .drop n _ => if n.toList.contains '.' then none else some false
   | .gated _ c => c.barred
   | .dml .. | .set .. | .assert _ | .query .. => some false
 
