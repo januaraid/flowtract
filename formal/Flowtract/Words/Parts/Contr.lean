@@ -32,6 +32,8 @@ reading_phrase ctCodeKey (ps ns : List String) (c : List Char) : "ファイル{p
 reading_phrase ctCodeKeyOf (ns : List String) (os : List Tree.RawOption) (c : String) : "引数の名前{ns}、項目の一覧{os}、コード{c}から決まる、契約の目印（決まらなければ値なし）" := Tree.codeKey? ns os c
 reading_phrase ctKeyed (ps ns : List String) (c : List Char) : "ファイルの場所{ps}と引数の名前{ns}に改行が無く、コード{c}が、library か parameter の語と空白で始まらない" := Tree.Keyed ps ns c
 reading_phrase ctLoads (d : Translate.ContractDecl) : "{d}の相手が、ファイルを読み込む JavaScript の一時的な関数かどうか" := d.loads
+reading_noun ctNamedAsk : "契約が名前だけに結び付くことの確認" := Translate.namedAsk
+reading_phrase ctByName (c : Translate.ContractDecl) : "{c}が、関数か手続きの名前だけに結び付くこと" := c.byName
 reading_noun ctLibraryAsk : "関数が読み込むファイルの内容が変わらないことの確認" := Translate.libraryAsk
 
 reading_names Flowtract.GoogleSql.Tree.codeKey_inj : "ps" => "前者のファイル", "qs" => "後者のファイル", "ns" => "前者の引数の名前", "ms" => "後者の引数の名前", "c" => "前者のコード", "d" => "後者のコード"

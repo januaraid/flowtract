@@ -14,7 +14,7 @@ correctness or about an approval.
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
   form to write.
-- For a function that stays after the script and is not in SQL, the premises say that its contract names the function only: when the definition changes, confirm the contract again.
+- The premise of a contract for a function, table function or procedure of a dataset says that the contract is tied to the name only: when the definition changes, confirm the contract again.
 
 What to change in a project that comes from `v0.1.0-dev.5` or an earlier build, in this order (`flowtract upgrade --project <dir>`
 prints it too; the section of `v0.1.0-dev.6` below has the steps as that build stated them):

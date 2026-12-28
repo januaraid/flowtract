@@ -2488,7 +2488,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
                          templates := t :: s.templates.filter (fun g => !sameName g.name name) })
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
-                         notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds. A contract for this function names the function only, not its parameters or its body: when this statement changes, an existing contract stays in use, so confirm again that the function satisfies it."] })
+                         notes := s.notes ++ [unreadNote name why.1] })
   if isJavaScript language && (code.bind (codeKey? names options)).isNone then
     notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", its code, or the name of a parameter, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, a code that begins neither with the word library nor with the word parameter, and names without a line break"
   if isJavaScript language then
