@@ -2,6 +2,7 @@ import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
 import Flowtract.Adapter.Logs
+import Flowtract.Adapter.Order
 import Flowtract.Ask
 
 /-!
@@ -169,12 +170,13 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
+  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map fun n =>
     (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。
+SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
@@ -366,8 +368,8 @@ def emptyTablePremise : String := Ask.full emptyTableAsks
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/
 def completeRunAsks : List Ask :=
   [
-    { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies."
-      ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。"
+    { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. Where a node waits for another only through an assertion, the run executes the assertion too."
+      ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。ノードが、アサーションを通してだけほかのノードを待つなら、そのアサーションも実行される。"
       more := "After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model."
       moreJa := "失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。" } ]
 

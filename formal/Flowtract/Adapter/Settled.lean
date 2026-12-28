@@ -111,12 +111,18 @@ theorem besideNodes_from {files sources : List String} {writers : List Writer} {
       · exact .inr (.inl ⟨h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1⟩)
       · exact .inr (.inr ⟨h1.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1⟩)
 
+theorem implied_plain {sources : List String} {nodes : List RawNode} (hs : ∀ n ∈ nodes, n.sentFor = none) : ∀ n ∈ impliedNodes sources nodes, n.sentFor = none := by
+  intro n hn
+  obtain ⟨n0, h0, _, _, rfl⟩ := implied_from hn
+  exact hs n0 h0
+
 theorem linked_from {r : Reading} (hs : ∀ n ∈ r.extraction.content.nodes, n.sentFor = none) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) (h : n.unsupported = []) :
     ∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0 := by
   obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
   have h2 := withReasons_nil h
-  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor hs hn) h1 h2
-  obtain ⟨n0, h0, h5, e, -⟩ := linkFunctions_from h3 h4
+  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor (implied_plain hs) hn) h1 h2
+  obtain ⟨n', h', h5, e, -⟩ := linkFunctions_from h3 h4
+  obtain ⟨n0, h0, _, _, rfl⟩ := implied_from h'
   exact ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) e' e h5⟩
 
 theorem other_unsupported {n : RawNode} {s : String} (h : n.kind = .other s) : n.unsupported ≠ [] := by
@@ -511,7 +517,11 @@ theorem looked_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogni
   have key : ∀ r0 : Reading, (∀ n ∈ r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) → ∀ n ∈ r0.linked.extraction.content.nodes, n.Looked r0.linked.writers := by
     intro r0 h0 n hn
     obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes from hn)
-    exact fun w hw => besideNodes_looked (fun _ hn => ⟨linkFunctions_beside (fun n h => (h0 n h).1) hn, linkFunctions_sentFor (fun n h => (h0 n h).2) hn⟩) h1 w hw
+    have h1' : ∀ n ∈ impliedNodes r0.extraction.content.sources r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none := by
+      intro n hn
+      obtain ⟨n', h', _, _, rfl⟩ := implied_from hn
+      exact h0 n' h'
+    exact fun w hw => besideNodes_looked (fun _ hn => ⟨linkFunctions_beside (fun n h => (h1' n h).1) hn, linkFunctions_sentFor (fun n h => (h1' n h).2) hn⟩) h1 w hw
   unfold recognise at h
   dsimp only at h
   split at h

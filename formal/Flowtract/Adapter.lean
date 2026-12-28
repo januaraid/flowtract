@@ -291,6 +291,10 @@ structure RawNode where
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform の、無効にされていないアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
   ordering : List String := []
+  /-- The rest of `declaredDeps` is what the artifact declares.
+
+  意味: `declaredDeps` のうち、成果物に宣言は無いが、SQL に名前があり、それを作るノードが、宣言された依存をたどって必ず先に終わるものと、宣言されたソース（`Adapter.impliedNodes`）。 -/
+  implied : List String := []
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.
