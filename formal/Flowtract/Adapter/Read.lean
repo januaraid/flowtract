@@ -466,6 +466,28 @@ def fullRefreshAsks : List Ask :=
 /-- 意味: dbt で、テーブル、ビュー、作り直さないモデルの SQL が、全件更新の指定に依存しないという前提の文。 -/
 def fullRefreshPremise : String := Ask.full fullRefreshAsks
 
+/-- 意味: `plainObjectsPremise` が、外部で確認するよう求めること。 -/
+def plainObjectsAsks : List Ask :=
+  [
+    { en := "Dataform: before the run there is, under the name of each table and each logical view of the closure, nothing, a table or a logical view."
+      ja := "Dataform：実行の前に、依存閉包の表と論理ビューのどの名前にも、何も無いか、表か論理ビューが在る。"
+      more := "Under such a name there is no materialized view, external table or snapshot. The tool does not know these kinds and goes on as if the name were free."
+      moreJa := "そうした名前に、マテリアライズドビュー、外部テーブル、スナップショットは無い。ツールは、これらの種類を知らず、名前に何も無いものとして進む。" } ]
+
+/-- 意味: Dataform の作るテーブルとビューの名前に、ツールの知らない種類のものが無いという前提の文。 -/
+def plainObjectsPremise : String := Ask.full plainObjectsAsks
+
+/-- 意味: `viewOverViewPremise` が、外部で確認するよう求めること。 -/
+def viewOverViewAsks : List Ask :=
+  [
+    { en := "dbt: if something stands under the name of a logical view of the closure when the run starts, before any hook, it is a logical view, or the run asks for a full refresh."
+      ja := "dbt：実行の始まり（どのフックよりも前）に、依存閉包の論理ビューの名前に何かが在れば、それは論理ビューであるか、実行が全件再作成を求めている。"
+      more := "Otherwise dbt stops at this model."
+      moreJa := "そうでなければ、dbt は、このモデルで止まる。" } ]
+
+/-- 意味: dbt の作る論理ビューの名前に、ビューでないものが無いという前提の文。 -/
+def viewOverViewPremise : String := Ask.full viewOverViewAsks
+
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
 
@@ -473,7 +495,7 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないこと。期限によって行やテーブルが
+枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。ノードの名前に、ツールが扱えない種類のものが無いこと。閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないこと。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
 こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
@@ -486,8 +508,10 @@ def outsidePremises (r : Reading) : List String :=
     expirationPremise ] ++
   (if r.extraction.framework = .dbt then
     [ compileStatePremise,
-      fullRefreshPremise ]
-   else [ emptyTablePremise ]) ++
+      fullRefreshPremise,
+      viewOverViewPremise ]
+   else [ emptyTablePremise,
+      plainObjectsPremise ]) ++
   (if r.versionConfirmed then [] else
     [ versionPremise ]) ++
   if r.ownMacros then [ ownMacrosPremise ] else []
@@ -509,15 +533,18 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
   | some (.dataform d) => d.compared
   | _ => false
 
+/-- 意味: ツールが、名前に在るものを見てから、そこにテーブルか論理ビューを作るノードであること（操作と、マテリアライズドビューのほか）。 -/
+def RawNode.standsByName (n : RawNode) : Bool := n.kind == .table || n.kind == .view || n.kind == .incremental
+
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
   p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty
+    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1422,13 +1449,13 @@ theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises 
 set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
   simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
-  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
@@ -1439,7 +1466,7 @@ theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Boo
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
   · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+    rcases h with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
   · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる

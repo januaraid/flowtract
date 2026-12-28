@@ -31,7 +31,8 @@ Hypotheses and their classes:
 |---|---|
 | translation, read from the output | `hstep` the translation, `hcs` the contracts, `h0` exit code 0; restriction to the smallest pipeline: `hone` one node, `hv` no earlier state read, `hx` no expiration declared, `hq` the node sends only its query |
 | facts of the Lean kernel | `hshape`, `hf` |
-| trust in outside products | `hsent` (`Sent`: what Dataform sends for the entry of the artifact), `hspoken` (`Spoken`: the analyzer reads a text as BigQuery does), `hl` (`Lawful`: the surroundings) |
+| trust in outside products | `hsent` (`Sent`: what Dataform sends for the entry of the artifact), `hspoken` (`Spoken`: what the analyzer's answers say is what BigQuery does), `hl` (`Lawful`: the surroundings) |
+| open | `hsays`: our reading finds in an answer only what the answer says (`Says`, a parameter). Until `Says` is a relation of its own, with a proof that two queries said of one answer are `Same`, our reading is trusted |
 | premises the report prints | `hm` (every printed premise holds in the sense of `Setup.Means`), `hh` (`Happens`) |
 | the author's names and stated assumptions | `hn` (`Setup.Names`), `hu` (`Setup.Timed`: whose moment a name of the model has), `ha` |
 | the reader afterwards | `hbehind` (`Setup.Behind`: when it reads, and what stands then) |
@@ -43,7 +44,7 @@ Definitions, each with a sentence for a person in the file:
 - What a node sends is a `Sending`: jobs one after the other, and between them looks at the warehouse (`Sight`), on which the rest may depend. A look fits what stands at that moment, not before the run; a tool that gives up ends in `Sending.stop`. A job is a list of `Line`s: a text, the acts
   BigQuery takes it for, and what the analyzer may truly say of it. So the acts and the premises that concern a statement come from the same list, and a text without a known answer concerns every premise.
 - `Code.columns` (Columns.lean): the columns a piece of a script leaves. A straight piece decides them; a piece with branches, loops, handlers or calls may leave whatever some of its statements, in any order, leave. For such an update more is permitted than can happen, so a claim about the columns of
-  its target may not be provable; it is never wrong.
+  its target may not be provable. Nothing that can happen is meant to be missing; this rests on the definitions being read, not on a theorem that compares them with BigQuery.
 - `Nature`, `Lawful` (Lawful.lean): everything trusted about the surroundings, table below.
 - `Departure`, `Happens`: what an ordinary run does not do. If one happened, the record may be anything. Only a printed premise excludes it.
 - `Setup.Means` (Means.lean): what a printed premise says of a run, by the kind of the premise, without a default case. None says that a statement succeeds.
@@ -53,6 +54,7 @@ Definitions, each with a sentence for a person in the file:
 - `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). `Setup.Timed` takes a table from the names of the model to a node and the places in it (`Setup.wholly` for nodes of one statement). Open: this table for the versions of a node with several statements.
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
   written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
+  A `BEGIN ... END` without a handler is the sequence of the acts in it, so a view that a block makes needs no form of its own.
   Only the case of a node of one query is written of both.
 
 Other results:
@@ -68,14 +70,14 @@ Other results:
 
 | field | says | ground |
 |---|---|---|
-| `forward` | the clock does not go back | numbers are given in the order of time |
 | `means` | functions in a statement mean what the reference semantics says | official documents; existing trust statement |
 | `reads` | the same for the reader afterwards | the same |
 | `content` | a statement sees exactly the rows of a table whose content is settled at that moment, in no order | documents on reading tables |
 | `work` | no table is called `$recursive` | names of tables contain the dataset |
 | `placed` | `start` speaks of the names of the nodes only | a convention, no trust |
 | `fades` | rows go by their age only in tables of nodes that declare an expiration | the departure `aged` covers every other loss |
-| `looked` | what the tool saw before the run was there | behaviour of the tool |
+| `kinded` | under the name of a table or a view stands no function and no procedure | a convention, no trust |
+| `looked` | what the tool saw before the run was there: the kind, and for a table its columns | behaviour of the tool |
 
 ### What an ordinary run leaves out, and the sentence that says so
 
@@ -83,6 +85,12 @@ Other results:
 order of the run), a failure from outside the model (rights, quota, infrastructure), SQL refused as invalid (SQL validity), expiration, hidden rows, another default time zone, DATETIME written as text under such a zone, keys of Cloud KMS, a default collation, errors of rows that reach no function, a row that several rows
 read computed more than once, an input or an existing table that differs from its declaration in something else than its rows, and any other printed sentence (`told`). The old sentence "every node succeeds" is split accordingly; the absence of errors of the SQL is a conclusion. `Lawful` describes ordinary surroundings; a run in
 another environment is a run in which the departure happened.
+
+### Columns of a table: what is supposed and what may stay without a proof
+
+- The premise on the table before an update (`existingSchema`) covers its columns, too: names, types and order as the printed sentence lists them, not only the types of the values in its rows. That is more than before for an update and changes nothing for a table made anew.
+- A claim on the columns of a target may have no proof where the script that makes it has branches, loops, handlers, RETURN or calls: `Code.columns` then permits what any sequence of its statements leaves. A proof exists where every statement that writes the table leaves the same columns. Way out for the author: make the table with its columns before the branch and only
+  change rows inside it, or finish with one statement that makes it anew. Way out for us: follow the columns along the statements that stood (`Code.Walk` records them), when a case in practice needs it.
 
 ### Open in the statement
 
@@ -94,9 +102,14 @@ another environment is a run in which the departure happened.
 4. The premise on sizes is the one place where a premise names the model of Flowtract. The work on sizes is on a branch of its own.
 5. For nodes that do not rebuild their table, that the sentences on retry, the scratch table and hidden rows are printed when needed is not connected (`ordinary` covers rebuilding nodes only).
 6. Several statements in one node: see `Setup.speak`. No act for materialized views; no FOR SYSTEM_TIME AS OF; state read by a transaction.
-7. `Sent` covers plain Dataform tables that read declared inputs. The block in which the tool puts the first job that writes to a missing dataset (`create schema if not exists ...; begin ... end;`, the same job) is not written; texts agree up to white space.
+7. `Sent` covers plain Dataform tables that read declared inputs. The block for a missing dataset: item 9; texts agree up to white space.
 8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
-
+9. **A run into a dataset that does not exist** does not satisfy `hsent`. The tool then sends `create schema if not exists ...; begin ... end;` as the same job. No printed sentence excludes such a run. Way out: the proof that the wrapped job does the same to the tables (branch wip/d20-evid).
+10. **The tests in `Departure.Concerns` are the product's own.** Proved is that the sentence is printed where a test says so, not that a test is wide enough: which casts, functions, constants and `@@time_zone` depend on the zone, which texts write a DATETIME, which calls use a key under `SAFE.`, which functions can fail or give another value when computed again. An error in one stands on both sides. Way out: a theorem
+   per test, from the reference meaning, that a statement outside it gives the same under every setting.
+11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
+    at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
+12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
 ## 2. The chain that exists
 
 "Delivered" = its hypothesis is `step .. = .done ..` (or the outcome), so it is about the real path.

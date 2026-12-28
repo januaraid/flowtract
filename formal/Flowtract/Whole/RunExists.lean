@@ -128,12 +128,12 @@ theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Stor
     obtain ⟨l, ho'⟩ := walk_run (π := []).2 ho
     by_cases h1 : ∃ m', o = .on m'
     · obtain ⟨m', rfl⟩ := h1
-      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K c
+      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) (bodies m) (fun i => w.over (finds i)) m m' K c
       obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) w K' m'
       exact ⟨r, _, .next ho' hK hr⟩
     by_cases h2 : ∃ m', o = .returned m'
     · obtain ⟨m', rfl⟩ := h2
-      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K c
+      obtain ⟨K', hK⟩ := carries_some (s.around k clock finds w) (bodies m) (fun i => w.over (finds i)) m m' K c
       obtain ⟨C, hC⟩ := keeps_some m' K'
       exact ⟨_, _, .returned ho' hK hC .refl⟩
     exact ⟨_, _, .stops ho' (fun m' => ⟨fun e => h1 ⟨m', e⟩, fun e => h2 ⟨m', e⟩⟩) fun e => h (e ▸ ho)⟩

@@ -81,7 +81,7 @@ def Columned : Option (Option Thing) → Option Columns → Prop
 
 /-! ## What a node sends -/
 
-/-- **One step of a job.** A statement that makes a view has no form in `Code`, because the state of a script holds rows.
+/-- **One step of a job.** A statement that makes a view has no form in `Code`, because the state of a script holds rows. A block without a handler is written as the acts in it, one after the other, so a view that such a block makes is an act, too.
 
 意味: ジョブの中の 1 つの働き。
 
@@ -246,6 +246,12 @@ structure Begins (f : Store) (t : Nat) (m : Memory) : Prop where
 /-- 意味: 見つけた手続きの本体。 -/
 def Store.bodies (f : Store) (x : String) (c : Code) : Prop := ∃ ps, f (.procedure x) = some (some (.procedure ⟨ps, c⟩))
 
+/-- 意味: 状態 `m` で見える手続きの本体。ジョブが始めに見つけたものと、同じジョブの、前の文字列が作ったもの。 -/
+def bodies (m : Memory) (x : String) (c : Code) : Prop := ∃ ps, m.procs.lookup x = some ⟨ps, c⟩
+
+/-- 意味: 働きの並び `as` のどこかで見えうる手続きの本体。`base` にあるものと、`as` の作るもの。どの手続きを呼ぶか分からないところでは、どの本体でもよい。 -/
+def Seen (W : World) (base : String → Code → Prop) (as : List Act) (x : String) (p : Code) : Prop := base x p ∨ ∃ c mo ps, Act.code c ∈ as ∧ Within W (fun _ _ => True) c (.procedure x mo ps p)
+
 /-- 意味: ジョブの働きが、名前 `n` のテーブルかビューを変えること。 -/
 def Act.writes (W : World) (known : String → Code → Prop) : Act → String → Prop
   | .code c, n => Writes W known c n
@@ -290,13 +296,13 @@ def Marks.none : Marks := fun _ _ => False
 * `K` は、ジョブが書いたテーブルの、いまの列。行と同じく、文ごとに変わる（`Carries`） -/
 inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (f : Store) (j : Nat) : Nat → Store → (String → Option Columns) → Memory → List Act → Option (Store × Nat) → Marks → Prop
   | done {a w K C m m'} : (s.around k clock finds w).Ages m.settled m' → Keeps m K C → Job s k clock finds f j a w K m [] (some ((written C m'.tables).over ((routines f m).over w), m'.now)) .none
-  | next {a w K K' m c cs d m' l r S} : c.Walk (s.around k clock finds w) d [] m (.on m') l → Carries (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K K' c →
+  | next {a w K K' m c cs d m' l r S} : c.Walk (s.around k clock finds w) d [] m (.on m') l → Carries (s.around k clock finds w) (bodies m) (fun i => w.over (finds i)) m m' K K' c →
       Job s k clock finds f j (a + 1) w K' m' cs r S → Job s k clock finds f j a w K m (.code c :: cs) r ((marks j a l).and S)
-  | returned {a w K K' C m c cs d m' m'' l} : c.Walk (s.around k clock finds w) d [] m (.returned m') l → Carries (s.around k clock finds w) f.bodies (fun i => w.over (finds i)) m m' K K' c → Keeps m' K' C →
+  | returned {a w K K' C m c cs d m' m'' l} : c.Walk (s.around k clock finds w) d [] m (.returned m') l → Carries (s.around k clock finds w) (bodies m) (fun i => w.over (finds i)) m m' K K' c → Keeps m' K' C →
       (s.around k clock finds w).Ages m'.settled m'' → Job s k clock finds f j a w K m (.code c :: cs) (some ((written C m''.tables).over ((routines f m').over w), m''.now)) (marks j a l)
   | stops {a w K m c cs d o l} : c.Walk (s.around k clock finds w) d [] m o l → (∀ m', o ≠ .on m' ∧ o ≠ .returned m') → o ≠ .going → Job s k clock finds f j a w K m (.code c :: cs) none (marks j a l)
   | endless {a w K m c cs} {l : Nat → Trail} : (∀ d, c.Walk (s.around k clock finds w) d [] m .going (l d)) → Job s k clock finds f j a w K m (.code c :: cs) none fun x i => ∃ d, marks j a (l d) x i
-  | clash {a w K m c cs n S} : Writes (s.around k clock finds w) f.bodies c n → (w.over (finds m.now)).isView n ∨ (w.over (finds m.now)) (.table n) = some (some .other) → Job s k clock finds f j a w K m (.code c :: cs) none S
+  | clash {a w K m c cs n S} : Writes (s.around k clock finds w) (bodies m) c n → (w.over (finds m.now)).isView n ∨ (w.over (finds m.now)) (.table n) = some (some .other) → Job s k clock finds f j a w K m (.code c :: cs) none S
   | view {a w K C m m' n q cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
       Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) (some (.view q))) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
       Job s k clock finds f j a w K m (.view n q :: cs) r S
@@ -388,7 +394,7 @@ def Record.Holds (s : Site) (r : Record) (u : Nat) (x : Key) (h : Option (Option
 /-- 意味: 時刻 `u` に、`k` のほかのノードが途中で、名前 `x` に、その途中の内容を残していてもよいこと。送る文が 1 つのノードは、終わるまで何も残さない。意味を言えない文字列を送るノードは、どの名前にも書きうる。 -/
 def Record.Midway (s : Site) (look : Look) (ns : List Node) (r : Record) (k : String) (u : Nat) (x : Key) : Prop :=
   ∃ n ∈ ns, n.name ≠ k ∧ ∃ c, r n.name = some c ∧ c.Open u ∧ ¬ (n.sends look).Single ∧
-    ∃ js, (n.sends look).Path js ∧ ∀ as, actsOf js.flatten = some as → ∀ t, x = .table t → ∃ a ∈ as, ∃ i w, a.writes (s.around n.name c.clock c.finds w) (c.finds i).bodies t
+    ∃ js, (n.sends look).Path js ∧ ∀ as, actsOf js.flatten = some as → ∀ t, x = .table t → ∃ a ∈ as, ∃ i w, a.writes (s.around n.name c.clock c.finds w) (Seen (s.around n.name c.clock c.finds w) (c.finds i).bodies as) t
 
 /-- **What a node finds at a moment.**
 

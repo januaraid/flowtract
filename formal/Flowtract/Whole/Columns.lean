@@ -21,11 +21,13 @@ abbrev Columns := List (String × Ty)
 /-- 意味: 問い合わせの出力の列。`CREATE TABLE … AS q` の作るテーブルと、ビュー `q` の列である。 -/
 def _root_.Flowtract.GoogleSql.Tree.Stmt.shown (q : Stmt) : Columns := q.output.map fun c => (c.1, c.2.type)
 
-/-- 意味: 文 `p` が、スクリプト `c` の中に書いてあること。`p` は、中にほかの文を持たない文。`known` は、スクリプトの外で作られた手続きの本体。計算した文字列と、手続きの本体の中の文も数える。 -/
+/-- 意味: 文 `p` が、スクリプト `c` の中に書いてあること。`p` は、中にほかの文を持たない文か、手続きを作る文。`known` は、スクリプトの外で作られた手続きの本体。計算した文字列と、手続きの本体の中の文も数える。 -/
 inductive Within (W : World) (known : String → Code → Prop) : Code → Code → Prop
   | tables {cs} : Within W known (.tables cs) (.tables cs)
   | alter {n b as} : Within W known (.alter n b as) (.alter n b as)
   | outside {x as ts vs} : Within W known (.outside x as ts vs) (.outside x as ts vs)
+  | rollback : Within W known .rollback .rollback
+  | made {x mo ps p} : Within W known (.procedure x mo ps p) (.procedure x mo ps p)
   | seq₁ {p q s} : Within W known p s → Within W known (.seq p q) s
   | seq₂ {p q s} : Within W known q s → Within W known (.seq p q) s
   | yes {c p q s} : Within W known p s → Within W known (.ifs c p q) s
@@ -65,10 +67,10 @@ def commandsColumns (n : String) : List Command → Option Columns → Option Co
   | [], b, a => a = b
   | c :: cs, b, a => ∃ m, c.reshapes n b m ∧ commandsColumns n cs m a
 
-/-- 意味: 中にほかの文を持たない文が、テーブル `n` の列 `b` を `a` にすること。列を変える `ALTER TABLE` の決まりにどの結果も無いときと、外の処理では、何になってもよい。 -/
+/-- 意味: 中にほかの文を持たない文が、テーブル `n` の列 `b` を `a` にすること。`ALTER TABLE` は、変える前の列が、書いてある決まりの出発点 `before` のとおりなら、決まりのとおりに変える。違うときと、決まりにどの結果も無いときと、外の処理では、何になってもよい。 -/
 def Code.sets (n : String) : Code → Option Columns → Option Columns → Prop
   | .tables cs, b, a => commandsColumns n cs b a
-  | .alter x before as, b, a => if x = n then (∃ r, Alters before as (some r) ∧ a = some (r.map fun c => (c.name, c.type))) ∨ ¬ ∃ r, Alters before as (some r) else a = b
+  | .alter x before as, b, a => if x = n then (∃ r, Alters before as (some r) ∧ a = some (r.map fun c => (c.name, c.type))) ∨ (¬ ∃ r, Alters before as (some r)) ∨ b ≠ some (before.map fun c => (c.name, c.type)) else a = b
   | .outside _ _ ts _, b, a => n ∉ ts → a = b
   | _, b, a => a = b
 
@@ -92,9 +94,9 @@ inductive Reaches (W : World) (known : String → Code → Prop) (n : String) (c
 
 /-- **What a piece of a script may leave of the columns of a table.**
 
-意味: スクリプト `c` を行った後、テーブル `n` の列が `b` から `a` になっていてよいこと。取り消す文（ROLLBACK）の後では、何でもよい。 -/
+意味: スクリプト `c` を行った後、テーブル `n` の列が `b` から `a` になっていてよいこと。中に取り消す文（ROLLBACK）があれば、何でもよい。 -/
 def Code.columns (W : World) (known : String → Code → Prop) (n : String) (c : Code) (b a : Option Columns) : Prop :=
-  c = .rollback ∨ if Code.unbroken c then Code.through n c b a else Reaches W known n c b a
+  Within W known c .rollback ∨ if Code.unbroken c then Code.through n c b a else Reaches W known n c b a
 
 theorem _root_.Flowtract.GoogleSql.Tree.Command.reshapes_some (n : String) : ∀ (c : Command) b, ∃ a, c.reshapes n b a
   | .create x mode t q, b => by unfold Command.reshapes; split <;> exact ⟨_, rfl⟩
@@ -117,7 +119,7 @@ theorem Code.sets_some (n : String) (c : Code) (b) : ∃ a, Code.sets n c b a :=
   · simp only [h, ite_true]
     by_cases h' : ∃ r, Alters before as (some r)
     · obtain ⟨r, h'⟩ := h'; exact ⟨_, .inl ⟨r, h', rfl⟩⟩
-    · exact ⟨b, .inr h'⟩
+    · exact ⟨b, .inr (.inl h')⟩
   · simp only [h, ite_false]; exact ⟨b, rfl⟩
 
 theorem Code.through_some (n : String) (c : Code) : ∀ b, ∃ a, Code.through n c b a := by

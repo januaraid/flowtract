@@ -179,21 +179,30 @@ structure Names (ts : List Schema.Table) (rs : List ReadingName) (ss : List Sche
 def Kept (t : Schema.Table) : Prop :=
   ∀ k u, S.Stands k u → ∃ rows, S.nature.full u t.table = some rows ∧ (∀ r ∈ rows, r.Fits t.columns) ∧ Verify.schemaHolds t (S.nature.full u).kept
 
+/-- 意味: 時点についての前提の述べる文が、時刻 `u` に行われたこと。`k` は、挙げたノードか、対象を作るノード。「なし」なら、対象のビューを読む者。 -/
+def Timely (i : Input) (nodes : List String) (k : Option String) (u : Nat) : Prop := (∀ n, k = some n → n ∈ nodes ∨ n = i.translation.target) ∧ S.Stands k u
+
+/-- 意味: `k'` の文が、`k` の文の後に来るものであること。同じノードか、`k'` が `k` を直接または間接に待つか、`k'` が実行の後に読む者である。 -/
+def Upon (k k' : Option String) : Prop := k = k' ∨ k' = none ∨ ∃ a b, k = some a ∧ k' = some b ∧ Relation.TransGen (fun x y => ∃ n ∈ S.nodes, n.name = y ∧ x ∈ n.after) a b
+
 /-- 意味: 前提 `q` が、起きないことのほかに、この実行について述べること。`all` は、プロジェクトの契約の定数。`i` は検証の入力、`c` は実行の場合で、対象の名前のほかは、大きさについての前提だけが使う（ファイルの初めに書いた、ただ 1 つの例外）。
 
+* `reading` — 名前に在るものについての 2 つの文は、挙げたノードの名前に、実行の前に在ったものを述べる。ほかの文は、起きないことだけを述べる
 * `existingSchema` — 実行の前にテーブルが在れば、その列は、期待する列のとおりで、行は、その型の値を持つ
 * `inputSchema` — `Kept`
 * `contract` — この実行で行われたどの文の時刻でも、外部の処理は、契約に従う。対象がビューなら、読む者の時刻でも
 * `environment` — 測られるどの大きさも、INT64 に収まる
-* `clock` — 挙げたノードと、対象を作るノードの文と、対象のビューを読む者の文は、2000 年から 2099 年までに始まる。順に始まることは、時計が後戻りしないことから従う
+* `clock` — 挙げたノードと、対象を作るノードの文と、対象のビューを読む者の文は、2000 年から 2099 年までに始まる。そのうち、後のもの（`Upon`）は、時計でも、前には始まらない
 * `inputsUnchanged` — 挙げたテーブルの内容は、どの文の時刻にも、1 つに決まっている -/
 def States (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedPremise → Prop
-  | .premise (.noInterference _) | .premise .standardUpdate | .sqlValidity | .reading _ _ | .statementSuccess _ _ | .rowsVisible _ => True
+  | .premise (.noInterference _) | .premise .standardUpdate | .sqlValidity | .statementSuccess _ _ | .rowsVisible _ => True
+  | .reading text ns => (text = Adapter.plainObjectsPremise → ∀ n ∈ ns, S.site.start (.table n) ≠ some (some .other)) ∧
+      (text = Adapter.viewOverViewPremise → ∀ n ∈ ns, ∀ x, S.site.start (.table n) = some (some x) → (∃ q, x = .view q) ∨ S.look.asked = true)
   | .premise (.existingSchema e) => ∀ cs l, S.site.start (.table e.table) = some (some (.rows cs l)) → cs.Meet e.columns ∧ ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
   | .premise (.inputSchema t) => S.Kept t
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → ∀ k u, S.Stands k u → (S.answers k u).Conforms [(x.apart reader).seen y]
   | .environment kind _ => ∀ E, S.world.Varies E → ∀ st, GoogleSql.Core.Closure.SizeFits E (i.model.at c).nodes (i.model.at c).target S.tables.kept st kind
-  | .clock nodes => ∀ k u, (∀ n, k = some n → n ∈ nodes ∨ n = i.translation.target) → S.Stands k u → (S.nature.time u).InService
+  | .clock nodes => (∀ k u, S.Timely i nodes k u → (S.nature.time u).InService) ∧ ∀ k k' u u', S.Timely i nodes k u → S.Timely i nodes k' u' → S.Upon k k' → u ≤ u' → (S.nature.time u).now ≤ (S.nature.time u').now
   | .inputsUnchanged ts => ∀ n ∈ ts, ∀ k u, S.Stands k u → (S.nature.full u n).isSome = true
 
 /-- **What a printed premise says of the run.**

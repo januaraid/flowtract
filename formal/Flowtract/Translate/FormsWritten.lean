@@ -52,8 +52,8 @@ def withForms (a : List String) (fs : List (String × WrittenForm)) (p : Written
 def droppingNodes (cs : List ContractDecl) (trees : Stages) (es : GoogleSql.Core.Stages) : List String :=
   withForms (droppedNodes [] es) (writtenForms cs [] trees) (·.folds)
 
-/-- 意味: 書き方だけから、いくつもの行が読む変わりうる行があると分かるノードについての、前提の一覧に書く所の文。 -/
-def writtenPlace : String := "a query of this node, by the way it is written"
+/-- 意味: 書き方だけから、いくつもの行が読む変わりうる行があると分かるノードについての、前提の一覧に書く所の文。どの所かは、分からない。 -/
+def writtenPlace : String := "somewhere in the queries of this node; which place it is, is not known, so every JOIN, UNNEST and subquery over rows made by a function whose value can differ, by LIMIT, or by a sample has to be looked at"
 
 /-- 意味: いくつもの行が読む、変わりうる行のあるノードについての前提のうち、計画 `es` からは分からず、処理の並び `trees` の書き方からだけ分かるもの。`used` は、閉包が呼ぶ契約。 -/
 def writtenEvaluations (cs used : List ContractDecl) (trees : Stages) (es : GoogleSql.Core.Stages) : List (String × String) :=

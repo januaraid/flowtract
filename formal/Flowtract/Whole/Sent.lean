@@ -125,7 +125,7 @@ abbrev Saying := (blind : String → List Nat) → (text : String) → (m : Msg)
 def readAs (cs : List Translate.ContractDecl) : Saying := fun blind text m q =>
   GoogleSql.Tree.read (Translate.treeDecls [] cs).env text (GoogleSql.Tree.stated blind text false (GoogleSql.Tree.createdQuery m)) = .ok q
 
-/-- **What the answers to a text say that it does.** One case per form of statement.
+/-- **What the answers to a text say that it does.** One case per form of statement. A case has to demand an answer for every statement in the text that names a table, a function or a value, and to say in the comment beside it which statements have none: only then do the premises that are judged by the answers (`Node.Written`) see all of the text.
 
 意味: 文字列 `text` への答えの並び `as` が、働きの並び `acts` を述べること。`Says` は、答えが述べる問い合わせ。
 
@@ -143,14 +143,14 @@ inductive Act.Same : Act → Act → Prop
 
 意味: 解析器の答えが、BigQuery の受け取り方と合っていること。`cs` は、プロジェクトの契約、`T` は、ノードの名前。`Says` は、答えが述べる問い合わせ。
 
-* `resolved` — 今回の実行の答えの中に、`T` のための文字列への答えがあれば、それは、BigQuery がその文字列をどう解くかを、正しく述べている
+* `resolved` — 今回の実行の答えの中に、`T` のための文字列への答えがあり、それが何かの働きを述べていれば、それは、BigQuery がその文字列をどう解くかを、正しく述べている
 * `heard` — その答えの述べる働きが `as` なら、BigQuery も、その文字列を、同じ働きと受け取る
 * `dropped` — ビューを消す決まった形の文は、そのビューを消す文である。解析器には尋ねておらず、解く名前も値も無い
 
 **`Says` is a parameter**, because what is trusted has to be readable without the function by which Flowtract reads an answer. `one_table_verified` supposes that this function never says anything that `Says` does not. As long as `Says` is `readAs`, the reading stands in the trust: that it drops nothing that
 bears on the meaning is proved (`Tree.read_determines`), that it gives each part the right meaning is not. -/
 structure Spoken (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (Says : Saying) (speech : Speech) (T : String) : Prop where
-  resolved : ∀ before text blind as, Heard sha i cs T before text blind as → speech.resolves before text as
+  resolved : ∀ before text blind as acts, Heard sha i cs T before text blind as → Tells Says T blind text as acts → speech.resolves before text as
   heard : ∀ before text blind as acts, Heard sha i cs T before text blind as → Tells Says T blind text as acts → ∃ acts', GoogleSql.Core.Each Act.Same acts acts' ∧ speech.acts before text = some acts'
   dropped : ∀ before, speech.acts before (dropping T) = some [.drop true T] ∧ speech.resolves before (dropping T) []
 
@@ -159,18 +159,21 @@ theorem creating_apart (T sql : String) : Dataform.creating T sql ≠ dropping T
   have := congrArg (fun s : String => s.toList.head?) h
   simp [Dataform.creating, dropping, String.toList_append] at this
 
-theorem Act.same_all : ∀ as : List Act, GoogleSql.Core.Each Act.Same as as
-  | [] => trivial
-  | _ :: as => ⟨.refl, same_all as⟩
+/-- **What a relation has to satisfy to stand for the meaning of an answer.** Without it `Spoken` can hold of no `speech`, and a theorem that supposes it says nothing.
+
+意味: `Says` の、1 つの答えについて述べる問い合わせが、意味を変えない違いのほかは 1 つだけであること。 -/
+def Saying.Settled (Says : Saying) : Prop := ∀ blind text m q q', Says blind text m q → Says blind text m q' → Same q q'
+
+theorem readAs_settled (cs : List Translate.ContractDecl) : Saying.Settled (readAs cs) := fun _ _ _ _ _ h h' => by cases Except.ok.inj (h.symm.trans h'); exact .refl _
 
 open Classical in
-/-- **There is a BigQuery of this kind for every hand-over**, whatever the analyzer answered. So the trust contradicts nothing that Flowtract is given. -/
-theorem spoken_some (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (T : String) : ∃ speech, Spoken sha i cs (readAs cs) speech T := by
-  let P : List String → String → List Act → Prop := fun before text acts => ∃ blind as, Heard sha i cs T before text blind as ∧ Tells (readAs cs) T blind text as acts
-  refine ⟨⟨fun before text => if text = dropping T then some [.drop true T] else if h : ∃ acts, P before text acts then some h.choose else none, fun _ _ _ => True⟩, fun _ _ _ _ _ => trivial,
+/-- **There is a BigQuery of this kind for every hand-over**, whatever the analyzer answered, and for every relation that says one thing of an answer. So the trust contradicts nothing that Flowtract is given. -/
+theorem spoken_some (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) {Says : Saying} (hsays : Says.Settled) (T : String) : ∃ speech, Spoken sha i cs Says speech T := by
+  let P : List String → String → List Act → Prop := fun before text acts => ∃ blind as, Heard sha i cs T before text blind as ∧ Tells Says T blind text as acts
+  refine ⟨⟨fun before text => if text = dropping T then some [.drop true T] else if h : ∃ acts, P before text acts then some h.choose else none, fun _ _ _ => True⟩, fun _ _ _ _ _ _ _ => trivial,
     fun before text blind as acts h1 h2 => ?_, fun _ => ⟨ite_eq_left rfl, trivial⟩⟩
   have hx : ∃ acts, P before text acts := ⟨acts, blind, as, h1, h2⟩
-  have e : hx.choose = acts := by
+  have e : GoogleSql.Core.Each Act.Same acts hx.choose := by
     obtain ⟨b', as', h3, h4⟩ := hx.choose_spec
     generalize hx.choose = acts' at h4
     obtain ⟨rfl, rfl⟩ := h1.unique h3
@@ -178,11 +181,11 @@ theorem spoken_some (sha : ByteArray → String) (i : StepInput) (cs : List Tran
     | table h2 =>
       generalize ht : Dataform.creating T _ = text at h4 h2
       cases h4 with
-      | table h4 => cases Except.ok.inj (h2.symm.trans h4); rfl
+      | table h4 => exact ⟨.create (hsays _ _ _ _ _ h2 h4), trivial⟩
   have hne : text ≠ dropping T := by cases h2; exact creating_apart T _
-  refine ⟨acts, Act.same_all acts, ?_⟩
+  refine ⟨_, e, ?_⟩
   dsimp only
-  rw [ite_eq_right hne, dite_eq_left hx, e]
+  rw [ite_eq_right hne, dite_eq_left hx]
 
 /-- 意味: 通常のテーブル `T` のためのジョブで、テーブルを作る文の前に送る文字列。 -/
 def Dataform.ahead (T : String) (object : Object) : List String := if object = .view then [dropping T] else []

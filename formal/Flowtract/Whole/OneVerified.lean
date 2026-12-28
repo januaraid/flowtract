@@ -218,10 +218,10 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
         rw [hgoal]; exact h2)
       rw [h3] at hn; cases hn
     rw [hworld]
-    exact hm (.clock i.translation.clockNodes) (by
+    exact (hm (.clock i.translation.clockNodes) (by
       unfold printedPremises Verify.generatedPremises
       simp only [List.mem_append]
-      exact .inl (.inl (.inr (.inr (by rw [ite_eq_right (by simpa using h1)]; exact List.mem_singleton.2 rfl))))) (some T) _ (fun _ e => .inr ((Option.some.inj e).symm.trans htarget.symm)) hb
+      exact .inl (.inl (.inr (.inr (by rw [ite_eq_right (by simpa using h1)]; exact List.mem_singleton.2 rfl)))))).1 (some T) _ ⟨fun _ e => .inr ((Option.some.inj e).symm.trans htarget.symm), hb⟩
   · refine Verify.named_nil ?_
     unfold Verify.Program.amongAt
     split
@@ -279,12 +279,12 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     (hin : ∀ m ∈ q.scan.mentions, m ∈ i.translation.inputs.map (·.table) ∧ m ≠ n.name) (hlast : lasting n.name = true) (hfade : n.fades = false)
     {q' : Stmt} (he : Same q q') (hs : n.Anew S.look q')
     (hnodes : S.nodes = [n]) {places} (hu : S.Timed places) (hbehind : S.Behind)
-    (hl : Lawful cs S.look [n] S.site S.nature) (hfail : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record)
+    (hl : Lawful cs S.look [n] S.site S.nature) (hfound : S.site.start (.table n.name) ≠ some (some .other)) (hr : IsRun S.site S.look [n] S.record)
     (hm : ∀ p ∈ printedPremises i r, S.States i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] [])
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
     S.record.Ended n.name ∧ ∃ t, S.house (.table n.name) = some (some (.rows q'.shown t)) ∧ (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
-  obtain ⟨co, u, h1, hstands, hspeak, h⟩ := one_run hcs c hnodes hl hfail hr hlast hfade hu he hs ht htarget hq
+  obtain ⟨co, u, h1, hstands, hspeak, h⟩ := one_run hcs c hnodes hl hfound hr hlast hfade hu he hs ht htarget hq
   have hwork : S.nature.full u GoogleSql.Core.workName = none := by
     cases e : S.nature.full u GoogleSql.Core.workName with
     | none => rfl

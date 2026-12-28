@@ -31,7 +31,7 @@ open Translate (ContractDecl FullTables FullRow)
 * `others` — 依存閉包の外のものが、閉包のテーブルか、閉包の SQL の使う関数などを、書くか変えること
 * `artifact` — 実行されるものが、渡された成果物の述べるものと違うこと
 * `statements` — ツールが、宣言された設定から決まる文と、違う文を送ること
-* `resent` — 途中で止まったジョブが、送り直されること
+* `resent` — 途中で止まったジョブが、送り直されること。普通に終わったジョブが、もう一度送られることは、ツールの送る文が違うこと（`statements`）に入る
 * `scratch` — ツールが列を比べるために一時的に作る空のテーブルを、ほかの何かが使うこと
 * `partly` — 閉包の一部だけが実行されるか、依存の順でない順に実行されること
 * `failure` — 形式モデルに無い理由（権限、割り当て、基盤の障害、既に在るものの種類や設定など）で、文が失敗すること
@@ -42,7 +42,7 @@ open Translate (ContractDecl FullTables FullRow)
 * `datetime` — UTC でない既定のタイムゾーンの設定が、文字列で書いた DATETIME の読み方を変えること。公式文書は、影響があると述べ、どう変わるかを述べていない
 * `keys` — `SAFE.` を付けて使う Cloud KMS の鍵が、使えないこと
 * `collated` — 新しく作る文字列の列に、既定の照合順序が付くこと
-* `dropped` — 関数に渡らない行だけから生じるエラーが、報告されること（`GoogleSql.Tree.WrittenForm.folds`）
+* `dropped` — 関数に渡らない行か、別々に計算するはずの行をまとめたことだけから生じるエラーが、報告されること（`GoogleSql.Tree.WrittenForm.folds`）
 * `again` — ノード `node` の文で、いくつもの行が読む、値の変わりうる 1 つの行が、2 度以上計算され、違うものになること（`GoogleSql.Tree.WrittenForm.again`）
 * `input` — 入力テーブル `table` が、行のほかのところで、宣言のとおりでないこと。照合順序が付いている、強制されないキーが破られている、テーブルでない、など
 * `standing` — 実行の前から在る、ノードのテーブル `table` が、行のほかのところで、前提の述べるとおりでないこと
@@ -90,17 +90,14 @@ def functions (cs : List ContractDecl) (t : Clock) (f : Fns) (e : GoogleSql.Core
 
 信頼の理由:
 
-* `forward` — 時計は、後戻りしない。番号は、時刻の順に付けたものである（BigQuery は、文の始まりの時刻を UTC で返す）
 * `means` — 文の中の関数の意味は、公式の文書から書いた、解析木の意味論（`GoogleSql.Tree.meaning`）のとおりである。トランザクションの中では、現在の時刻は、その始まりの時刻である。既定のタイムゾーンは、この意味論では UTC である。実行する環境でそうでなければ、`Departure.zone` が起きた実行である
 * `reads` — 実行の後に対象を読む者の文でも、同じである
 * `content` — ある時刻に、テーブルの内容が 1 つに決まっているなら、文は、その行をそのまま見る。順序は決まっていない。見えるのは、実行するアカウントに見える行である
 * `work` — 再帰の途中の結果を指すために意味論が使う名前 `$recursive` のテーブルは、無い。BigQuery のテーブルの名前は、データセットの名前を含む
 * `fades` — 期限によって行が消えてよいのは、行かテーブルが期限で消えると宣言したノードのテーブルだけである。宣言に無い消え方は、`aged` が起きた実行とする
 * `placed`、`kinded` — 書き方の約束であり、信頼ではない。`start` は、ノードの名前のテーブルとビューのことだけを述べる。それ以外の名前のものは、周りの内容（`Site.outer`）と、関数の意味に入っている
-* `looked` — ツールが実行の前に見たものは、そのとき在ったものである
-* `plain` — ノードの名前に、テーブルでもビューでもないものが在れば、`failure` が起きた実行とする -/
+* `looked` — ツールが実行の前に見たものは、そのとき在ったものである -/
 structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List Node) (s : Site) (x : Nature U) : Prop where
-  forward : ∀ i j, i ≤ j → (x.time i).now ≤ (x.time j).now
   means : ∀ k t i, Alike ((s.world k).meaning t i none) (functions cs (x.time t) (x.fns.mix (x.own k i)) (x.ext k i) k)
   reads : ∀ u, Alike (s.reader u) (functions cs (x.time u) (x.fns.mix (x.readerOwn u)) (x.readerExt u) "")
   content : ∀ u n rows, x.full u n = some rows → ∀ r, s.outer u n r ↔ r = .ok (rows.map FullRow.stored)
@@ -109,7 +106,6 @@ structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List No
   placed : ∀ k, s.start k ≠ none ↔ ∃ n ∈ ns, k = .table n.name
   kinded : ∀ n t, s.start (.table n) = some (some t) → t.standing
   looked : look.Fits s.start
-  plain : ¬ x.departs .failure → ∀ n ∈ ns, look.object n.name ≠ .other
 
 /-- 意味: ノードの送る文が、消す文のほかには、`a` 1 つだけであること。 -/
 def Node.Only (look : Look) (n : Node) (a : Act) : Prop := (n.sends look).Only a
@@ -141,7 +137,7 @@ def FormsHold (cs : List ContractDecl) (look : Look) (ns : List Node) (P : Strin
 
 意味: 起きた `d` が、ノード `ns` の実行に関わること。`cs` は、プロジェクトの契約。`said` は、報告に載る前提の文。どれについても、分からない文は、関わるものとする。
 
-* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、ジョブが送り直されても同じであり、列を比べるための空のテーブルも作られない
+* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、途中で止まったジョブは何も残していないので、送り直しても同じであり、列を比べるための空のテーブルも作られない
 * `hidden` — 自分のテーブルを作り直すノードだけなら、持ち越す行が無い
 * `zone`、`datetime`、`keys` — 送る文の、BigQuery の答えから分かる（`Whole/Depends.lean`）
 * `collated` — 問い合わせから新しいテーブルを作り直すだけのノードなら、結果に文字列を持つ列があるとき。ビューは、新しい列を作らない

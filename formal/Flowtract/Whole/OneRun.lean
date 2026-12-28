@@ -60,10 +60,6 @@ theorem Lawful.view_iff {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs 
       | view | other => rw [e] at h; dsimp only at h; rw [h]; simp
       | function | procedure => exact (hl.kinded _ _ e).elim
 
-theorem Lawful.not_other {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs look [n] s x) (h : look.object n.name ≠ .other) : s.start (.table n.name) ≠ some (some .other) := fun e => by
-  have := hl.looked n.name
-  rw [e] at this; exact h this
-
 theorem lasting_work {T : String} (h : lasting T = true) : T ≠ GoogleSql.Core.workName := by
   rintro rfl; revert h; decide +kernel
 
@@ -138,7 +134,7 @@ theorem world_const {k : String} {u : Nat} (h : ∀ m, S.speak m = (some k, u)) 
 * `sha`、`si` — 変換の段の引数
 * `c` — 実行の場合 -/
 theorem one_run {sha : ByteArray → String} {si : StepInput} {d : Delivered} (hc : contractsOf sha si = .ok cs) (c : Case) (hnodes : S.nodes = [n])
-    (hl : Lawful cs S.look [n] S.site S.nature) (hf : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record) (hn : lasting n.name = true) (hfade : n.fades = false) {places} (hu : S.Timed places)
+    (hl : Lawful cs S.look [n] S.site S.nature) (hf : S.site.start (.table n.name) ≠ some (some .other)) (hr : IsRun S.site S.look [n] S.record) (hn : lasting n.name = true) (hfade : n.fades = false) {places} (hu : S.Timed places)
     {q' : Stmt} (he : Same q q') (hs : n.Anew S.look q')
     (ht : d.trees = [(n.name, .single false q)]) (htarget : d.target = n.name) (hq : q.asRead = false) :
     ∃ co u, S.record n.name = some co ∧ (∀ k v, S.Stands k v ↔ k = some n.name ∧ v = u) ∧ (∀ k, S.speak k = (some n.name, u)) ∧ ((∀ m ∈ q.scan.mentions, m ≠ n.name ∧ (S.nature.full u m).isSome = true) →
@@ -147,7 +143,7 @@ theorem one_run {sha : ByteArray → String} {si : StepInput} {d : Delivered} (h
   have hg : ∀ j x r, ¬ S.site.gone j x r := fun j x r h => by
     obtain ⟨m, hm, -, h⟩ := hl.fades _ _ _ h
     cases List.mem_singleton.1 hm; rw [hfade] at h; cases h
-  obtain ⟨co, i, h1, -, -, hmark, m, st, hv, hfun, hst, h⟩ := one_remade hg hr hn hs hl.view_iff (hl.not_other (hl.plain hf n (List.mem_singleton.2 rfl)))
+  obtain ⟨co, i, h1, -, -, hmark, m, st, hv, hfun, hst, h⟩ := one_remade hg hr hn hs hl.view_iff hf
   obtain ⟨hstands, hspeak⟩ := one_moment hnodes hr hs hu h1 hmark
   refine ⟨co, co.clock i, h1, hstands, hspeak, fun hin => ?_⟩
   have hworld := world_const hspeak
