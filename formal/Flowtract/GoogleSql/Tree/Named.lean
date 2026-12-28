@@ -734,19 +734,20 @@ example : tableReasons "FROM `p.d`.t |> DROP x" (answer [scan 0 22 "p.d.t"] [rea
 
 private abbrev CallAt (m : Msg) (p : Nat × Nat) (s : Spelling) (models : List String) : Prop := CallAmong (writtenCalls m) (marks m).unknown p s models
 
-/-- `SAFE.f(f(x))`: the call inside is no witness for the one outside. -/
-example : let s : Spelling := ⟨"p.d.f", true, true⟩
-    CallAt (answer [] [called 0 10 ["p", "d", "f"]]) (0, 10) s [] ∧ ¬ CallAt (answer [] [called 0 10 ["p", "d", "F"]]) (0, 10) s [] ∧
-    CallAt (answer [] [called 0 20 ["p", "d", "f"], called 8 15 ["p", "d", "F"]]) (0, 20) s [] ∧
-    ¬ CallAt (answer [] [called 0 20 ["SAFE", "p", "d", "f"], called 8 15 ["p", "d", "f"]]) (0, 20) s [] ∧
-    ¬ CallAt (answer [] [called 0 10 ["p", "d", "f"]]) (0, 10) s ["p.d.m"] := by
-  decide +kernel
+/-- `SAFE.f(f(x))`: the call inside is no witness for the one outside. One statement each: together they need more memory than a module may have. -/
+private def f : Spelling := ⟨"p.d.f", true, true⟩
+example : CallAt (answer [] [called 0 10 ["p", "d", "f"]]) (0, 10) f [] := by decide +kernel
+example : ¬ CallAt (answer [] [called 0 10 ["p", "d", "F"]]) (0, 10) f [] := by decide +kernel
+example : CallAt (answer [] [called 0 20 ["p", "d", "f"], called 8 15 ["p", "d", "F"]]) (0, 20) f [] := by decide +kernel
+example : ¬ CallAt (answer [] [called 0 20 ["SAFE", "p", "d", "f"], called 8 15 ["p", "d", "f"]]) (0, 20) f [] := by decide +kernel
+example : ¬ CallAt (answer [] [called 0 10 ["p", "d", "f"]]) (0, 10) f ["p.d.m"] := by decide +kernel
 
 /-- A call without a place: every call of the statement that can be it has to be right. -/
-example : let s : Spelling := ⟨"p.d.f", true, true⟩
-    let all := fun m => AllCalls (writtenCalls m) (marks m).unknown s []
-    all (answer [] [called 0 10 ["p", "d", "f"]]) ∧ ¬ all (answer [] [called 0 10 ["p", "d", "f"], called 20 30 ["p", "d", "F"]]) ∧ ¬ all (answer [] [called 0 10 ["p", "d", "g"]]) := by
-  decide +kernel
+private def all (m : Msg) : Prop := AllCalls (writtenCalls m) (marks m).unknown f []
+private instance (m : Msg) : Decidable (all m) := by unfold all; infer_instance
+example : all (answer [] [called 0 10 ["p", "d", "f"]]) := by decide +kernel
+example : ¬ all (answer [] [called 0 10 ["p", "d", "f"], called 20 30 ["p", "d", "F"]]) := by decide +kernel
+example : ¬ all (answer [] [called 0 10 ["p", "d", "g"]]) := by decide +kernel
 end
 
 end Flowtract.GoogleSql.Tree
