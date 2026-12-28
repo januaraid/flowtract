@@ -44,6 +44,7 @@ import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
+import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
@@ -274,6 +275,8 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Called
+import Flowtract.Translate.Signs
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability
