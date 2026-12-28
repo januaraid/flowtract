@@ -1,4 +1,5 @@
 import Flowtract.Whole.OneVerified
+import Flowtract.Translate.FormsSound
 
 /-!
 # Flowtract.Whole.Said — the printed premises rule out every departure that concerns the run
@@ -16,24 +17,26 @@ def said (ps : List PrintedPremise) : List String := ps.filterMap fun | .reading
 
 variable {U : Type} {S : Setup U} {i : Input} {r : Report} {all : List GoogleSql.Core.Contract} {c : Case}
 
-/-- Every premise of the reading is ruled out as a departure, whichever way the report prints it. -/
-theorem without_reading (hm : ∀ p ∈ printedPremises i r, S.Means i all c p) {t : String} (ht : t ∈ i.translation.readingPremises) : S.Without t := by
+/-- Every premise of the reading is printed, in one form or another, and excludes what its text excludes. -/
+theorem reading_printed {t : String} (ht : t ∈ i.translation.readingPremises) : ∃ p ∈ printedPremises i r, ∀ d : Departure, (∀ k, d ≠ .again k) → d.Sentence t → Excludes p d := by
   by_cases hk : t ∈ saidByKind r
   · obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 hk
-    have h := hm (.premise p) (by
+    refine ⟨.premise p, by
       simp only [printedPremises, List.mem_append]
-      exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp))))))))
-    cases p <;> first | (cases Option.some.inj e; exact h) | cases e
-  · exact hm (.reading t (i.translation.concerning t)) (by
+      exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp))))))), fun d _ hd => ?_⟩
+    cases p <;> first | (cases Option.some.inj e; exact hd) | cases e
+  · exact ⟨.reading t (i.translation.concerning t), by
       simp only [printedPremises, List.mem_append]
-      exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩)))
+      exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩)), fun d hd h => ⟨h, hd⟩⟩
 
-theorem without_said (hm : ∀ p ∈ printedPremises i r, S.Means i all c p) {t : String} (ht : t ∈ said (printedPremises i r)) : S.Without t := by
+theorem statement_printed {n t : String} (h : (n, t) ∈ i.translation.statementPremises) : .statementSuccess n t ∈ printedPremises i r :=
+  List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)
+
+theorem said_printed {t : String} (ht : t ∈ said (printedPremises i r)) : ∃ p ∈ printedPremises i r, Excludes p (.told t) := by
   obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 ht
-  cases p <;> first | (cases Option.some.inj e; exact hm _ hp) | cases e
-
-theorem without_validity (hm : ∀ p ∈ printedPremises i r, S.Means i all c p) : S.Without Translate.sqlValidityStatement :=
-  hm .sqlValidity (by simp [printedPremises])
+  cases p <;> first | cases e | skip
+  · exact ⟨_, hp, by simp [Departure.Sentence, Departure.Sentence.sentences], nofun⟩
+  · exact ⟨_, hp, by simp [Departure.Sentence, Departure.Sentence.sentences], nofun⟩
 
 -- a long text is one term per character
 set_option maxRecDepth 4000 in
@@ -59,40 +62,158 @@ theorem always_read {sha : ByteArray → String} {si : StepInput} {format toFile
     · exact absurd h2 hx
     · exact .inr h2
 
+/-! ## What concerns a run is printed -/
+
+theorem Node.Only.unique {look : Look} {n : Node} {a b : Act} (h : n.Only look a) (h' : n.Only look b) : a = b := by
+  obtain ⟨js, h1, h2⟩ := h
+  obtain ⟨js', h3, h4⟩ := h'
+  cases h1.symm.trans h3
+  exact List.singleton_inj.1 (h2.symm.trans h4)
+
+theorem Node.Makes.no_view {look : Look} {n : Node} {q : GoogleSql.Tree.Stmt} (h : n.Makes look q) (q' : GoogleSql.Tree.Stmt) : ¬ n.Shows look q' := fun h' => by cases Node.Only.unique h h'
+
+/-- **What the translation knows of the one node it was made from**, and how this node of the translation and the node the tool runs belong together.
+
+意味: 変換 `d` が、ただ 1 つのノード `n` のものであること。ツールの送る文は `text`、BigQuery の受け取る問い合わせは `q'`、変換の木は `q`、`m` は、`text` を BigQuery がどう解くかを正しく述べる答え。
+
+* `once`、`makes` — 送る文は、消す文のほかには、自分のテーブルを `q'` から作り直す 1 つだけである
+* `written` — 送る文のうち、決まった形でないのは `text` だけであり、`m` は、それを正しく述べる
+* `same` — `q'` は `q` と同じ問い合わせである
+* `trees`、`kinds` — 変換は `q` 1 つから成り、ビューを作らない
+* `noted` — `m` が実行環境に求めることは、どれも前提にある
+* `inputs` — `q` の挙げるテーブルは、どれも入力として宣言されている -/
+structure OneNode (d : Delivered) (look : Look) (n : Node) (text : String) (m : Proto.Msg) (q q' : GoogleSql.Tree.Stmt) : Prop where
+  once : ∃ js, n.sends look = some js ∧ Once js
+  makes : n.Makes look q'
+  written : ∃ P : Proto.Msg → Prop, n.written look = [(text, P)] ∧ P m
+  same : Same q q'
+  trees : d.trees = [(n.name, .single false q)]
+  kinds : ∀ x ∈ d.nodes, x.kind = Adapter.kindName .table
+  noted : ∀ t ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m),
+    (t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises) ∧ (GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises)
+  inputs : ∀ m ∈ q.scan.mentions, m ∈ d.inputs.map (·.table) ∧ GoogleSql.Tree.current m = m
+
+theorem OneNode.has {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {P : String → Proto.Msg → Prop} (hp : P text (GoogleSql.Tree.createdQuery m)) : n.Written look P := by
+  obtain ⟨R, h1, h2⟩ := h.written
+  intro x hx
+  rw [h1] at hx
+  cases List.mem_singleton.1 hx
+  exact ⟨m, h2, hp⟩
+
+/-- 意味: ノードが 1 つなら、その文の書き方を、ビューの無い表で読めばよいこと。 -/
+theorem OneNode.forms {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {cs : List Translate.ContractDecl} {P : String → Prop} {Q : GoogleSql.Tree.WrittenForm → Prop}
+    (hq : Q (q'.form cs fun _ => none)) : FormsHold cs look [n] P Q := by
+  refine ⟨fun _ => none, ⟨fun x hx q0 h0 => ?_, fun _ _ => rfl⟩, fun x hx _ => ?_⟩
+  · cases List.mem_singleton.1 hx; exact absurd h0 (h.makes.no_view q0)
+  · cases List.mem_singleton.1 hx; exact ⟨q', .inl h.makes, hq⟩
+
+theorem OneNode.form_written {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') (cs : List Translate.ContractDecl) :
+    (n.name, q.form cs fun _ => none) ∈ Translate.writtenForms cs [] d.trees := by
+  rw [h.trees]
+  simp [Translate.writtenForms, Translate.formsOf, GoogleSql.Tree.Stage.written]
+
 -- a long text is one term per character
 set_option maxRecDepth 4000 in
-/-- **A run that satisfies the printed premises is an ordinary run**, for nodes that each only make their own table anew. For other nodes the premises about a job that is sent again, about the empty table and about hidden rows have a say, and
-that these are printed for them is still to be connected here.
+theorem keyPremise_confirmed : GoogleSql.Tree.toConfirm GoogleSql.Tree.keyPremise = true := by
+  have h : GoogleSql.Tree.keyPremise.toList.head? = some 'W' := Ask.full_head
+  exact GoogleSql.Tree.letter_toConfirm h rfl
 
-題名: 報告に載る前提がどれも成り立つ実行は、ツールが送る文のとおりの実行である -/
-theorem ordinary {sha : ByteArray → String} {si : StepInput} {format toFile} (hstep : Translate.step sha si = .done format toFile i.translation)
-    (hm : ∀ p ∈ printedPremises i r, S.Means i all c p) (hb : ∀ n ∈ S.nodes, ∃ js, n.sends S.look = some js ∧ Once js ∧ n.Rebuilds S.look)
-    (h : Happens S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record) :
-    IsRun S.site S.look S.nodes S.record ∧ ¬ S.nature.departs .failure := by
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
+/-- **Where a departure has a say in the run, a printed premise excludes it.**
+
+This is what a premise that is left out of the report breaks: the default time zone, the default rounding, the keys, the default collation, errors of dropped rows, rows computed several times, the inputs, and every sentence that is always printed.
+
+題名: 外れることがあれば結果の変わりうる実行では、それが起きないと述べる前提が、報告に必ず載る
+
+変数:
+* `sha`、`si`、`format`、`toFile`、`cs` — 変換の段の引数と、プロジェクトの契約
+* `i`、`r` — 検証の入力と報告
+* `look`、`n` — ツールが実行の前に見たものと、実行するただ 1 つのノード
+* `text`、`m`、`q`、`q'` — `OneNode` のもの
+* `d` — 外れること -/
+theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format toFile} (hstep : Translate.step sha si = .done format toFile i.translation) {cs : List Translate.ContractDecl}
+    (hcs : Translate.contractsOf sha si = .ok cs) {look : Look} {n : Node} {text : String} {m : Proto.Msg} {q q' : GoogleSql.Tree.Stmt} (hn : OneNode i.translation look n text m q q')
+    {d : Departure} (h : d.Concerns cs look [n] (said (printedPremises i r))) : ∃ p ∈ printedPremises i r, Excludes p d := by
   obtain ⟨h1, h2⟩ := always_read hstep
-  have hr : ∀ t ∈ i.translation.readingPremises, S.Without t := fun t ht => without_reading hm ht
-  have hf : ¬ S.nature.departs .failure := hr _ (h1 Adapter.completeRunPremise (by simp)) .failure (by simp [Departure.sentences])
-  refine ⟨h.resolve_right ?_, hf⟩
-  rintro ⟨d, hd, hc⟩
+  have read : ∀ t ∈ i.translation.readingPremises, (∀ k, d ≠ .again k) → d.Sentence t → ∃ p ∈ printedPremises i r, Excludes p d := fun t ht hd hs =>
+    let ⟨p, a, b⟩ := reading_printed (r := r) ht; ⟨p, a, b d hd hs⟩
+  have one : ∀ {P : Node → Prop}, (∃ x ∈ [n], P x) → P n := by
+    rintro P ⟨x, hx, h⟩; cases List.mem_singleton.1 hx; exact h
+  obtain ⟨hdrop, hagain⟩ := Translate.step_written_forms hstep hcs (hn.form_written cs)
   cases d with
-  | others => exact hr _ (h1 Adapter.noInterferencePremise (by simp)) .others (by simp [Departure.sentences]) hd
-  | artifact => exact hr _ (h1 Adapter.unmodifiedPremise (by simp)) .artifact (by simp [Departure.sentences]) hd
-  | statements => exact hr _ (h1 Adapter.standardStatementsPremise (by simp)) .statements (by simp [Departure.sentences]) hd
+  | others => exact read _ (h1 Adapter.noInterferencePremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | artifact => exact read _ (h1 Adapter.unmodifiedPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | statements => exact read _ (h1 Adapter.standardStatementsPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | resent | scratch =>
-    obtain ⟨n, hn, h3⟩ := hc
-    obtain ⟨js, h4, h5, -⟩ := hb n hn
-    exact h3 js h4 h5
-  | partly => exact hr _ (h1 Adapter.completeRunPremise (by simp)) .partly (by simp [Departure.sentences]) hd
-  | failure => exact hf hd
-  | invalid => exact without_validity hm .invalid (by simp [Departure.sentences]) hd
+    obtain ⟨js, h3, h4⟩ := hn.once
+    exact absurd h4 (one h js h3)
+  | partly | failure => exact read _ (h1 Adapter.completeRunPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | invalid => exact ⟨.sqlValidity, by simp [printedPremises], by simp [Excludes, Departure.Sentence, Departure.Sentence.sentences]⟩
   | aged =>
     rcases h2 with h2 | h2
-    · exact hr _ h2 .aged (by simp [Departure.sentences]) hd
-    · exact hr _ h2 .aged (by simp [Departure.sentences]) hd
-  | hidden =>
-    obtain ⟨n, hn, h3⟩ := hc
-    obtain ⟨-, -, -, h5⟩ := hb n hn
-    exact h3 h5
-  | told t => exact without_said hm hc (.told t) (by simp [Departure.sentences]) hd
+    · exact read _ h2 nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact read _ h2 nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+  | hidden => exact absurd ⟨q', hn.makes⟩ (one h)
+  | zone =>
+    by_cases e : GoogleSql.Tree.zonePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
+    · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact absurd (hn.has (P := ZoneFree) (zoneFree_of e)) (one h)
+  | datetime =>
+    by_cases e : GoogleSql.Tree.datetimePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
+    · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact absurd (hn.has (P := fun sql m => GoogleSql.Tree.writesDatetime sql m = false) (datetime_of e)) (one h)
+  | keys =>
+    by_cases e : GoogleSql.Tree.keyPremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
+    · exact ⟨_, statement_printed ((hn.noted _ e).2 keyPremise_confirmed), by simp [Departure.Sentence, Departure.Sentence.sentences], nofun⟩
+    · exact absurd (hn.has (P := fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKeySafely c = false) (keys_of e)) (one h)
+  | collated =>
+    by_cases e : ∀ c ∈ q'.output, ∀ t, c.2.type.sql? = some t → t.hasText = false
+    · exact absurd (.inr ⟨q', hn.makes, e⟩) (one h)
+    · simp only [Classical.not_forall] at e
+      obtain ⟨c, hc, t, h3, h4⟩ := e
+      obtain ⟨c', hc', h5⟩ := List.mem_map.1 (show (c.1, c.2.type) ∈ q.output.map fun c => (c.1, c.2.type) by rw [hn.same.columns]; exact List.mem_map.2 ⟨c, hc, rfl⟩)
+      obtain ⟨x, hx, h6⟩ := List.mem_map.1 (show (n.name, _) ∈ i.translation.nodes.map _ from hn.trees ▸ List.mem_singleton.2 rfl)
+      refine read _ (Translate.step_collation hstep x hx (by rw [hn.kinds x hx]; decide +kernel) ⟨true, false⟩ ⟨x.name, false, q, none⟩ ?_ c' hc' t ?_ (by simpa using h4)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+      · rw [show x.source = .single false q from congrArg (·.2) h6]; simp [GoogleSql.Tree.Stage.nodes]
+      · rw [show c'.2.type = c.2.type from congrArg (·.2) h5]; exact h3
+  | dropped =>
+    cases e : (q.form cs fun _ => none).folds with
+    | true => exact read _ (hdrop e) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    | false => exact absurd (hn.forms (Q := (·.folds = false)) ((hn.same.form _).1.symm.trans e)) h
+  | again k =>
+    cases e : (q.form cs fun _ => none).again with
+    | false => exact absurd (hn.forms (Q := (·.again = false)) ((hn.same.form _).2.symm.trans e)) h
+    | true =>
+      obtain ⟨ps, h3⟩ := hagain e
+      by_cases hk : k = n.name
+      · exact ⟨_, statement_printed h3, ⟨ps, rfl⟩, fun k' e' => (Departure.again.inj e').symm.trans hk⟩
+      · refine absurd ⟨fun _ => none, ⟨fun x hx q0 h0 => ?_, fun _ _ => rfl⟩, fun x hx e' => ?_⟩ h
+        · cases List.mem_singleton.1 hx; exact absurd h0 (hn.makes.no_view q0)
+        · cases List.mem_singleton.1 hx; exact absurd e'.symm hk
+  | input t =>
+    by_cases e : t ∈ i.translation.inputs.map (·.table)
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 e
+      refine ⟨.premise (.inputSchema u), ?_, rfl⟩
+      unfold printedPremises
+      simp only [List.mem_append, List.mem_map]
+      exact .inl (.inl (.inl (.inl (.inl (.inl ⟨_, .inr ⟨u, .inl hu, rfl⟩, rfl⟩)))))
+    · refine absurd ⟨q', .inl hn.makes, fun x hx h3 => e ?_⟩ (one h)
+      obtain ⟨h4, h5⟩ := hn.inputs x ((hn.same.mentions x).2 hx)
+      rw [← h3, h5]; exact h4
+  | standing t => exact absurd ⟨q', hn.makes⟩ (one h).2
+  | told t => exact said_printed h
+
+/-- **A run that satisfies the printed premises is an ordinary run**, for a pipeline of one node that makes its table anew.
+
+題名: 報告に載る前提がどれも成り立つ実行は、ツールが送る文のとおりの実行である -/
+theorem ordinary {sha : ByteArray → String} {si : StepInput} {format toFile} (hstep : Translate.step sha si = .done format toFile i.translation) {cs : List Translate.ContractDecl}
+    (hcs : Translate.contractsOf sha si = .ok cs) (hm : ∀ p ∈ printedPremises i r, S.Without p) {n : Node} {text : String} {m : Proto.Msg} {q q' : GoogleSql.Tree.Stmt} (hn : OneNode i.translation S.look n text m q q')
+    (h : Happens cs S.site S.look [n] (said (printedPremises i r)) S.nature S.record) :
+    IsRun S.site S.look [n] S.record ∧ ¬ S.nature.departs .failure ∧ ∀ d, S.nature.departs d → ¬ d.Concerns cs S.look [n] (said (printedPremises i r)) := by
+  have key : ∀ d, S.nature.departs d → ¬ d.Concerns cs S.look [n] (said (printedPremises i r)) := fun d hd hc =>
+    let ⟨p, hp, he⟩ := concerned_printed hstep hcs hn hc
+    hm p hp d he hd
+  exact ⟨h.resolve_right fun ⟨d, hd, hc⟩ => key d hd hc, fun hd => key _ hd trivial, key⟩
 
 end Flowtract.Whole

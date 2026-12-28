@@ -47,13 +47,16 @@ Definitions, each with a sentence for a person in the file:
   clock are said of these moments only (`Setup.Stands`), and of the reader's moment where the target is a view.
 - `Setup.Names`: which content the author's table names mean: a plain name, a reading with a name of its own, a table before its update. The same name with two contents during a run: every choice is meant. A reading that did not happen says nothing.
 - `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). Open: for a node with several statements, which of them (the names of the versions have to be tied to places).
-- `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. `Spoken` uses `Translate.Answers`, `Translate.treeDecls` and `Tree.read`, which are product definitions; that the reading loses nothing is `Tree.read_determines`.
+- `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
+  written. `Heard` is the answer of this run to the text of a node; there is at most one (`Heard.unique`).
 
 Other results:
 
 - `run_of_order` (RunExists.lean): every order that respects the dependencies has a run, without premises. `jobs_some`: jobs always end or stop.
-- `run_occurs`, `premises_met` (Occurs.lean): the hypotheses about a run hold together. For one node without dependencies, for every content of the inputs, clock, undetermined value and external answer that suits the premises in the sense of the goals, and for a target that is absent, a
-  table with rows, or a view, there is a run that satisfies `Lawful`, `Happens`, `Names` and all printed premises. `Sent` and `Spoken` are not part of it: that such a `speech` exists was not shown for a fixture.
+- `concerned_printed` (Said.lean): where a departure has a say in a run of the one node, a printed premise excludes it. Which statements it has a say in (`Departure.Concerns`) is read from the analyzer's answer (time zone, DATETIME as text, keys: Depends.lean) or from the way the statement is written (errors of dropped
+  rows, rows computed several times: GoogleSql/Tree/WrittenForm.lean, printed by `step_written_forms`), not from Flowtract's plan. So a premise that is no longer printed breaks the proof.
+- `run_occurs`, `premises_met` (Occurs.lean): all hypotheses of `one_table_verified` about the artifact's node, the analyzer, the run, the premises, the names and the author's assumptions hold together, for every plain table of an artifact, every content of the inputs, clock, undetermined value and external answer that suits
+  the premises in the sense of the goals, and for a target that is absent, a table with rows, or a view.
 - `Dml.outcome` (GoogleSql/Tree/Script/ReferenceChanges.lean): INSERT, UPDATE, DELETE, TRUNCATE and MERGE have an outcome if every part fits (`Dml.Fits`), as `Stmt.outcome` says for a query.
 
 ### Trust: the fields of `Lawful`
@@ -71,19 +74,22 @@ Other results:
 
 ### What an ordinary run leaves out, and the sentence that says so
 
-`Departure.sentences` is the table; in short: others write (no interference), another artifact (unmodified output), other statements (standard statements), a job sent again (retry), the scratch table for comparing columns, part of the closure only or another order (completeness and
-order of the run), a failure from outside the model (rights, quota, infrastructure), SQL refused as invalid (SQL validity), expiration, hidden rows, and any other printed sentence (`told`). The old sentence "every node succeeds" is split accordingly; the absence of errors of the SQL is a conclusion.
+`Excludes` (Means.lean) is the table; in short: others write (no interference), another artifact (unmodified output), other statements (standard statements), a job sent again (retry), the scratch table for comparing columns, part of the closure only or another order (completeness and
+order of the run), a failure from outside the model (rights, quota, infrastructure), SQL refused as invalid (SQL validity), expiration, hidden rows, another default time zone, DATETIME written as text under such a zone, keys of Cloud KMS, a default collation, errors of rows that reach no function, a row that several rows
+read computed more than once, an input or an existing table that differs from its declaration in something else than its rows, and any other printed sentence (`told`). The old sentence "every node succeeds" is split accordingly; the absence of errors of the SQL is a conclusion. `Lawful` describes ordinary surroundings; a run in
+another environment is a run in which the departure happened.
 
 ### Open in the statement
 
 1. **`Fits` of what is delivered.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). No theorem says that what the translation accepts meets this. So inside one
    statement of `one_table_verified`, too, an outcome could be missing beside others. Way out: a computed check of the tree with a refusal, and the totality of the accepted functions.
-2. A setting on which a statement depends and whose sentence is not printed (for example the default time zone) is not noticed: `told` counts printed sentences only. Needed: a theorem about the listing of premises.
+2. `told`: a sentence that has no departure of its own is counted only when it is printed. That it is printed when it is needed is not shown (operations, statements passed over, versions, materialized views, staleness: none of them occurs for the smallest pipeline). `concerned_printed` is about one node; for a view as the target the
+   reader's own statement has to be added to what a departure concerns.
 3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).
 4. The premise on sizes is the one place where a premise names the model of Flowtract. The work on sizes is on a branch of its own.
 5. For nodes that do not rebuild their table, that the sentences on retry, the scratch table and hidden rows are printed when needed is not connected (`ordinary` covers rebuilding nodes only).
 6. Several statements in one node: see `Setup.speak`. No act for materialized views; no FOR SYSTEM_TIME AS OF; state read by a transaction.
-7. `Sent` covers plain Dataform tables that read declared inputs. The creation of a missing dataset is not written; texts agree up to white space.
+7. `Sent` covers plain Dataform tables that read declared inputs. The block in which the tool puts the first job that writes to a missing dataset (`create schema if not exists ...; begin ... end;`, the same job) is not written; texts agree up to white space.
 8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
 
 ## 2. The chain that exists

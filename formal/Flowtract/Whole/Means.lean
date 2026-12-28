@@ -9,7 +9,7 @@ A verification prints sentences to confirm (`Verify.printedPremises`). `Setup.Me
 
 * nothing here speaks of a statement of the closure succeeding by itself, of a requirement, or of a goal. `Departure.failure` is a failure for a reason the model does not have; a run in which a statement divides by zero satisfies every premise and stops
 * everything is about the run that happened: its record, its moments, its contents
-* a sentence that excludes something names its departure (`Departure.sentences`); a sentence without a kind excludes `Departure.told` of itself
+* what a premise excludes is said by one table (`Excludes`), and `Setup.Means` supposes of every premise that nothing it excludes happened; a sentence without a kind excludes `Departure.told` of itself
 
 **One exception to the rule that no part of Flowtract's model is named**: the premise about sizes (`PrintedPremise.environment`). What it speaks of is every number the engine may compute in any order the model permits, and this set of evaluations is a notion
 of the model alone. The sentence is about capacity and is stated for the model's plan.
@@ -24,8 +24,13 @@ open GoogleSql.Core (Clock Err Table RunWorld Step)
 open Translate (FullTables FullRow Delivered)
 open Verify (Case PrintedPremise Input)
 
-/-- 意味: `d` が起きないことを述べる、報告の前提の文。 -/
-def Departure.sentences : Departure → List String
+/-- 意味: 報告の前提の文 `t` が、`d` が起きないことを述べること。`input` と `standing` は、文ではなく、表の形の前提が述べる（`Excludes`）。 -/
+def Departure.Sentence (d : Departure) (t : String) : Prop :=
+  match d with
+  | .again _ => ∃ ps, t = Translate.evaluationsPremise ps
+  | d => t ∈ sentences d
+where
+  sentences : Departure → List String
   | .others => [Adapter.noInterferencePremise]
   | .artifact => [Adapter.unmodifiedPremise, Adapter.compileStatePremise, Adapter.compileSamePremise, Adapter.fullRefreshPremise]
   | .statements => [Adapter.standardStatementsPremise, Adapter.ownMacrosPremise, Adapter.versionPremise]
@@ -35,7 +40,28 @@ def Departure.sentences : Departure → List String
   | .invalid => [Translate.sqlValidityStatement]
   | .aged => [Adapter.expirationPremise, Adapter.undeclaredExpirationPremise]
   | .hidden => [Translate.rowsVisibleText]
+  | .zone => [GoogleSql.Tree.zonePremise]
+  | .datetime => [GoogleSql.Tree.datetimePremise]
+  | .keys => [GoogleSql.Tree.keyPremise]
+  | .collated => [Translate.defaultCollationPremise]
+  | .dropped => [Translate.droppedPremise]
   | .told text => [text]
+  | .again _ | .input _ | .standing _ => []
+
+/-- **What a printed premise excludes.** The one place where the sentences of the report and the departures meet.
+
+意味: 報告の前提 `q` が、`d` が起きないことを述べること。1 つのノードについての文は、そのノードのことだけを外す。入力テーブルの前提は、行のほかに宣言が述べることを外し、行については `Setup.Kept` が述べる。実行の前から在るテーブルの前提も、同じである。 -/
+def Excludes (q : PrintedPremise) (d : Departure) : Prop :=
+  match q with
+  | .premise (.noInterference _) => d.Sentence Adapter.noInterferencePremise
+  | .premise .standardUpdate => d.Sentence Adapter.standardStatementsPremise
+  | .premise (.existingSchema e) => d = .standing e.table
+  | .premise (.inputSchema t) => d = .input t.table
+  | .sqlValidity => d.Sentence Translate.sqlValidityStatement
+  | .reading text _ => d.Sentence text ∧ ∀ k, d ≠ .again k
+  | .statementSuccess node text => d.Sentence text ∧ ∀ k, d = .again k → k = node
+  | .rowsVisible _ => d.Sentence Translate.rowsVisibleText
+  | .contract .. | .environment .. | .clock _ | .inputsUnchanged _ => False
 
 /-- **A name for one reading**, such as `raw.orders@mart.sales`: the content that the statement at a place of a node found in a table. For the reader of a view, `node` is empty.
 
@@ -71,8 +97,8 @@ structure Setup (U : Type) where
 namespace Setup
 variable {U : Type} (S : Setup U)
 
-/-- 意味: 文 `sentence` が起きないと述べることが、どれも起きていないこと。 -/
-def Without (sentence : String) : Prop := ∀ d : Departure, sentence ∈ d.sentences → ¬ S.nature.departs d
+/-- 意味: 前提 `q` が起きないと述べることが、どれも起きていないこと。 -/
+def Without (q : PrintedPremise) : Prop := ∀ d : Departure, Excludes q d → ¬ S.nature.departs d
 
 /-- 意味: 対象を読むのが、どのノードも終わった後であり、`house` が、そのときの倉庫であること。 -/
 structure Behind : Prop where
@@ -145,30 +171,27 @@ structure Names (ts : List Schema.Table) (rs : List ReadingName) (ss : List Sche
 def Kept (t : Schema.Table) : Prop :=
   ∀ k u, S.Stands k u → ∃ rows, S.nature.full u t.table = some rows ∧ (∀ r ∈ rows, r.Fits t.columns) ∧ Verify.schemaHolds t (S.nature.full u).kept
 
-/-- **What a printed premise says of the run.**
+/-- 意味: 前提 `q` が、起きないことのほかに、この実行について述べること。`all` は、プロジェクトの契約の定数。`i` は検証の入力、`c` は実行の場合で、対象の名前のほかは、大きさについての前提だけが使う（ファイルの初めに書いた、ただ 1 つの例外）。
 
-意味: 報告が外部で確認するよう求める前提 `q` が、この実行について述べること。`all` は、プロジェクトの契約の定数。`i` は検証の入力、`c` は実行の場合で、対象の名前のほかは、大きさについての前提だけが使う（ファイルの初めに書いた、ただ 1 つの例外）。
-
-* 起きないことを述べる文 — それが起きていない（`Without`）
 * `existingSchema` — 実行の前にテーブルが在れば、その行は、期待する列を持つ
 * `inputSchema` — `Kept`
 * `contract` — この実行で行われたどの文の時刻でも、外部の処理は、契約に従う。対象がビューなら、読む者の時刻でも
 * `environment` — 測られるどの大きさも、INT64 に収まる
 * `clock` — 挙げたノードと、対象を作るノードの文と、対象のビューを読む者の文は、2000 年から 2099 年までに始まる。順に始まることは、時計が後戻りしないことから従う
 * `inputsUnchanged` — 挙げたテーブルの内容は、どの文の時刻にも、1 つに決まっている -/
-def Means (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedPremise → Prop
-  | .premise (.noInterference _) => S.Without Adapter.noInterferencePremise
-  | .premise .standardUpdate => S.Without Adapter.standardStatementsPremise
+def States (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedPremise → Prop
+  | .premise (.noInterference _) | .premise .standardUpdate | .sqlValidity | .reading _ _ | .statementSuccess _ _ | .rowsVisible _ => True
   | .premise (.existingSchema e) => ∀ l, S.site.start (.table e.table) = some (some (.rows l)) → ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
   | .premise (.inputSchema t) => S.Kept t
-  | .sqlValidity => S.Without Translate.sqlValidityStatement
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → ∀ k u, S.Stands k u → (S.answers k u).Conforms [(x.apart reader).seen y]
   | .environment kind _ => ∀ E, S.world.Varies E → ∀ st, GoogleSql.Core.Closure.SizeFits E (i.model.at c).nodes (i.model.at c).target S.tables.kept st kind
   | .clock nodes => ∀ k u, (∀ n, k = some n → n ∈ nodes ∨ n = i.translation.target) → S.Stands k u → (S.nature.time u).InService
-  | .reading text _ => S.Without text
-  | .statementSuccess _ text => S.Without text
   | .inputsUnchanged ts => ∀ n ∈ ts, ∀ k u, S.Stands k u → (S.nature.full u n).isSome = true
-  | .rowsVisible _ => S.Without Translate.rowsVisibleText
+
+/-- **What a printed premise says of the run.**
+
+意味: 報告が外部で確認するよう求める前提 `q` が、この実行について述べること。起きないと述べることが、どれも起きておらず（`Without`）、そのほかに述べること（`States`）が成り立つ。 -/
+def Means (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) (q : PrintedPremise) : Prop := S.Without q ∧ S.States i all c q
 
 end Setup
 

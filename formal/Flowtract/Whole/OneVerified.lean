@@ -136,7 +136,7 @@ theorem goal_alone {d : Delivered} {cs} (hs : d.Separate cs) (h : d.readers.adde
 
 theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format toFile i.translation) {cs} (hcs : contractsOf sha si = .ok cs)
     (ht : i.translation.trees = [(T, .single false q)]) (htarget : i.translation.target = T)
-    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) {u : Nat}
+    (hm : ∀ p ∈ printedPremises i r, S.States i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) {u : Nat}
     (h : ∀ k v, S.Stands k v ↔ k = some T ∧ v = u) (hs : ∀ k, S.speak k = (some T, u))
     (hin : ∀ m ∈ q.scan.mentions, m ∈ i.translation.inputs.map (·.table)) (hwork : S.nature.full u GoogleSql.Core.workName = none) :
     Setting i.translation i.unread L.contracts c S.world S.tables ∧ i.translation.Holds c (fun _ => S.nature.full u) S.tables ∧
@@ -280,7 +280,7 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
     (hnodes : S.nodes = [n]) (hu : S.Timed) (hbehind : S.Behind)
     (hl : Lawful cs S.look [n] S.site S.nature) (hfail : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record)
-    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] [])
+    (hm : ∀ p ∈ printedPremises i r, S.States i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] [])
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
     S.record.Ended n.name ∧ ∃ t, (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by

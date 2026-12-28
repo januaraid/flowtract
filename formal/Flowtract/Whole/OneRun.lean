@@ -59,10 +59,14 @@ theorem Lawful.view_iff {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs 
 theorem lasting_work {T : String} (h : lasting T = true) : T ≠ GoogleSql.Core.workName := by
   rintro rfl; revert h; decide +kernel
 
-/-- 意味: 2 つの問い合わせが、同じ名前と型の列を出し、どの意味とどのテーブルの上でも、同じ結果を許すこと。解析器の付ける番号などは、違ってよい。 -/
+/-- 意味: 2 つの問い合わせが、同じ名前と型の列を出し、どの意味とどのテーブルの上でも、同じ結果を許すこと。挙げるテーブルも、書き方から分かること（`GoogleSql.Tree.WrittenForm`）も同じであること。解析器の付ける番号などは、違ってよい。 -/
 structure Same (q q' : Stmt) : Prop where
   columns : q.output.map (fun c => (c.1, c.2.type)) = q'.output.map fun c => (c.1, c.2.type)
   rows : ∀ (M : Meaning) (x : Tables) r, Stmt.Ev M x q r ↔ Stmt.Ev M x q' r
+  mentions : ∀ m, m ∈ q.scan.mentions ↔ m ∈ q'.scan.mentions
+  form : ∀ E, (q.scan.form E []).folds = (q'.scan.form E []).folds ∧ (q.scan.form E []).again = (q'.scan.form E []).again
+
+theorem Same.refl (q : Stmt) : Same q q := ⟨rfl, fun _ _ _ => .rfl, fun _ => .rfl, fun _ => ⟨rfl, rfl⟩⟩
 
 theorem Same.types {q q' : Stmt} (h : Same q q') : q.types = q'.types := by
   have := congrArg (List.filterMap fun c => c.2.sql?) h.columns

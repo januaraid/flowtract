@@ -56,25 +56,33 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (hone : i.translation.nodes.map (·.name) = [i.translation.target]) (hv : ∀ n ∈ i.translation.nodes, n.versions = []) (hx : Adapter.expirationPremise ∉ i.translation.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = i.translation.target → Translate.queryOnly raw = true)
-    (hsent : Sent si speech i.translation.target S.nodes) (hspoken : Spoken si cs speech) (hl : Lawful cs S.look S.nodes S.site S.nature)
-    (hh : Happens S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
+    (hsent : Sent si speech i.translation.target S.nodes)
+    {Says : Saying} (hsays : ∀ blind text m q, readAs cs blind text m q → Says blind text m q) (hspoken : Spoken sha si cs Says speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
+    (hh : Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
     (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed) (hbehind : S.Behind)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
     S.record.Ended i.translation.target ∧ ∃ q, S.Creates i.translation.target q ∧
       (∃ out, S.site.Finds S.house S.read i.translation.target out) ∧ ∀ out, S.site.Finds S.house S.read i.translation.target out → ∃ t, out = .ok (t.map GoogleSql.Tree.store) ∧
         ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
   obtain ⟨j, hc, t, ht, sql, hp, -, hnodes⟩ := hsent
-  obtain ⟨ds, cs', ts, q, h1, h2, h3, h4, h5, -, h6, h7⟩ := answered_one hstep hc ht hp hone hv hx hq
-  cases Except.ok.inj (hcs.symm.trans h2)
-  obtain ⟨q', he, hsp⟩ := hspoken.created ds h1 ts h3 _ sql q h4
+  obtain ⟨cs', q, blind, m, h1, h2, h3, h4, ⟨h5, h5'⟩, -, h6, h7⟩ := answered_one hstep hc ht hp hone hv hx hq
+  cases Except.ok.inj (hcs.symm.trans h1)
+  obtain ⟨q', he, hsp⟩ := hspoken.created sql blind m q h2 (hsays _ _ _ _ h3)
   have hs := Dataform.node_sends hspoken hsp S.look
   have hin : Act.code (.tables [.create i.translation.target .replace false q']) ∈ [making (decide (S.look.object i.translation.target = .view)) i.translation.target q'].flatten := by simp [making]
-  have honce : Once [making (decide (S.look.object i.translation.target = .view)) i.translation.target q'] := making_once
-  have hreb : (Dataform.node speech i.translation.target sql).Rebuilds S.look := ⟨_, q', hs, by
-    unfold making; cases decide (S.look.object i.translation.target = .view) <;> rfl⟩
-  obtain ⟨hrun, hfail⟩ := ordinary hstep hm (fun n hn' => by rw [hnodes] at hn'; cases List.mem_singleton.1 hn'; exact ⟨_, hs, honce, hreb⟩) hh
-  rw [hnodes] at hl hrun
-  obtain ⟨g1, t, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 h7 hp.lasts rfl he hs hnodes hu hbehind hl hfail hrun hm hn ha
+  have hnode : OneNode i.translation S.look (Dataform.node speech i.translation.target sql) (Dataform.creating i.translation.target sql) m q q' :=
+    { once := ⟨_, hs, making_once⟩
+      makes := ⟨_, hs, by unfold making; cases decide (S.look.object i.translation.target = .view) <;> rfl⟩
+      written := ⟨_, rfl, hspoken.resolved sql blind m h2⟩
+      same := he
+      trees := h5
+      kinds := h5'
+      noted := h4
+      inputs := fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.2⟩ }
+  rw [hnodes] at hl hh
+  obtain ⟨hrun, hfail, -⟩ := ordinary hstep hcs (fun p hp => (hm p hp).1) hnode hh
+  obtain ⟨g1, t, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 (fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.1⟩) hp.lasts rfl he hs hnodes hu hbehind hl hfail hrun
+    (fun p hp => (hm p hp).2) hn ha
   refine ⟨g1, q', ⟨_, hnodes ▸ List.mem_singleton.2 rfl, _, hs, .inl hin⟩, ⟨_, (g3 _).2 rfl⟩, fun out hout => ⟨t, (g3 out).1 hout, fun p hp hk => ?_⟩⟩
   obtain ⟨rd, g5, g6, g7⟩ := g4 p hp hk
   exact ⟨rd, g5, he.said g6, g7⟩

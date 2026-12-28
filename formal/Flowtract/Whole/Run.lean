@@ -87,12 +87,13 @@ structure Look where
   asked : Bool
 
 /-- 意味: ツールが実行するノード。`after` は、先に終わっているべきノード。`sends` は、ツールの見たものごとの、送るジョブ。`none` は、送る文字列の意味を言えないジョブがあること。`fades` は、そのテーブルかその行が、期限によって消えると、
-プロジェクトが宣言していること。 -/
+プロジェクトが宣言していること。`written` は、ビューやテーブルを消す決まった形の文を除いた、送る文の文字列と、BigQuery がそれをどう解くかを正しく述べる、解析器の答え。そういう答えが 1 つも分からないこともある。 -/
 structure Node where
   name : String
   after : List String
   fades : Bool
   sends : Look → Option (List (List Act))
+  written : Look → List (String × (Proto.Msg → Prop))
 
 /-! ## The surroundings of a run -/
 
