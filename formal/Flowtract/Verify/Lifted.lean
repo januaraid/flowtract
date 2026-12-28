@@ -1,4 +1,4 @@
-import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.RunMoments
 import Flowtract.Translate.Histories
 
 /-!
@@ -534,11 +534,12 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
       (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, i.translation.Finds c k ∧ F t.table = H k t.table) ∧
       (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, i.translation.Finds c k ∧ F a.2 = H k a.1) ∧
-      ∀ E, E.Conforms ((i.model.at c).contractsOf L.contracts) → (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) → (i.model.at c).ClockFits E →
-        (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
+      ∀ E, E.Conforms ((i.model.at c).contractsOf L.contracts) → (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) → i.model.RunClockFits c E →
+        ∃ E', E.SameAt E' (i.model.ran c) ∧ (∀ n, ∃ m ∈ i.model.ran c, E'.env n = E.env m) ∧
+        ((∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E') F.kept) →
         (∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t) ∧
         ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ SqlColumns i.translation i.translation.target rd.columns ∧
-          ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
+          ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E') F.kept t) := by
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]; exact h
   have hd : deliverable i = true := by
@@ -557,7 +558,14 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at this
     exact this.1.2 u hu e
   obtain ⟨F, f1, f2, f3, f4, f6, f5⟩ := history_database hstep (hf.model h').typed hts hH hin chosen hc
-  exact ⟨F, f1, f3, f4, f6, f5, fun E e1 e2 e3 ha => (verified_run i L hstep hshape hf h c E F (f2 E e1 e2 e3) f1 ha).2⟩
+  refine ⟨F, f1, f3, f4, f6, f5, fun E e1 e2 e3 => ?_⟩
+  obtain ⟨E', g1, g2, g3, g4, g5⟩ := i.model.world_of_run e1 e2 e3
+  refine ⟨E', g1, g2, fun ha => ?_⟩
+  obtain ⟨-, r1, r2⟩ := verified_run i L hstep hshape hf h c E' F (f2 E' g3 g4 g5) f1 ha
+  have moved : ∀ {res}, SqlRun sha si i.translation c E H res → SqlRun sha si i.translation c E' H res := fun hv => sqlRun_at (ts := i.unread) hstep g1 f1 hv
+  refine ⟨fun res hv => r1 res (moved hv), fun p hp hk => ?_⟩
+  obtain ⟨rd, h1, h2, h3⟩ := r2 p hp hk
+  exact ⟨rd, h1, h2, fun res hv => h3 res (moved hv)⟩
 
 /-! ## The whole input of a counterexample -/
 
