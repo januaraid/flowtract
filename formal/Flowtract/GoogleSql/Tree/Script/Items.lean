@@ -291,32 +291,34 @@ def returnsIn : Control.Prog Part → Bool
   | .ifs _ _ _ y n r => returnsIn y || returnsIn n || returnsIn r
   | .guarded b _ h r => returnsIn b || returnsIn h || returnsIn r
 
-/-- 意味: 文の並びが、ブロックの終わりだけから成ること。 -/
-def closesOnly : Control.Prog Part → Bool
-  | .done => true
-  | .stmt p r => p.shape matches .close _ && closesOnly r
-  | _ => false
+/-- A RAISE of a procedure that is called does not count (`Part.away`): on the written side the CALL is one statement (`Code.call`).
 
-/-- 意味: 文の並び `p` が、分岐として、後ろの文に決して進まないと、形から分かること。最後に RETURN か RAISE に着く。書かれたスクリプトの側の `Reference.Code.quits` に当たる。 -/
+意味: 文の並び `p` が、分岐として、後ろの文に決して進まないと、形から分かること。どこかで必ず RETURN か RAISE に着く。書かれたスクリプトの側の `Reference.Code.quits` と同じである（`Reference.Gathers.quits`）。 -/
 def quitsIn : Control.Prog Part → Bool
-  | .stmt p r => (p.shape matches .leave && closesOnly r) || quitsIn r
-  | .raise _ r => closesOnly r || quitsIn r
-  | .ifs _ _ _ y n r => ((returnsIn y || returnsIn n) && quitsIn y && quitsIn n && closesOnly r) || quitsIn r
+  | .stmt p r => p.shape matches .leave || quitsIn r
+  | .raise p r => !p.away || quitsIn r
+  | .ifs _ _ _ y n r => ((returnsIn y || returnsIn n) && quitsIn y && quitsIn n) || quitsIn r
   | .guarded _ _ _ r | .each _ _ r | .loop _ _ _ _ r => quitsIn r
   | .done => false
+
+/-- 意味: 文の並び `p` の最初の文が、分岐に RETURN のある IF であること。`CASE x` の後にあれば、その `CASE x` の WHEN に RETURN がある。 -/
+def turnsBack : Control.Prog Part → Bool
+  | .ifs _ _ _ y n _ => returnsIn y || returnsIn n
+  | _ => false
 
 /-- 意味: 場所 `a` から、後ろの場所 `b` の終わりまで。`a` に文が無ければ `b`。 -/
 def Part.upTo (a b : Part) : Part := if a.span == (0, 0) then b else { a with span := (a.span.1, b.span.2) }
 
 /-- **The statements `q` behind `p`, where `p` has a RETURN on the way.** `IF c THEN RETURN; END IF; q` is `IF c THEN RETURN; ELSE q END IF`: `q` goes into the branch that goes on, which is the ELSE part, because the places of the statements stay in
-the order of the text. `none`: another form, which is refused: no branch or two go on, the THEN part goes on, or the RETURN stands in a block or a handler with statements behind it. What this keeps is `Reference.run_trail`: every run of the
-written script is one of the script in this form.
+the order of the text. `none`: another form, which is refused: no branch or two go on, the THEN part goes on, or the RETURN stands in a block, a handler or a `CASE x` with statements behind it (behind a `CASE x` its variable is gone, so what follows
+cannot go into it). `Reference.gathers_trail`: where the written script has a RETURN on the way, what this makes has the shape of the script without RETURN (`Reference.Code.trail`), of which `Reference.run_trail` says that every run of the
+written script is one of it.
 
 意味: 途中に RETURN のある並び `p` の後に、`q`（その場所は `place`）を続けたもの。RETURN で終わらない ELSE の側に `q` を移す。RETURN が無ければ、そのまま続ける。 -/
 def onward (place : Part) (q : Control.Prog Part) : Control.Prog Part → Option (Control.Prog Part)
   | .done => some q
-  | .stmt a r => if a.shape matches .leave then none else (onward place q r).map (.stmt a)
-  | .raise a r => (onward place q r).map (.raise a)
+  | .stmt a r => if a.shape matches .leave || (a.shape matches .subject _ && turnsBack r) then none else (onward place q r).map (.stmt a)
+  | .raise a r => if a.away then (onward place q r).map (.raise a) else none
   | .ifs c y n yes no r =>
     if returnsIn yes || returnsIn no then
       match r with
@@ -338,7 +340,7 @@ def listFlow (read : Bool → Msg → V (Control.Prog Part)) (last : Bool) : Lis
     else match onward (← regionOf vs false) q p with
       | some x => .ok x
       | none => refuse (.value "script" "RETURN" "a RETURN with statements behind it that it would skip, in this form"
-          "IF … THEN RETURN; END IF; before these statements, with every path of the THEN part ending with RETURN or RAISE (turn the condition around if the ELSE part returns); or IF around the statements")
+          "IF … THEN RETURN; END IF; before these statements, with every path of the THEN part ending with RETURN or RAISE (turn the condition around if the ELSE part returns; write CASE WHEN x = … for CASE x WHEN …); or IF around the statements")
   | _ :: _ => refuse (.inconsistent "ASTStatementListProto" "a statement that is no message")
 
 /-- 意味: 条件 1 つと、それが成り立つときに実行する文。`place` は、IF、ELSEIF、WHEN の語から始まる節。 -/

@@ -178,7 +178,7 @@ theorem Says.trail {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow
   have go : ∀ {p q : Code}, p.returns = false → q.trail = q → (Code.seq p q).trail = .seq p q := fun {p q} hp hq => by
     show (Code.seq p q).then none = _
     unfold Code.then
-    rw [hp, show q.then none = q from hq]; rfl
+    rw [ite_self, hp, show q.then none = q from hq]; rfl
   induction h with
   | done | raise => rfl
   | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => exact go rfl ih

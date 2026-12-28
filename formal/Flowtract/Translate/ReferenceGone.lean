@@ -73,7 +73,7 @@ theorem timeAt_last {N e : Nat} : ∀ {l : List (Nat × Nat)} {d j : Nat}, j ≤
     rw [ite_eq_right (Nat.not_le.2 (h x List.mem_cons_self))]
     exact timeAt_last hj fun y hy => h y (List.mem_cons_of_mem _ hy)
 
-/-- **What is asked of the rows that expire**: they belong to a table with an expiration, and are past their age.
+/-- **What is asked of the rows that expire**: they belong to a table with an expiration, and are past their age. The answer prints it as `Adapter.expirationPremise`.
 
 意味: 書かれたスクリプトの周りで、時刻までに期限によって消えていてよい行 `gone` について、次が成り立つこと。
 * 変数の値ではなく、行が期限で消えうるテーブル `L` のものである

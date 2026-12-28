@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceSim
 
 `Code.trail` is the script without RETURN: a RETURN behind which nothing is left does nothing, and what stands behind an IF with a RETURN in a branch goes into the branches that go on (`IF c THEN RETURN; END IF; X` is
 `IF c THEN … ELSE X END IF`). `run_trail` says that it can end in every way in which the script can, normally where the script ends with RETURN. That is what the reader does, too (`onward`), as long as
-one branch only goes on. A RETURN in a loop or a procedure, and one in a block, a handler or a `CASE x` with statements behind it, stay in `Code.trail`; no read script corresponds to them there (`Sim` asks for a failure), and
+one branch only goes on: `gathers_trail` (ReferenceOnward.lean) says that what it makes has this shape. A RETURN in a loop or a procedure, one in a handler's protected body with statements behind it, and one in a block or a `CASE x` that can go on, stay in `Code.trail`; no read script corresponds to them there (`Sim` asks for a failure), and
 the reader refuses them.
 -/
 
@@ -20,27 +20,28 @@ def Code.returns : Code → Bool
   | .block p | .hold _ _ p => p.returns
   | _ => false
 
-/-- 意味: IF、CASE の分岐として、後ろの文に決して進まないと、形から分かること。最後に RETURN か RAISE に着く。 -/
+/-- 意味: IF、CASE の分岐として、後ろの文に決して進まないと、形から分かること。どこかで必ず RETURN か RAISE に着く。 -/
 def Code.quits : Code → Bool
   | .return | .raise _ => true
-  | .seq _ q => q.quits
+  | .seq p q => p.quits || q.quits
   | .ifs _ p q => (p.returns || q.returns) && p.quits && q.quits
-  | .block p => p.quits
+  | .block p | .hold _ _ p => p.quits
   | _ => false
 
 /-- **What follows a script goes to the paths that reach its end.** `none`: nothing follows. A RETURN then does nothing, because on its path nothing is left to run.
 
-意味: `p` の後に `k`（あれば）を行うスクリプトから、RETURN を除いたもの。RETURN で終わらない道だけが、`k` に続く。後ろに文がある、ハンドラー、`CASE x`、続くことのあるブロックの中の RETURN は、そのまま残る。 -/
+意味: `p` の後に `k`（あれば）を行うスクリプトから、RETURN を除いたもの。RETURN で終わらない道だけが、`k` に続く。必ず RETURN か RAISE に着く文の後ろには、`k` は続かない。後ろに文がある、ハンドラーの中の RETURN と、続くことのあるブロックと `CASE x` の中の RETURN は、そのまま残る。 -/
 def Code.then : Code → Option Code → Code
   | .return, _ => .skip
   | .raise e, _ => .raise e
-  | .seq p q, k => if p.returns then p.then (some (q.then k)) else .seq p (q.then k)
+  | .seq p q, k => if p.returns then p.then (some (q.then k)) else .seq p (q.then (if p.quits then none else k))
   | .ifs e p q, none => .ifs e (p.then none) (q.then none)
   | .ifs e p q, some k => if p.returns || q.returns then .ifs e (p.then (some k)) (q.then (some k)) else .seq (.ifs e p q) k
   | .block p, none => .block (p.then none)
   | .block p, some k => if p.quits then .block (p.then none) else .seq (.block p) k
   | .guarded p h, none => .guarded (p.then none) h
   | .hold n e p, none => .hold n e (p.then none)
+  | .hold n e p, some k => if p.quits then .hold n e (p.then none) else .seq (.hold n e p) k
   | p, none => p
   | p, some k => .seq p k
 
@@ -104,9 +105,11 @@ theorem with_ifs {below : Code → Memory → Outcome → Prop} {e : Expr} {p q 
 theorem quits_stops {below : Code → Memory → Outcome → Prop} {p : Code} : p.quits = true → ∀ m t, ¬ p.Step W below m (.on t) := by
   induction p with
   | «return» | raise _ => intro _ m t h; cases h
-  | seq p q _ ih =>
-    rintro hq m t (⟨s, _, h⟩ | ⟨_, h⟩)
-    · exact ih hq _ _ h
+  | seq p q ih1 ih =>
+    rintro hq m t (⟨s, h1, h⟩ | ⟨_, h⟩)
+    · rcases Bool.or_eq_true _ _ ▸ hq with hq | hq
+      · exact ih1 hq _ _ h1
+      · exact ih hq _ _ h
     · exact h
   | ifs e p q ih1 ih2 =>
     intro hq m t h
@@ -120,6 +123,15 @@ theorem quits_stops {below : Code → Memory → Outcome → Prop} {p : Code} : 
   | block p ih =>
     rintro hq m t ⟨x, h, e⟩
     cases x <;> first | exact ih hq _ _ h | cases e
+  | hold n e p ih =>
+    rintro hq m t ⟨k, M, _, _, ⟨r, _, h2⟩ | ⟨_, h2⟩⟩
+    · cases r with
+      | ok v =>
+        rcases h2 with ⟨w, _, y, h4, h5⟩ | h3
+        · cases y <;> first | exact ih hq _ _ h4 | cases h5
+        · obtain ⟨_, _, h⟩ := h3; cases h
+      | error x => first | cases h2 | (obtain ⟨_, h⟩ := h2; cases h)
+    · first | cases h2 | (obtain ⟨_, h⟩ := h2; cases h)
   | _ => intro hq; cases hq
 
 /-- `run_trail` for one level of calls, with anything behind the script. -/
@@ -141,7 +153,9 @@ theorem step_then {below : Code → Memory → Outcome → Prop} {p : Code} {k :
       · exact (ih2 h2).imp fun _ h3 => .inl (.inl ⟨s, h1, h3⟩)
       · exact .inl (.inr h1)
     · rcases with_seq h with ⟨s, h1, h2⟩ | h1
-      · exact (ih2 h2).imp fun _ h3 => .inl (.inl ⟨s, h1, h3⟩)
+      · split
+        · next hq => exact (quits_stops hq _ _ h1).elim
+        · exact (ih2 h2).imp fun _ h3 => .inl (.inl ⟨s, h1, h3⟩)
       · exact .inl (.inr h1)
   | ifs e p q ih1 ih2 =>
     cases k with
@@ -180,10 +194,8 @@ theorem step_then {below : Code → Memory → Outcome → Prop} {p : Code} {k :
         · exact .inl (.inr ⟨⟨y, h5, rfl⟩, h4⟩)
         · exact .inr ⟨_, rfl, .inr ⟨⟨_, h5, rfl⟩, nofun⟩⟩
   | hold x e p ih =>
-    cases k with
-    | some r => exact .inl h
-    | none =>
-      obtain ⟨k, M, hk, hM, ⟨r, h1, h2⟩ | ⟨h1, h2⟩⟩ := h
+    have go : ∀ {o}, (Code.hold x e p).Step W below m o → Trails ((Code.hold x e (p.then none)).Step W below m) o := by
+      rintro o ⟨k, M, hk, hM, ⟨r, h1, h2⟩ | ⟨h1, h2⟩⟩
       · cases r with
         | ok v =>
           rcases h2 with ⟨w, h3, y, h4, h5⟩ | h3
@@ -194,6 +206,16 @@ theorem step_then {below : Code → Memory → Outcome → Prop} {p : Code} {k :
           · exact .inl ⟨k, M, hk, hM, .inl ⟨.ok v, h1, .inr h3⟩⟩
         | error x => exact .inl ⟨k, M, hk, hM, .inl ⟨.error x, h1, h2⟩⟩
       · exact .inl ⟨k, M, hk, hM, .inr ⟨h1, h2⟩⟩
+    cases k with
+    | none => exact go h
+    | some r =>
+      unfold Code.then
+      split
+      · next hq =>
+        rcases h with ⟨t, h, _⟩ | ⟨h, _⟩
+        · exact (quits_stops (p := .hold x e p) hq _ _ h).elim
+        · exact go h
+      · exact .inl h
   | _ => cases k <;> exact .inl h
 
 /-- 題名: RETURN を除いたスクリプトは、元のスクリプトの終わり方をどれもし、元のスクリプトが RETURN で終わるときは、同じ状態で普通に終わりうる

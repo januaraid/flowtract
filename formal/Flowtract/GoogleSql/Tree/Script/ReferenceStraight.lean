@@ -528,9 +528,9 @@ theorem Matched.weaker {rd : String → Prop} {Can : α → Nat → Meaning → 
 /-! ## The list without branches -/
 
 /-- **From the script as it is written to the list of statements**. Nothing is asked for in states that no run reaches, so scripts with variables and with tables they make are covered. The statements of the list carry
-the meanings chosen for their places, so the list depends on the choice (`ws μ`); what is shown for the list under every choice whose times do not go back is shown for the script. A RETURN behind which nothing is skipped ends the script with success; the premise is about the script without it (`Code.trail`).
+the meanings chosen for their places, so the list depends on the choice (`ws μ`); what is shown for the list under every choice whose times do not go back is shown for the script. A RETURN ends the script with success; the premise is about the script without RETURN (`Code.trail`), in which what a RETURN skips stands in the branches that go on.
 
-題名: どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、その時刻の意味の選び方があって、書かれたスクリプトが普通に、または最後の RETURN で終わるとき、
+題名: どの場所も 1 度しか現れないなら、書かれたスクリプトのどの実行にも、場所ごとに 1 つずつの、後戻りしない時刻と、その時刻の意味の選び方があって、書かれたスクリプトが普通に、または RETURN で終わるとき、
 分岐のために書いた文の並びも、同じテーブルで成功するか、失敗しうる。書かれたスクリプトが失敗するとき、並びも失敗しうる
 
 変数:

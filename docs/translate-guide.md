@@ -588,7 +588,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 エラーを受けた後に成功して終わりうる `EXCEPTION WHEN ERROR`。`CONTINUE` は、残りの文を `ELSE` に入れれば書かずに済む。
 
 **途中の `RETURN`。** `IF 条件 THEN …; RETURN; END IF;` の後に文があってもよい。後の文は、`ELSE` の側に書いたものとして読む。`ELSEIF`、`CASE WHEN`、いくつも続く `IF … THEN RETURN; END IF;` でも同じである。続く道は 1 つで、`ELSE` の側でなければならない。
-`ELSE` の側で終わるなら、条件を逆にして書く。`BEGIN … END` と `CASE x` の中で、その後ろに文のある `RETURN`、繰り返しとハンドラーの中の `RETURN` は断る（4）。後の文は、条件の下の文になるので、条件の下で断る文（`CREATE`、`DROP`、トランザクションなど）は書けない。
+`ELSE` の側で終わるなら、条件を逆にして書く。`CASE x WHEN …` の中で終わるなら、`CASE WHEN x = … THEN` と書く。`BEGIN … END` と `CASE x` の中で、その後ろに文のある `RETURN`、繰り返しの中と、ハンドラーの文（`EXCEPTION WHEN ERROR THEN` の後）の `RETURN` は断る（4）。ハンドラーで守られた側の `RETURN` は、後ろに文が無ければ書ける。後の文は、条件の下の文になるので、条件の下で断る文（`CREATE`、`DROP`、トランザクションなど）は書けない。
 
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 

@@ -21,8 +21,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
-- **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, a handler, a called procedure, a block or a
-  `CASE x` with statements behind it, and one in the ELSE part while the THEN part goes on; statements that are refused under a condition (CREATE among them) are refused behind such an IF, too.
+- **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a
+  `CASE x` with statements behind it (`CASE WHEN x = …` is read), and one in the ELSE part while the THEN part goes on; statements that are refused under a condition (CREATE among them) are refused behind such an IF, too.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
   there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
   statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
