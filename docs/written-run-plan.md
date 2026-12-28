@@ -94,3 +94,14 @@ BigQuery は、スクリプト自身か前のノードの書いた行が、文�
 3. ノードまで（`turned_lines`、`KeepsLines`、`step_branches_run`、`verified_branches`）。スクリプトの書いたテーブルについては済（`Lapsing`、`LossPlaces`。消えうるテーブルは `Lapses` が述べる）。前のノードと、スクリプトの前からある対象の行が消えることは、時点ごとの内容の違いとして述べ、走査ごとに欠けてよい行（`Finds`）と、最初の文の前の DELETE に含める。
 4. 参照の意味。`World.During` の前に、その時刻までに消えていてよい行の損失を置く。どの行が消えていてよいかは `World` の新しい欄で、宣言した期限との対応は、示す前提である。葉の証明は、損失の前後で `Like` が保たれることを 1 度使う。
 5. 時刻。書き加えた DELETE の時点は、次に実行する文の時点とする（`Rising` を保つ）。
+
+段 4 の設計（調べた結果。まだ証明していない）:
+
+- 損失は、`World.During` の、選んだ時刻の状態で `Q` を問う前に置く。`State.Worn (W.gone s)` で、`W.gone : Nat → Perish` が新しい欄である。書かれた条件（`World.Choice`）も `During` を使うので、損失は、文の前だけでなく、IF の条件の前にも起きる。
+- 読んだ側の `Control.World.test` は、状態を返さない。だから、条件と次の文の間に消えた行を、そのままでは表せない。`Control.lean`、`Loops.lean`、`Followed.lean` の全体に状態を足す代わりに、読んだスクリプトの、文と条件のそれぞれの前に、何もしない文を 1 つ足した `Flow (α ⊕ α)` を作り、損失をその文の後に置く。
+  `written_permits` は、そのまま使える（`Control.Op.For` の `plain` と `gated`）。できた並びから、何もしない文を除き、その損失を 1 つ前の文の後へ移す補題（`Original.Wears` について）を足す。最初の文の前の状態は空なので、移す先の無い損失は無い。
+- `G` は、文の意味ごとの損失である。違う場所の文が同じ意味を持たないように、場所ごとに違う番号を `Meaning.on` で付ける。
+- `readsAny` は、文と条件の前に損失を許す形に変える。`Like` が損失の前後で保たれること（`Like.drift`）は、`State.More.worn` から出る。変数のテーブルは、`W.gone` に入らない。
+- `Lapsing` の `MayGo` は、書き加えた DELETE の時点で期限を過ぎていることを求める。その時点を、次の文の時刻とする（段 5）。
+
+これらは、`ReferenceSim.lean`、`ReferenceStraight.lean`、`ReferenceJoin.lean`、`ReferenceNodes.lean` と、葉の証明のファイルに触れる。`docs/script-forms.md` の表で「独立」とした形の、新しいファイルには触れない。
