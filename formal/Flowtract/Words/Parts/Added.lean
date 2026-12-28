@@ -382,6 +382,12 @@ reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.Co
 reading_noun nwCollationAsk : "結果の文字列に照合順序が無いこと" := Translate.collationAsk
 reading_noun nwResultColumnsAsk : "結果の列の名前と順序が、契約の挙げたとおりであること" := Translate.resultColumnsAsk
 reading_phrase nwSameAsk (b : Bool) (ns : Option String) : "同じ結果を返すという約束の求めること（実行の全体についての約束か：{b}、結果を決める列：{ns}）" := Translate.sameAsk b ns
+reading_phrase nwUnseenAsk (b : Bool) : "同じ結果を返すという約束について、契約に見えないものの確認（ウィンドウの形か：{b}）" := Translate.unseenAsk b
+reading_phrase nwIgnoredAsk (n : Option String) : "同じ結果を返すという約束について、処理が読むテーブルの、渡さない列の確認（影響しないと述べる列：{n}）" := Translate.ignoredAsk n
+reading_phrase nwIgnoredNames (e : GoogleSql.Core.OutsideEffect) : "{e}が、結果に影響しないと述べる列の一覧" := Translate.ignoredNames e
+reading_phrase nwColumnsSeen (l : List Schema.Table) (s : GoogleSql.Tree.Scope) (n : String) : "依存先{l}と{s}に見えるテーブル{n}の、列の名前（見えなければ値なし）" := Translate.columnsSeen l s n
+reading_phrase nwIgnoredOf (e : GoogleSql.Core.OutsideEffect) (t : String) : "{e}が、テーブル{t}について、結果に影響しないと述べる列" := Translate.ignoredOf e t
+reading_phrase nwReadParts (c : Translate.ContractDecl) (e : GoogleSql.Core.OutsideEffect) : "{e}の読むテーブルと、{c}がそのテーブルから渡す列の組の並び" := Translate.ContractDecl.readParts c e
 reading_phrase nwTakesTyped (c : Translate.ContractDecl) : "{c}の相手が、引数の型を宣言した関数かどうか" := c.takesTyped
 reading_phrase nwTypesAsk (ts : String) : "関数の宣言した型か、呼び出しの渡す型が{ts}であることの確認" := Translate.typesAsk ts
 reading_phrase nwRowwiseAsk (p : Option GoogleSql.Core.Placement) : "行ごとの表関数の結果の列が、入力の列と契約の新しい列だけであることの確認（置き場所：{p}）" := Translate.rowwiseAsk p
