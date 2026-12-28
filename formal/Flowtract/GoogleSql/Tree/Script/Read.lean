@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
+import Flowtract.GoogleSql.Tree.Template
 import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Script.Kept
 import Flowtract.GoogleSql.Tree.Script.Items
@@ -2468,7 +2469,9 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
   if isJavaScript language && (code.bind (codeKey? options)).isNone then
     notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", or its code, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, and a code that does not begin with the word library"
-  if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
+  if isJavaScript language then
+    let callee := tempCallee s.target name ((code.bind (codeKey? options)).getD "")
+    refuse (.code callee.fn (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun

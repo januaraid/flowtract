@@ -39,6 +39,8 @@ inductive ReadRefusal where
   /-- A call that is declared to the analyzer and for which the specification states no
   usable contract. `form` says which kind of call it is. -/
   | external (form name : String)
+  /-- A temporary JavaScript function without a contract. `contract` is the text to begin one with (`Tree.Template`). -/
+  | code (name contract : String)
   /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
   | constant (text : String)
   /-- A constant whose value the analyzer computed from a text, and that is not known to be the value BigQuery computes (`Tree.Folded`). -/
@@ -93,10 +95,10 @@ def ReadRefusal.describe : ReadRefusal → String
       ") has no entry in the function registry"
   | .external form n => if "FlowtractScript:".toList.isPrefixOf n.toList then
       "the function " ++ String.ofList (n.toList.drop 16) ++ ", whose definition is in the pipeline, is called in a form that Flowtract does not replace by the body: with SAFE. before the name, or with a hint. Only a plain call has a meaning here"
-    else if "temp:".toList.isPrefixOf n.toList then
-      "Flowtract does not read the code of the " ++ form ++ " " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and no external contract is declared for it. Declare one with the callee fn := \"" ++ n ++
-      "\", variant := the code (the value of the string behind AS, every space and line break included; for OPTIONS (library = …) before it one line `library <address>` for each file, in the order written), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code needs a contract with the new code"
     else "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
+  | .code n c =>
+      "Flowtract does not read the code of the temporary JavaScript function " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and no external contract is declared for it. Declare one with the callee fn := \"" ++ n ++
+      "\", variant := the code (the value of the string behind AS, every space and line break included; for OPTIONS (library = …) before it one line `library <address>` for each file, in the order written), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code needs a contract with the new code. To begin with, promising nothing: " ++ c
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"

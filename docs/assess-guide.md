@@ -143,6 +143,10 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 
 `calls` も `forms` も空のことがある（モデルだけが分からない呼び出しなど）。仮の宣言でも解析できない文では、知らない関数がほかにもあっても、名前が挙がるのは初めの 1 つだけのことがある。そのときと、型が `null` のときは、コンパイル済みの SQL と、上流のノードの `columns` から、渡す列とその型を読む。契約があるのに呼び出しが合わないときは、`detail` が違いを述べる。
 
+`contractTemplates`（文字の出力では `Contracts to begin with`）には、書くことになる契約の書き出しが、呼び方 1 通りにつき 1 つ、Lean の書き方で並ぶ。並んだ数が、書く契約の数である。`nodes` は、それを使うノード。
+SQL と公式の参照文書から分かる名前、型、結果の列は埋めてある。`‹…›` は、利用者が埋める所で、埋めるまでコンパイルできない。NULL を返さないこと、失敗しないこと、行の数は、どの書き出しにも書いていない。
+表関数の書き出しは SQL の字面から作るので、名前と型が合っているかは、`flowtract translate` で確かめる。証明には、契約が満たせることの証拠も要る。`fails` を書いていない契約は `Contract.realizable_of_fails` で、書いた契約は、許される行を 1 つ示して `Contract.realizable_of_row` で示せる。
+
 ここに出ることは、契約に書いてよいことの根拠ではない。結果の範囲、NULL を返さないこと、失敗しないこと、同じ引数に同じ結果を返すことは、関数を知っている人に確かめてから書く（`docs/external-contracts.md`）。`contractsNeeded` には SQL の一部が入るので、組織の外に出さない。
 
 JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missingSchemas`・`metadataQuery` に当たる。名前の一覧は、文字の出力では長ければ途中で切り、JSON では切らない。`artifacts` は、読んだ成果物のファイルの SHA-256 である。2 つの診断でこれが同じなら、同じ成果物を診断している。

@@ -138,6 +138,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),
     ("missingSchemas", strs (withoutSchema b r)),
     ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
+    ("contractTemplates", .arr ((contractTexts r).map fun x => .obj [("contract", .str x.1), ("nodes", strs x.2)])),
     ("metadataQuery", match metadataQuery (toFetch b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
@@ -297,7 +298,10 @@ def needLines (x : ContractNeed) : List String :=
 def contractLines (r : Result) : List String :=
   if (contractsNeeded r).isEmpty then [] else
     ["", "Contracts that could be declared (for a table function or a model, the columns that are handed over stand in the compiled SQL):"] ++
-      (contractsNeeded r).flatMap needLines
+      (contractsNeeded r).flatMap needLines ++
+      (if (contractTexts r).isEmpty then [] else
+        ["", "Contracts to begin with: " ++ toString (contractTexts r).length ++ ", one for each way a function is called. Fill in every ‹…›. They promise nothing; add a promise (rows, same, allows, fails) only with a ground:"] ++
+          (contractTexts r).flatMap fun x => ("  for " ++ oneLine (", ".intercalate x.2)) :: (x.1.splitOn "\n").map ("    " ++ oneLine ·))
 
 def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
@@ -498,7 +502,7 @@ theorem contract_need_shown {sha : ByteArray → String} (b : Base sha) (r : Res
       have he : (contractsNeeded r).isEmpty = false := List.isEmpty_eq_false_iff_exists_mem.2 ⟨x, h⟩
       unfold contractLines
       simp only [he, Bool.false_eq_true, ↓reduceIte]
-      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨x, h, hl⟩)
+      exact List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨x, h, hl⟩))
     have h2 : l ∈ middleLines b r := by
       unfold middleLines
       simp only [List.mem_append, h1, true_or, or_true]

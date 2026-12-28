@@ -1,4 +1,5 @@
 import Flowtract.Words.Conversion
+import Flowtract.Words.Assess
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.Render
 
@@ -27,7 +28,7 @@ reading_phrase ctTakes (e : Tree.Extern) (n : String) (g : Tree.Sig) (m : Option
 
 reading_phrase ctCodeKey (ps : List String) (c : List Char) : "ファイル{ps}を読み込むコード{c}の、契約の目印" := Tree.codeKey ps c
 reading_phrase ctCodeKeyOf (os : List Tree.RawOption) (c : String) : "項目の一覧{os}とコード{c}から決まる、契約の目印（決まらなければ値なし）" := Tree.codeKey? os c
-reading_phrase ctKeyed (ps : List String) (c : List Char) : "ファイルの場所{ps}に改行が無く、コード{c}が「library 」で始まらない" := Tree.Keyed ps c
+reading_phrase ctKeyed (ps : List String) (c : List Char) : "ファイルの場所{ps}に改行が無く、コード{c}が library という語と空白で始まらない" := Tree.Keyed ps c
 reading_phrase ctLoads (d : Translate.ContractDecl) : "{d}の相手が、ファイルを読み込む JavaScript の一時的な関数かどうか" := d.loads
 reading_noun ctLibraryAsk : "関数が読み込むファイルの内容が変わらないことの確認" := Translate.libraryAsk
 

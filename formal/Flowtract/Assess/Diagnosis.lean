@@ -284,6 +284,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .function n _ => Walk.ofCalled D n
   -- a contract is there and does not help: the conversion takes no call with `SAFE.` under a contract
   | .call n form => if D.externs.any (·.name = n) && (form.splitOn "written with SAFE.").length > 1 then .matter .safeCall else Walk.ofCalled D n
+  | .code n _ => Walk.ofCalled D n
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
   | .constant _ | .folded _ => .matter .constantForm
   | .spelled .. | .written .. => .matter .spelling
@@ -398,6 +399,8 @@ structure PartReport where
   underContract : List Feature := []
   /-- What is known of the calls an external contract could give the meaning of. -/
   wanted : List Wanted := []
+  /-- The texts to begin the contracts of temporary JavaScript functions with. -/
+  codes : List String := []
   /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
   calls : List Provisional.Call := []
   /-- The node is an operation whose table is there before the run and keeps its content (`Translate.keptStep`). -/
@@ -1148,7 +1151,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         .done ((parts.map fun q => { q with
           converted := false
-          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)
+          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++
+            (unreadStatements n).map fun q => { q with codes := (found.map fun x => x.2.all.filterMap fun | .code _ c => some c | _ => none).getD [] }, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
