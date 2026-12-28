@@ -24,12 +24,12 @@ open Lean
 
 namespace Generator.Contracts
 
-open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Gives OutsideEffect Contract)
+open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Gives OutsideEffect Fixed FixedValue Contract)
 open Generator.Schemas
 open Generator.Types (type named)
 
 /-- The types whose shape the reading relies on. -/
-def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Gives, ``OutsideEffect, ``Contract]
+def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Gives, ``OutsideEffect, ``Fixed, ``FixedValue, ``Contract]
 
 open Lean Elab Term in
 /-- The shape of the types in the environment this program is compiled in, as a literal. -/

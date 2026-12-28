@@ -407,14 +407,17 @@ def typesAsk (types : String) : Ask :=
     more := "Where the SQL passes a value of another type, for example an INT64 for a FLOAT64, the model hands over the converted value, as BigQuery does for a declared type. A parameter of ANY TYPE gets the value as the SQL passes it, and the function can answer otherwise. If this is the only contract for the function, a CAST around the argument makes sure of the type."
     moreJa := "SQL が別の型の値を渡す所では（例えば FLOAT64 に INT64）、モデルは、変換した値を渡す。宣言した型についての BigQuery と同じである。ANY TYPE の引数は、SQL が渡したままの値を受け取るので、関数は違う結果を返しうる。関数の契約がこの 1 つだけなら、引数を CAST で囲めば、型は確かになる。" }
 
-/-- 意味: 契約の定数の引数を書いたもの。名前があれば `名前 => 型`、無ければ型。 -/
+/-- 意味: 契約の定数の引数を書いたもの。名前があれば `名前 => 型`、無ければ型。契約が値も述べていれば、型の後に、その値を続ける。例: `top_k => INT64 = 5`、
+`STRUCT<flatten_json_output BOOL> (flatten_json_output = TRUE)`。 -/
 def ContractDecl.constantTexts (c : ContractDecl) : String :=
-  ", ".intercalate (c.consts.zipIdx.map fun (t, i) => (match c.options.getD i "" with | "" => "" | n => n ++ " => ") ++ t.text)
+  ", ".intercalate (c.consts.zipIdx.map fun (t, i) => (match c.options.getD i "" with | "" => "" | n => n ++ " => ") ++ t.text ++
+    String.join ((c.fixed.filter (·.arg = i)).map fun x =>
+      if x.field = "" then " = " ++ x.value.show else " (" ++ x.field ++ " = " ++ x.value.show ++ ")"))
 
-/-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型だけを述べ、値は見ないこと。 -/
+/-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型と、書いてある値のほかは決めないこと。 -/
 def constantsAsk (constants : String) : Ask :=
-  { en := "The contract fixes only the types of the constant arguments, not their values: [" ++ constants ++ "]. What it says has to hold for the values that the SQL gives: with another value, the function can return other rows, columns or types."
-    ja := "契約が決めているのは、定数の引数の型だけで、値ではない：[" ++ constants ++ "]。契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
+  { en := "The contract fixes the types of the constant arguments, and a value only where one is written after the type: [" ++ constants ++ "]. What it says has to hold for all the values that the SQL gives where no value is written: with another value, the function can return other rows, columns or types."
+    ja := "契約が決めているのは、定数の引数の型と、型の後に書いてある値だけである：[" ++ constants ++ "]。値を書いていない引数については、契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -436,7 +439,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば値を見ないことを、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts

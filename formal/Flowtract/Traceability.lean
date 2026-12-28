@@ -1346,20 +1346,21 @@ def requirements : List Entry := [
         statements := [``Flowtract.Adapter.Dataform.jit_table_read, ``Flowtract.Adapter.Dbt.program_table_read, ``Flowtract.Adapter.Dataform.jit_key_unsupported, ``Flowtract.Adapter.Dbt.program_key_unsupported, ``Flowtract.Adapter.definition_external, ``Flowtract.Translate.queryOf_sql, ``Flowtract.Translate.queryOf_contract, ``Flowtract.Translate.queryOf_missing, ``Flowtract.Translate.queryOf_code, ``Flowtract.Translate.step_external] },
       { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、Flowtract が意味を与えている GoogleSQL の関数や、別の宣言と取り違えられない",
         description := {
-          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
+          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。1 つの表関数に契約がいくつあっても、使うのは、渡した列の名前、定数の引数の型、契約が決めている値まで呼び出しと合う、ただ 1 つの契約である。2 つ以上が合う呼び出しは断る。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
           scene := some {
             who := "機械学習の予測を使う SQL を検証するデータ開発者"
             situation := "2 つのモデルについて、別々の契約を宣言した"
             wants := "片方のモデルについての約束が、もう片方の予測の前提に使われないことを確かめる" }
           technical := [.list [
             "解析器の答えの呼び出しに対して見つかる契約は、答えが述べた関数の契約である（extern_registered、表関数は tvf_registered）。登録の番号は、すべて異なる（context_unique）。",
+            "表関数の契約は、その呼び出しに合うただ 1 つのものである（tvf_only）。ある呼び出しに合わない契約を加えても、その呼び出しに使う契約は変わらない（tvf_added）。",
             "変換が、契約の結び付かない呼び出しとして意味を与えるもの（行ごとの式、集約関数、窓関数、別の書き方への読み替えのどれでも）には、どの契約も結び付かない（meant_no_contract）。",
             "契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである（externs_not_builtin）。",
             "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
             "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
           limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文については、step_names_clear が述べる。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
-        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
+        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.GoogleSql.Tree.Decls.tvf_only, ``Flowtract.GoogleSql.Tree.Decls.tvf_added, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
       { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
         description := {
           summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面そのものに結び付くので、本体を 1 文字でも変えれば、前の契約は使われず、文は断られる。",
